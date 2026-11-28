@@ -18,13 +18,20 @@ struct USB2_NotifyMessage *msg;
 U32 waitmask;
 U32 mask;
 
-	waitmask = unit->Register->Stack_MsgPortBit;
-	waitmask |= 1UL << unit->BeginPort->mp_SigBit;
-	waitmask |= unit->Stream->MsgPortBit;
-	waitmask |= SIGBREAKF_CTRL_C;
-
 	while( ! unit->Detached )
 	{
+		waitmask = unit->Register->Stack_MsgPortBit | ( 1UL << unit->BeginPort->mp_SigBit ) | SIGBREAKF_CTRL_C;
+
+		if ( unit->Stream )
+		{
+			waitmask |= unit->Stream->MsgPortBit;
+		}
+
+		if ( unit->Feedback )
+		{
+			waitmask |= unit->Feedback->MsgPortBit;
+		}
+
 		mask = Wait( waitmask );
 
 		if ( mask & unit->Register->Stack_MsgPortBit )
@@ -49,13 +56,18 @@ U32 mask;
 			break;
 		}
 
+		if ( ( unit->Feedback ) && ( mask & unit->Feedback->MsgPortBit ) )
+		{
+			Audio_Feedback_Done( unit );
+		}
+
 		if ( mask & ( 1UL << unit->BeginPort->mp_SigBit ) )
 		{
 			Audio_Abort( unit );
 			Audio_Begin( unit );
 		}
 
-		if ( mask & unit->Stream->MsgPortBit )
+		if ( ( unit->Stream ) && ( mask & unit->Stream->MsgPortBit ) )
 		{
 			if ( unit->EndPoint & EPADR_Dir_Mask )
 			{

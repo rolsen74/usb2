@@ -141,7 +141,7 @@ Audio_Read_Complete( struct AudioUnit *unit, struct USB2_IORequest *ioreq, struc
 		return;
 	}
 
-	framesize = unit->Format.Channels * 2;
+	framesize = AudioPCM_FrameBytes( & unit->Format );
 	buffer = ioreq->io_Data;
 
 	for( index = 0; index < unit->PacketCount; index++ )

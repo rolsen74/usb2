@@ -53,7 +53,7 @@ struct AudioUnit *unit;
 
 	ObtainSemaphore( & base->Semaphore );
 
-	unit = ( slot && slot->Open ) ? slot->Unit : NULL;
+	unit = ( ( slot ) && ( slot->Open ) && ( ! slot->OpenDetached ) ) ? slot->Unit : NULL;
 
 	if ( ( ! unit ) || ( unit->Detached ) )
 	{

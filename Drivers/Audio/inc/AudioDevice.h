@@ -8,13 +8,13 @@
 #ifndef DRIVERS_AUDIO_DEVICE_H
 #define DRIVERS_AUDIO_DEVICE_H
 
-#include <devices/usb2audio.h>
+#include <devices/usb2pcm.h>
 #include <exec/libraries.h>
 
 #define AUDIO_DEVICE_VERSION 1
-#define AUDIO_DEVICE_REVISION 10
+#define AUDIO_DEVICE_REVISION 14
 #define AUDIO_ENDPOINT_BACKEND_REVISION 3
-#define AUDIO_DEVICE_ID AUDIO_DEVICE_NAME " 1.10 (27.11.2026)"
+#define AUDIO_DEVICE_ID AUDIO_DEVICE_NAME " 1.14 (28.11.2026)"
 #define AUDIO_WORKER_PRIORITY 10
 
 static inline U32

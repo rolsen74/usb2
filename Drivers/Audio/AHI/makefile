@@ -1,8 +1,9 @@
 TARGET := usb2.audio
 BINDIR := bin
+SOURCES := USB2AHI.c USB2AHI_Rates.c USB2AHI_Record.c USB2AHI_Filter.c
 MODE_ID := 0x7f000001
 HOSTOS := $(shell uname)
-CFLAGS := -O2 -Wall -Wextra -D__USE_INLINE__ -I../../../inc_Public
+CFLAGS := -O2 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns -D__USE_INLINE__ -I../../../inc_Public
 
 ifeq ($(HOSTOS),AmigaOS)
 CC := gcc
@@ -22,13 +23,13 @@ endif
 
 all: $(BINDIR)/$(TARGET) $(BINDIR)/USB2
 
-$(BINDIR)/$(TARGET): USB2AHI.c ../inc/AudioDevice.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2defaults.h | $(BINDIR)
-	$(CC) $(CFLAGS) -nostartfiles -o $@ USB2AHI.c
+$(BINDIR)/$(TARGET): $(SOURCES) USB2AHI.h USB2ModeTags.h ../inc/AudioDevice.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2pcm.h ../../../inc_Public/devices/usb2defaults.h | $(BINDIR)
+	$(CC) $(CFLAGS) -nostartfiles -o $@ $(SOURCES)
 
 $(BINDIR)/USB2: $(BINDIR)/USB2Mode-$(MODE_ID).o force_mode
 	$(OBJCOPY) -O binary -j .rodata $< $@
 
-$(BINDIR)/USB2Mode-$(MODE_ID).o: USB2Mode.S | $(BINDIR)
+$(BINDIR)/USB2Mode-$(MODE_ID).o: USB2Mode.S USB2ModeTags.h | $(BINDIR)
 	$(CC) -DUSB2_AHI_MODE_ID=$(MODE_ID) -c $< -o $@
 
 $(BINDIR):

@@ -9,10 +9,13 @@
 
 #include <proto/exec.h>
 #include <proto/dos.h>
+#include <devices/ahi.h>
 #include <devices/timer.h>
 #include <devices/usb2.h>
 #include <exec/execbase.h>
+#include <interfaces/ahi.h>
 #include <string.h>
+#include <strings.h>
 #include "../inc/AudioDevice.h"
 #include "Wav.h"
 
@@ -104,7 +107,7 @@ Audio_CheckSetup( void )
 // --
 
 static S32
-Audio_Transfer( struct IOStdReq *ioreq, U32 seconds )
+Audio_TransferRequests( struct IOStdReq *ioreq, struct IOStdReq *other, U32 seconds )
 {
 	struct MsgPort *port;
 	struct TimeRequest *timer;
@@ -150,7 +153,15 @@ Audio_Transfer( struct IOStdReq *ioreq, U32 seconds )
 
 	SendIO( (PTR) ioreq );
 
-	while ( ( ! CheckIO( (PTR) ioreq ) ) && ( ! CheckIO( & timer->Request ) ) &&
+	if ( other )
+	{
+		mask |= 1UL << other->io_Message.mn_ReplyPort->mp_SigBit;
+
+		SendIO( (PTR) other );
+	}
+
+	while ( ( ( ! CheckIO( (PTR) ioreq ) ) || ( ( other ) && ( ! CheckIO( (PTR) other ) ) ) ) &&
+		( ! CheckIO( & timer->Request ) ) &&
 		( ! ( signals & SIGBREAKF_CTRL_C ) ) )
 	{
 		signals = Wait( mask );
@@ -160,7 +171,7 @@ Audio_Transfer( struct IOStdReq *ioreq, U32 seconds )
 	{
 		Printf( "Audio transfer interrupted.\n" );
 	}
-	else if ( ! CheckIO( (PTR) ioreq ) )
+	else if ( ( ! CheckIO( (PTR) ioreq ) ) || ( ( other ) && ( ! CheckIO( (PTR) other ) ) ) )
 	{
 		Printf( "Audio transfer timed out.\n" );
 	}
@@ -175,6 +186,16 @@ Audio_Transfer( struct IOStdReq *ioreq, U32 seconds )
 	}
 
 	WaitIO( (PTR) ioreq );
+
+	if ( other )
+	{
+		if ( ! CheckIO( (PTR) other ) )
+		{
+			AbortIO( (PTR) other );
+		}
+
+		WaitIO( (PTR) other );
+	}
 
 	if ( ! CheckIO( & timer->Request ) )
 	{
@@ -196,8 +217,16 @@ free_port:
 
 // --
 
+static S32
+Audio_Transfer( struct IOStdReq *ioreq, U32 seconds )
+{
+	return ( Audio_TransferRequests( ioreq, NULL, seconds ) );
+}
+
+// --
+
 static U32
-Audio_Peak( const U8 *samples, U32 length )
+Audio_Peak( const U8 *samples, U32 length, U32 encoding, U32 bytes )
 {
 	U32 index;
 	U32 peak;
@@ -205,9 +234,9 @@ Audio_Peak( const U8 *samples, U32 length )
 
 	peak = 0;
 
-	for ( index = 0; index + 1 < length; index += 2 )
+	for( index = 0; index < length; index += bytes )
 	{
-		sample = (S16) ( samples[index] | ( (U16) samples[index + 1] << 8 ) );
+		sample = AudioPCM_Decode( samples + index, encoding, bytes ) >> 16;
 
 		if ( sample < 0 )
 		{
@@ -228,7 +257,7 @@ Audio_PlaySamples( struct IOStdReq *ioreq, const struct AudioFormat *format, U8 
 	U32 bytes;
 	U32 seconds;
 
-	bytes = frames * format->Channels * 2;
+	bytes = frames * AudioPCM_FrameBytes( format );
 	seconds = 10 + 2 * ( frames / format->SampleRate );
 	ioreq->io_Data = samples;
 	ioreq->io_Length = bytes;
@@ -265,34 +294,496 @@ Audio_PlaySamples( struct IOStdReq *ioreq, const struct AudioFormat *format, U8 
 
 // --
 
-static S32
-Audio_PlayTone( struct IOStdReq *ioreq, const struct AudioFormat *format, U8 *samples, U32 frames )
+static void
+Audio_FillTone( U8 *samples, U32 frames, U32 rate, U32 channels, S32 native, U32 encoding )
 {
 	U8 *output;
 	U32 frame;
 	U32 channel;
 	U32 phase;
+	U32 bytes;
 	S32 sample;
+	S32 wireSample;
 
 	phase = 0;
 	output = samples;
+	bytes = AudioPCM_SampleBytes( encoding );
 
 	for( frame = 0; frame < frames; frame++ )
 	{
 		// Quiet 440 Hz triangle wave. Scale the ramp with the device sample rate.
-		sample = ( (U64) phase * 8192 ) / format->SampleRate;
+		sample = ( (U64) phase * 8192 ) / rate;
 		sample = ( sample < 4096 ? sample : 8192 - sample ) - 2048;
-		phase = ( phase + 440 ) % format->SampleRate;
 
-		for( channel = 0; channel < format->Channels; channel++ )
+		wireSample = sample * 65536;
+
+		if ( bytes >= 3 )
 		{
-			Audio_WriteLE16( output, (U16) sample );
+			wireSample = ( (U64) phase << 29 ) / rate;
+			wireSample = ( wireSample < ( 1L << 28 ) ? wireSample : ( 1L << 29 ) - wireSample ) - ( 1L << 27 );
+		}
 
-			output += 2;
+		phase = ( phase + 440 ) % rate;
+
+		for( channel = 0; channel < channels; channel++ )
+		{
+			if ( native )
+			{
+				*(S16 *) output = sample;
+			}
+			else
+			{
+				AudioPCM_Encode( output, encoding, bytes, wireSample );
+			}
+
+			output += bytes;
+		}
+	}
+}
+
+// --
+
+static S32
+Audio_TestAHIGain( struct AHIIFace *interface, struct AHIAudioCtrl *audio, Fixed gain )
+{
+	Fixed actual;
+	ULONG error;
+
+	actual = -1;
+
+	error = interface->AHI_ControlAudio( audio, AHIC_OutputVolume, gain, TAG_DONE );
+
+	if ( ! error )
+	{
+		error = interface->AHI_ControlAudio( audio, AHIC_OutputVolume_Query, & actual, TAG_DONE );
+	}
+
+	Printf( "AHI output gain $%08lx, read back $%08lx (error %lu).\n", (ULONG) gain, (ULONG) actual, error );
+
+	if ( ( error ) || ( actual != gain ) )
+	{
+		return ( FALSE );
+	}
+
+	interface->AHI_Play( audio, AHIP_BeginChannel, 0, AHIP_Freq, 44100,
+		AHIP_Vol, 0x10000, AHIP_Pan, 0x8000, AHIP_Sound, 0, AHIP_EndChannel, 0, TAG_DONE );
+
+	error = interface->AHI_ControlAudio( audio, AHIC_Play, TRUE, TAG_DONE );
+
+	if ( error )
+	{
+		Printf( "Could not start AHI playback (error %lu).\n", error );
+
+		return ( FALSE );
+	}
+
+	Printf( "%s.\n", gain ? "Playing a quiet tone" : "Playing the same tone muted" );
+
+	Delay( TICKS_PER_SECOND );
+
+	error = interface->AHI_ControlAudio( audio, AHIC_Play, FALSE, TAG_DONE );
+
+	if ( error )
+	{
+		Printf( "Could not stop AHI playback (error %lu).\n", error );
+	}
+
+	return ( ! error );
+}
+
+// --
+
+static S32
+Audio_TestAHIVolume( const char *modeName )
+{
+	struct MsgPort *port;
+	struct AHIRequest *request;
+	struct AHIIFace *interface;
+	struct AHIAudioCtrl *audio;
+	struct AHISampleInfo sound;
+
+	char name[96];
+	Fixed minimum;
+	Fixed maximum;
+	ULONG mode;
+	ULONG error;
+	S32 result;
+
+	minimum = -1;
+	maximum = -1;
+	mode = AHI_INVALID_ID;
+	result = RETURN_FAIL;
+
+	port = AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! port )
+	{
+		return ( result );
+	}
+
+	request = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *request ), ASOIOR_ReplyPort, port, TAG_END );
+
+	if ( ! request )
+	{
+		goto free_port;
+	}
+
+	request->ahir_Version = 6;
+
+	error = OpenDevice( AHINAME, AHI_NO_UNIT, (PTR) request, 0 );
+
+	if ( error )
+	{
+		Printf( "Could not open AHI 6 (error %ld).\n", (LONG) error );
+
+		goto free_request;
+	}
+
+	interface = (PTR) GetInterface( (PTR) request->ahir_Std.io_Device, "main", 1, NULL );
+
+	if ( ! interface )
+	{
+		Printf( "Could not obtain the AHI main interface.\n" );
+
+		goto close_ahi;
+	}
+
+	while( ( mode = interface->AHI_NextAudioID( mode ) ) != AHI_INVALID_ID )
+	{
+		name[0] = 0;
+
+		if ( ( interface->AHI_GetAudioAttrs( mode, NULL, AHIDB_BufferLen, sizeof( name ),
+			AHIDB_Name, name, TAG_DONE ) ) && ( ! strcmp( name, modeName ) ) )
+		{
+			break;
 		}
 	}
 
-	return ( Audio_PlaySamples( ioreq, format, samples, frames ) );
+	if ( mode == AHI_INVALID_ID )
+	{
+		Printf( "%s is missing from the AHI database.\n", modeName );
+
+		goto drop_interface;
+	}
+
+	if ( ! interface->AHI_GetAudioAttrs( mode, NULL, AHIDB_MinOutputVolume, & minimum,
+		AHIDB_MaxOutputVolume, & maximum, TAG_DONE ) )
+	{
+		Printf( "Could not query the USB2 mode's output volume range.\n" );
+
+		goto drop_interface;
+	}
+
+	Printf( "%s ($%08lx), output gain range $%08lx to $%08lx.\n",
+		modeName, mode, (ULONG) minimum, (ULONG) maximum );
+
+	if ( ( minimum != 0 ) || ( maximum != 0x10000 ) )
+	{
+		Printf( "Expected mute to unity. Check the installed usb2.audio version.\n" );
+
+		goto drop_interface;
+	}
+
+	audio = interface->AHI_AllocAudio( AHIA_AudioID, mode, AHIA_MixFreq, 44100,
+		AHIA_Channels, 1, AHIA_Sounds, 1, TAG_DONE );
+
+	if ( ! audio )
+	{
+		Printf( "Could not allocate the USB2 AHI output. Close other AHI clients and check the USB output.\n" );
+
+		goto drop_interface;
+	}
+
+	sound.ahisi_Type = AHIST_M16S;
+	sound.ahisi_Length = 44100;
+
+	sound.ahisi_Address = AllocVecTags( sound.ahisi_Length * sizeof( S16 ), AVT_Type, MEMF_PUBLIC, TAG_END );
+
+	if ( ! sound.ahisi_Address )
+	{
+		Printf( "Could not allocate the AHI test samples.\n" );
+
+		goto free_audio;
+	}
+
+	Audio_FillTone( sound.ahisi_Address, sound.ahisi_Length, 44100, 1, TRUE, AUDIO_ENCODING_PCM_S16LE );
+
+	error = interface->AHI_LoadSound( 0, AHIST_SAMPLE, & sound, audio );
+
+	if ( error )
+	{
+		Printf( "Could not load the AHI test tone (error %lu).\n", error );
+	}
+	else if ( ( Audio_TestAHIGain( interface, audio, 0x4000 ) ) &&
+		( Audio_TestAHIGain( interface, audio, 0 ) ) )
+	{
+		result = RETURN_OK;
+	}
+
+free_audio:
+	interface->AHI_FreeAudio( audio );
+
+	FreeVec( sound.ahisi_Address );
+
+drop_interface:
+	DropInterface( (PTR) interface );
+
+close_ahi:
+	CloseDevice( (PTR) request );
+
+free_request:
+	FreeSysObject( ASOT_IOREQUEST, request );
+
+free_port:
+	FreeSysObject( ASOT_PORT, port );
+
+	return ( result );
+}
+
+// --
+
+static S32
+Audio_TestAHICapture( BOOL duplex )
+{
+	struct MsgPort *port;
+	struct AHIRequest *read;
+	struct AHIRequest *write;
+	struct IOStdReq *other;
+
+	S16 *capture;
+	U8 *tone;
+	U32 rate;
+	U32 index;
+	U32 peak;
+	S32 sample;
+	S32 error;
+	S32 result;
+
+	read = NULL;
+	write = NULL;
+	other = NULL;
+	capture = NULL;
+	tone = NULL;
+	rate = 44100;
+	result = RETURN_FAIL;
+
+	port = AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! port )
+	{
+		return ( RETURN_FAIL );
+	}
+
+	read = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *read ), ASOIOR_ReplyPort, port, TAG_END );
+
+	if ( ! read )
+	{
+		goto finished;
+	}
+
+	read->ahir_Version = 4;
+
+	error = OpenDevice( AHINAME, AHI_DEFAULT_UNIT, (PTR) read, 0 );
+
+	if ( error )
+	{
+		Printf( "Could not open AHI Unit 0 (error %ld).\n", error );
+
+		goto finished;
+	}
+
+	capture = AllocVecTags( rate * sizeof( *capture ), TAG_END );
+
+	if ( ! capture )
+	{
+		goto close_audio;
+	}
+
+	if ( duplex )
+	{
+		write = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *write ), ASOIOR_ReplyPort, port, TAG_END );
+
+		tone = AllocVecTags( rate * sizeof( S16 ), TAG_END );
+
+		if ( ( ! write ) || ( ! tone ) )
+		{
+			goto close_audio;
+		}
+
+		Audio_FillTone( tone, rate, rate, 1, TRUE, AUDIO_ENCODING_PCM_S16LE );
+
+		other = & write->ahir_Std;
+		other->io_Device = read->ahir_Std.io_Device;
+		other->io_Unit = read->ahir_Std.io_Unit;
+		other->io_Command = CMD_WRITE;
+		other->io_Data = tone;
+		other->io_Length = rate * sizeof( S16 );
+		write->ahir_Version = read->ahir_Version;
+		write->ahir_Type = AHIST_M16S;
+		write->ahir_Frequency = rate;
+		write->ahir_Volume = 0x4000;
+		write->ahir_Position = 0x8000;
+	}
+
+	read->ahir_Std.io_Command = CMD_READ;
+	read->ahir_Std.io_Data = capture;
+	read->ahir_Std.io_Length = rate * sizeof( *capture );
+	read->ahir_Type = AHIST_M16S;
+	read->ahir_Frequency = rate;
+
+	Printf( "%s through AHI Unit 0 for one second.\n", duplex ? "Recording and playing a quiet tone" : "Recording" );
+
+	if ( Audio_TransferRequests( & read->ahir_Std, other, 10 ) )
+	{
+		Printf( "AHI read: error %ld, %lu of %lu bytes.\n",
+			(S32) read->ahir_Std.io_Error, read->ahir_Std.io_Actual, read->ahir_Std.io_Length );
+
+		if ( other )
+		{
+			Printf( "AHI write: error %ld, %lu of %lu bytes.\n", (S32) other->io_Error, other->io_Actual, other->io_Length );
+		}
+
+		if ( ( ! read->ahir_Std.io_Error ) && ( read->ahir_Std.io_Actual == read->ahir_Std.io_Length ) &&
+			( ( ! other ) || ( ( ! other->io_Error ) && ( other->io_Actual == other->io_Length ) ) ) )
+		{
+			peak = 0;
+
+			for( index = 0; index < rate; index++ )
+			{
+				sample = capture[index];
+				peak = MAX( peak, (U32) ( sample < 0 ? -sample : sample ) );
+			}
+
+			Printf( "AHI input peak %lu of 32768.\n", peak );
+
+			result = RETURN_OK;
+		}
+	}
+
+close_audio:
+	CloseDevice( (PTR) read );
+
+finished:
+	FreeVec( tone );
+
+	FreeVec( capture );
+
+	if ( write )
+	{
+		FreeSysObject( ASOT_IOREQUEST, write );
+	}
+
+	if ( read )
+	{
+		FreeSysObject( ASOT_IOREQUEST, read );
+	}
+
+	FreeSysObject( ASOT_PORT, port );
+
+	return ( result );
+}
+
+// --
+
+static S32
+Audio_TestAHI( S32 stereo )
+{
+	struct MsgPort *port;
+	struct AHIRequest *ahi;
+
+	S16 *samples;
+	U32 bytes;
+	U32 channels;
+	U32 frame;
+	U32 rate;
+	S32 error;
+	S32 result;
+
+	rate = 44100;
+	channels = stereo ? 2 : 1;
+	bytes = rate * channels * sizeof( *samples );
+	result = RETURN_FAIL;
+
+	port = AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! port )
+	{
+		return ( result );
+	}
+
+	ahi = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *ahi ), ASOIOR_ReplyPort, port, TAG_END );
+
+	if ( ! ahi )
+	{
+		goto free_port;
+	}
+
+	ahi->ahir_Version = 4;
+
+	error = OpenDevice( AHINAME, AHI_DEFAULT_UNIT, (PTR) ahi, 0 );
+
+	if ( error )
+	{
+		Printf( "Could not open ahi.device unit 0 (error %ld).\n", error );
+
+		goto free_request;
+	}
+
+	samples = AllocVecTags( bytes, TAG_END );
+
+	if ( ! samples )
+	{
+		goto close_ahi;
+	}
+
+	Audio_FillTone( (U8 *) samples, rate, rate, channels, TRUE, AUDIO_ENCODING_PCM_S16LE );
+
+	if ( stereo )
+	{
+		for( frame = 0; frame < rate; frame++ )
+		{
+			U32 silentChannel;
+
+			silentChannel = ( frame < rate / 2 ) ? 1 : 0;
+			samples[2 * frame + silentChannel] = 0;
+		}
+	}
+
+	ahi->ahir_Std.io_Command = CMD_WRITE;
+	ahi->ahir_Std.io_Data = samples;
+	ahi->ahir_Std.io_Length = bytes;
+	ahi->ahir_Type = stereo ? AHIST_S16S : AHIST_M16S;
+	ahi->ahir_Frequency = rate;
+	ahi->ahir_Volume = 0x10000;
+	ahi->ahir_Position = 0x8000;
+	ahi->ahir_Link = NULL;
+
+	Printf( "Playing a one-second 440 Hz %s tone through ahi.device unit 0.\n",
+		stereo ? "left-then-right" : "mono" );
+
+	if ( Audio_Transfer( &ahi->ahir_Std, 10 ) )
+	{
+		Printf( "AHI write finished (error %ld, %lu of %lu bytes).\n",
+			(S32) ahi->ahir_Std.io_Error, ahi->ahir_Std.io_Actual, ahi->ahir_Std.io_Length );
+
+		if ( ( ! ahi->ahir_Std.io_Error ) && ( ahi->ahir_Std.io_Actual == ahi->ahir_Std.io_Length ) )
+		{
+			result = RETURN_OK;
+		}
+	}
+
+	FreeVec( samples );
+
+close_ahi:
+	CloseDevice( (PTR) ahi );
+
+free_request:
+	FreeSysObject( ASOT_IOREQUEST, ahi );
+
+free_port:
+	FreeSysObject( ASOT_PORT, port );
+
+	return ( result );
 }
 
 // --
@@ -394,7 +885,7 @@ Audio_List( struct IOStdReq *ioreq )
 	U32 rate;
 	S32 result;
 
-	entries = AllocVecTags( AUDIO_MAX_UNITS * sizeof( *entries ), TAG_END );
+	entries = AllocVecTags( AUDIO_NATIVE_MAX_UNITS * sizeof( *entries ), TAG_END );
 
 	if ( ! entries )
 	{
@@ -404,10 +895,17 @@ Audio_List( struct IOStdReq *ioreq )
 	result = RETURN_FAIL;
 	ioreq->io_Command = AUDIO_CMD_ENUM_ENDPOINTS;
 	ioreq->io_Data = entries;
-	ioreq->io_Length = AUDIO_MAX_UNITS * sizeof( *entries );
-	ioreq->io_Offset = AUDIO_ENDPOINT_VERSION;
+	ioreq->io_Length = AUDIO_NATIVE_MAX_UNITS * sizeof( *entries );
+	ioreq->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
 
-	if ( DoIO( (PTR) ioreq ) )
+	if ( DoIO( (PTR) ioreq ) == IOERR_NOCMD )
+	{
+		ioreq->io_Offset = AUDIO_ENDPOINT_VERSION;
+
+		DoIO( (PTR) ioreq );
+	}
+
+	if ( ioreq->io_Error )
 	{
 		Printf( "Audio endpoint query failed: %ld\n", (S32) ioreq->io_Error );
 	}
@@ -424,9 +922,10 @@ Audio_List( struct IOStdReq *ioreq )
 		{
 			entry = & entries[index];
 
-			Printf( "%s  %s  %lu channel(s), %lu-bit PCM  %s\n",
+			Printf( "%s  %s  %lu channel(s), %lu-bit PCM in %lu bytes, encoding %lu  %s\n",
 				entry->Direction == AUDIO_ENDPOINT_INPUT ? "Input " : "Output",
 				entry->Name, entry->DefaultFormat.Channels, entry->DefaultFormat.BitsPerSample,
+				AudioPCM_SampleBytes( entry->DefaultFormat.Encoding ), entry->DefaultFormat.Encoding,
 				entry->Flags & AUDIO_ENDPOINT_BUSY ? "busy" : "available" );
 
 			Printf( "  ID %s, unit %lu, rates", entry->ID[0] ? entry->ID : "(unavailable)", entry->LegacyUnit );
@@ -456,6 +955,26 @@ Audio_List( struct IOStdReq *ioreq )
 
 // --
 
+static U32
+Audio_ParseEncoding( const char *name )
+{
+	static const char * const names[] = { "S16", "S8", "U8", "S24", "S24_32", "S32" };
+
+	U32 index;
+
+	for( index = 0; index < sizeof( names ) / sizeof( names[0] ); index++ )
+	{
+		if ( ! strcasecmp( name, names[index] ) )
+		{
+			return ( index + 1 );
+		}
+	}
+
+	return ( 0 );
+}
+
+// --
+
 int
 main( int argc, char **argv )
 {
@@ -471,6 +990,12 @@ const char *wav;
 U32 unit;
 U32 length;
 U32 headerBytes;
+U32 openFlags;
+U32 encoding;
+U32 bytes;
+U32 peak;
+U32 index;
+U8 padding;
 BPTR file;
 S32 result;
 S32 playback;
@@ -484,33 +1009,100 @@ S32 error;
 	playback = FALSE;
 	check = FALSE;
 	list = FALSE;
+	openFlags = 0;
+	encoding = 0;
+	padding = 0;
 
-	if ( ( ( argc == 2 ) || ( argc == 3 ) ) && ( ! strcmp( argv[1], "PLAY" ) ) )
+	if ( ( ( argc == 4 ) || ( argc == 5 ) ) && ( ! strcasecmp( argv[1], "NATIVE" ) ) &&
+		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
+	{
+		playback = ! strcasecmp( argv[2], "OUTPUT" );
+		endpoint = argv[3];
+		openFlags = AUDIO_OPEN_NATIVE_PCM;
+
+		if ( argc == 5 )
+		{
+			encoding = Audio_ParseEncoding( argv[4] );
+
+			if ( ! encoding )
+			{
+				Printf( "Choose S8, U8, S16, S24, S24_32, or S32.\n" );
+
+				return ( result );
+			}
+		}
+	}
+	else if ( ( ( argc == 2 ) || ( argc == 3 ) ) && ( ! strcasecmp( argv[1], "PLAY" ) ) )
 	{
 		playback = TRUE;
 		wav = ( argc == 3 ) ? argv[2] : NULL;
 	}
-	else if ( ( ( argc == 3 ) || ( argc == 4 ) ) && ( ! strcmp( argv[1], "OUTPUT" ) ) )
+	else if ( ( ( argc == 3 ) || ( argc == 4 ) ) && ( ! strcasecmp( argv[1], "OUTPUT" ) ) )
 	{
 		playback = TRUE;
 		endpoint = argv[2];
 		wav = ( argc == 4 ) ? argv[3] : NULL;
 	}
-	else if ( ( argc == 3 ) && ( ! strcmp( argv[1], "INPUT" ) ) )
+	else if ( ( argc == 3 ) && ( ! strcasecmp( argv[1], "INPUT" ) ) )
 	{
 		endpoint = argv[2];
 	}
-	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "CHECK" ) ) )
+	else if ( ( argc == 2 ) && ( ! strcasecmp( argv[1], "CHECK" ) ) )
 	{
 		check = TRUE;
 	}
-	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "LIST" ) ) )
+	else if ( ( argc == 2 ) && ( ! strcasecmp( argv[1], "LIST" ) ) )
 	{
 		list = TRUE;
 	}
+	else if ( ( argc == 3 ) && ( ! strcasecmp( argv[1], "AHI" ) ) && ( ! strcasecmp( argv[2], "RECORD" ) ) )
+	{
+		return ( Audio_TestAHICapture( FALSE ) );
+	}
+	else if ( ( argc == 3 ) && ( ! strcasecmp( argv[1], "AHI" ) ) && ( ! strcasecmp( argv[2], "DUPLEX" ) ) )
+	{
+		return ( Audio_TestAHICapture( TRUE ) );
+	}
+	else if ( ( ( argc == 3 ) || ( argc == 4 ) ) && ( ! strcasecmp( argv[1], "AHI" ) ) &&
+		( ! strcasecmp( argv[2], "VOLUME" ) ) )
+	{
+		const char *bits;
+
+		bits = argc == 4 ? argv[3] : "16";
+
+		if ( ! strcmp( bits, "8" ) )
+		{
+			return ( Audio_TestAHIVolume( "USB2 :  8-bit stereo playback" ) );
+		}
+
+		if ( ! strcmp( bits, "16" ) )
+		{
+			return ( Audio_TestAHIVolume( "USB2 : 16-bit stereo playback" ) );
+		}
+
+		if ( ! strcmp( bits, "24" ) )
+		{
+			return ( Audio_TestAHIVolume( "USB2 : 24-bit HiFi stereo playback" ) );
+		}
+
+		if ( ! strcmp( bits, "32" ) )
+		{
+			return ( Audio_TestAHIVolume( "USB2 : 32-bit HiFi stereo playback" ) );
+		}
+
+		Printf( "Choose 8, 16, 24, or 32 for the AHI volume test.\n" );
+
+		return ( result );
+	}
+	else if ( ( ( argc == 2 ) || ( ( argc == 3 ) && ( ! strcasecmp( argv[2], "STEREO" ) ) ) ) &&
+		( ! strcasecmp( argv[1], "AHI" ) ) )
+	{
+		return ( Audio_TestAHI( argc == 3 ) );
+	}
 	else if ( argc > 1 )
 	{
-		Printf( "Usage: USB2AudioTest [LIST|PLAY [WAV file]|CHECK|INPUT ID|OUTPUT ID [WAV file]]\n" );
+		Printf( "Usage: USB2AudioTest [LIST|PLAY [WAV file]|AHI [STEREO|VOLUME [8|16|24|32]|RECORD|DUPLEX]|CHECK|INPUT ID|OUTPUT ID [WAV file]]\n" );
+		Printf( "       USB2AudioTest NATIVE INPUT|OUTPUT ID [S8|U8|S16|S24|S24_32|S32]\n" );
 
 		return ( result );
 	}
@@ -562,7 +1154,7 @@ S32 error;
 		strcpy( request->ID, endpoint );
 	}
 
-	error = OpenDevice( AUDIO_DEVICE_NAME, unit, (PTR) ioreq, 0 );
+	error = OpenDevice( AUDIO_DEVICE_NAME, unit, (PTR) ioreq, openFlags );
 
 	if ( error )
 	{
@@ -578,6 +1170,21 @@ S32 error;
 		goto close_device;
 	}
 
+	if ( encoding )
+	{
+		ioreq->io_Command = AUDIO_CMD_SET_ENCODING;
+		ioreq->io_Data = & encoding;
+		ioreq->io_Length = sizeof( encoding );
+		ioreq->io_Offset = 0;
+
+		if ( DoIO( (PTR) ioreq ) )
+		{
+			Printf( "USB PCM encoding %lu could not be selected (error %ld).\n", encoding, (S32) ioreq->io_Error );
+
+			goto close_device;
+		}
+	}
+
 	ioreq->io_Command = AUDIO_CMD_QUERY;
 	ioreq->io_Data = & format;
 	ioreq->io_Length = sizeof( format );
@@ -588,7 +1195,10 @@ S32 error;
 		goto close_device;
 	}
 
-	if ( ( format.Encoding != AUDIO_ENCODING_PCM_S16LE ) || ( format.BitsPerSample != 16 ) ||
+	bytes = AudioPCM_SampleBytes( format.Encoding );
+
+	if ( ( ! bytes ) || ( format.BitsPerSample != AudioPCM_ValidBits( format.Encoding ) ) ||
+		( ( ! openFlags ) && ( format.Encoding != AUDIO_ENCODING_PCM_S16LE ) ) ||
 		( ! format.SampleRate ) || ( format.SampleRate > 0x00ffffff ) ||
 		( ( format.Channels != 1 ) && ( format.Channels != 2 ) &&
 			( ( playback ) || ( format.Channels != 4 ) ) ) )
@@ -597,9 +1207,9 @@ S32 error;
 		goto close_device;
 	}
 
-	Printf( "USB %04lx:%04lx, %ld Hz, %ld channel(s), %ld-bit PCM\n",
+	Printf( "USB %04lx:%04lx, %ld Hz, %ld channel(s), %ld-bit PCM in %lu bytes, encoding %lu\n",
 		format.VendorID, format.DeviceID, format.SampleRate,
-		format.Channels, format.BitsPerSample );
+		format.Channels, format.BitsPerSample, bytes, format.Encoding );
 
 	if ( check )
 	{
@@ -613,7 +1223,13 @@ S32 error;
 		goto close_device;
 	}
 
-	length = format.SampleRate * format.Channels * 2;
+	length = format.SampleRate * AudioPCM_FrameBytes( & format );
+
+	if ( length > AUDIO_TEST_WAV_LIMIT )
+	{
+		goto close_device;
+	}
+
 	samples = AllocVecTags( length, TAG_END );
 
 	if ( ! samples )
@@ -624,7 +1240,9 @@ S32 error;
 
 	if ( playback )
 	{
-		result = Audio_PlayTone( ioreq, & format, samples, format.SampleRate );
+		Audio_FillTone( samples, format.SampleRate, format.SampleRate, format.Channels, FALSE, format.Encoding );
+
+		result = Audio_PlaySamples( ioreq, & format, samples, format.SampleRate );
 
 		goto free_samples;
 	}
@@ -670,7 +1288,7 @@ S32 error;
 	}
 
 	if ( ( ! ioreq->io_Actual ) || ( ioreq->io_Actual > length ) ||
-		( ioreq->io_Actual % ( format.Channels * 2 ) ) )
+		( ioreq->io_Actual % AudioPCM_FrameBytes( & format ) ) )
 	{
 		Printf( "Capture returned an invalid PCM length (%lu bytes).\n", ioreq->io_Actual );
 		goto free_samples;
@@ -678,7 +1296,17 @@ S32 error;
 
 	length = ioreq->io_Actual;
 
-	headerBytes = Audio_Wav_Header( header, length, format.SampleRate, format.Channels );
+	peak = Audio_Peak( samples, length, format.Encoding, bytes );
+
+	if ( format.Encoding == AUDIO_ENCODING_PCM_S8 )
+	{
+		for( index = 0; index < length; index++ )
+		{
+			samples[index] ^= 0x80;
+		}
+	}
+
+	headerBytes = Audio_Wav_FormatHeader( header, length, format.SampleRate, format.Channels, format.BitsPerSample, bytes );
 
 	file = Open( "RAM:usb2audio.wav", MODE_NEWFILE );
 
@@ -689,10 +1317,11 @@ S32 error;
 	}
 
 	if ( ( Write( file, header, headerBytes ) == (S32) headerBytes ) &&
-		( Write( file, samples, length ) == (S32) length ) )
+		( Write( file, samples, length ) == (S32) length ) &&
+		( ( ! ( length & 1U ) ) || ( Write( file, & padding, 1 ) == 1 ) ) )
 	{
 		Printf( "Saved %ld bytes to RAM:usb2audio.wav, peak %lu/32768\n",
-			length, Audio_Peak( samples, length ) );
+			length, peak );
 		result = RETURN_OK;
 	}
 	else

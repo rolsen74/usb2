@@ -15,6 +15,10 @@
 #define AUDIO_DEVICE_NAME "usb2audio.device"
 #define AUDIO_DEFAULT_VAR "USB2-AudioDefault"
 #define AUDIO_DEFAULT_AUTO "automatic"
+// Retain the open handle on detach, without binding it to a returning stream.
+#define AUDIO_OPEN_NO_RECONNECT 1U
+// Opt in to native PCM layouts and disable rebinding on detach.
+#define AUDIO_OPEN_NATIVE_PCM 2U
 #define AUDIO_CMD_QUERY 0x8000
 // CMD_SET_RATE takes one native U32 in Hz while no read or write is active.
 #define AUDIO_CMD_SET_RATE 0x8001
@@ -39,24 +43,45 @@
 // whole batch was lost. io_Actual may be zero when io_Offset is nonzero.
 #define AUDIO_CMD_READ_TIMED 0x8007
 #define AUDIO_TIMED_READ_REVISION 9
+// On an open output, io_Data points to AudioPlaybackInfo.
+#define AUDIO_CMD_GET_PLAYBACK_INFO 0x8008
+// On an open stream, io_Data points to AudioEndpoint.
+#define AUDIO_CMD_QUERY_ENDPOINT 0x8009
+// On an idle native handle, select a layout before the first transfer.
+// io_Data points to a native U32 encoding. io_Offset is a preferred rate
+// in Hz or zero. Query the active format to read back the selected rate.
+#define AUDIO_CMD_SET_ENCODING 0x800a
 #define AUDIO_ENDPOINT_VERSION 1
+// Enumeration version 2 includes native-only interfaces. Record size is unchanged.
+#define AUDIO_ENDPOINT_NATIVE_VERSION 2
 #define AUDIO_UNIT_ENDPOINT 0xfffffffeUL
 #define AUDIO_UNIT_FIRST_OUTPUT 0xfffffffdUL
 #define AUDIO_ENDPOINT_INPUT 1
 #define AUDIO_ENDPOINT_OUTPUT 2
 #define AUDIO_TRANSPORT_USB 1
 #define AUDIO_ENDPOINT_BUSY 1
+// Available PCM encodings in version 2 endpoint flags.
+#define AUDIO_ENDPOINT_ENCODING_BIT( encoding ) ( 1U << ( 8U + ( encoding ) ) )
 #define AUDIO_ENDPOINT_ID_SIZE 64
 #define AUDIO_ENDPOINT_NAME_SIZE 64
 #define AUDIO_ENDPOINT_MAX_RATES 82
 #define AUDIO_ENCODING_PCM_S16LE 1
+#define AUDIO_ENCODING_PCM_S8 2
+#define AUDIO_ENCODING_PCM_U8 3
+#define AUDIO_ENCODING_PCM_S24LE 4
+#define AUDIO_ENCODING_PCM_S24_IN_32LE 5
+#define AUDIO_ENCODING_PCM_S32LE 6
 #define AUDIO_PLAYBACK_UNIT_BASE 16
 #define AUDIO_MAX_UNITS 32
+#define AUDIO_NATIVE_INPUT_BASE 32
+#define AUDIO_NATIVE_OUTPUT_BASE 48
+#define AUDIO_NATIVE_MAX_UNITS 64
 #define AUDIO_ERR_NO_SAMPLES (-40)
 #define AUDIO_ERR_RATE_SETUP (-41)
 #define AUDIO_ERR_NO_PACKETS (-42)
 #define AUDIO_ERR_SHORT_WRITE (-43)
 #define AUDIO_ERR_SHORT_READ (-44)
+#define AUDIO_ERR_FEEDBACK (-45)
 
 struct AudioFormat
 {
@@ -67,6 +92,14 @@ struct AudioFormat
 	U32 PacketBytes;
 	U32 VendorID;
 	U32 DeviceID;
+};
+
+struct AudioPlaybackInfo
+{
+	struct AudioFormat Format;
+	U32 IntervalUS;
+	U32 PacketsPerWrite;
+	U32 MaxQueuedWrites;
 };
 
 struct AudioGain

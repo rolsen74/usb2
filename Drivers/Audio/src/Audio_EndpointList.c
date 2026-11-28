@@ -22,10 +22,13 @@ Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq )
 	U32 needed;
 	U32 index;
 	U8 *output;
+	S32 native;
 
 	ioreq->io_Actual = 0;
 
-	if ( ioreq->io_Offset != AUDIO_ENDPOINT_VERSION )
+	native = ioreq->io_Offset == AUDIO_ENDPOINT_NATIVE_VERSION;
+
+	if ( ( ! native ) && ( ioreq->io_Offset != AUDIO_ENDPOINT_VERSION ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
 
@@ -36,11 +39,12 @@ Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq )
 
 	needed = 0;
 
-	for( index = 0; index < AUDIO_MAX_UNITS; index++ )
+	for( index = 0; index < AUDIO_NATIVE_MAX_UNITS; index++ )
 	{
 		unit = base->Slots[index].Unit;
 
-		if ( ( unit ) && ( ! unit->Detached ) )
+		if ( ( unit ) && ( ! unit->Detached ) &&
+			( ( native ) || ( unit->Endpoint.DefaultFormat.Encoding == AUDIO_ENCODING_PCM_S16LE ) ) )
 		{
 			needed += sizeof( entry );
 		}
@@ -57,18 +61,24 @@ Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq )
 		ioreq->io_Error = 0;
 		output = ioreq->io_Data;
 
-		for( index = 0; index < AUDIO_MAX_UNITS; index++ )
+		for( index = 0; index < AUDIO_NATIVE_MAX_UNITS; index++ )
 		{
 			unit = base->Slots[index].Unit;
 
-			if ( ( ! unit ) || ( unit->Detached ) )
+			if ( ( ! unit ) || ( unit->Detached ) ||
+				( ( ! native ) && ( unit->Endpoint.DefaultFormat.Encoding != AUDIO_ENCODING_PCM_S16LE ) ) )
 			{
 				continue;
 			}
 
 			CopyMem( & unit->Endpoint, & entry, sizeof( entry ) );
 
-			entry.Flags = base->Slots[index].Open ? AUDIO_ENDPOINT_BUSY : 0;
+			entry.Flags = native ? unit->Endpoint.Flags : 0;
+
+			if ( base->Slots[index].Open )
+			{
+				entry.Flags |= AUDIO_ENDPOINT_BUSY;
+			}
 
 			if ( ! Audio_EndpointFind( base, entry.ID, & match ) )
 			{

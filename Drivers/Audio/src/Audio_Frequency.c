@@ -21,6 +21,11 @@ U8 rate[3];
 U32 actual;
 S32 fixed;
 
+	if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
+	{
+		return ( Audio_ClockSetRate( unit, sample_rate ) );
+	}
+
 	if ( ! unit->FrequencyControl )
 	{
 		return ( TRUE );

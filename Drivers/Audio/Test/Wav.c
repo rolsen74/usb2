@@ -56,20 +56,19 @@ Audio_Wav_HeaderSize( U32 channels )
 // --
 
 U32
-Audio_Wav_Header( U8 *header, U32 length, U32 rate, U32 channels )
+Audio_Wav_FormatHeader( U8 *header, U32 length, U32 rate, U32 channels, U32 bits, U32 bytes )
 {
 	U8 *data;
 	U32 size;
 	S32 extensible;
 
-	size = Audio_Wav_HeaderSize( channels );
-
-	extensible = ( channels == 4 );
+	extensible = ( channels == 4 ) || ( bits != bytes * 8 );
+	size = extensible ? AUDIO_WAV_MAX_HEADER_SIZE : 44;
 	data = header + size - 8;
 
 	memcpy( header, "RIFF", 4 );
 
-	Audio_WriteLE32( & header[4], size - 8 + length );
+	Audio_WriteLE32( & header[4], size - 8 + length + ( length & 1U ) );
 
 	memcpy( header + 8, "WAVEfmt ", 8 );
 
@@ -81,17 +80,17 @@ Audio_Wav_Header( U8 *header, U32 length, U32 rate, U32 channels )
 
 	Audio_WriteLE32( & header[24], rate );
 
-	Audio_WriteLE32( & header[28], rate * channels * 2 );
+	Audio_WriteLE32( & header[28], rate * channels * bytes );
 
-	Audio_WriteLE16( & header[32], channels * 2 );
+	Audio_WriteLE16( & header[32], channels * bytes );
 
-	Audio_WriteLE16( & header[34], 16 );
+	Audio_WriteLE16( & header[34], bytes * 8 );
 
 	if ( extensible )
 	{
 		Audio_WriteLE16( & header[36], WAV_EXTENSIBLE_EXTRA_SIZE );
 
-		Audio_WriteLE16( & header[38], 16 );
+		Audio_WriteLE16( & header[38], bits );
 
 		// The microphone array has no assigned speaker positions.
 		Audio_WriteLE32( & header[40], 0 );
@@ -104,6 +103,14 @@ Audio_Wav_Header( U8 *header, U32 length, U32 rate, U32 channels )
 	Audio_WriteLE32( data + 4, length );
 
 	return ( size );
+}
+
+// --
+
+U32
+Audio_Wav_Header( U8 *header, U32 length, U32 rate, U32 channels )
+{
+	return ( Audio_Wav_FormatHeader( header, length, rate, channels, 16, 2 ) );
 }
 
 // --

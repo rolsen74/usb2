@@ -11,7 +11,7 @@
 
 // --
 
-SEC_CODE S32 Audio_Manager_Open( struct DeviceManagerInterface *Self, struct IORequest *ioreq, U32 unitnr, U32 flags UNUSED )
+SEC_CODE S32 Audio_Manager_Open( struct DeviceManagerInterface *Self, struct IORequest *ioreq, U32 unitnr, U32 flags )
 {
 struct AudioBase *base;
 struct AudioUnit *unit;
@@ -35,12 +35,13 @@ U32 index;
 	}
 	else if ( unitnr == AUDIO_UNIT_FIRST_OUTPUT )
 	{
-		for( index = AUDIO_PLAYBACK_UNIT_BASE; index < AUDIO_MAX_UNITS; index++ )
+		for( index = AUDIO_PLAYBACK_UNIT_BASE; index < AUDIO_NATIVE_MAX_UNITS; index++ )
 		{
 			unit = base->Slots[index].Unit;
 
 			if ( ( unit ) && ( ! unit->Detached ) &&
-				( unit->Endpoint.DefaultFormat.Encoding == AUDIO_ENCODING_PCM_S16LE ) &&
+				( unit->Endpoint.Direction == AUDIO_ENDPOINT_OUTPUT ) &&
+				( ( flags & AUDIO_OPEN_NATIVE_PCM ) || ( unit->Endpoint.DefaultFormat.Encoding == AUDIO_ENCODING_PCM_S16LE ) ) &&
 				( ( unit->Endpoint.DefaultFormat.Channels == 1 ) || ( unit->Endpoint.DefaultFormat.Channels == 2 ) ) )
 			{
 				break;
@@ -49,7 +50,7 @@ U32 index;
 			unit = NULL;
 		}
 	}
-	else if ( unitnr < AUDIO_MAX_UNITS )
+	else if ( unitnr < AUDIO_NATIVE_MAX_UNITS )
 	{
 		unit = base->Slots[unitnr].Unit;
 	}
@@ -64,7 +65,8 @@ U32 index;
 		base->Library.lib_OpenCnt++;
 		ioreq->io_Error = 0;
 	}
-	else if ( ( ! unit ) || ( unit->Detached ) )
+	else if ( ( ! unit ) || ( unit->Detached ) || ( ( ! ( flags & AUDIO_OPEN_NATIVE_PCM ) ) &&
+		( unit->Endpoint.DefaultFormat.Encoding != AUDIO_ENCODING_PCM_S16LE ) ) )
 	{
 		AUDIO_TRACE( "open unit %lu: no registered stream\n", unitnr );
 
@@ -90,6 +92,9 @@ U32 index;
 	{
 		base->Library.lib_OpenCnt++;
 		base->Slots[unit->UnitNr].Open = TRUE;
+		base->Slots[unit->UnitNr].NoReconnect = !! ( flags & ( AUDIO_OPEN_NO_RECONNECT | AUDIO_OPEN_NATIVE_PCM ) );
+		base->Slots[unit->UnitNr].NativePCM = !! ( flags & AUDIO_OPEN_NATIVE_PCM );
+		base->Slots[unit->UnitNr].Channels = unit->Endpoint.DefaultFormat.Channels;
 		ioreq->io_Unit = (PTR) &base->Slots[unit->UnitNr];
 		ioreq->io_Error = 0;
 	}

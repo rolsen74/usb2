@@ -20,6 +20,8 @@ Audio_Write_Stop( struct AudioUnit *unit, S8 error )
 	U32 slot;
 	U32 index;
 
+	Audio_Feedback_Stop( unit );
+
 	for( index = AUDIO_USB_REQUESTS; index; index-- )
 	{
 		slot = ( unit->WriteSlot + index - 1 ) % AUDIO_USB_REQUESTS;

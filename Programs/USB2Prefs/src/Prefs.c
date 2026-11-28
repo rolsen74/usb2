@@ -13,7 +13,7 @@
 #include <strings.h>
 #include <classes/window.h>
 #include <devices/usb2defaults.h>
-#include <devices/usb2audio.h>
+#include <devices/usb2pcm.h>
 #include <usb2wifi.h>
 #include <gadgets/button.h>
 #include <gadgets/chooser.h>
@@ -701,7 +701,7 @@ ReadChoices( struct Manager *manager, U32 type, U32 *count )
 	if ( type == PAGE_AUDIO )
 	{
 		io->io_Command = AUDIO_CMD_ENUM_ENDPOINTS;
-		io->io_Offset = AUDIO_ENDPOINT_VERSION;
+		io->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
 		stride = sizeof( struct AudioEndpoint );
 	}
 	else if ( type == PAGE_ETHERNET )
@@ -716,6 +716,13 @@ ReadChoices( struct Manager *manager, U32 type, U32 *count )
 	io->io_Data = NULL;
 
 	error = DoIO( (PTR) io );
+
+	if ( ( type == PAGE_AUDIO ) && ( error == IOERR_NOCMD ) )
+	{
+		io->io_Offset = AUDIO_ENDPOINT_VERSION;
+
+		error = DoIO( (PTR) io );
+	}
 
 	size = io->io_Actual;
 
@@ -757,7 +764,7 @@ FormatChoice( struct PickerItem *item, char *text, U32 size, const void *entries
 		audio = & ((const struct AudioEndpoint *) entries)[index];
 
 		if ( ( audio->Direction != AUDIO_ENDPOINT_OUTPUT ) || ( ! audio->ID[0] ) ||
-			( audio->DefaultFormat.Encoding != AUDIO_ENCODING_PCM_S16LE ) ||
+			( ! AudioPCM_SampleBytes( audio->DefaultFormat.Encoding ) ) ||
 			( ( audio->DefaultFormat.Channels != 1 ) && ( audio->DefaultFormat.Channels != 2 ) ) )
 		{
 			return ( FALSE );

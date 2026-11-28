@@ -16,6 +16,7 @@ struct AudioGainEntity
 {
 	U8 Source;
 	U8 VolumeChannel;
+	U8 Output;
 	U8 StreamingOutput;
 };
 
@@ -31,21 +32,27 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 	U32 remaining;
 	U32 index;
 	U32 entity;
+	U32 output;
+	U32 candidate;
+	U32 gain;
 	U8 interface;
 	U8 controlSize;
 	S32 control;
 	S32 associated;
+	S32 uac2;
 
 	data = (PTR) unit->StartMsg->ConfigDescriptors;
 	remaining = configSize;
 	interface = 0;
 	control = FALSE;
 	associated = FALSE;
+	uac2 = ( unit->Protocol == AUDIO_PROTOCOL_UAC2 );
 
 	for ( index = 0; index < 256; index++ )
 	{
 		entities[index].Source = 0;
 		entities[index].VolumeChannel = 0;
+		entities[index].Output = FALSE;
 		entities[index].StreamingOutput = FALSE;
 	}
 
@@ -65,14 +72,16 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 				break;
 			}
 
-			control = ( data[3] == 0 ) && ( data[5] == USBCLASS_Audio ) && ( data[6] == 1 ) && ( data[7] == 0 );
+			control = ( data[3] == 0 ) && ( data[5] == USBCLASS_Audio ) && ( data[6] == 1 ) &&
+				( data[7] == unit->Protocol ) && ( ( ! uac2 ) || ( data[2] == unit->ClockInterface ) );
 			interface = data[2];
+			associated = ( control && uac2 );
 		}
 		else if ( ( control ) && ( length >= 4 ) && ( data[1] == 0x24 ) )
 		{
 			entity = data[3];
 
-			if ( ( data[2] == 1 ) && ( length >= 8 ) && ( data[7] <= length - 8 ) )
+			if ( ( ! uac2 ) && ( data[2] == 1 ) && ( length >= 8 ) && ( data[7] <= length - 8 ) )
 			{
 				for ( index = 0; index < data[7]; index++ )
 				{
@@ -88,6 +97,7 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 				if ( ( data[2] == 3 ) && ( length >= 9 ) )
 				{
 					entities[entity].Source = data[7];
+					entities[entity].Output = TRUE;
 					entities[entity].StreamingOutput = ( data[4] == 1 ) && ( data[5] == 1 );
 				}
 				else if ( ( data[2] == 5 ) && ( length >= 7 ) && ( data[4] == 1 ) )
@@ -99,7 +109,19 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 					entities[entity].Source = data[4];
 					controlSize = data[5];
 
-					if ( ( controlSize ) && ( length >= 7U + controlSize ) && ( data[6] & 2 ) )
+					if ( uac2 )
+					{
+						// Two bits per control. Require both read and write access.
+						if ( ( length >= 10 ) && ( ( data[5] & 12 ) == 12 ) )
+						{
+							entities[entity].VolumeChannel = 1;
+						}
+						else if ( ( unit->Format.Channels == 1 ) && ( length >= 14 ) && ( ( data[9] & 12 ) == 12 ) )
+						{
+							entities[entity].VolumeChannel = 2;
+						}
+					}
+					else if ( ( controlSize ) && ( length >= 7U + controlSize ) && ( data[6] & 2 ) )
 					{
 						entities[entity].VolumeChannel = 1;
 					}
@@ -118,23 +140,71 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 
 	entity = unit->TerminalLink;
 
-	if ( ( ! associated ) || ( ! entity ) || ( ! entities[entity].StreamingOutput ) )
+	if ( ( ! associated ) || ( ! entity ) )
 	{
 		return;
 	}
 
-	for ( index = 0; ( index < 255 ) && ( entity ); index++ )
-	{
-		if ( entities[entity].VolumeChannel )
-		{
-			unit->GainInterface = interface;
-			unit->GainEntity = entity;
-			unit->GainChannel = entities[entity].VolumeChannel - 1;
+	gain = 0;
 
+	if ( unit->EndPoint & EPADR_Dir_Mask )
+	{
+		if ( ! entities[entity].StreamingOutput )
+		{
 			return;
 		}
 
-		entity = entities[entity].Source;
+		for( index = 0; ( index < 255 ) && ( entity ); index++ )
+		{
+			if ( entities[entity].VolumeChannel )
+			{
+				gain = entity;
+				break;
+			}
+
+			entity = entities[entity].Source;
+		}
+	}
+	else
+	{
+		// Follow physical output paths back to the streaming input terminal.
+		for( output = 1; output < 256; output++ )
+		{
+			if ( ( ! entities[output].Output ) || ( entities[output].StreamingOutput ) )
+			{
+				continue;
+			}
+
+			candidate = 0;
+			entity = output;
+
+			for( index = 0; ( index < 255 ) && ( entity ) && ( entity != unit->TerminalLink ); index++ )
+			{
+				if ( entities[entity].VolumeChannel )
+				{
+					candidate = entity;
+				}
+
+				entity = entities[entity].Source;
+			}
+
+			if ( entity == unit->TerminalLink )
+			{
+				if ( ( ! candidate ) || ( ( gain ) && ( gain != candidate ) ) )
+				{
+					return;
+				}
+
+				gain = candidate;
+			}
+		}
+	}
+
+	if ( gain )
+	{
+		unit->GainInterface = interface;
+		unit->GainEntity = gain;
+		unit->GainChannel = entities[gain].VolumeChannel - 1;
 	}
 }
 

@@ -3,12 +3,13 @@
 The stack registers `usb2audio.device` at startup. The Audio class driver
 adds stream units when compatible USB hardware attaches. Applications can
 open `USB2_MEDIA_QUERY_UNIT` and issue `NSCMD_DEVICEQUERY` without a stream
-attached. The driver supports USB Audio Class 1.0 mono and stereo PCM16,
-plus the PlayStation Eye's four-channel 16 kHz microphone. Capture retains
+attached. The driver supports USB Audio Class 1.0 and 2.0 mono and stereo
+integer PCM, plus the PlayStation Eye's four-channel 16 kHz microphone. Capture retains
 all four channels in an extensible PCM WAV. `USB2VideoTest` mixes the microphone
 channels for monitoring.
-Capture units start at 0 and playback units
-start at 16. Use `AUDIO_CMD_QUERY` to get the selected format. `CMD_READ`
+Legacy PCM16 capture units start at 0 and playback units start at 16.
+Native-only interfaces use slots starting at 32 for capture and 48 for
+playback. Use `AUDIO_CMD_QUERY` to get the selected format. `CMD_READ`
 and `CMD_WRITE` transfer interleaved little-endian PCM in whole sample frames.
 `AUDIO_CMD_QUEUE_WRITE` accepts up to three playback requests and replies in
 submission order. Aborting an active queued write stops the pending playback
@@ -23,9 +24,17 @@ The driver selects the first usable alternate setting and checks the rate
 against its USB service interval and packet capacity. With no read or write
 active, `AUDIO_CMD_SET_RATE` takes a native `U32` rate in Hz supported by
 the selected alternate setting. `AUDIO_CMD_CHECK_RATE` validates the
-same rate without changing it. For supported microphones,
+same rate without changing it. For streams with a supported USB Feature Unit,
 `AUDIO_CMD_GET_GAIN` reports the gain range and current value, and
 `AUDIO_CMD_SET_GAIN` takes a native `S32` value in units of 1/256 dB.
+The command supports master volume or a mono channel control on a simple
+UAC1 or UAC2 signal path. AHI keeps its software playback and capture gain
+controls available on every compatible stream.
+
+On an open output, `AUDIO_CMD_GET_PLAYBACK_INFO` returns the current format,
+USB service interval, intervals per write batch, and queue depth from the
+active Audio backend. Use the command result to detect support when the stack
+and class driver come from different builds.
 
 ## Build and install
 
@@ -51,19 +60,24 @@ must fit in their respective 32 MiB buffers.
 If capture unit 0 will not open, `USB2AudioTest CHECK` reports the driver
 paths, the loaded driver version, and whether the audio device is registered.
 
-See the [AHI guide](AHI.md) for the playback driver and mode file.
+See the [AHI guide](AHI.md) for the playback and recording modes.
 
 ## Playback through EHCI
 
-Playback supports synchronous and adaptive UAC1 endpoints without feedback.
+Playback supports synchronous and adaptive endpoints without feedback.
 Full-speed devices with an unspecified synchronization type can also use
 playback when they advertise one discrete rate and a 1 ms packet sized
 exactly for that rate.
 Full-speed USB audio can use OHCI or an EHCI controller through a high-speed
 hub. Playback error `-18` means the controller rejected the USB speed for
 the transfer. Use USB2Analyzer to check the controller and the hub path.
-Asynchronous playback feedback, general USB mixer controls, and AHI recording
-are unsupported.
+Asynchronous outputs with a dedicated explicit feedback endpoint use the
+reported DAC clock to pace USB packets. The driver adapts the PCM packet
+length while preserving the application's nominal rate and frame counts.
+Playback starts at the nominal rate and reports `AUDIO_ERR_FEEDBACK` if it
+schedules one second of audio without valid feedback. Implicit feedback
+requires a separate implementation. Explicit feedback needs physical DAC
+testing.
 
 For full-speed playback through EHCI, the driver prefers a supported rate
 that fits within one 188-byte start-split when the initial rate needs
@@ -82,30 +96,64 @@ and whether each is busy. To test a specific stream, run
 `USB2AudioTest INPUT <ID>` or `USB2AudioTest OUTPUT <ID> [WAV file]`.
 See [AHI playback](AHI.md) to set a default output.
 
+### Native PCM formats
+
+`cls_Audio.Driver` 1.13 supports signed 8-bit, unsigned PCM8, signed
+little-endian PCM16, packed PCM24, 24 valid bits left-aligned in a four-byte
+sample, and integer PCM32 on compatible mono and stereo USB interfaces.
+Legacy opens use PCM16. With several alternatives, the driver tries the
+existing PCM16 layout first for legacy access.
+
+Use `AUDIO_ENDPOINT_NATIVE_VERSION` when enumerating to include native-only
+interfaces and their advertised encodings in `Flags`. Allocate up to
+`AUDIO_NATIVE_MAX_UNITS` entries. Open the selected stream with `AUDIO_OPEN_NATIVE_PCM`.
+A native handle stays disconnected after detach. Before its first transfer,
+send `AUDIO_CMD_SET_ENCODING` with one native `U32` encoding, optionally
+setting `io_Offset` to a preferred rate in Hz. Use `AUDIO_CMD_QUERY` to read
+back the selected format and rate. `BitsPerSample` counts valid bits and
+`AudioPCM_SampleBytes` in `<devices/usb2pcm.h>` returns the storage width.
+Alternates on the same interface share one stream slot.
+
+`USB2AudioTest NATIVE OUTPUT ID S24` plays a test tone in packed PCM24.
+`USB2AudioTest NATIVE INPUT ID S24_32` records to `RAM:usb2audio.wav`
+with a 32-bit container and 24 valid bits. Additional selectors are
+`S8`, `U8`, `S16`, and `S32`. Omit the encoding to use the default
+format shown by `USB2AudioTest LIST`. The existing WAV playback command
+uses PCM16. Native capture preserves valid sample bits, including conversion
+from signed USB PCM8 to unsigned WAV storage.
+
 Applications can use `<devices/usb2audio.h>`. Open `USB2_MEDIA_QUERY_UNIT`
 with an `IOStdReq` and issue `AUDIO_CMD_ENUM_ENDPOINTS`. Set `io_Offset` to
 `AUDIO_ENDPOINT_VERSION` and pass an array of `AudioEndpoint` records via
 `io_Data` and `io_Length`. The command returns the required byte count in
 `io_Actual`, including zero with no hardware attached. On a short buffer,
 it returns `IOERR_BADLENGTH` without copying a partial list. Rates describe
-the stream's selected USB alternate setting. Use `AUDIO_CMD_QUERY` on an
-open stream for its current format.
+the stream's selected USB alternate setting. On an open stream,
+`AUDIO_CMD_QUERY_ENDPOINT` returns a single `AudioEndpoint` record and
+`AUDIO_CMD_QUERY` returns the current format.
 
 Open `AUDIO_UNIT_ENDPOINT` with an `AudioEndpointRequest` containing the
 ID, direction, and version to reserve that stream. IDs based on a serial
 number work across port changes. If the serial is missing or duplicated,
 the ID identifies the physical USB port path. An ID may be empty if the
 stack cannot establish a stable identity. Existing numeric units remain
-available. When a device is detached, its old open request reports
-`USB2Err_Device_Detached`. Reopen the endpoint after it reconnects.
+available. I/O reports `USB2Err_Device_Detached` while a device is detached.
+The driver normally reserves the open slot for the returning device. Open
+with `AUDIO_OPEN_NO_RECONNECT` to keep a detached handle disconnected.
+The AHI driver uses this flag and opens a new endpoint when the AHI session
+is reopened.
 
 ## USB Audio Class 2.0
 
-cls_Audio.Driver 1.2 adds experimental UAC2 capture and playback for mono and
-stereo PCM16. The driver uses the current rate reported by the stream's
-directly connected Clock Source. Playback requires a synchronous or adaptive
-endpoint without feedback. Clock selectors, rate switching, UAC2 gain
-controls, and wider PCM formats are outside this initial support.
+UAC2 capture and playback support the native mono and stereo integer PCM
+layouts listed above. The driver reads
+the active Clock Source through a direct connection or the selected clock
+selector pin. On a device with a single UAC2 streaming interface and a
+writable source, the driver can switch to a rate reported by the clock
+and supported by the selected stream's packet capacity. Devices with
+multiple streaming interfaces use their current clock rate. Changing
+selector pins, clock multipliers and floating-point sample formats are
+outside the current implementation.
 
 Install both the updated `cls_Audio.Class` and `cls_Audio.Driver` and reboot.
 Use `USB2AudioTest PLAY` for playback or `USB2AudioTest` for capture.

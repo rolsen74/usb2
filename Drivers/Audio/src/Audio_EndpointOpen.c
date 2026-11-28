@@ -50,7 +50,7 @@ Audio_EndpointFind( struct AudioBase *base, const char *id, struct AudioUnit **s
 		return ( FALSE );
 	}
 
-	for( index = 0; index < AUDIO_MAX_UNITS; index++ )
+	for( index = 0; index < AUDIO_NATIVE_MAX_UNITS; index++ )
 	{
 		unit = base->Slots[index].Unit;
 

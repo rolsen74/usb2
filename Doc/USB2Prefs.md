@@ -43,7 +43,8 @@ port path. Mass storage also matches the logical unit number on the USB device.
 
 - Audio, serial, and printer keep an open unit reserved while the device is
   disconnected. Submit new I/O after it returns. Interrupted transfers report
-  an error to the application.
+  an error to the application. For AHI playback, close and reopen the
+  application's AHI audio session after the output returns.
 - Disk and Ethernet reuse the unit number. Existing handles remain disconnected.
   Reopen the Ethernet interface or let the disk mounter reopen the returned
   volume. Interrupted disk writes and network requests are never replayed.

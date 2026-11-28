@@ -60,7 +60,14 @@ Audio_Write_Done( struct AudioUnit *unit )
 		}
 	}
 
-	Audio_Write_Start( unit );
+	if ( ! unit->WriteCount )
+	{
+		Audio_Feedback_Stop( unit );
+	}
+	else
+	{
+		Audio_Write_Start( unit );
+	}
 }
 
 // --

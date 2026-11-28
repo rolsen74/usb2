@@ -11,66 +11,6 @@
 
 // --
 
-static S32
-Audio_Activate( struct AudioUnit *unit )
-{
-	AUDIO_TRACE( "interface %lu alt %lu endpoint $%02lx, %lu Hz, packet %lu bytes, interval %lu us\n",
-		(U32) unit->InterfaceNr, (U32) unit->AltNr, (U32) unit->EndPoint,
-		unit->Format.SampleRate, unit->PacketBytes, unit->IntervalUS );
-
-	if ( ! USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, unit->AltNr ) )
-	{
-		AUDIO_TRACE( "interface %lu could not select alt %lu\n", (U32) unit->InterfaceNr, (U32) unit->AltNr );
-
-		return ( FALSE );
-	}
-
-	unit->ActiveAlt = TRUE;
-
-	if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( Audio_ClockRate( unit ) != unit->Format.SampleRate ) )
-	{
-		AUDIO_TRACE( "interface %lu clock rate changed after selecting the alternate setting\n", (U32) unit->InterfaceNr );
-
-		return ( FALSE );
-	}
-
-	unit->RatePending = ( unit->FrequencyControl ) && ( unit->EndPoint & EPADR_Dir_Mask ) &&
-		( unit->RateDescriptor[7] == 1 );
-
-	if ( ( unit->SingleSplitRate ) && ( Audio_Frequency( unit, unit->SingleSplitRate ) ) )
-	{
-		unit->Format.SampleRate = unit->SingleSplitRate;
-	}
-	else if ( ( ! unit->RatePending ) && ( ! Audio_Frequency( unit, unit->Format.SampleRate ) ) )
-	{
-		AUDIO_TRACE( "interface %lu sample rate setup failed\n", (U32) unit->InterfaceNr );
-
-		return ( FALSE );
-	}
-
-	unit->RateValid = TRUE;
-
-	unit->Stream = USB2_EPRes_ObtainTags( unit->Register,
-		USB2Tag_EPRes_InterfaceNr, unit->InterfaceNr,
-		USB2Tag_EPRes_EndPointNr, unit->EndPoint,
-		USB2Tag_EPRes_BufferSize, unit->PacketBytes * unit->PacketCount,
-		USB2Tag_EPRes_NrOfIORequest, ( unit->EndPoint & EPADR_Dir_Mask ) ? unit->ReadSlots : AUDIO_USB_REQUESTS,
-		USB2Tag_EPRes_AllowShortPackets, TRUE,
-		TAG_END
-	);
-
-	if ( ! unit->Stream )
-	{
-		AUDIO_TRACE( "interface %lu could not obtain endpoint $%02lx\n", (U32) unit->InterfaceNr, (U32) unit->EndPoint );
-
-		return ( FALSE );
-	}
-
-	return ( TRUE );
-}
-
-// --
-
 SEC_CODE struct AudioUnit *
 Audio_Alloc( struct AudioContext *ctx, struct USB2_DriverMessage *msg )
 {
@@ -84,7 +24,6 @@ struct AudioSlot *slot;
 U32 index;
 U32 limit;
 U32 selected;
-U32 confirmations;
 
 	base = ctx->Device;
 	unit = AllocVecTags( sizeof( struct AudioUnit ), AVT_ClearWithValue, 0, TAG_END );
@@ -99,7 +38,7 @@ U32 confirmations;
 	unit->Context = ctx;
 	unit->Base = base;
 	unit->StartMsg = msg;
-	unit->UnitNr = AUDIO_MAX_UNITS;
+	unit->UnitNr = AUDIO_NATIVE_MAX_UNITS;
 	unit->InterfaceNr = msg->InterfaceDescriptor->InterfaceNumber;
 	unit->Protocol = msg->InterfaceDescriptor->InterfaceProtocol;
 
@@ -135,46 +74,36 @@ U32 confirmations;
 		goto bailout;
 	}
 
-	confirmations = 0;
-
-	while( ( confirmations < AUDIO_CLOCK_PROBE_LIMIT ) && ( Audio_Parse( unit ) ) )
+	if ( ( ! Audio_Configure( unit, AUDIO_ENCODING_PCM_S16LE, 0, 0 ) ) &&
+		( ! Audio_Configure( unit, 0, 0, 0 ) ) )
 	{
-		if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
-		{
-			confirmations++;
-		}
-
-		if ( Audio_Activate( unit ) )
-		{
-			break;
-		}
-
-		// Retry only with a confirmed return to the idle alternate.
-		if ( ! USB2_Ifc_SetAlt( unit->Register, msg->Interface, 0 ) )
-		{
-			goto bailout;
-		}
-
-		unit->ActiveAlt = FALSE;
-	}
-
-	if ( ! unit->Stream )
-	{
-		AUDIO_TRACE( "interface %lu has no usable PCM16 alternate setting\n", (U32) unit->InterfaceNr );
+		AUDIO_TRACE( "interface %lu has no usable PCM alternate setting\n", (U32) unit->InterfaceNr );
 
 		goto bailout;
 	}
 
+	unit->DefaultAlt = unit->AltNr;
+
 	Audio_EndpointInit( unit );
+
+	unit->Endpoint.Flags = Audio_ProbeEncodings( unit );
 
 	USB2_ReadUnitIdentity( &identity, msg, !! ( unit->EndPoint & EPADR_Dir_Mask ) );
 
 	ObtainSemaphore( & base->Semaphore );
 
-	index = ( unit->EndPoint & EPADR_Dir_Mask ) ? 0 : AUDIO_PLAYBACK_UNIT_BASE;
-	limit = index ? AUDIO_MAX_UNITS : AUDIO_PLAYBACK_UNIT_BASE;
+	if ( unit->Format.Encoding == AUDIO_ENCODING_PCM_S16LE )
+	{
+		index = ( unit->EndPoint & EPADR_Dir_Mask ) ? 0 : AUDIO_PLAYBACK_UNIT_BASE;
+		limit = index ? AUDIO_MAX_UNITS : AUDIO_PLAYBACK_UNIT_BASE;
+	}
+	else
+	{
+		index = ( unit->EndPoint & EPADR_Dir_Mask ) ? AUDIO_NATIVE_INPUT_BASE : AUDIO_NATIVE_OUTPUT_BASE;
+		limit = ( unit->EndPoint & EPADR_Dir_Mask ) ? AUDIO_NATIVE_OUTPUT_BASE : AUDIO_NATIVE_MAX_UNITS;
+	}
 
-	USB2_InitUnitSearch( &search, AUDIO_MAX_UNITS );
+	USB2_InitUnitSearch( &search, AUDIO_NATIVE_MAX_UNITS );
 
 	for ( ; index < limit; index++ )
 	{
@@ -188,7 +117,7 @@ U32 confirmations;
 
 	selected = USB2_SelectUnit( &search );
 
-	if ( selected < AUDIO_MAX_UNITS )
+	if ( selected < AUDIO_NATIVE_MAX_UNITS )
 	{
 		slot = &base->Slots[selected];
 
@@ -197,12 +126,18 @@ U32 confirmations;
 		slot->Unit = unit;
 		unit->UnitNr = selected;
 		unit->Endpoint.LegacyUnit = selected;
-		unit->ReconnectRate = slot->Open ? slot->Rate : 0;
+		if ( ( slot->Open ) && ( ! slot->OpenDetached ) && ( slot->Channels != unit->Format.Channels ||
+			unit->Format.Encoding != AUDIO_ENCODING_PCM_S16LE ) )
+		{
+			slot->OpenDetached = TRUE;
+		}
+
+		unit->ReconnectRate = ( slot->Open && ! slot->OpenDetached ) ? slot->Rate : 0;
 	}
 
 	ReleaseSemaphore( & base->Semaphore );
 
-	if ( unit->UnitNr == AUDIO_MAX_UNITS )
+	if ( unit->UnitNr == AUDIO_NATIVE_MAX_UNITS )
 	{
 		AUDIO_TRACE( "no free audio units\n" );
 

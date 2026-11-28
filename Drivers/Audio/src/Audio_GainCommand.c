@@ -13,50 +13,76 @@
 // --
 
 static S32
+GainValue( const U8 *data )
+{
+	U32 word;
+
+	word = data[0] | ( (U32) data[1] << 8 );
+
+	return ( ( word & 0x8000 ) ? (S32) word - 65536 : (S32) word );
+}
+
+// --
+
+static S32
 GainControl( struct AudioUnit *unit, U8 code, S32 *value )
 {
-	struct USB2_EPResource *control;
-	struct USB2_IORequest *request;
-	struct USB2_SetupData *setup;
-
 	U8 data[2];
-	U32 word;
-	S32 error;
+	U32 read;
 
-	control = unit->Register->Res_Control;
-	request = control->IORequests[0];
-	setup = control->SetupData;
-	word = (U16) *value;
-	data[0] = word;
-	data[1] = word >> 8;
-	setup->RequestType = ( code & REQTYPE_Read ) | REQTYPE_Class | REQTYPE_Interface;
-	setup->RequestCode = code;
-	setup->Value = LE_SWAP16( 0x0200 | unit->GainChannel );
-	setup->Index = LE_SWAP16( ( (U16) unit->GainEntity << 8 ) | unit->GainInterface );
-	setup->Length = LE_SWAP16( sizeof( data ) );
-	request->io_Command = ( code & REQTYPE_Read ) ? CMD_READ : CMD_WRITE;
-	request->io_Data = data;
-	request->io_Length = sizeof( data );
-	request->io_SetupData = setup;
-	request->io_SetupLength = sizeof( *setup );
+	read = !! ( code & REQTYPE_Read );
+	data[0] = 0;
+	data[1] = 0;
 
-	DoIO( (PTR) request );
-
-	error = request->io_Error;
-	request->io_Data = NULL;
-
-	if ( error == USB2Err_Host_Stall )
+	if ( ! read )
 	{
-		USB2_EPRes_Destall( control );
+		data[0] = (U16) *value;
+		data[1] = (U16) *value >> 8;
 	}
 
-	if ( ( error ) || ( request->io_Actual != sizeof( data ) ) )
+	if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
+	{
+		code = 1;
+	}
+
+	if ( Audio_EntityControl( unit, unit->GainInterface, unit->GainEntity,
+		0x0200 | unit->GainChannel, code, read, data, sizeof( data ) ) != sizeof( data ) )
 	{
 		return ( FALSE );
 	}
 
-	word = data[0] | ( (U32) data[1] << 8 );
-	*value = ( word & 0x8000 ) ? (S32) word - 65536 : (S32) word;
+	*value = GainValue( data );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+GainRange( struct AudioUnit *unit, struct AudioGain *gain )
+{
+	U8 range[8];
+
+	if ( unit->Protocol != AUDIO_PROTOCOL_UAC2 )
+	{
+		return ( ( GainControl( unit, 0x82, & gain->Minimum ) ) &&
+			( GainControl( unit, 0x83, & gain->Maximum ) ) &&
+			( GainControl( unit, 0x84, & gain->Step ) ) );
+	}
+
+	// The device API represents one range with one uniform step.
+	if ( ( Audio_EntityControl( unit, unit->GainInterface, unit->GainEntity,
+		0x0200 | unit->GainChannel, 2, TRUE, range, sizeof( range ) ) != sizeof( range ) ) ||
+		( range[0] != 1 ) || ( range[1] ) )
+	{
+		return ( FALSE );
+	}
+
+	gain->Minimum = GainValue( range + 2 );
+
+	gain->Maximum = GainValue( range + 4 );
+
+	gain->Step = range[6] | ( (U32) range[7] << 8 );
 
 	return ( TRUE );
 }
@@ -78,7 +104,7 @@ Audio_GainCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	if ( unit->ReadActive )
+	if ( ( unit->ReadActive ) || ( unit->WriteCount ) )
 	{
 		ioreq->io_Error = IOERR_UNITBUSY;
 
@@ -98,10 +124,7 @@ Audio_GainCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 
 	if ( ! unit->GainValid )
 	{
-		if ( ( ! GainControl( unit, 0x82, & gain->Minimum ) ) ||
-			( ! GainControl( unit, 0x83, & gain->Maximum ) ) ||
-			( ! GainControl( unit, 0x84, & gain->Step ) ) ||
-			( gain->Minimum >= gain->Maximum ) || ( gain->Step <= 0 ) )
+		if ( ( ! GainRange( unit, gain ) ) || ( gain->Minimum >= gain->Maximum ) || ( gain->Step <= 0 ) )
 		{
 			ioreq->io_Error = IOERR_NOCMD;
 

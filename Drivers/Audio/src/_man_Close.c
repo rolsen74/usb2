@@ -27,14 +27,18 @@ struct AudioSlot *slot;
 	if ( slot )
 	{
 		slot->Open = FALSE;
+		slot->NoReconnect = FALSE;
+		slot->NativePCM = FALSE;
 		slot->Rate = 0;
 		ioreq->io_Unit = NULL;
 
-		if ( slot->Unit )
+		if ( ( slot->Unit ) && ( ! slot->OpenDetached ) )
 		{
 			slot->Unit->ResetStream = TRUE;
 			slot->Unit->ReconnectRate = 0;
 		}
+
+		slot->OpenDetached = FALSE;
 	}
 
 	ReleaseSemaphore( & base->Semaphore );

@@ -16,7 +16,7 @@ endif
 
 all: $(TARGET)
 
-$(TARGET): AudioTest.c Wav.c Wav.h ../inc/AudioDevice.h
+$(TARGET): AudioTest.c Wav.c Wav.h ../inc/AudioDevice.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2pcm.h
 	$(CC) $(CFLAGS) -o $@ AudioTest.c Wav.c
 
 clean:

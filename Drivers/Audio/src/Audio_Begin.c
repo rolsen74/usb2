@@ -11,11 +11,47 @@
 
 // --
 
+static S32
+Audio_ApplyRate( struct AudioUnit *unit, U32 rate )
+{
+	U32 previous;
+
+	previous = unit->Format.SampleRate;
+
+	if ( ( rate == previous ) && ( unit->RateValid ) )
+	{
+		return ( TRUE );
+	}
+
+	Audio_Read_Stop( unit );
+
+	unit->WritePhase = 0;
+
+	if ( ! Audio_Frequency( unit, rate ) )
+	{
+		unit->RateValid = Audio_Frequency( unit, previous );
+
+		if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( ! unit->ActiveAlt ) )
+		{
+			unit->RateValid = FALSE;
+		}
+
+		return ( FALSE );
+	}
+
+	unit->Format.SampleRate = rate;
+	unit->RatePending = FALSE;
+	unit->RateValid = TRUE;
+
+	return ( TRUE );
+}
+
+// --
+
 static void
 Audio_RateCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 {
 	U32 rate;
-	U32 previous;
 
 	if ( ( ioreq->io_Command == AUDIO_CMD_SET_RATE ) && ( ( unit->ReadActive ) || ( unit->WriteCount ) ) )
 	{
@@ -47,27 +83,46 @@ Audio_RateCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	previous = unit->Format.SampleRate;
-
-	if ( ( rate != previous ) || ( ! unit->RateValid ) )
+	if ( ! Audio_ApplyRate( unit, rate ) )
 	{
-		Audio_Read_Stop( unit );
+		ioreq->io_Error = IOERR_UNITBUSY;
 
-		unit->WritePhase = 0;
-
-		if ( ! Audio_Frequency( unit, rate ) )
-		{
-			unit->RateValid = Audio_Frequency( unit, previous );
-			ioreq->io_Error = IOERR_UNITBUSY;
-
-			return;
-		}
-
-		unit->Format.SampleRate = rate;
-		unit->RateValid = TRUE;
+		return;
 	}
 
 	ioreq->io_Actual = sizeof( rate );
+}
+
+// --
+
+static void
+Audio_PlaybackInfo( struct AudioUnit *unit, struct IOStdReq *ioreq )
+{
+	struct AudioPlaybackInfo info;
+
+	if ( unit->EndPoint & EPADR_Dir_Mask )
+	{
+		ioreq->io_Error = IOERR_NOCMD;
+	}
+	else if ( ! unit->RateValid )
+	{
+		ioreq->io_Error = IOERR_UNITBUSY;
+	}
+	else if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < sizeof( info ) ) )
+	{
+		ioreq->io_Error = IOERR_BADLENGTH;
+	}
+	else
+	{
+		info.Format = unit->Format;
+		info.IntervalUS = unit->IntervalUS;
+		info.PacketsPerWrite = unit->PacketCount;
+		info.MaxQueuedWrites = AUDIO_WRITE_REQUESTS;
+
+		CopyMem( & info, ioreq->io_Data, sizeof( info ) );
+
+		ioreq->io_Actual = sizeof( info );
+	}
 }
 
 // --
@@ -79,6 +134,7 @@ Audio_Begin( struct AudioUnit *unit )
 	struct AudioWrite *write;
 
 	S32 reset;
+	S32 native;
 	U32 index;
 	U32 restore;
 
@@ -89,12 +145,9 @@ Audio_Begin( struct AudioUnit *unit )
 
 	ReleaseSemaphore( &unit->Base->Semaphore );
 
-	if ( ( restore ) && ( restore != unit->Format.SampleRate ) &&
-		( Audio_Rate_Valid( unit, restore ) ) && ( Audio_Frequency( unit, restore ) ) )
+	if ( ( restore ) && ( Audio_Rate_Valid( unit, restore ) ) )
 	{
-		unit->Format.SampleRate = restore;
-		unit->RatePending = FALSE;
-		unit->RateValid = TRUE;
+		Audio_ApplyRate( unit, restore );
 	}
 
 	while(( ioreq = (PTR) GetMsg( unit->BeginPort ) ))
@@ -103,6 +156,7 @@ Audio_Begin( struct AudioUnit *unit )
 
 		reset = unit->ResetStream;
 		unit->ResetStream = FALSE;
+		native = unit->Base->Slots[unit->UnitNr].NativePCM;
 
 		ReleaseSemaphore( & unit->Base->Semaphore );
 
@@ -113,11 +167,37 @@ Audio_Begin( struct AudioUnit *unit )
 			Audio_Read_Reply( unit, IOERR_ABORTED );
 
 			Audio_Write_Stop( unit, IOERR_ABORTED );
+
+			unit->IOStarted = FALSE;
+
+			if ( ( ! unit->Stream ) || ( ! unit->RateValid ) || ( unit->AltNr != unit->DefaultAlt ) )
+			{
+				if ( ! Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, unit->DefaultAlt,
+					unit->Endpoint.DefaultFormat.SampleRate ) )
+				{
+					Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, unit->DefaultAlt, 0 );
+				}
+			}
 		}
 
 		if ( ioreq->io_Flags & AUDIO_IO_ABORT )
 		{
 			ioreq->io_Error = IOERR_ABORTED;
+		}
+		else if ( ioreq->io_Command == AUDIO_CMD_SET_ENCODING )
+		{
+			if ( native )
+			{
+				Audio_SetEncoding( unit, ioreq );
+			}
+			else
+			{
+				ioreq->io_Error = IOERR_NOCMD;
+			}
+		}
+		else if ( ! unit->Stream )
+		{
+			ioreq->io_Error = IOERR_UNITBUSY;
 		}
 		else if ( ioreq->io_Command == AUDIO_CMD_QUERY )
 		{
@@ -133,6 +213,23 @@ Audio_Begin( struct AudioUnit *unit )
 			{
 				CopyMem( & unit->Format, ioreq->io_Data, sizeof( struct AudioFormat ) );
 				ioreq->io_Actual = sizeof( struct AudioFormat );
+			}
+		}
+		else if ( ioreq->io_Command == AUDIO_CMD_GET_PLAYBACK_INFO )
+		{
+			Audio_PlaybackInfo( unit, ioreq );
+		}
+		else if ( ioreq->io_Command == AUDIO_CMD_QUERY_ENDPOINT )
+		{
+			if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < sizeof( unit->Endpoint ) ) )
+			{
+				ioreq->io_Error = IOERR_BADLENGTH;
+			}
+			else
+			{
+				CopyMem( & unit->Endpoint, ioreq->io_Data, sizeof( unit->Endpoint ) );
+
+				ioreq->io_Actual = sizeof( unit->Endpoint );
 			}
 		}
 		else if ( ( ioreq->io_Command == AUDIO_CMD_SET_RATE ) || ( ioreq->io_Command == AUDIO_CMD_CHECK_RATE ) )
@@ -151,7 +248,7 @@ Audio_Begin( struct AudioUnit *unit )
 				ioreq->io_Error = IOERR_UNITBUSY;
 			}
 			else if ( ( ! ioreq->io_Data ) || ( ! ioreq->io_Length ) ||
-				( ioreq->io_Length % ( unit->Format.Channels * 2 ) ) )
+				( ioreq->io_Length % ( AudioPCM_FrameBytes( & unit->Format ) ) ) )
 			{
 				ioreq->io_Error = IOERR_BADLENGTH;
 			}
@@ -163,6 +260,7 @@ Audio_Begin( struct AudioUnit *unit )
 			else
 			{
 				unit->ReadActive = ioreq;
+				unit->IOStarted = TRUE;
 				unit->DataUsed = 0;
 				unit->ReadDiscontinuity = FALSE;
 				unit->RatePending = FALSE;
@@ -184,11 +282,15 @@ Audio_Begin( struct AudioUnit *unit )
 				continue;
 			}
 		}
-		else if ( ( ! ( unit->EndPoint & EPADR_Dir_Mask ) ) && ( ioreq->io_Command == CMD_RESET ) )
+		else if ( ioreq->io_Command == CMD_RESET )
 		{
-			if ( unit->WriteCount )
+			if ( ( unit->WriteCount ) || ( unit->ReadActive ) )
 			{
 				ioreq->io_Error = IOERR_UNITBUSY;
+			}
+			else if ( unit->EndPoint & EPADR_Dir_Mask )
+			{
+				Audio_Read_Stop( unit );
 			}
 			else
 			{
@@ -204,7 +306,7 @@ Audio_Begin( struct AudioUnit *unit )
 				ioreq->io_Error = IOERR_UNITBUSY;
 			}
 			else if ( ( ! ioreq->io_Data ) || ( ! ioreq->io_Length ) ||
-				( ioreq->io_Length % ( unit->Format.Channels * 2 ) ) )
+				( ioreq->io_Length % ( AudioPCM_FrameBytes( & unit->Format ) ) ) )
 			{
 				ioreq->io_Error = IOERR_BADLENGTH;
 			}
@@ -217,6 +319,7 @@ Audio_Begin( struct AudioUnit *unit )
 				write->Done = 0;
 				write->Actual = 0;
 				write->GapUS = 0;
+				unit->IOStarted = TRUE;
 				unit->WriteCount++;
 
 				Audio_Write_Start( unit );

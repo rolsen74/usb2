@@ -19,10 +19,14 @@
 #define AUDIO_WRITE_REQUESTS AUDIO_MAX_QUEUED_WRITES
 #define AUDIO_XHCI_PACKET_COUNT 254U
 #define AUDIO_CLOCK_PROBE_LIMIT 4U
+#define AUDIO_CLOCK_RANGE_LIMIT 32U
 #define AUDIO_READ_TIMEOUT ( 5U * 1000000U )
+#define AUDIO_FEEDBACK_TIMEOUT 1000000U
 #define AUDIO_EMPTY_BATCH_LIMIT 4
 #define AUDIO_IO_ABORT 0x80
 #define AUDIO_PROTOCOL_UAC2 0x20
+#define AUDIO_ENCODING_AT_PREFERRED_RATE 1U
+#define AUDIO_ENCODING_AT_ANY_RATE 2U
 
 struct AudioUnit;
 struct AudioBase;
@@ -46,7 +50,11 @@ struct AudioSlot
 	struct AudioUnit *Unit;
 	struct USB2UnitIdentity Identity;
 	U32 Rate;
+	U32 Channels;
 	U8 Open;
+	U8 NoReconnect;
+	U8 OpenDetached;
+	U8 NativePCM;
 };
 
 struct AudioBase
@@ -56,7 +64,7 @@ struct AudioBase
 	PTR SegList;
 	struct AudioContext *Context;
 	struct SignalSemaphore Semaphore;
-	struct AudioSlot Slots[AUDIO_MAX_UNITS];
+	struct AudioSlot Slots[AUDIO_NATIVE_MAX_UNITS];
 };
 
 struct AudioWrite
@@ -66,6 +74,13 @@ struct AudioWrite
 	U32 Done;
 	U32 Actual;
 	U32 GapUS;
+};
+
+struct AudioClockRange
+{
+	U32 Minimum;
+	U32 Maximum;
+	U32 Resolution;
 };
 
 struct AudioReadBatch
@@ -85,6 +100,7 @@ struct AudioUnit
 	struct USB2_DriverMessage *StartMsg;
 	struct USB2_Register *Register;
 	struct USB2_EPResource *Stream;
+	struct USB2_EPResource *Feedback;
 	struct MsgPort *BeginPort;
 	struct IOStdReq *ReadActive;
 	const U8 *RateDescriptor;
@@ -112,18 +128,31 @@ struct AudioUnit
 	U32 EmptyBatches;
 	U32 EmptyFailedPackets;
 	U32 WriteBytes[AUDIO_USB_REQUESTS];
+	U32 WriteWireBytes[AUDIO_USB_REQUESTS];
 	U32 WritePhase;
+	U32 FeedbackRate;
+	U32 FeedbackPhase;
+	U32 FeedbackAge;
+	U16 FeedbackPacketLength;
 	U16 WritePacketLengths[AUDIO_USB_REQUESTS][AUDIO_PACKET_COUNT];
 	U16 ClockKeys[AUDIO_CLOCK_PROBE_LIMIT];
 	U32 ClockRates[AUDIO_CLOCK_PROBE_LIMIT];
 	U32 ClockProbes;
+	struct AudioClockRange ClockRanges[AUDIO_CLOCK_RANGE_LIMIT];
+	U32 ClockRangeCount;
+	U32 ClockOriginalRate;
 	U8 InterfaceNr;
 	U8 Protocol;
 	U8 AltNr;
+	U8 DefaultAlt;
 	U8 EndPoint;
+	U8 FeedbackEndpoint;
+	U8 FeedbackBytes;
+	U8 FeedbackPending;
 	U8 Detached;
 	U8 ReadDiscontinuity;
 	U8 ResetStream;
+	U8 IOStarted;
 	U8 ActiveAlt;
 	U8 FrequencyControl;
 	U8 RatePending;
@@ -131,6 +160,7 @@ struct AudioUnit
 	U8 TerminalLink;
 	U8 ClockInterface;
 	U8 ClockEntity;
+	U8 ClockWritable;
 	U8 GainInterface;
 	U8 GainEntity;
 	U8 GainChannel;
@@ -141,10 +171,21 @@ SEC_CODE U32 Audio_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessag
 SEC_CODE S32 Audio_CreateDevice( struct AudioContext *ctx );
 SEC_CODE struct AudioUnit *Audio_Alloc( struct AudioContext *ctx, struct USB2_DriverMessage *msg );
 SEC_CODE void Audio_Free( struct AudioUnit *unit );
+SEC_CODE S32 Audio_Configure( struct AudioUnit *unit, U32 encoding, U8 alternate, U32 rate );
+SEC_CODE S32 Audio_IdleAlternate( struct AudioUnit *unit );
 SEC_CODE void Audio_Main( struct AudioUnit *unit );
-SEC_CODE S32 Audio_Parse( struct AudioUnit *unit );
+SEC_CODE S32 Audio_Parse( struct AudioUnit *unit, U32 wanted, U8 alternate, U32 preferred );
+SEC_CODE U32 Audio_ProbeEncodings( struct AudioUnit *unit );
+SEC_CODE U32 Audio_EncodingOptions( struct AudioUnit *unit, U32 encoding, U32 rate );
 SEC_CODE S32 Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoint );
 SEC_CODE U32 Audio_ClockRate( struct AudioUnit *unit );
+SEC_CODE U32 Audio_EntityControl( struct AudioUnit *unit, U8 interface, U8 entity,
+	U16 selector, U8 request, U32 read, U8 *buffer, U16 length );
+SEC_CODE void Audio_ClockRanges( struct AudioUnit *unit );
+SEC_CODE void Audio_ClockEndpointRates( struct AudioUnit *unit );
+SEC_CODE S32 Audio_ClockSupportsRate( struct AudioUnit *unit, U32 rate );
+SEC_CODE S32 Audio_ClockSetRate( struct AudioUnit *unit, U32 rate );
+SEC_CODE S32 Audio_ClockProgram( struct AudioUnit *unit, U32 rate );
 SEC_CODE S32 Audio_Frequency( struct AudioUnit *unit, U32 sample_rate );
 SEC_CODE void Audio_EndpointInit( struct AudioUnit *unit );
 SEC_CODE void Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq );
@@ -164,7 +205,12 @@ SEC_CODE void Audio_Write_Done( struct AudioUnit *unit );
 SEC_CODE S8 Audio_Write_Reply( struct AudioUnit *unit, S8 error );
 SEC_CODE void Audio_Write_Stop( struct AudioUnit *unit, S8 error );
 SEC_CODE void Audio_Write_Account( struct AudioUnit *unit, U32 slot );
+SEC_CODE void Audio_Feedback_Start( struct AudioUnit *unit );
+SEC_CODE void Audio_Feedback_Done( struct AudioUnit *unit );
+SEC_CODE void Audio_Feedback_Stop( struct AudioUnit *unit );
+SEC_CODE U32 Audio_Feedback_Packet( struct AudioUnit *unit, const U8 *source, U8 *dest, U32 frames, U32 nominal );
 SEC_CODE void Audio_Begin( struct AudioUnit *unit );
+SEC_CODE void Audio_SetEncoding( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE void Audio_Abort( struct AudioUnit *unit );
 
 SEC_CODE struct AudioBase *Audio_Manager_Init( struct AudioBase *base, PTR seglist, struct ExecIFace *IExec );

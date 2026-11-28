@@ -21,12 +21,24 @@ Audio_Write_Account( struct AudioUnit *unit, U32 slot )
 	U32 framesize;
 	U32 actual;
 	U32 bytes;
+	U32 wire;
 
 	ioreq = unit->Stream->IORequests[slot];
 	write = unit->WriteOwners[slot];
 	bytes = unit->WriteBytes[slot];
-	framesize = unit->Format.Channels * 2;
-	actual = MIN( ioreq->io_Actual, bytes );
+	framesize = AudioPCM_FrameBytes( & unit->Format );
+	wire = unit->WriteWireBytes[slot];
+	actual = MIN( ioreq->io_Actual, wire );
+
+	if ( ( actual == wire ) && ( ! ioreq->io_Error ) )
+	{
+		actual = bytes;
+	}
+	else if ( ( wire ) && ( wire != bytes ) )
+	{
+		actual = (U64) actual * bytes / wire;
+	}
+
 	write->Done += bytes;
 	write->Actual += actual - actual % framesize;
 	write->GapUS += MIN( ioreq->io_Offset, ~0U - write->GapUS );

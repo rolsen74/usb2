@@ -23,8 +23,12 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 
 	U32 control_count;
 	U32 first_interface;
+	U32 streams;
+	U32 hops;
 	U8 clock;
 	U8 terminal_type;
+	U8 pins;
+	U8 selected;
 
 	data = (PTR) unit->StartMsg->ConfigDescriptors;
 	limit = data + config_size;
@@ -32,6 +36,8 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 	associated = NULL;
 	control_count = 0;
 	first_interface = 256;
+	streams = 0;
+	unit->ClockWritable = FALSE;
 
 	while( data < limit )
 	{
@@ -56,6 +62,12 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 			{
 				associated = data;
 			}
+		}
+		else if ( ( data[1] == DSCTYPE_Interface ) && ( data[0] >= 9 ) &&
+			( ! data[3] ) && ( data[5] == USBCLASS_Audio ) && ( data[6] == 2 ) &&
+			( data[7] == AUDIO_PROTOCOL_UAC2 ) )
+		{
+			streams++;
 		}
 
 		data += data[0];
@@ -95,25 +107,58 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 		return ( FALSE );
 	}
 
-	for( data = control + control[0]; ( data < limit ) && ( data[1] != DSCTYPE_Interface ); data += data[0] )
+	for( hops = 0; hops < 16; hops++ )
 	{
-		if ( ( data[0] >= 8 ) && ( data[1] == 0x24 ) && ( data[2] == 0x0a ) &&
-			( data[3] == clock ) && ( data[5] & 1 ) )
+		entity = NULL;
+
+		for( data = control + control[0]; ( data < limit ) && ( data[1] != DSCTYPE_Interface ); data += data[0] )
 		{
-			entity = data;
-			break;
+			if ( ( data[0] >= 7 ) && ( data[1] == 0x24 ) &&
+				( ( data[2] == 0x0a ) || ( data[2] == 0x0b ) ) && ( data[3] == clock ) )
+			{
+				entity = data;
+
+				break;
+			}
 		}
+
+		if ( ! entity )
+		{
+			return ( FALSE );
+		}
+
+		if ( entity[2] == 0x0a )
+		{
+			if ( ( entity[0] < 8 ) || ( ! ( entity[5] & 1 ) ) )
+			{
+				return ( FALSE );
+			}
+
+			unit->ClockInterface = control[2];
+			unit->ClockEntity = clock;
+			// A clock change can affect every stream in the same clock domain.
+			unit->ClockWritable = ( streams == 1 ) && ( ( entity[5] & 3 ) == 3 );
+
+			return ( TRUE );
+		}
+
+		pins = entity[4];
+
+		if ( ( ! pins ) || ( entity[0] < 7U + pins ) || ( ! ( entity[5 + pins] & 1 ) ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( Audio_EntityControl( unit, control[2], clock, 0x0100, 1, TRUE, & selected, 1 ) != 1 ) ||
+			( ! selected ) || ( selected > pins ) )
+		{
+			return ( FALSE );
+		}
+
+		clock = entity[4 + selected];
 	}
 
-	if ( ! entity )
-	{
-		return ( FALSE );
-	}
-
-	unit->ClockInterface = control[2];
-	unit->ClockEntity = clock;
-
-	return ( TRUE );
+	return ( FALSE );
 }
 
 // --

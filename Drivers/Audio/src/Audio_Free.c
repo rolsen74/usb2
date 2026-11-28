@@ -36,19 +36,7 @@ S32 error;
 
 	Audio_Read_Reply( unit, error );
 
-	if ( ( unit->ActiveAlt ) && ( unit->Register ) )
-	{
-		if ( unit->Stream )
-		{
-			USB2_EPRes_Release( unit->Stream );
-
-			unit->Stream = NULL;
-		}
-
-		USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, 0 );
-
-		unit->ActiveAlt = FALSE;
-	}
+	Audio_IdleAlternate( unit );
 
 	if ( unit->BeginPort )
 	{
@@ -71,14 +59,23 @@ S32 error;
 	}
 
 	ObtainSemaphore( & base->Semaphore );
-	if ( ( unit->UnitNr < AUDIO_MAX_UNITS ) && ( base->Slots[unit->UnitNr].Unit == unit ) )
+	if ( ( unit->UnitNr < AUDIO_NATIVE_MAX_UNITS ) && ( base->Slots[unit->UnitNr].Unit == unit ) )
 	{
-		if ( ( base->Slots[unit->UnitNr].Open ) && ( ! unit->ReconnectRate ) )
+		struct AudioSlot *slot;
+
+		slot = & base->Slots[unit->UnitNr];
+
+		if ( ( slot->Open ) && ( slot->NoReconnect ) )
 		{
-			base->Slots[unit->UnitNr].Rate = unit->Format.SampleRate;
+			// The endpoint can return to this slot while the old handle stays detached.
+			slot->OpenDetached = TRUE;
+		}
+		else if ( ( slot->Open ) && ( ! unit->ReconnectRate ) )
+		{
+			slot->Rate = unit->Format.SampleRate;
 		}
 
-		base->Slots[unit->UnitNr].Unit = NULL;
+		slot->Unit = NULL;
 	}
 
 	ReleaseSemaphore( & base->Semaphore );
