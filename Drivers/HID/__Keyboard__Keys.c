@@ -146,12 +146,13 @@ __Keyboard_Keys( struct USBBase *usbbase, struct HID_ReportNode *rn, const U8 *k
 					break;
 
 				case 83:
-					usbbase->usb_HID_Qualifiers ^= IEQUALIFIER_NUMERICPAD;
-					rn->Keyboard_LEDs ^= HID_LED_NumLock;
+					usbbase->usb_HID_NumLock = ! usbbase->usb_HID_NumLock;
+					rn->Keyboard_LEDs = ( rn->Keyboard_LEDs & ~HID_LED_NumLock ) |
+						( usbbase->usb_HID_NumLock ? HID_LED_NumLock : 0 );
 					break;
 			}
 
-			raw = ( usbbase->usb_HID_Qualifiers & IEQUALIFIER_NUMERICPAD ) ? USBKeyMap1[usage] : USBKeyMap2[usage];
+			raw = usbbase->usb_HID_NumLock ? USBKeyMap1[usage] : USBKeyMap2[usage];
 			rn->RawKeys[usage] = raw;
 
 			if ( raw >= 0 )

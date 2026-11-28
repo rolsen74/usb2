@@ -1,0 +1,239 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Exercise boot and numbered HID reports with host-side input.device stubs."""
+
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+files = ('HID_Hold_Input.c', 'Input_Raw_key.c', '__Keyboard__Keys.c', '__Boot_Keyboard_Data.c',
+         'Report_Read_Value.c', 'Report_Get_Usage.c', '__Keyboard_Data.c')
+prefix = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef uint8_t U8;
+typedef int16_t S16;
+typedef uint16_t U16;
+typedef int32_t S32;
+typedef uint32_t U32;
+typedef uint64_t U64;
+typedef int64_t S64;
+#define TRUE 1
+#define FALSE 0
+#define SEC_CODE
+#define SEC_RODATA
+#define UNUSED __attribute__((unused))
+#define MIN(x,y) ((x)<(y)?(x):(y))
+#define IECLASS_RAWKEY 1
+#define IECODE_UP_PREFIX 0x80
+#define HID_LED_NumLock 1
+#define HID_LED_CapsLock 2
+#define HID_LED_ScrollLock 4
+#define USBHID_BOOTKBD_MODF_LCTRL 0x01
+#define USBHID_BOOTKBD_MODF_LSHIFT 0x02
+#define USBHID_BOOTKBD_MODF_LALT 0x04
+#define USBHID_BOOTKBD_MODF_LCOMMAND 0x08
+#define USBHID_BOOTKBD_MODF_RCTRL 0x10
+#define USBHID_BOOTKBD_MODF_RSHIFT 0x20
+#define USBHID_BOOTKBD_MODF_RALT 0x40
+#define USBHID_BOOTKBD_MODF_RCOMMAND 0x80
+#define IEQUALIFIER_LSHIFT 1
+#define IEQUALIFIER_RSHIFT 2
+#define IEQUALIFIER_CAPSLOCK 4
+#define IEQUALIFIER_CONTROL 8
+#define IEQUALIFIER_LALT 16
+#define IEQUALIFIER_RALT 32
+#define IEQUALIFIER_LCOMMAND 64
+#define IEQUALIFIER_RCOMMAND 128
+#define IEQUALIFIER_NUMERICPAD 256
+#define IEQUALIFIER_REPEAT 512
+#define IND_ADDEVENT 24
+#define TR_ADDREQUEST 1
+#define TASK_NAME_ENTER(x) ((void)(x))
+#define TASK_NAME_LEAVE() ((void)0)
+#define MISC_COLDREBOOT() assert(0)
+#define MISC_ICECOLDREBOOT() assert(0)
+#define SEMAPHORE_OBTAIN(a) ((void)(a))
+#define SEMAPHORE_RELEASE(a) ((void)(a))
+#define IO_SEND(a) ((void)(a))
+#define IO_STOP(a) ((void)(a))
+#define MISC_GETINTUIPREFS(a,b) ((void)(a),(void)(b),0)
+#define MEM_SET(ptr,value,len) memset(ptr,value,len)
+#define MEM_COPY(src,dest,len) memcpy(dest,src,len)
+#define Header_Head(header) (*(header))
+#define Node_Next(node) ((node)->Next)
+#define HID_Report_Input 0
+struct InputEvent {
+    void *ie_NextEvent;
+    U16 ie_Class,ie_SubClass,ie_Code,ie_Qualifier;
+    U8 ie_Prev1DownCode,ie_Prev1DownQual,ie_Prev2DownCode,ie_Prev2DownQual;
+};
+struct IOStdReq { int io_Command; void *io_Data; U32 io_Length; };
+struct USBBase {
+    U32 usb_HID_Held[133], usb_HID_Qualifiers;
+    U8 usb_HID_NumLock;
+    U16 usb_HID_Prev_Code[2],usb_HID_Prev_Qual[2];
+    int usb_HID_Semaphore;
+};
+struct TimeVal { U32 Seconds,Microseconds; };
+struct HID_ReportNode;
+struct HID_ReportLayout { U8 Keys[32]; struct HID_ReportNode *Owner[1]; };
+struct HIDData { struct HID_ReportLayout *Layouts[256]; U8 NumberedInput; };
+struct HID_UsageNode { struct HID_UsageNode *Next; U32 Min,Max; };
+struct HID_BitNode {
+    struct HID_BitNode *Next;
+    struct HID_UsageNode *UsageHeader;
+    U32 ReportID, BitCount, BitSize, BitOffset, Flags;
+    S64 MinLogical,MaxLogical;
+};
+struct HID_ReportNode {
+    struct InputEvent Input_Event;
+    struct IOStdReq Input_IOReq;
+    struct { struct TimeVal Time; struct IOStdReq Request; } Timer_IOReq;
+    struct { struct TimeVal KeyRptDelay, KeyRptSpeed; } Prefs_Buffer;
+    struct TimeVal Time_Repeat,Time_Thresh;
+    U32 Timer_Added,Running;
+    S16 RawKeys[256],Keyboard_Repeat;
+    U16 Keyboard_LEDs;
+    U8 Keys[32];
+    struct HIDData *HIDData;
+    struct HID_BitNode *BitHeader;
+};
+struct RealRequest { struct { void *io_Data; U32 io_Length, io_Actual; } req_Public; };
+struct USB2_BootKeyboard { U8 Modifier, Reserved, Keycode[6]; };
+static struct InputEvent events[128];
+static U32 event_count;
+static void IO_DO(struct IOStdReq *io) {
+    assert(io->io_Command == IND_ADDEVENT);
+    assert(io->io_Length == sizeof(struct InputEvent));
+    assert(event_count < 128);
+    events[event_count++] = *(struct InputEvent *)io->io_Data;
+}
+static void USB_Send_LED(struct USBBase *b, struct HID_ReportNode *n, U16 leds) {
+    (void)b; (void)n; (void)leds;
+}
+#define USB2_KEYMAP_STORAGE static
+#include "Drivers/HID/KeyboardMap.h"
+'''
+tests = r'''
+static void expect(U16 code, U16 qual) {
+    assert(event_count);
+    if ((events[event_count-1].ie_Code != code) || (events[event_count-1].ie_Qualifier != qual))
+        fprintf(stderr,"expected raw $%02x qualifiers $%04x, got $%02x $%04x\n",
+            code, qual, events[event_count-1].ie_Code, events[event_count-1].ie_Qualifier);
+    assert(events[event_count-1].ie_Code == code && events[event_count-1].ie_Qualifier == qual);
+}
+static void boot(struct USBBase *base, struct HID_ReportNode *node, U8 mods, U8 key) {
+    struct USB2_BootKeyboard keys = { .Modifier = mods, .Keycode = { key } };
+    struct RealRequest request = { .req_Public = { &keys, sizeof(keys), sizeof(keys) } };
+    __Boot_Keyboard_Data(base,node,&request);
+}
+static void report(struct USBBase *base, struct HID_ReportNode *node, U8 id, U8 value) {
+    U8 bytes[] = {id,value};
+    struct RealRequest request = { .req_Public = { bytes, sizeof(bytes), sizeof(bytes) } };
+    __Keyboard_Data(base,node,&request);
+}
+int main(void) {
+    struct USBBase base = {0};
+    struct HID_ReportNode node = {0};
+    boot(&base,&node,0,0x2a);
+    expect(0x41,0);
+    boot(&base,&node,0,0);
+    boot(&base,&node,10,0x08);
+    expect(0x12,0x0041);
+    boot(&base,&node,0,0);
+    boot(&base,&node,0,0x53);
+    expect(0x5a,0x0100);
+    boot(&base,&node,0,0);
+    expect(0xda,0x0100);
+    boot(&base,&node,0,0x2a);
+    expect(0x41,0);
+    __Keyboard_Timer(&base,&node);
+    expect(0x41,0x0200);
+    boot(&base,&node,0,0);
+    expect(0xc1,0);
+    boot(&base,&node,8,0);
+    boot(&base,&node,10,0x08);
+    expect(0x12,0x0041);
+    boot(&base,&node,0,0);
+    boot(&base,&node,2,0);
+    boot(&base,&node,10,0x08);
+    expect(0x12,0x0041);
+    boot(&base,&node,0,0);
+    boot(&base,&node,0,0x60);
+    expect(0x3e,0x0100);
+    __Keyboard_Timer(&base,&node);
+    expect(0x3e,0x0300);
+    boot(&base,&node,0,0);
+    expect(0xbe,0x0100);
+    boot(&base,&node,0,0x53);
+    boot(&base,&node,0,0);
+    boot(&base,&node,0,0x60);
+    expect(0x4c,0);
+    boot(&base,&node,0,0);
+    boot(&base,&node,0,0x58);
+    expect(0x43,0x0100);
+    boot(&base,&node,0,0);
+
+    struct HID_UsageNode modifier_range = { .Min=0x700e0, .Max=0x700e7 };
+    struct HID_UsageNode key_range = { .Min=0x70000, .Max=0x700ff };
+    struct HID_BitNode key_bits = {.UsageHeader=&key_range,.ReportID=2,.BitCount=1,
+        .BitSize=8,.BitOffset=8,.MaxLogical=255};
+    struct HID_BitNode modifier_bits = {.Next=&key_bits,.UsageHeader=&modifier_range,.ReportID=1,
+        .BitCount=8,.BitSize=1,.BitOffset=8,.Flags=2,.MaxLogical=1};
+    struct HID_ReportLayout modifiers = {.Owner={&node}}, keys={.Owner={&node}};
+    struct HIDData hd = {.Layouts={[1]=&modifiers,[2]=&keys},.NumberedInput=1};
+    node.BitHeader = &modifier_bits;
+    node.HIDData = &hd;
+    report(&base,&node,2,0x53);
+    report(&base,&node,2,0);
+    report(&base,&node,1,10);
+    report(&base,&node,2,0x08);
+    expect(0x12,0x0041);
+    report(&base,&node,2,0);
+    report(&base,&node,1,0);
+    report(&base,&node,2,0x2a);
+    expect(0x41,0);
+    assert(base.usb_HID_Qualifiers == 0);
+    report(&base,&node,2,0);
+    report(&base,&node,2,0x53);
+    report(&base,&node,2,0);
+    report(&base,&node,1,10);
+    report(&base,&node,2,0x08);
+    expect(0x12,0x0041);
+    report(&base,&node,2,0);
+    report(&base,&node,1,0);
+    report(&base,&node,2,0x2a);
+    expect(0x41,0);
+    puts("Boot and numbered report checks passed for Num Lock, Backspace, Left Amiga+Left Shift+E and keypad qualifiers");
+}
+'''
+
+def main():
+    root = Path(__file__).resolve().parents[3]
+    hid = root / "Drivers" / "HID"
+    # The target-only includes are replaced by the host stubs above.
+    sources = []
+    for name in files:
+        lines = (hid / name).read_text().splitlines()
+        sources.append("\n".join(line for line in lines if not line.startswith("#include ")))
+
+    with tempfile.TemporaryDirectory(prefix="usb2-hid-test-") as directory:
+        fixture = Path(directory) / "keyboard_qualifiers.c"
+        binary = Path(directory) / "keyboard_qualifiers"
+        fixture.write_text("\n".join([prefix, *sources, tests]))
+        subprocess.run(
+            [
+                os.environ.get("CC", "cc"), "-std=c99", "-O2", "-Wall", "-Wextra",
+                "-Werror", "-Wno-unused-parameter", "-Wno-sign-compare",
+                "-I", str(root), str(fixture), "-o", str(binary),
+            ],
+            check=True,
+        )
+        subprocess.run([str(binary)], check=True)
+
+
+if __name__ == "__main__":
+    main()

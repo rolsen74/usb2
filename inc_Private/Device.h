@@ -69,6 +69,7 @@ struct USBBase
 	struct USB2_Semaphore usb_HID_Semaphore;
 	U32					  usb_HID_Held[128 + 5];
 	U32					  usb_HID_Qualifiers;
+	U8					  usb_HID_NumLock;
 	S16					  usb_HID_Prev_Code[2];
 	U16					  usb_HID_Prev_Qual[2];
 
