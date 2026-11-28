@@ -22,6 +22,7 @@ enum
 	GADMAINID_Root,
 	GADMAINID_ClickTab,
 	GADMAINID_Page,
+	GADMAINID_DeviceLayout,
 	GADMAINID_DeviceTree,
 	GADMAINID_PropertiesList,
 	GADMAINID_CaptureList,
@@ -92,6 +93,7 @@ struct ColumnInfo * IORequestColInfo = NULL;
 // --
 
 static S32 Build_Device_TreeNode ( struct List * l, U32 g, struct USB2_FktNode * n, STR namebuf );
+static void Select_Request_Device ( USB2_ID id );
 static void Set_Active_IO_View ( S32 active );
 
 // --
@@ -550,7 +552,7 @@ Main_BuildWindow ( void )
 	// Listviews
 		LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ,
 
-	LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+	LAYOUT_AddChild, NO2 ( LayoutClass, GADMAINID_DeviceLayout ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 
 	LAYOUT_AddChild, NO2 ( ListBrowserClass, GADMAINID_DeviceTree ), GA_ID, GADMAINID_DeviceTree, GA_RelVerify, TRUE,
 	LISTBROWSER_Hierarchical, TRUE, LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles, TRUE, LISTBROWSER_ColumnInfo,
@@ -870,16 +872,21 @@ Show_IO_Request_Details ( const struct USB2_NotifyMessage * entry )
 
 // --
 
-static void
+static const struct USB2_NotifyMessage *
 Show_IO_Request ( U32 gadget )
 {
+	const struct USB2_NotifyMessage * entry;
 	struct Node * row;
 
 	row = NULL;
 
 	GetAttrs ( Main_Objects[gadget], LISTBROWSER_SelectedNode, &row, TAG_END );
 
-	Show_IO_Request_Details ( Get_IO_Capture ( row ) );
+	entry = Get_IO_Capture ( row );
+
+	Show_IO_Request_Details ( entry );
+
+	return ( entry );
 }
 
 // --
@@ -940,6 +947,8 @@ Update_Window_Timer ( void )
 static void
 Handle_Active_IO_Click ( void )
 {
+	const struct USB2_NotifyMessage * entry;
+
 	ULONG event;
 	ULONG column;
 
@@ -959,7 +968,12 @@ Handle_Active_IO_Click ( void )
 		return;
 	}
 
-	Show_IO_Request ( GADMAINID_ActiveIOList );
+	entry = Show_IO_Request ( GADMAINID_ActiveIOList );
+
+	if ( entry )
+	{
+		Select_Request_Device ( entry->nm_ID );
+	}
 }
 
 // --
@@ -1006,8 +1020,43 @@ Set_Active_IO_View ( S32 active )
 // --
 
 static void
+Reveal_Device_Properties ( void )
+{
+	struct Gadget * properties;
+	struct LayoutIFace * ILayout;
+
+	properties = (PTR)Main_Objects[GADMAINID_PropertiesList];
+
+	// A collapsed pane may still have room for its border and one line of text.
+	if ( properties->Height >= 4 * Main_WindowAdr->RPort->Font->tf_YSize )
+	{
+		return;
+	}
+
+	ILayout = (PTR)GetInterface ( LayoutBase, "main", 1, NULL );
+
+	if ( ! ILayout )
+	{
+		return;
+	}
+
+	SetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_DeviceLayout], Main_WindowAdr, NULL,
+					LAYOUT_ModifyChild, Main_Objects[GADMAINID_DeviceTree], CHILD_WeightedHeight, 100,
+					LAYOUT_ModifyChild, Main_Objects[GADMAINID_PropertiesList], CHILD_WeightedHeight, 100, TAG_END );
+
+	RethinkLayout ( (PTR)Main_Objects[GADMAINID_Root], Main_WindowAdr, NULL, TRUE );
+
+	DropInterface ( (PTR)ILayout );
+}
+
+// --
+
+static void
 Show_Device_Properties ( struct USB2_FktNode * node )
 {
+	S32 new_device;
+
+	new_device = ( node ) && ( node->ID != SelectedDeviceID );
 	SelectedDeviceID = node ? node->ID : 0;
 
 	SetAttrs ( Main_Objects[GADMAINID_PropertiesList], LISTBROWSER_Labels, ~0UL, TAG_END );
@@ -1018,6 +1067,130 @@ Show_Device_Properties ( struct USB2_FktNode * node )
 
 	RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_PropertiesList], Main_WindowAdr, NULL, LISTBROWSER_Labels,
 							&PropertiesGUIList, LISTBROWSER_AutoFit, TRUE, LISTBROWSER_Top, 0, LISTBROWSER_Left, 0, TAG_END );
+
+	if ( new_device )
+	{
+		Reveal_Device_Properties ();
+	}
+}
+
+// --
+
+static void
+Show_Device_Row ( struct Node * row )
+{
+	struct Node * parent;
+
+	ULONG flags;
+	ULONG generation;
+	ULONG parent_generation;
+
+	flags		= 0;
+	generation = 0;
+
+	GetListBrowserNodeAttrs ( row, LBNA_Flags, &flags, LBNA_Generation, &generation, TAG_END );
+
+	if ( ! ( flags & LBFLG_HIDDEN ) )
+	{
+		return;
+	}
+
+	// The nearest preceding row from an earlier generation is the parent.
+	for ( parent = GetPred ( row ); parent; parent = GetPred ( parent ) )
+	{
+		parent_generation = 0;
+
+		GetListBrowserNodeAttrs ( parent, LBNA_Generation, &parent_generation, TAG_END );
+
+		if ( parent_generation < generation )
+		{
+			Show_Device_Row ( parent );
+
+			ShowListBrowserNodeChildren ( parent, 1 );
+
+			return;
+		}
+	}
+}
+
+// --
+
+static void
+Select_Request_Device ( USB2_ID id )
+{
+	struct USB2_FktNode * node;
+	struct Node * row;
+	struct Node * selected;
+
+	Object * browser;
+	ULONG flags;
+	S32 index;
+
+	if ( ! id )
+	{
+		return;
+	}
+
+	for ( row = GetHead ( &DeviceTreeGUIList ); row; row = GetSucc ( row ) )
+	{
+		node = NULL;
+		flags = 0;
+
+		GetListBrowserNodeAttrs ( row, LBNA_UserData, &node, LBNA_Flags, &flags, TAG_END );
+
+		if ( ( node ) && ( node->ID == id ) )
+		{
+			break;
+		}
+	}
+
+	if ( ! row )
+	{
+		if ( ConnectedDevices )
+		{
+			node = FktNode_Find ( &DeviceTreeUSBList, id );
+
+			// The connected devices view folds single-interface devices into one row.
+			if ( ( node ) && ( node->Type == TYPE_INTERFACE ) )
+			{
+				Select_Request_Device ( node->FunctionID );
+			}
+		}
+
+		return;
+	}
+
+	browser = Main_Objects[GADMAINID_DeviceTree];
+	selected = NULL;
+	index = -1;
+
+	GetAttrs ( browser, LISTBROWSER_SelectedNode, &selected, TAG_END );
+
+	if ( flags & LBFLG_HIDDEN )
+	{
+		SetAttrs ( browser, LISTBROWSER_Labels, ~0UL, TAG_END );
+
+		Show_Device_Row ( row );
+
+		RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_Labels, &DeviceTreeGUIList,
+								LISTBROWSER_SelectedNode, row, TAG_END );
+	}
+	else if ( selected != row )
+	{
+		RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_SelectedNode, row, TAG_END );
+	}
+
+	if ( ( selected != row ) || ( SelectedDeviceID != id ) )
+	{
+		Show_Device_Properties ( node );
+	}
+
+	GetAttrs ( browser, LISTBROWSER_Selected, &index, TAG_END );
+
+	if ( index >= 0 )
+	{
+		RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_MakeVisible, index, TAG_END );
+	}
 }
 
 // --
