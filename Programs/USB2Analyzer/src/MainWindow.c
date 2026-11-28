@@ -78,21 +78,21 @@ struct List	   PropertiesGUIList;
 static USB2_ID SelectedDeviceID = 0;
 static S32	   ConnectedDevices = TRUE;
 
-struct List			CaptureGUIList;
-struct ColumnInfo * CaptureColInfo = NULL;
-static U32 CaptureWidths[IO_CAPTURE_COLUMNS];
-static struct List ActiveIOList;
-static struct ColumnInfo *ActiveIOColInfo;
-static S32 ActiveIOView;
-static U32 ActiveIOColumn;
-static S32 ActiveIOReverse;
+struct List				   CaptureGUIList;
+struct ColumnInfo *		   CaptureColInfo = NULL;
+static U32				   CaptureWidths[IO_CAPTURE_COLUMNS];
+static struct List		   ActiveIOList;
+static struct ColumnInfo * ActiveIOColInfo;
+static S32				   ActiveIOView;
+static U32				   ActiveIOColumn;
+static S32				   ActiveIOReverse;
 
 struct List			IORequestGUIList;
 struct ColumnInfo * IORequestColInfo = NULL;
 
 // --
 
-static S32 Build_Device_TreeNode ( struct List * l, U32 g, struct USB2_FktNode * n, STR namebuf );
+static S32	Build_Device_TreeNode ( struct List * l, U32 g, struct USB2_FktNode * n, STR namebuf );
 static void Select_Request_Device ( USB2_ID id );
 static void Set_Active_IO_View ( S32 active );
 
@@ -101,14 +101,14 @@ static void Set_Active_IO_View ( S32 active );
 struct FooterText
 {
 	char Text[2][24];
-	U32 Current;
+	U32	 Current;
 };
 
-static struct FooterText UHCICount = { .Text = { "UHCI: 0" } };
-static struct FooterText OHCICount = { .Text = { "OHCI: 0" } };
-static struct FooterText EHCICount = { .Text = { "EHCI: 0" } };
-static struct FooterText XHCICount = { .Text = { "xHCI: 0" } };
-static struct FooterText DeviceCount = { .Text = { "Devices: 0" } };
+static struct FooterText UHCICount		= { .Text = { "UHCI: 0" } };
+static struct FooterText OHCICount		= { .Text = { "OHCI: 0" } };
+static struct FooterText EHCICount		= { .Text = { "EHCI: 0" } };
+static struct FooterText XHCICount		= { .Text = { "xHCI: 0" } };
+static struct FooterText DeviceCount	= { .Text = { "Devices: 0" } };
 static struct FooterText IORequestCount = { .Text = { "IOReq: --" } };
 
 // --
@@ -129,8 +129,7 @@ Update_Footer_Count ( U32 gadget, struct FooterText * field, const char * label,
 
 	field->Current = next;
 
-	RefreshSetGadgetAttrs ( (PTR)Main_Objects[gadget], Main_WindowAdr, NULL,
-							GA_Text, field->Text[next], TAG_END );
+	RefreshSetGadgetAttrs ( (PTR)Main_Objects[gadget], Main_WindowAdr, NULL, GA_Text, field->Text[next], TAG_END );
 }
 
 // --
@@ -334,7 +333,7 @@ Apply_Capture_Widths ( const U32 widths[IO_CAPTURE_COLUMNS] )
 		SetLBColumnInfoAttrs ( CaptureColInfo, LBCIA_Column, column, LBCIA_Width, widths[column], TAG_END );
 
 		CaptureWidths[column] = widths[column];
-		changed = TRUE;
+		changed				  = TRUE;
 	}
 
 	return ( changed );
@@ -371,8 +370,8 @@ Main_OpenWindow ( void )
 
 		if ( Apply_Capture_Widths ( widths ) )
 		{
-			RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_CaptureList], Main_WindowAdr, NULL,
-									LISTBROWSER_ColumnInfo, CaptureColInfo, TAG_END );
+			RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_CaptureList], Main_WindowAdr, NULL, LISTBROWSER_ColumnInfo,
+									CaptureColInfo, TAG_END );
 		}
 
 		Build_Device_Tree ();
@@ -441,15 +440,15 @@ Main_CloseWindow ( void )
 S32
 Main_BuildWindow ( void )
 {
-	static const char *const requestPages[] = { "Active", "Capture", NULL };
-	static char stackVersion[32];
-	struct LayoutIFace * ILayout;
+	static const char * const requestPages[] = { "Active IORequests", "Device Capture", NULL };
+	static char				  stackVersion[32];
+	struct LayoutIFace *	  ILayout;
 
 	Class * pageClass;
-	U16 version;
-	U16 revision;
-	U32 requestPage;
-	S32 retval;
+	U16		version;
+	U16		revision;
+	U32		requestPage;
+	S32		retval;
 
 	retval = FALSE;
 
@@ -472,15 +471,10 @@ Main_BuildWindow ( void )
 		goto bailout;
 	}
 
-	CaptureColInfo = AllocLBColumnInfo (
-		IO_CAPTURE_COLUMNS,
-		LBCIA_Column, 0, LBCIA_Title, IOCaptureTitles[0],
-		LBCIA_Column, 1, LBCIA_Title, IOCaptureTitles[1],
-		LBCIA_Column, 2, LBCIA_Title, IOCaptureTitles[2],
-		LBCIA_Column, 3, LBCIA_Title, IOCaptureTitles[3],
-		LBCIA_Column, 4, LBCIA_Title, IOCaptureTitles[4],
-		LBCIA_Column, 5, LBCIA_Title, IOCaptureTitles[5],
-		TAG_END );
+	CaptureColInfo = AllocLBColumnInfo ( IO_CAPTURE_COLUMNS, LBCIA_Column, 0, LBCIA_Title, IOCaptureTitles[0], LBCIA_Column, 1,
+										 LBCIA_Title, IOCaptureTitles[1], LBCIA_Column, 2, LBCIA_Title, IOCaptureTitles[2],
+										 LBCIA_Column, 3, LBCIA_Title, IOCaptureTitles[3], LBCIA_Column, 4, LBCIA_Title,
+										 IOCaptureTitles[4], LBCIA_Column, 5, LBCIA_Title, IOCaptureTitles[5], TAG_END );
 
 	if ( ! CaptureColInfo )
 	{
@@ -489,23 +483,19 @@ Main_BuildWindow ( void )
 
 	NewList ( &ActiveIOList );
 
-	ActiveIOColInfo = AllocLBColumnInfo ( IO_CAPTURE_COLUMNS,
-		LBCIA_Column, 0, LBCIA_Title, ActiveIOTitles[0], LBCIA_Sortable, TRUE,
-		LBCIA_Column, 1, LBCIA_Title, ActiveIOTitles[1], LBCIA_Sortable, TRUE,
-		LBCIA_Column, 2, LBCIA_Title, ActiveIOTitles[2], LBCIA_Sortable, TRUE,
-		LBCIA_Column, 3, LBCIA_Title, ActiveIOTitles[3], LBCIA_Sortable, TRUE,
-		LBCIA_Column, 4, LBCIA_Title, ActiveIOTitles[4], LBCIA_Sortable, TRUE,
-		LBCIA_Column, 5, LBCIA_Title, ActiveIOTitles[5], LBCIA_Sortable, TRUE, TAG_END );
+	ActiveIOColInfo = AllocLBColumnInfo (
+		IO_CAPTURE_COLUMNS, LBCIA_Column, 0, LBCIA_Title, ActiveIOTitles[0], LBCIA_Sortable, TRUE, LBCIA_Column, 1, LBCIA_Title,
+		ActiveIOTitles[1], LBCIA_Sortable, TRUE, LBCIA_Column, 2, LBCIA_Title, ActiveIOTitles[2], LBCIA_Sortable, TRUE,
+		LBCIA_Column, 3, LBCIA_Title, ActiveIOTitles[3], LBCIA_Sortable, TRUE, LBCIA_Column, 4, LBCIA_Title, ActiveIOTitles[4],
+		LBCIA_Sortable, TRUE, LBCIA_Column, 5, LBCIA_Title, ActiveIOTitles[5], LBCIA_Sortable, TRUE, TAG_END );
 
 	if ( ! ActiveIOColInfo )
 	{
 		goto bailout;
 	}
 
-	IORequestColInfo = AllocLBColumnInfo ( 2,
-		LBCIA_Column, 0, LBCIA_Title, "Field", LBCIA_Weight, 40,
-		LBCIA_Column, 1, LBCIA_Title, "Value", LBCIA_Weight, 60,
-		TAG_END );
+	IORequestColInfo = AllocLBColumnInfo ( 2, LBCIA_Column, 0, LBCIA_Title, "Field", LBCIA_Weight, 40, LBCIA_Column, 1,
+										   LBCIA_Title, "Value", LBCIA_Weight, 60, TAG_END );
 
 	if ( ! IORequestColInfo )
 	{
@@ -529,7 +519,7 @@ Main_BuildWindow ( void )
 	}
 
 	ActiveIOView = USB_Has_Active_IO ();
-	requestPage = ActiveIOView ? REQUEST_PAGE_ACTIVE : REQUEST_PAGE_CAPTURE;
+	requestPage	 = ActiveIOView ? REQUEST_PAGE_ACTIVE : REQUEST_PAGE_CAPTURE;
 
 	USB_Get_Stack_Version ( &version, &revision );
 
@@ -571,78 +561,47 @@ Main_BuildWindow ( void )
 	LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 
 	// Request tabs
-	LAYOUT_AddChild, NO2 ( ClickTabClass, GADMAINID_ClickTab ),
-		GA_ID, GADMAINID_ClickTab, GA_RelVerify, TRUE, GA_Text, requestPages, CLICKTAB_Current, requestPage,
-		CLICKTAB_PageGroup, NO2 ( pageClass, GADMAINID_Page ),
-			PAGE_Current, requestPage,
-			PAGE_Add, NO2 ( ListBrowserClass, GADMAINID_ActiveIOList ),
-				GA_ID, GADMAINID_ActiveIOList, GA_RelVerify, TRUE, LISTBROWSER_VertSeparators, TRUE,
-				LISTBROWSER_TitleClickable, TRUE,
-				LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles, TRUE, LISTBROWSER_ColumnInfo, ActiveIOColInfo,
-				LISTBROWSER_Labels, &ActiveIOList, LISTBROWSER_HorizontalProp, TRUE, End,
-			PAGE_Add, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-				LAYOUT_AddChild, NO2 ( ListBrowserClass, GADMAINID_CaptureList ),
-					GA_ID, GADMAINID_CaptureList, GA_RelVerify, TRUE, LISTBROWSER_VertSeparators, TRUE,
-					LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles, TRUE, LISTBROWSER_ColumnInfo, CaptureColInfo,
-					LISTBROWSER_Labels, &CaptureGUIList, LISTBROWSER_HorizontalProp, TRUE, End,
-				LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_SpaceInner, TRUE,
-					LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_CaptureStart ),
-						GA_ID, GADMAINID_CaptureStart, GA_Text, "Start", GA_RelVerify, TRUE,
-						GA_Disabled, ! USB_Has_Capture (), End,
-					LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_CaptureStop ),
-						GA_ID, GADMAINID_CaptureStop, GA_Text, "Stop", GA_RelVerify, TRUE, GA_Disabled, TRUE, End,
-					LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_CaptureClear ),
-						GA_ID, GADMAINID_CaptureClear, GA_Text, "Clear", GA_RelVerify, TRUE, End,
-				End, CHILD_WeightedHeight, 0,
-			End,
-		End,
-	End,
+		LAYOUT_AddChild, NO2 ( ClickTabClass, GADMAINID_ClickTab ), GA_ID, GADMAINID_ClickTab, GA_RelVerify, TRUE, GA_Text,
+	requestPages, CLICKTAB_Current, requestPage, CLICKTAB_PageGroup, NO2 ( pageClass, GADMAINID_Page ), PAGE_Current,
+	requestPage, PAGE_Add, NO2 ( ListBrowserClass, GADMAINID_ActiveIOList ), GA_ID, GADMAINID_ActiveIOList, GA_RelVerify, TRUE,
+	LISTBROWSER_VertSeparators, TRUE, LISTBROWSER_TitleClickable, TRUE, LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles,
+	TRUE, LISTBROWSER_ColumnInfo, ActiveIOColInfo, LISTBROWSER_Labels, &ActiveIOList, LISTBROWSER_HorizontalProp, TRUE, End,
+	PAGE_Add, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_AddChild,
+	NO2 ( ListBrowserClass, GADMAINID_CaptureList ), GA_ID, GADMAINID_CaptureList, GA_RelVerify, TRUE,
+	LISTBROWSER_VertSeparators, TRUE, LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles, TRUE, LISTBROWSER_ColumnInfo,
+	CaptureColInfo, LISTBROWSER_Labels, &CaptureGUIList, LISTBROWSER_HorizontalProp, TRUE, End, LAYOUT_AddChild,
+	NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_SpaceInner, TRUE, LAYOUT_AddChild,
+	NO2 ( ButtonClass, GADMAINID_CaptureStart ), GA_ID, GADMAINID_CaptureStart, GA_Text, "Start", GA_RelVerify, TRUE,
+	GA_Disabled, ! USB_Has_Capture (), End, LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_CaptureStop ), GA_ID,
+	GADMAINID_CaptureStop, GA_Text, "Stop", GA_RelVerify, TRUE, GA_Disabled, TRUE, End, LAYOUT_AddChild,
+	NO2 ( ButtonClass, GADMAINID_CaptureClear ), GA_ID, GADMAINID_CaptureClear, GA_Text, "Clear", GA_RelVerify, TRUE, End, End,
+	CHILD_WeightedHeight, 0, End, End, End,
 
 	LAYOUT_WeightBar, TRUE,
 
 	// IORequest List
-		LAYOUT_AddChild, NO2 ( ListBrowserClass, GADMAINID_IORequestList ), GA_ID, GADMAINID_IORequestList,
-	LISTBROWSER_AutoFit, TRUE, LISTBROWSER_VertSeparators, TRUE, LISTBROWSER_ColumnTitles, TRUE,
-	LISTBROWSER_ColumnInfo, IORequestColInfo, LISTBROWSER_HorizontalProp, TRUE,
-		LISTBROWSER_Labels, &IORequestGUIList, End, End, End,
+		LAYOUT_AddChild, NO2 ( ListBrowserClass, GADMAINID_IORequestList ), GA_ID, GADMAINID_IORequestList, LISTBROWSER_AutoFit,
+	TRUE, LISTBROWSER_VertSeparators, TRUE, LISTBROWSER_ColumnTitles, TRUE, LISTBROWSER_ColumnInfo, IORequestColInfo,
+	LISTBROWSER_HorizontalProp, TRUE, LISTBROWSER_Labels, &IORequestGUIList, End, End, End,
 
 	// Stack footer
 		LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_BevelStyle, BVS_THIN,
-			LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN,
-				LAYOUT_AddChild, NO ( ButtonClass ), GA_Text, stackVersion, GA_ReadOnly, TRUE,
-					BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End,
-			End,
-			LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN,
-				LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_UHCICount ),
-					GA_Text, UHCICount.Text[UHCICount.Current], GA_ReadOnly, TRUE,
-					BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End,
-			End,
-			LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN,
-				LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_OHCICount ),
-					GA_Text, OHCICount.Text[OHCICount.Current], GA_ReadOnly, TRUE,
-					BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End,
-			End,
-			LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN,
-				LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_EHCICount ),
-					GA_Text, EHCICount.Text[EHCICount.Current], GA_ReadOnly, TRUE,
-					BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End,
-			End,
-			LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN,
-				LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_XHCICount ),
-					GA_Text, XHCICount.Text[XHCICount.Current], GA_ReadOnly, TRUE,
-					BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End,
-			End,
-			LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN,
-				LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_DeviceCount ),
-					GA_Text, DeviceCount.Text[DeviceCount.Current], GA_ReadOnly, TRUE,
-					BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End,
-			End,
-			LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN,
-				LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_IORequestCount ),
-					GA_Text, IORequestCount.Text[IORequestCount.Current], GA_ReadOnly, TRUE,
-					BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End,
-			End,
-	End, CHILD_WeightedHeight, 0, End, End;
+	LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN, LAYOUT_AddChild, NO ( ButtonClass ), GA_Text, stackVersion,
+	GA_ReadOnly, TRUE, BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End, End, LAYOUT_AddChild, NO ( LayoutClass ),
+	LAYOUT_BevelStyle, BVS_THIN, LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_UHCICount ), GA_Text,
+	UHCICount.Text[UHCICount.Current], GA_ReadOnly, TRUE, BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End, End,
+	LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN, LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_OHCICount ),
+	GA_Text, OHCICount.Text[OHCICount.Current], GA_ReadOnly, TRUE, BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End,
+	End, LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN, LAYOUT_AddChild,
+	NO2 ( ButtonClass, GADMAINID_EHCICount ), GA_Text, EHCICount.Text[EHCICount.Current], GA_ReadOnly, TRUE, BUTTON_Transparent,
+	TRUE, BUTTON_BevelStyle, BVS_NONE, End, End, LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle, BVS_THIN,
+	LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_XHCICount ), GA_Text, XHCICount.Text[XHCICount.Current], GA_ReadOnly, TRUE,
+	BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End, End, LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_BevelStyle,
+	BVS_THIN, LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_DeviceCount ), GA_Text, DeviceCount.Text[DeviceCount.Current],
+	GA_ReadOnly, TRUE, BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End, End, LAYOUT_AddChild, NO ( LayoutClass ),
+	LAYOUT_BevelStyle, BVS_THIN, LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_IORequestCount ), GA_Text,
+	IORequestCount.Text[IORequestCount.Current], GA_ReadOnly, TRUE, BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, End,
+	End, End, CHILD_WeightedHeight, 0, End, End;
 
 	if ( ! Main_WinObject )
 	{
@@ -715,9 +674,9 @@ Main_DestoryWindow ( void )
 void
 Show_IO_Capture ( struct List * events )
 {
-	struct USB2_NotifyMessage * msg;
+	struct USB2_NotifyMessage *		  msg;
 	const struct USB2_NotifyMessage * entry;
-	struct Node * row;
+	struct Node *					  row;
 
 	Object * browser;
 	U32		 count;
@@ -757,10 +716,10 @@ Show_IO_Capture ( struct List * events )
 
 	GetAttrs ( browser, LISTBROWSER_SelectedNode, &row, TAG_END );
 
-	entry = Get_IO_Capture ( row );
+	entry		  = Get_IO_Capture ( row );
 	keepSelection = entry != NULL;
-	sequence = entry ? entry->nm_Data.nm_IORequest.nm_Sequence : 0;
-	selected = -1;
+	sequence	  = entry ? entry->nm_Data.nm_IORequest.nm_Sequence : 0;
+	selected	  = -1;
 
 	SetAttrs ( browser, LISTBROWSER_Labels, ~0UL, TAG_END );
 
@@ -788,8 +747,7 @@ Show_IO_Capture ( struct List * events )
 	}
 
 	RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_Labels, &CaptureGUIList,
-							changed ? LISTBROWSER_ColumnInfo : TAG_IGNORE, CaptureColInfo,
-							LISTBROWSER_Selected, selected,
+							changed ? LISTBROWSER_ColumnInfo : TAG_IGNORE, CaptureColInfo, LISTBROWSER_Selected, selected,
 							count ? LISTBROWSER_MakeVisible : TAG_IGNORE, count ? count - 1 : 0, TAG_END );
 }
 
@@ -807,11 +765,9 @@ Set_Capture_Running ( S32 running )
 		return;
 	}
 
-	RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_CaptureStart], Main_WindowAdr, NULL,
-							GA_Disabled, running, TAG_END );
+	RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_CaptureStart], Main_WindowAdr, NULL, GA_Disabled, running, TAG_END );
 
-	RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_CaptureStop], Main_WindowAdr, NULL,
-							GA_Disabled, ! running, TAG_END );
+	RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_CaptureStop], Main_WindowAdr, NULL, GA_Disabled, ! running, TAG_END );
 }
 
 // --
@@ -821,11 +777,11 @@ Clear_Capture ( void )
 {
 	Object * log;
 	Object * details;
-	U32 widths[IO_CAPTURE_COLUMNS];
+	U32		 widths[IO_CAPTURE_COLUMNS];
 
 	Handle_Notify ();
 
-	log = Main_Objects[GADMAINID_CaptureList];
+	log		= Main_Objects[GADMAINID_CaptureList];
 	details = Main_Objects[GADMAINID_IORequestList];
 
 	SetAttrs ( log, LISTBROWSER_Labels, ~0UL, TAG_END );
@@ -840,12 +796,11 @@ Clear_Capture ( void )
 
 	Apply_Capture_Widths ( widths );
 
-	RefreshSetGadgetAttrs ( (PTR)log, Main_WindowAdr, NULL, LISTBROWSER_ColumnInfo, CaptureColInfo,
-							LISTBROWSER_Labels, &CaptureGUIList, LISTBROWSER_Selected, -1,
-							LISTBROWSER_Top, 0, LISTBROWSER_Left, 0, TAG_END );
+	RefreshSetGadgetAttrs ( (PTR)log, Main_WindowAdr, NULL, LISTBROWSER_ColumnInfo, CaptureColInfo, LISTBROWSER_Labels,
+							&CaptureGUIList, LISTBROWSER_Selected, -1, LISTBROWSER_Top, 0, LISTBROWSER_Left, 0, TAG_END );
 
-	RefreshSetGadgetAttrs ( (PTR)details, Main_WindowAdr, NULL, LISTBROWSER_Labels, &IORequestGUIList,
-							LISTBROWSER_Top, 0, LISTBROWSER_Left, 0, TAG_END );
+	RefreshSetGadgetAttrs ( (PTR)details, Main_WindowAdr, NULL, LISTBROWSER_Labels, &IORequestGUIList, LISTBROWSER_Top, 0,
+							LISTBROWSER_Left, 0, TAG_END );
 }
 
 // --
@@ -866,8 +821,8 @@ Show_IO_Request_Details ( const struct USB2_NotifyMessage * entry )
 		Build_IO_Request_Details ( &IORequestGUIList, entry );
 	}
 
-	RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_Labels, &IORequestGUIList,
-							LISTBROWSER_AutoFit, TRUE, LISTBROWSER_Top, 0, LISTBROWSER_Left, 0, TAG_END );
+	RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_Labels, &IORequestGUIList, LISTBROWSER_AutoFit, TRUE,
+							LISTBROWSER_Top, 0, LISTBROWSER_Left, 0, TAG_END );
 }
 
 // --
@@ -895,9 +850,9 @@ static void
 Refresh_Active_IO ( void )
 {
 	Object * browser;
-	U32 widths[IO_CAPTURE_COLUMNS];
-	U32 column;
-	U32 count;
+	U32		 widths[IO_CAPTURE_COLUMNS];
+	U32		 column;
+	U32		 count;
 
 	browser = Main_Objects[GADMAINID_ActiveIOList];
 
@@ -913,13 +868,13 @@ Refresh_Active_IO ( void )
 
 	for ( column = 0; column < IO_CAPTURE_COLUMNS; column++ )
 	{
-		SetLBColumnInfoAttrs ( ActiveIOColInfo, LBCIA_Column, column, LBCIA_Width, widths[column],
-								LBCIA_SortArrow, column == ActiveIOColumn,
-								LBCIA_SortDirection, ActiveIOReverse ? LBMSORT_REVERSE : LBMSORT_FORWARD, TAG_END );
+		SetLBColumnInfoAttrs ( ActiveIOColInfo, LBCIA_Column, column, LBCIA_Width, widths[column], LBCIA_SortArrow,
+							   column == ActiveIOColumn, LBCIA_SortDirection,
+							   ActiveIOReverse ? LBMSORT_REVERSE : LBMSORT_FORWARD, TAG_END );
 	}
 
-	RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_ColumnInfo, ActiveIOColInfo,
-							LISTBROWSER_Labels, &ActiveIOList, TAG_END );
+	RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_ColumnInfo, ActiveIOColInfo, LISTBROWSER_Labels,
+							&ActiveIOList, TAG_END );
 }
 
 // --
@@ -952,16 +907,15 @@ Handle_Active_IO_Click ( void )
 	ULONG event;
 	ULONG column;
 
-	event = 0;
-	column = (ULONG) -1;
+	event  = 0;
+	column = (ULONG)-1;
 
-	GetAttrs ( Main_Objects[GADMAINID_ActiveIOList], LISTBROWSER_RelEvent, &event,
-				LISTBROWSER_RelColumn, &column, TAG_END );
+	GetAttrs ( Main_Objects[GADMAINID_ActiveIOList], LISTBROWSER_RelEvent, &event, LISTBROWSER_RelColumn, &column, TAG_END );
 
 	if ( ( event & LBRE_TITLECLICK ) && ( column < IO_CAPTURE_COLUMNS ) )
 	{
 		ActiveIOReverse = ( column == ActiveIOColumn ) && ( ! ActiveIOReverse );
-		ActiveIOColumn = column;
+		ActiveIOColumn	= column;
 
 		Refresh_Active_IO ();
 
@@ -981,13 +935,10 @@ Handle_Active_IO_Click ( void )
 static void
 Set_Active_IO_View ( S32 active )
 {
-	static const struct EasyStruct unavailable =
-	{
-		.es_StructSize = sizeof ( struct EasyStruct ),
-		.es_Title = "Active I/O",
-		.es_TextFormat = "Active I/O requests need usb2.kmod 1.124 or later.",
-		.es_GadgetFormat = "OK"
-	};
+	static const struct EasyStruct unavailable = { .es_StructSize	= sizeof ( struct EasyStruct ),
+												   .es_Title		= "Active I/O",
+												   .es_TextFormat	= "Active I/O requests need usb2.kmod 1.124 or later.",
+												   .es_GadgetFormat = "OK" };
 
 	if ( active )
 	{
@@ -1009,11 +960,11 @@ Set_Active_IO_View ( S32 active )
 	}
 	else
 	{
-		RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_ClickTab], Main_WindowAdr, NULL,
-								CLICKTAB_Current, REQUEST_PAGE_CAPTURE, TAG_END );
+		RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_ClickTab], Main_WindowAdr, NULL, CLICKTAB_Current,
+								REQUEST_PAGE_CAPTURE, TAG_END );
 
-		RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_CaptureList], Main_WindowAdr, NULL,
-								LISTBROWSER_Position, LBP_BOTTOM, TAG_END );
+		RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_CaptureList], Main_WindowAdr, NULL, LISTBROWSER_Position, LBP_BOTTOM,
+								TAG_END );
 	}
 }
 
@@ -1374,7 +1325,6 @@ Main_HandleWindow ( void )
 			}
 		}
 	}
-
 }
 
 // --
@@ -1685,9 +1635,9 @@ Build_Device_TreeNode ( struct List * l, U32 g, struct USB2_FktNode * n, STR nam
 		}
 
 		guinode = AllocListBrowserNode ( 3, LBNA_UserData, n, LBNA_Column, 0, LBNCA_CopyText, TRUE, LBNCA_Text, namebuf,
-										 LBNA_CheckBox, TRUE, LBNA_Checked, Capture_Is_Checked ( n ),
-										 LBNA_Generation, g, LBNA_Flags, LBFLG_HASCHILDREN, LBNA_Column, 1, LBNCA_CopyText, TRUE,
-										 LBNCA_Text, id, LBNA_Column, 2, LBNCA_Text, "HUB Class",
+										 LBNA_CheckBox, TRUE, LBNA_Checked, Capture_Is_Checked ( n ), LBNA_Generation, g,
+										 LBNA_Flags, LBFLG_HASCHILDREN, LBNA_Column, 1, LBNCA_CopyText, TRUE, LBNCA_Text, id,
+										 LBNA_Column, 2, LBNCA_Text, "HUB Class",
 										 //				LBNA_CheckBox,		TRUE,
 										 TAG_END );
 
@@ -1762,10 +1712,9 @@ Build_Device_TreeNode ( struct List * l, U32 g, struct USB2_FktNode * n, STR nam
 		snprintf ( &namebuf[pos], 256 - pos, "%s", n->ProductStr[0] ? n->ProductStr : "USB Device" );
 
 		guinode = AllocListBrowserNode ( 3, LBNA_UserData, n, LBNA_Column, 0, LBNCA_CopyText, TRUE, LBNCA_Text, namebuf,
-										 LBNA_CheckBox, TRUE, LBNA_Checked, Capture_Is_Checked ( n ),
-										 LBNA_Generation, g, LBNA_Flags, IsListEmpty ( &n->Header ) ? 0 : LBFLG_HASCHILDREN,
-										 LBNA_Column, 1, LBNCA_CopyText, TRUE, LBNCA_Text, id, LBNA_Column, 2, LBNCA_Text,
-										 "Function",
+										 LBNA_CheckBox, TRUE, LBNA_Checked, Capture_Is_Checked ( n ), LBNA_Generation, g,
+										 LBNA_Flags, IsListEmpty ( &n->Header ) ? 0 : LBFLG_HASCHILDREN, LBNA_Column, 1,
+										 LBNCA_CopyText, TRUE, LBNCA_Text, id, LBNA_Column, 2, LBNCA_Text, "Function",
 										 //				LBNA_CheckBox,		TRUE,
 										 TAG_END );
 
