@@ -29,6 +29,7 @@ It exposes the devices through `usb2disk.device`.
 
 ## Build and install
 
-This driver is enabled in the default `usb2.device` build by
-`DRV_MSD=1`. Build with `make` from the repository root and follow the
+USB mass storage is temporarily disabled in the default `usb2.kmod` build.
+To build a distribution with it enabled, run
+`make -f makefile_archive DRV_MSD=1` from the repository root and follow the
 [stack installation steps](../README.md#building-the-distribution-archive).

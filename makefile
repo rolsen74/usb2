@@ -16,7 +16,7 @@ VERSION		:= 1
 REVISION	:= 9
 
 # Add Drivers 0/1
-DRV_MSD		:= 1
+DRV_MSD		:= 0
 DRV_HID		:= 1
 DRV_HUB		:= 1
 DRV_EHCI	:= 1
