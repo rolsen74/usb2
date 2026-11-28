@@ -17,6 +17,7 @@
 SEC_RODATA static const U16 AudioCommands[] = { NSCMD_DEVICEQUERY,
 												CMD_READ,
 												CMD_WRITE,
+												CMD_RESET,
 												AUDIO_CMD_QUERY,
 												AUDIO_CMD_SET_RATE,
 												AUDIO_CMD_GET_GAIN,
@@ -24,6 +25,10 @@ SEC_RODATA static const U16 AudioCommands[] = { NSCMD_DEVICEQUERY,
 												AUDIO_CMD_CHECK_RATE,
 												AUDIO_CMD_QUEUE_WRITE,
 												AUDIO_CMD_ENUM_ENDPOINTS,
+												AUDIO_CMD_READ_TIMED,
+												AUDIO_CMD_GET_PLAYBACK_INFO,
+												AUDIO_CMD_QUERY_ENDPOINT,
+												AUDIO_CMD_SET_ENCODING,
 												0 };
 
 SEC_RODATA static const U16 VideoCommands[] = { NSCMD_DEVICEQUERY,
