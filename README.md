@@ -53,6 +53,8 @@ usb2/
 │   │   ├── cls_Printer.Driver
 │   │   ├── cls_SmartCard.Class
 │   │   ├── cls_SmartCard.Driver
+│   │   ├── misc_Wacom.Class
+│   │   ├── misc_Wacom.Driver
 │   │   ├── cls_Video.Class
 │   │   ├── cls_Video.Driver
 │   │   ├── vid_PlayStationEye.Class
@@ -87,6 +89,7 @@ usb2/
     ├── USB2Analyzer
     ├── USB2AudioTest
     ├── USB2BluetoothTest
+    ├── USB2Braille
     ├── USB2CAMD
     ├── USB2DFU
     ├── USB2DVBTest
@@ -99,6 +102,7 @@ usb2/
     ├── USB2SmartCardTest
     ├── USB2TMC
     ├── USB2TypeC
+    ├── USB2U2F
     ├── USB2VideoTest
     └── USB2WirelessManager
 ```
@@ -118,6 +122,9 @@ See [USB firmware upgrade](Doc/USB2DFU.md), [CDC ECM Ethernet](Doc/CDC_ECM.md), 
 
 See [USB2TypeC](Doc/USB2TypeC.md) for experimental firmware-managed
 Power Delivery role swaps and DisplayPort Alt Mode on supported controllers.
+
+See [Baum braille displays](Doc/USB2Braille.md) and [FIDO U2F security keys](Doc/USB2U2F.md)
+for the Shell tools and QEMU setup.
 
 ## License
 

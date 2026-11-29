@@ -2,3 +2,4 @@ TYPE Interface
 TITLE "FTDI Serial"
 DRIVER "ser_FTDI.Driver"
 DEVICE 0x0403:0x6001 # FTDI FT232 single-port adapter and QEMU usb-serial
+DEVICE 0x0403:0xfe72 # Baum SuperVario and QEMU usb-braille

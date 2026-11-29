@@ -1,0 +1,5 @@
+TYPE Interface
+TITLE "QEMU Wacom PenPartner"
+DRIVER "misc_Wacom.Driver"
+CLASS 0x03
+DEVICE 0x056a:0x0000 # QEMU PenPartner

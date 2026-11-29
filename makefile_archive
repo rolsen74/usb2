@@ -15,7 +15,7 @@ all: build_all
 
 .PHONY: all build_all build_dir_tree build_stack build_printer build_video build_sdr_test build_dvb_test build_bluetooth_test build_midi build_gamepads build_mbim build_tmc build_dfu build_ecm \
 	build_ptp build_serial build_smartcard build_audio build_prefs build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_analyzer \
-	build_rtl8811au build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager build_serial_monitor build_busy_wait build_typec build_archive
+	build_rtl8811au build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager build_serial_monitor build_busy_wait build_typec build_wacom build_braille build_u2f build_archive
 
 ###########################################################################
 
@@ -129,6 +129,14 @@ build_tmc: | build_dir_tree
 
 ###########################################################################
 
+build_braille: | build_dir_tree
+	$(MAKE) -C Programs/USB2Braille
+	cp Programs/USB2Braille/bin/USB2Braille $(BINDIR)/usb2/Tools
+
+build_u2f: | build_dir_tree
+	$(MAKE) -C Programs/USB2U2F
+	cp Programs/USB2U2F/bin/USB2U2F $(BINDIR)/usb2/Tools
+
 build_busy_wait: | build_dir_tree
 	$(MAKE) -C Programs/USB2BusyWait
 	cp Programs/USB2BusyWait/bin/USB2BusyWait $(BINDIR)/usb2/Tools
@@ -178,6 +186,10 @@ build_smartcard: | build_dir_tree
 	$(MAKE) -C Programs/USB2SmartCardTest
 	cp Drivers/SmartCard/bin/cls_SmartCard.Driver Drivers/SmartCard/cls_SmartCard.Class $(BINDIR)/usb2/Libs/USB2
 	cp Programs/USB2SmartCardTest/bin/USB2SmartCardTest $(BINDIR)/usb2/Tools
+
+build_wacom: | build_dir_tree
+	$(MAKE) -C Drivers/HID_Wacom
+	cp Drivers/HID_Wacom/bin/misc_Wacom.Driver Drivers/HID_Wacom/misc_Wacom.Class $(BINDIR)/usb2/Libs/USB2
 
 ###########################################################################
 
@@ -343,7 +355,7 @@ build_wireless_manager: | build_dir_tree
 
 ###########################################################################
 
-build_archive: build_stack build_printer build_video build_sdr_test build_dvb_test build_midi build_gamepads build_mbim build_typec build_tmc build_dfu build_busy_wait build_bluetooth_test build_ptp build_serial build_serial_monitor build_smartcard build_audio build_prefs \
+build_archive: build_stack build_printer build_video build_sdr_test build_dvb_test build_midi build_gamepads build_mbim build_typec build_tmc build_dfu build_busy_wait build_bluetooth_test build_ptp build_serial build_serial_monitor build_smartcard build_wacom build_braille build_u2f build_audio build_prefs \
 	build_ecm build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_rtl8811au build_analyzer build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager
 	$(ARCHIVE_STRIP) "$(BINDIR)/usb2/Kickstart/"*.kmod "$(BINDIR)/usb2/Devs/AHI/"*.audio \
 		"$(BINDIR)/usb2/Libs/"*.library "$(BINDIR)/usb2/Libs/USB2/"*.Driver \

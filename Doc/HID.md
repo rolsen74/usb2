@@ -6,7 +6,8 @@ do not generate false key or button releases.
 
 Experimental USB HID pen tablet support handles absolute X/Y, optional pressure
 and proximity, and tip and barrel buttons in the first input report of a pen
-collection. Tilt and vendor-specific tablet protocols are unsupported.
+collection. See [QEMU Wacom PenPartner](Wacom.md) for the external tablet
+driver.
 
 Default and diagnostic AmigaOS cross builds passed. Host tests checked keyboard
 report decoding, mouse movement and buttons, and tablet reports. Tablet testing
