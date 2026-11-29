@@ -117,6 +117,7 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	U32 interface;
 	U32 unit;
 	U32 success;
+	U32 capacity;
 
 	if ( ( ! msg ) || ( ! msg->IUSB2 ) || ( ! msg->Interface ) ||
 		( ! msg->InterfaceDescriptor ) || ( msg->InterfaceDescriptor->InterfaceClass != USBCLASS_Smart_Card ) ||
@@ -194,10 +195,11 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 		goto bailout;
 	}
 
-	// One extra byte lets a packet-aligned maximum-size reply consume its ZLP.
-	reader->ReceiveSize = reader->Info.MaxMessage + 1;
+	// Bound reads to the largest payload that the short-APDU API can return.
+	reader->ReceiveSize = MIN( reader->Info.MaxMessage, CCID_HEADER + USB2SMARTCARD_APDU_RESPONSE_MAX ) + 1;
+	capacity = MIN( reader->Info.MaxMessage, CCID_HEADER + USB2SMARTCARD_APDU_MAX );
 
-	reader->Buffer = IExec->AllocVecTags( reader->ReceiveSize, AVT_Type, MEMF_SHARED, TAG_END );
+	reader->Buffer = IExec->AllocVecTags( MAX( reader->ReceiveSize, capacity ), AVT_Type, MEMF_SHARED, TAG_END );
 
 	if ( ! reader->Buffer )
 	{

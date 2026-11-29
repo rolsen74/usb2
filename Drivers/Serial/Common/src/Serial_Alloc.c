@@ -12,7 +12,7 @@
 // --
 
 SEC_CODE static BOOL
-PL2303HasBulkPair( struct USB2_DriverMessage *msg )
+Serial_HasBulkPair( struct USB2_DriverMessage *msg )
 {
 	const U8 *desc;
 
@@ -69,7 +69,7 @@ PL2303HasBulkPair( struct USB2_DriverMessage *msg )
 // --
 
 SEC_CODE struct SerialUnit *
-Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 acm )
+Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 binding )
 {
 	struct SerialUnit *		unit;
 	struct USB2_Interface * data;
@@ -77,6 +77,7 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 	struct Library *device;
 
 	const char * stage;
+	const char * title;
 	U32			 control_nr;
 	U32			 data_nr;
 	U32			 alt;
@@ -93,13 +94,14 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 	}
 
 	unit->StartMsg = msg;
-	unit->ACM	   = acm;
+	unit->ACM	   = binding == SERIAL_BIND_ACM;
+	title		   = unit->ACM ? "CDC ACM Serial" : ( SERIAL_IS_FTDI ? "FTDI Serial" : "PL2303 Serial" );
 	control_nr	   = msg->InterfaceDescriptor->InterfaceNumber;
 	data_nr		   = control_nr;
 	alt			   = 0;
 
 	DebugPrintF ( "USB2 serial: probing %04lX:%04lX interface %lu (%s)\n", (U32)msg->VendorID, (U32)msg->DeviceID, control_nr,
-				  unit->ACM ? "CDC ACM" : "PL2303" );
+				  title );
 
 	NewList ( &unit->ReadList );
 	NewList ( &unit->WriteList );
@@ -112,9 +114,9 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 	}
 
 	// Leave a split adapter's status interface unclaimed for the data worker.
-	stage = "find PL2303 bulk endpoints";
+	stage = "find serial bulk endpoints";
 
-	if ( ( ! unit->ACM ) && ( ! PL2303HasBulkPair( msg ) ) )
+	if ( ( ! unit->ACM ) && ( ! Serial_HasBulkPair( msg ) ) )
 	{
 		goto bailout;
 	}
@@ -134,7 +136,7 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 	stage = "register USB interface";
 
 	unit->Register = USB2_Reg_RegisterTags ( USB2Tag_Reg_DriverMessage, msg, USB2Tag_Reg_Title,
-											 unit->ACM ? "CDC ACM Serial" : "PL2303 Serial", TAG_END );
+											 title, TAG_END );
 
 	if ( ! unit->Register )
 	{
@@ -208,7 +210,7 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 											  EPATT_Type_Interrupt, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
 											  USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize, TAG_END );
 
-	if ( ( ! unit->Interrupt ) && ( ! unit->ACM ) && ( control_nr == 1 ) )
+	if ( ( ! unit->Interrupt ) && ( binding == SERIAL_BIND_PL2303 ) && ( control_nr == 1 ) )
 	{
 		// Some 067b:2303 adapters use interface 0 for status.
 		status = USB2_Ifc_FindTags( USB2Tag_Find_FunctionID, &unit->Register->FKT_ID,
@@ -222,7 +224,7 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 		}
 	}
 
-	if ( ( ! unit->Interrupt ) && ( ! unit->ACM ) )
+	if ( ( ! unit->Interrupt ) && ( binding == SERIAL_BIND_PL2303 ) )
 	{
 		goto bailout;
 	}

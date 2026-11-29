@@ -64,7 +64,8 @@ Serial_Reset( struct SerialContext *ctx, struct SerialUnit *unit )
 	unit->ACMNotificationUsed = 0;
 	unit->ACMNotificationSize = 0;
 
-	if ( ! Serial_DefaultLine( ctx, unit ) )
+	if ( ( ( SERIAL_IS_FTDI ) && ( ! Serial_FTDI_Reset( ctx, unit ) ) ) ||
+		( ! Serial_DefaultLine( ctx, unit ) ) )
 	{
 		return ( FALSE );
 	}

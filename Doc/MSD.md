@@ -61,5 +61,7 @@ on eligible high-speed interfaces. If a transport error leaves the command
 state uncertain, reconnect the device before retrying.
 
 SuperSpeed UAS requires bulk streams. Use a device with a BOT alternate
-setting for SuperSpeed storage on this stack. Physical UAS validation is
-pending.
+setting for SuperSpeed storage on this stack. On emulated AmigaOS 4.1,
+QEMU's `usb-uas` and `usb-bot` each passed a 512-byte read, write, and
+readback on EHCI. The test used `MSD_UAS=1` and one LUN per device.
+Physical UAS validation is pending.

@@ -62,33 +62,6 @@ Serial_PLType( struct SerialContext *ctx, struct SerialUnit *unit )
 // --
 
 SEC_CODE S32
-Serial_DefaultLine( struct SerialContext *ctx, struct SerialUnit *unit )
-{
-	U8 line[7];
-
-	line[0] = 0x80;
-	line[1] = 0x25;
-	line[2] = 0;
-	line[3] = 0;
-	line[4] = 0;
-	line[5] = 0;
-	line[6] = 8;
-
-	if ( ( ( ! unit->ACM ) || ( unit->ACMCapabilities & SERIAL_ACM_LINE ) ) &&
-		( ! Serial_Control( ctx, unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-			0x20, 0, unit->ACM ? unit->StartMsg->InterfaceDescriptor->InterfaceNumber : 0, line, sizeof( line ) ) ) )
-	{
-		return ( FALSE );
-	}
-
-	CopyMem( line, unit->Line, sizeof( line ) );
-
-	return ( TRUE );
-}
-
-// --
-
-SEC_CODE S32
 Serial_Startup( struct SerialContext *ctx, struct SerialUnit *unit )
 {
 	U8 data;

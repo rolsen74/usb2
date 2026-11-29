@@ -69,11 +69,27 @@ FinishBreakRequest( struct SerialContext *ctx, struct SerialUnit *unit, S32 erro
 
 // --
 
-SEC_CODE void
-Serial_BreakStop( struct SerialContext *ctx, struct SerialUnit *unit, S32 error )
+SEC_CODE static S32
+SendBreak( struct SerialContext *ctx, struct SerialUnit *unit, U16 duration )
 {
 	U16 ifcnr;
 
+	if ( SERIAL_IS_FTDI )
+	{
+		return ( Serial_FTDI_Format( ctx, unit, unit->Line, duration != 0 ) );
+	}
+
+	ifcnr = unit->ACM ? unit->StartMsg->InterfaceDescriptor->InterfaceNumber : 0;
+
+	return ( Serial_Control( ctx, unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+		0x23, duration, ifcnr, NULL, 0 ) );
+}
+
+// --
+
+SEC_CODE void
+Serial_BreakStop( struct SerialContext *ctx, struct SerialUnit *unit, S32 error )
+{
 	if ( ! unit->BreakActive )
 	{
 		return;
@@ -91,10 +107,7 @@ Serial_BreakStop( struct SerialContext *ctx, struct SerialUnit *unit, S32 error 
 		unit->BreakTimerPending = FALSE;
 	}
 
-	ifcnr = unit->ACM ? unit->StartMsg->InterfaceDescriptor->InterfaceNumber : 0;
-
-	if ( ! Serial_Control( ctx, unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-		0x23, 0, ifcnr, NULL, 0 ) )
+	if ( ! SendBreak( ctx, unit, 0 ) )
 	{
 		if ( ( ! unit->Detached ) && ( unit->BreakRetries < 3 ) )
 		{
@@ -179,10 +192,7 @@ SEC_CODE void
 Serial_BreakStart( struct SerialContext *ctx, struct SerialUnit *unit, struct IOExtSer *ioreq )
 {
 	U32 micro;
-	U16 ifcnr;
 	U16 duration;
-
-	ifcnr = unit->ACM ? unit->StartMsg->InterfaceDescriptor->InterfaceNumber : 0;
 
 	micro = ioreq->io_BrkTime ? ioreq->io_BrkTime : 20000;
 	duration = 0xffff;
@@ -192,8 +202,7 @@ Serial_BreakStart( struct SerialContext *ctx, struct SerialUnit *unit, struct IO
 		duration = micro / 1000;
 	}
 
-	if ( ( unit->BreakActive ) || ( ! Serial_Control( ctx, unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-		0x23, duration, ifcnr, NULL, 0 ) ) )
+	if ( ( unit->BreakActive ) || ( ! SendBreak( ctx, unit, duration ) ) )
 	{
 		ioreq->IOSer.io_Error = SerErr_DevBusy;
 

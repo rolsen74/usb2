@@ -25,7 +25,7 @@ SupportedRate( struct SerialUnit *unit, U32 baud )
 {
 	U32 index;
 
-	if ( unit->ACM )
+	if ( ( unit->ACM ) || ( SERIAL_IS_FTDI ) )
 	{
 		return ( TRUE );
 	}
@@ -55,12 +55,14 @@ Serial_ApplyParams( struct SerialContext *ctx, struct SerialUnit *unit, const st
 	U32 baud;
 	U32 index;
 	BOOL changed;
+	S32 result;
 
 	baud = params->io_Baud;
 
 	if ( ( ! baud ) || ( params->io_ReadLen != params->io_WriteLen ) ||
 		( params->io_ReadLen < 5 ) || ( params->io_ReadLen > 8 ) ||
 		( params->io_StopBits < 1 ) || ( params->io_StopBits > 2 ) ||
+		( ( SERIAL_IS_FTDI ) && ( params->io_ReadLen < 7 ) ) ||
 		( params->io_SerFlags & SERF_7WIRE ) )
 	{
 		return ( SerErr_InvParam );
@@ -108,9 +110,22 @@ Serial_ApplyParams( struct SerialContext *ctx, struct SerialUnit *unit, const st
 			return ( SerErr_InvParam );
 		}
 
-		if ( ( unit->WriteActive ) || ( unit->BreakActive ) ||
-			( ! Serial_Control( ctx, unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-				0x20, 0, unit->ACM ? unit->StartMsg->InterfaceDescriptor->InterfaceNumber : 0, line, sizeof( line ) ) ) )
+		if ( ( unit->WriteActive ) || ( unit->BreakActive ) )
+		{
+			return ( SerErr_DevBusy );
+		}
+
+		if ( SERIAL_IS_FTDI )
+		{
+			result = Serial_FTDI_Line( ctx, unit, line );
+
+			if ( result )
+			{
+				return ( result );
+			}
+		}
+		else if ( ! Serial_Control( ctx, unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+			0x20, 0, unit->ACM ? unit->StartMsg->InterfaceDescriptor->InterfaceNumber : 0, line, sizeof( line ) ) )
 		{
 			return ( SerErr_DevBusy );
 		}

@@ -1,3 +1,4 @@
+
 /*
 **      -+- Universal serial bus -+-
 ** Copyright (c) 2012-2026 by Rene W. Olsen
@@ -25,7 +26,8 @@ MatchAlias( const char *alias, const char *expected )
 
 // --
 
-SEC_CODE static S32
+
+SEC_CODE S32
 Serial_Binding( const struct USB2_DriverMessage *msg )
 {
 	const struct Library *usb2;
@@ -49,10 +51,10 @@ Serial_Binding( const struct USB2_DriverMessage *msg )
 	{
 		if ( MatchAlias( alias, "pl2303" ) )
 		{
-			return ( FALSE );
+			return ( SERIAL_BIND_PL2303 );
 		}
 
-		return ( ( ( MatchAlias( alias, "cdc-acm" ) ) && ( acm ) ) ? TRUE : -1 );
+		return ( ( ( MatchAlias( alias, "cdc-acm" ) ) && ( acm ) ) ? SERIAL_BIND_ACM : -1 );
 	}
 
 	// Preserve binding for the original class files.
@@ -62,46 +64,6 @@ Serial_Binding( const struct USB2_DriverMessage *msg )
 	}
 
 	return ( acm ? TRUE : -1 );
-}
-
-// --
-
-SEC_CODE U32 Serial_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
-{
-struct SerialDriverBase *driver;
-struct SerialContext *ctx;
-struct SerialUnit *unit;
-
-S32 acm;
-
-	if ( ( ! msg ) || ( ! msg->IUSB2 ) || ( ! msg->Interface ) || ( ! msg->InterfaceDescriptor ) )
-	{
-		return ( FALSE );
-	}
-
-	acm = Serial_Binding( msg );
-
-	if ( acm < 0 )
-	{
-		return ( FALSE );
-	}
-
-	driver = (PTR) Self->Data.LibBase;
-	ctx = & driver->Context;
-	ctx->IUSB2 = msg->IUSB2;
-	IUSB2 = msg->IUSB2;
-
-	unit = Serial_Alloc( ctx, msg, acm );
-
-	if ( ! unit )
-	{
-		return ( FALSE );
-	}
-
-	Serial_Main( ctx, unit );
-	Serial_Free( ctx, unit );
-
-	return ( TRUE );
 }
 
 // --

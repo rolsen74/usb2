@@ -17,10 +17,20 @@
 #include <devices/timer.h>
 #include <interfaces/usb2port.h>
 
+#if defined( SERIAL_BUILD_FTDI )
+#define SERIAL_DRIVER_NAME      "ser_FTDI.Driver"
+#define SERIAL_DRIVER_VERSION   1
+#define SERIAL_DRIVER_REVISION  0
+#define SERIAL_DRIVER_ID        SERIAL_DRIVER_NAME " 1.0 (29.11.2026)\r\n"
+#define SERIAL_IS_FTDI           TRUE
+#else
 #define SERIAL_DRIVER_NAME	   "ser_PL2303.Driver"
 #define SERIAL_DRIVER_VERSION  1
 #define SERIAL_DRIVER_REVISION 8
 #define SERIAL_DRIVER_ID	   SERIAL_DRIVER_NAME " 1.8 (27.11.2026)\r\n"
+
+#define SERIAL_IS_FTDI           FALSE
+#endif
 
 #define SERIAL_RX_SIZE		   4096
 #define SERIAL_TX_CHUNK		   4096
@@ -30,6 +40,10 @@
 #define SERIAL_ACM_SUBCLASS	   0x02
 #define SERIAL_ACM_LINE		   0x02
 #define SERIAL_ACM_BREAK	   0x04
+
+#define SERIAL_BIND_PL2303 0
+#define SERIAL_BIND_ACM 1
+#define SERIAL_BIND_FTDI 2
 
 #define SERIAL_UART_DCD		   0x01
 #define SERIAL_UART_DSR		   0x02
@@ -143,11 +157,16 @@ struct SerialUnit
 // --
 
 SEC_CODE U32				 Serial_Entry ( struct USB2DriverIFace * Self, struct USB2_DriverMessage * msg );
-SEC_CODE struct SerialUnit * Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 acm );
+SEC_CODE S32 Serial_Binding( const struct USB2_DriverMessage *msg );
+SEC_CODE struct SerialUnit * Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 binding );
 SEC_CODE void				 Serial_Free ( struct SerialContext * ctx, struct SerialUnit * unit );
 SEC_CODE void				 Serial_Main ( struct SerialContext * ctx, struct SerialUnit * unit );
 SEC_CODE S32				 Serial_Startup ( struct SerialContext * ctx, struct SerialUnit * unit );
 SEC_CODE S32				 Serial_ACM_Parse ( struct SerialUnit * unit, U32 * interface, U32 * alt );
+SEC_CODE S32 Serial_FTDI_Reset( struct SerialContext *ctx, struct SerialUnit *unit );
+SEC_CODE S32 Serial_FTDI_Line( struct SerialContext *ctx, struct SerialUnit *unit, const U8 *line );
+SEC_CODE S32 Serial_FTDI_Format( struct SerialContext *ctx, struct SerialUnit *unit, const U8 *line, S32 send_break );
+SEC_CODE void Serial_FTDI_Status( struct SerialContext *ctx, struct SerialUnit *unit, const U8 *data );
 SEC_CODE void Serial_ACM_Notification ( struct SerialContext * ctx, struct SerialUnit * unit, const U8 * data, U32 length );
 SEC_CODE S32  Serial_Control ( struct SerialContext * ctx, struct SerialUnit * unit, U8 type, U8 code, U16 value, U16 index,
 							   PTR data, U16 length );

@@ -45,5 +45,6 @@ a fault, reconnect it to register a fresh instance.
 The driver is experimental. Card state is queried on demand.
 PC/SC integration, interrupt notifications, PIN-pad commands, TPDU or
 character-level exchanges, extended APDUs, and USB ICCD use separate
-paths and are outside this implementation. No reader has been tested
-on Amiga hardware.
+paths and are outside this implementation. The QEMU `usb-ccid` reader
+registered and reported an empty slot on AmigaOS 4.1. Card power-on,
+APDU exchange in QEMU, and physical reader testing are pending.

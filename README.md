@@ -70,6 +70,8 @@ usb2/
 │   │   ├── eth_RTL8821CU.Driver
 │   │   ├── eth_SiS163U.Class
 │   │   ├── eth_SiS163U.Driver
+│   │   ├── ser_FTDI.Class
+│   │   ├── ser_FTDI.Driver
 │   │   ├── ser_PL2303.Class
 │   │   └── ser_PL2303.Driver
 │   ├── usb2wifi.library
@@ -96,6 +98,7 @@ usb2/
     ├── USB2SerialMonitor
     ├── USB2SmartCardTest
     ├── USB2TMC
+    ├── USB2TypeC
     ├── USB2VideoTest
     └── USB2WirelessManager
 ```
@@ -112,6 +115,9 @@ See [USB MIDI](Doc/USB2MIDI.md) and [USB test and measurement](Doc/USB2TMC.md) f
 the Shell tools for MIDI streaming and instrument commands.
 See [USB firmware upgrade](Doc/USB2DFU.md), [CDC ECM Ethernet](Doc/CDC_ECM.md), and
 [USB mass storage](Doc/MSD.md) for DFU, class-based Ethernet, and experimental UAS.
+
+See [USB2TypeC](Doc/USB2TypeC.md) for experimental firmware-managed
+Power Delivery role swaps and DisplayPort Alt Mode on supported controllers.
 
 ## License
 

@@ -27,8 +27,22 @@ U32 next;
 		{
 			unit->Recovery[SERIAL_PIPE_IN].Attempts = 0;
 			data = ioreq->io_Data;
+			index = 0;
 
-			for( index = 0; ( index < ioreq->io_Actual ) && ( index < ioreq->io_Length ); index++ )
+			// FTDI bulk IN is scheduled one endpoint packet at a time.
+			if ( SERIAL_IS_FTDI )
+			{
+				if ( ( ioreq->io_Actual < 2 ) || ( ioreq->io_Actual > ioreq->io_Length ) )
+				{
+					continue;
+				}
+
+				Serial_FTDI_Status( ctx, unit, data );
+
+				index = 2;
+			}
+
+			for( ; ( index < ioreq->io_Actual ) && ( index < ioreq->io_Length ); index++ )
 			{
 				next = ( unit->RxHead + 1 ) % SERIAL_RX_SIZE;
 

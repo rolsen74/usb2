@@ -7,8 +7,8 @@
 
 // --
 
-#ifndef DRIVERS_SERIAL_PL2303_ALL_H
-#define DRIVERS_SERIAL_PL2303_ALL_H
+#ifndef DRIVERS_SERIAL_COMMON_ALL_H
+#define DRIVERS_SERIAL_COMMON_ALL_H
 
 #include <proto/exec.h>
 #include <proto/dos.h>
