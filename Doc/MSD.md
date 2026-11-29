@@ -1,17 +1,21 @@
 # USB Mass Storage
 
-The MSD driver uses USB Bulk-Only Transport. It accepts SCSI transparent,
-ATAPI CD/DVD, UFI floppy, and SFF-8070i interfaces that use this transport.
-It exposes the devices through `usb2disk.device`.
+The MSD driver exposes devices through `usb2disk.device`. Its standard
+transport is USB Bulk-Only Transport (BOT), which accepts SCSI transparent,
+ATAPI CD/DVD, UFI floppy, and SFF-8070i interfaces. BOT probes LUNs 0–15
+up to the maximum reported by the device and uses LUN 0 if the query fails.
 
 - Block reads and writes support 32-bit and 64-bit byte offsets. The driver
-  uses SCSI READ/WRITE(10) or READ/WRITE(16) as needed.
+  requires sector-aligned offsets and lengths and uses SCSI READ/WRITE(10)
+  or READ/WRITE(16) as needed. The 16-byte commands require the SCSI
+  transparent subclass.
 - `TD_SEEK`, `TD_FORMAT`, and their 64-bit counterparts are implemented.
   `TD_FORMAT` writes the supplied sector data without issuing SCSI FORMAT UNIT.
 - Removable media is checked every two seconds. The driver tracks media
   presence and disk changes and signals registered `TD_ADDCHANGEINT` handlers.
-- `TD_EJECT` loads or ejects media on drives that support it. `TD_MOTOR` sends
-  START STOP UNIT for UFI and SFF floppy devices.
+- On supported removable drives, `TD_EJECT` loads media when `io_Length` is
+  0 and ejects it when `io_Length` is 1. `TD_MOTOR` sends START STOP UNIT for
+  UFI and SFF floppy devices.
 - CD-ROM media is reported as write-protected. `CMD_UPDATE` synchronizes the
   cache on supported writable devices.
 
@@ -23,13 +27,39 @@ It exposes the devices through `usb2disk.device`.
   motor and `CMD_UPDATE` to commit buffered writes.
 - `TD_REMOVE`, `TD_GETNUMTRACKS`, `TD_RAWREAD`, `TD_RAWWRITE`, and the ETD
   commands are unsupported. `TD_GETGEOMETRY` returns the device's sector size
-  and total sector count with a synthetic track layout.
+  and a synthetic track layout, with the sector count capped at `0xffffffff`.
+  `NSCMD_TD_GETGEOMETRY64` returns the full count.
 - The recent CD/DVD, floppy, media-change, and 64-bit paths build successfully
   but have not been verified with physical drives in this workspace.
 
 ## Build and install
 
-USB mass storage is temporarily disabled in the default `usb2.kmod` build.
-To build a distribution with it enabled, run
-`make -f makefile_archive DRV_MSD=1` from the repository root and follow the
-[stack installation steps](../README.md#building-the-distribution-archive).
+The default `usb2.kmod` includes the BOT driver and registers
+`usb2disk.device`. Automatic volume discovery uses AmigaOS's
+`mounter.library`. If the library is unavailable, applications can still
+open and use the raw disk unit.
+
+Build the distribution with `make -f makefile_archive`
+and follow the [stack installation steps](../README.md#install). Use
+`make -f makefile_archive DRV_MSD=0` to build an archive without mass storage.
+
+## Validation
+
+AmigaOS 4.1 Final Edition on an emulated Sam460 booted with the
+storage-enabled module. A USB disk on emulated EHCI opened as
+`usb2disk.device` unit 0 with the mounter unavailable. A 512-byte read,
+write, and readback passed both with the disk connected at boot and
+with it plugged in after boot.
+
+## Experimental USB Attached SCSI
+
+To build with a single-command USB Attached SCSI transport for high-speed
+devices, use `make -f makefile_archive MSD_UAS=1`. USB2 selects a
+SCSI transparent UAS alternate setting with all four required bulk pipes,
+then exposes LUN 0 through `usb2disk.device`. UAS takes precedence over BOT
+on eligible high-speed interfaces. If a transport error leaves the command
+state uncertain, reconnect the device before retrying.
+
+SuperSpeed UAS requires bulk streams. Use a device with a BOT alternate
+setting for SuperSpeed storage on this stack. Physical UAS validation is
+pending.

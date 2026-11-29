@@ -137,10 +137,10 @@ Use `SDR_FindReceiver` to obtain a candidate interface, then claim that
 interface through USB2. Get the bulk endpoint with `SDR_ReceiverEndpoint`
 and the tuner address with `SDR_ProbeTuner`. Pass those results and an
 `SDRTuning` to `SDR_StreamIQ` on the task that owns the claim. The synchronous
-sink callback receives blocks in stream order and owns each pointer for that
-callback only. Keep the claim until capture returns, reply to any pending
-USB2 notifications, then unregister it. The public header specifies return
-values and cancellation behavior.
+sink callback receives blocks in stream order. Each buffer is valid for the
+duration of the callback. Keep the claim until capture returns, reply to any
+pending USB2 notifications, then unregister it. The public header specifies
+return values and cancellation behavior.
 
 ## Verify on AmigaOS
 

@@ -84,6 +84,27 @@ U32 lun;
 	// ---
 	// Support check
 
+#ifdef MSD_UAS
+	if ( msddev->msddev_SubClass == MSD_SubClass_SCSI )
+	{
+		error = MSD_UAS_Open( usbbase, msddev, msg );
+
+		if ( error < 0 )
+		{
+			error = TRUE;
+			goto bailout;
+		}
+
+		if ( error > 0 )
+		{
+			MaxLun = 0;
+			goto allocate_disks;
+		}
+
+		error = TRUE;
+	}
+#endif
+
 	do_bulk_in	= TRUE;
 	do_bulk_out	= TRUE;
 
@@ -170,6 +191,9 @@ U32 lun;
 		MaxLun = 0; // Zero if not Bulk
 	}
 
+#ifdef MSD_UAS
+allocate_disks:
+#endif
 	USBERROR( "MSD : MSD_Device_Alloc : MSD MaxLuns %ld", MaxLun );
 
 	for ( lun = 0; ( lun <= MaxLun ) && ( ! msddev->msddev_Detached ) &&

@@ -13,6 +13,9 @@
 // --
 
 static struct RealFunctionNode *Find_Function( struct USBBase *usbbase, USB2_ID id );
+#ifdef DRV_HID
+SEC_CODE U32 HID_Gamepad_Snapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );
+#endif
 
 // --
 
@@ -127,6 +130,13 @@ PTR mem;
 			}
 			break;
 		}
+
+#ifdef DRV_HID
+		case USB2Tag_Attr_HIDGamepads:
+		{
+			return ( id ? 0 : HID_Gamepad_Snapshot( usbbase, buffer, buffersize ) );
+		}
+#endif
 
 		case USB2Tag_Attr_ActiveIORequests:
 		{

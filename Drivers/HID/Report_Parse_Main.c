@@ -95,6 +95,11 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 
 	while ( ( un = NODE_REMHEAD( &pi->usages ) ) )
 	{
+		if ( ( type == HID_Report_Input ) && ( ( un->Min >> 16 ) == 0x0c ) )
+		{
+			layout->HasMedia = TRUE;
+		}
+
 		NODE_ADDTAIL( &bn->UsageHeader, un );
 	}
 

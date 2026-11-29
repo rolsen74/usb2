@@ -19,9 +19,16 @@ MSD_Resume( struct USBBase *usbbase, PTR data, PTR unused UNUSED )
 {
 	struct USB2_DriverMessage *msg;
 	struct MSDDevice *msddev;
+	struct MSDDisk *msddisk;
 
 	msddev = data;
 	msg = msddev->msddev_StartMsg;
+
+	// The mounter may have become available after early boot.
+	for( msddisk = Header_Head( &msddev->msddev_MSDDisk_Header ); msddisk; msddisk = Node_Next( msddisk ) )
+	{
+		MSD_Disk_Announce( usbbase, msddisk );
+	}
 
 	MSD_Main( usbbase, msddev );
 
@@ -47,6 +54,10 @@ MSD_Promote( struct USBBase *usbbase, struct MSDDevice *msddev, U32 mask )
 	handoff.Endpoints[0] = msddev->msddev_Res_Control;
 	handoff.Endpoints[1] = msddev->msddev_Res_Bulk_In;
 	handoff.Endpoints[2] = msddev->msddev_Res_Bulk_Out;
+#ifdef MSD_UAS
+	handoff.Endpoints[3] = msddev->msddev_UASCommand;
+	handoff.Endpoints[4] = msddev->msddev_UASStatus;
+#endif
 	handoff.Pending = mask;
 
 	return ( USB2_PromoteWorker( usbbase, &handoff ) );

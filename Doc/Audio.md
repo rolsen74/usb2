@@ -20,6 +20,10 @@ refill a free slot between application reads while space remains in the ring.
 `AUDIO_ERR_SHORT_READ` reports lost USB intervals. The driver can return
 early after a batch with missing packets. `io_Actual` counts valid PCM in the
 buffer, which may contain a discontinuity.
+Use `AUDIO_CMD_READ_TIMED` to detect a wholly lost batch. On
+`AUDIO_ERR_SHORT_READ`, a nonzero `io_Offset` gives the duration of that gap
+in microseconds after the valid PCM, if any. A zero `io_Offset` provides no
+whole-batch gap duration.
 The driver selects the first usable alternate setting and checks the rate
 against its USB service interval and packet capacity. With no read or write
 active, `AUDIO_CMD_SET_RATE` takes a native `U32` rate in Hz supported by

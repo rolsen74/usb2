@@ -12,6 +12,19 @@ Default and diagnostic AmigaOS cross builds passed. Host tests checked keyboard
 report decoding, mouse movement and buttons, and tablet reports. Tablet testing
 on AmigaOS hardware is pending.
 
+Consumer Control reports can emit AmigaOS raw keys for stop, play/pause,
+previous and next track, shuffle, and repeat. Those events can be used by
+applications that handle the corresponding raw keys.
+
+Generic USB HID gamepad and joystick collections expose up to six absolute
+axes, 32 buttons, and an optional hat switch. Move a control and run
+`Tools/USB2Gamepads` from the archive to view the latest report. Native USB2
+applications can read the same state with `USB2Tag_Attr_HIDGamepads` and ID
+zero. The attribute returns the required byte count and copies whole
+`USB2_GamepadState` records into the supplied buffer. The gamepad path
+provides one state per USB interface. AmigaInput registration and force
+feedback require separate support.
+
 ## Keyboard regression test
 
 Run `python3 Drivers/HID/Test/keyboard_qualifiers.py` from the repository root
@@ -23,6 +36,6 @@ the configured shortcut in AmiDock with Num Lock in both states.
 
 ## Build and install
 
-This driver is enabled in the default `usb2.device` build by
+This driver is enabled in the default `usb2.kmod` build by
 `DRV_HID=1`. Build with `make` from the repository root and follow the
 [stack installation steps](../README.md#install).

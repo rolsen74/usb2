@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 files = ('HID_Hold_Input.c', 'Input_Raw_key.c', '__Keyboard__Keys.c', '__Boot_Keyboard_Data.c',
-         'Report_Read_Value.c', 'Report_Get_Usage.c', '__Keyboard_Data.c')
+         'Report_Read_Value.c', 'Report_Get_Usage.c', '__Keyboard_Data.c', 'Media_Data.c')
 prefix = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -28,6 +28,7 @@ typedef int64_t S64;
 #define MIN(x,y) ((x)<(y)?(x):(y))
 #define IECLASS_RAWKEY 1
 #define IECODE_UP_PREFIX 0x80
+#define RAWKEY_MEDIA_STOP 0x72
 #define HID_LED_NumLock 1
 #define HID_LED_CapsLock 2
 #define HID_LED_ScrollLock 4
@@ -79,7 +80,7 @@ struct USBBase {
 };
 struct TimeVal { U32 Seconds,Microseconds; };
 struct HID_ReportNode;
-struct HID_ReportLayout { U8 Keys[32]; struct HID_ReportNode *Owner[1]; };
+struct HID_ReportLayout { U8 Keys[32], Media, HasMedia; struct HID_ReportNode *Owner[1]; };
 struct HIDData { struct HID_ReportLayout *Layouts[256]; U8 NumberedInput; };
 struct HID_UsageNode { struct HID_UsageNode *Next; U32 Min,Max; };
 struct HID_BitNode {
@@ -97,11 +98,12 @@ struct HID_ReportNode {
     U32 Timer_Added,Running;
     S16 RawKeys[256],Keyboard_Repeat;
     U16 Keyboard_LEDs;
-    U8 Keys[32];
+    U8 Keys[32], Media;
     struct HIDData *HIDData;
     struct HID_BitNode *BitHeader;
 };
 struct RealRequest { struct { void *io_Data; U32 io_Length, io_Actual; } req_Public; };
+void HID_Media_Data(struct USBBase *, struct HID_ReportNode *, struct RealRequest *);
 struct USB2_BootKeyboard { U8 Modifier, Reserved, Keycode[6]; };
 static struct InputEvent events[128];
 static U32 event_count;
@@ -207,7 +209,33 @@ int main(void) {
     report(&base,&node,1,0);
     report(&base,&node,2,0x2a);
     expect(0x41,0);
-    puts("Boot and numbered report checks passed for Num Lock, Backspace, Left Amiga+Left Shift+E and keypad qualifiers");
+    {
+        struct USBBase media_base = {0};
+        struct HID_ReportNode consumer = {0};
+        struct HIDData media_data = {.NumberedInput = 1};
+        struct HID_ReportLayout layout = {.Owner = {&consumer}, .HasMedia = 1};
+        struct HID_UsageNode usage = {.Min = 0xc00cd, .Max = 0xc00cd};
+        struct HID_BitNode field = {.Flags = 2, .BitSize = 1, .BitCount = 1,
+            .BitOffset = 8, .ReportID = 1, .UsageHeader = &usage, .MaxLogical = 1};
+        U8 payload[2] = {1, 1};
+        struct RealRequest request = {.req_Public = {.io_Data = payload, .io_Length = 2, .io_Actual = 2}};
+
+        consumer.HIDData = &media_data;
+        consumer.BitHeader = &field;
+        media_data.Layouts[1] = &layout;
+        event_count = 0;
+        HID_Media_Data(&media_base, &consumer, &request);
+        HID_Media_Data(&media_base, &consumer, &request);
+        assert(event_count == 1 && events[0].ie_Code == 0x73);
+        payload[1] = 0;
+        HID_Media_Data(&media_base, &consumer, &request);
+        assert(event_count == 2 && events[1].ie_Code == 0xf3);
+        payload[1] = 1;
+        HID_Media_Data(&media_base, &consumer, &request);
+        HID_Media_Release(&media_base, &consumer);
+        assert(event_count == 4 && events[3].ie_Code == 0xf3);
+    }
+    puts("Boot and numbered HID keyboard and media key checks passed.");
 }
 '''
 

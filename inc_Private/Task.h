@@ -113,7 +113,7 @@ struct USB2_WorkerHandoff
 	PTR Data;
 	struct MsgPort *Ports[6];
 	struct Task **Owners[2];
-	struct USB2_EPResource *Endpoints[3];
+	struct USB2_EPResource *Endpoints[5];
 	U32 Signals;
 	U32 Pending;
 };

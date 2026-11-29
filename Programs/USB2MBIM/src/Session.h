@@ -1,0 +1,49 @@
+#ifndef USB2_MBIM_SESSION_H
+#define USB2_MBIM_SESSION_H
+
+#include <proto/dos.h>
+#include <proto/exec.h>
+#include <proto/usb2.h>
+
+#include <string.h>
+
+// --
+
+#define MBIM_BUFFER 4096
+#define MBIM_SUBCLASS 0x0e
+
+struct Session
+{
+	struct USB2_Register *Registration;
+	struct USB2_EPResource *Notify;
+	U16 Interface;
+	U16 Size;
+};
+
+U16 MBIM_ControlSize( struct USB2_Interface *ifc );
+U32 MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction );
+BOOL MBIM_Exchange( struct Session *session, U8 *buffer, U32 type, U16 size, U32 transaction );
+S32 MBIM_Probe( struct USB2_Interface *ifc );
+
+// --
+
+static inline U32
+Get32( const U8 *data )
+{
+	return ( data[0] | ( (U32) data[1] << 8 ) | ( (U32) data[2] << 16 ) | ( (U32) data[3] << 24 ) );
+}
+
+// --
+
+static inline void
+Put32( U8 *data, U32 value )
+{
+	data[0] = value;
+	data[1] = value >> 8;
+	data[2] = value >> 16;
+	data[3] = value >> 24;
+}
+
+// --
+
+#endif

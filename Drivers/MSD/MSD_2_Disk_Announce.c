@@ -16,6 +16,8 @@
 SEC_CODE void
 MSD_Disk_Announce( struct USBBase *usbbase, struct MSDDisk *msddisk )
 {
+	struct MounterIFace *mounter;
+
 	S32 optical;
 	S32 announced;
 
@@ -36,7 +38,29 @@ MSD_Disk_Announce( struct USBBase *usbbase, struct MSDDisk *msddisk )
 		return;
 	}
 
-	announced = usbbase->usb_IMounter->AnnounceDeviceTags( MSD_Device_Name, msddisk->msddisk_UnitNr,
+	// A missing mounter leaves the raw unit available to callers.
+	SEMAPHORE_OBTAIN( &usbbase->usb_MSDSemaphore );
+
+	if ( ! usbbase->usb_MounterBase )
+	{
+		usbbase->usb_MounterBase = usbbase->usb_IExec->OpenLibrary( "mounter.library", 0 );
+	}
+
+	if ( ( usbbase->usb_MounterBase ) && ( ! usbbase->usb_IMounter ) )
+	{
+		usbbase->usb_IMounter = (PTR) usbbase->usb_IExec->GetInterface( usbbase->usb_MounterBase, "main", 1, NULL );
+	}
+
+	mounter = usbbase->usb_IMounter;
+
+	SEMAPHORE_RELEASE( &usbbase->usb_MSDSemaphore );
+
+	if ( ! mounter )
+	{
+		return;
+	}
+
+	announced = mounter->AnnounceDeviceTags( MSD_Device_Name, msddisk->msddisk_UnitNr,
 		MNTA_DosNamePrefixHint, "USB", TAG_END );
 
 	msddisk->msddisk_Announced = announced ? TRUE : FALSE;

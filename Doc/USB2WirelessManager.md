@@ -3,7 +3,8 @@
 `USB2WirelessManager` opens `usb2ethernet.device` and detects the adapter
 registered on the selected `UNIT`. RTL8188EU supports open, WPA-Personal
 (TKIP), WPA2-Personal and WPA3-Personal networks. RT2870 supports the three
-WPA modes. SiS163U supports [passive scanning](#sis163u-passive-scan).
+WPA modes. RTL8811AU and RTL8821CU support open and WPA2-Personal networks.
+SiS163U supports [passive scanning](#sis163u-passive-scan).
 Use the unit shown in the serial log, normally 0 for the first adapter.
 
 ## Build and install
@@ -18,17 +19,21 @@ make -C Libraries/WiFi
 make -C Programs/USB2WirelessManager
 ```
 
-Boot with the matching `usb2.kmod`. Follow the
+Install the matching `usb2.kmod`. Follow the
 [RTL8188EU guide](RTL8188.md) or [RT2870 guide](RT2870.md) to install the
-class driver and firmware. Run
+class driver and firmware. For RTL8811AU and RTL8821CU, install the matching
+`.Class` and `.Driver` from the archive's `usb2/Libs/USB2/` directory into
+`LIBS:USB2/` and copy
+the corresponding `rtw8821a_fw.bin` or `rtw8821c_fw.bin` from
+`usb2/Devs/Firmware/` into `DEVS:Firmware/`. Reboot to load the class rules. Run
 `Programs/USB2WirelessManager/bin/USB2WirelessManager` from a Shell. The distribution archive places the program at
 `usb2/Tools/USB2WirelessManager`.
 
-For legacy WPA-Personal, copy `usb2wpa.library` to `LIBS:`. For WPA2, copy `Libraries/WPA2/bin/usb2wpa2.library` to `LIBS:`. The archive
-includes it at `usb2/Libs/usb2wpa2.library`. For WPA3, copy
-`usb2wpa3.library` version 1.4 or later to `LIBS:`. Install
-[AmiSSL](https://github.com/jens-maus/amissl/releases) v5 (5.16+) or v6
-(6.1+) as well.
+Copy the library for the security mode you use from `usb2/Libs/` to
+`LIBS:`. Use `usb2wpa.library` for legacy WPA-Personal, `usb2wpa2.library`
+for WPA2, or `usb2wpa3.library` 1.4 or later for WPA3. All three modes
+require [AmiSSL](https://github.com/jens-maus/amissl/releases) v5 (5.16+)
+or v6 (6.1+).
 
 ## Use
 
@@ -73,10 +78,10 @@ matching access point with compatible security and prefers WPA3 if that
 access point and the selected driver support it. A failed WPA3 exchange
 ends the attempt. `WPA3` by itself requires WPA3.
 
-`CHANNEL` limits the scan to one channel from 1 to 11 on RTL8188EU, or 1
-to 13 on RT2870. `UNIT` selects a SANA-II unit from 0 to 31 and defaults to 0. Use the same unit number in the
-TCP/IP configuration. The access point must advertise its SSID for passive
-scanning.
+`CHANNEL` limits the scan to one channel from 1 to 11 on RTL8188EU,
+RTL8811AU and RTL8821CU, or 1 to 13 on RT2870. `UNIT` selects a SANA-II unit
+from 0 to 31 and defaults to 0. Use the same unit number in the TCP/IP
+configuration. The access point must advertise its SSID for passive scanning.
 
 On RT2870, `AUTH` sends an 802.11 authentication request to the matching
 access point and reports its reply. `ASSOCIATE` tests WPA2-Personal
@@ -89,17 +94,18 @@ Wait for `WPA connected`, `WPA2 connected`, `WPA3 connected`, or `Associated` be
 interface. Leave the manager running while connected so it can handle group-key updates. Press Ctrl-C to disconnect.
 
 If the Shell only reports `Found ... (protected)`, scanning succeeded but the
-network has not been joined. Run with `WPA2` or `WPA3` to match the access point and enter the passphrase. If the
-driver reports `S2_CONFIGINTERFACE error 4, wire error 15`, another client has
-already configured that unit; the manager accepts this state. A driver log
-with `AID 0, online 0` means association has not completed yet.
+network has not been joined. Run with `WPA`, `WPA2` or `WPA3` to match the
+access point and enter the passphrase. If the driver reports
+`S2_CONFIGINTERFACE error 4, wire error 15`, another client has already
+configured that unit. The manager accepts this state. A driver log with
+`AID 0, online 0` means association has not completed yet.
 
 ## SiS163U passive scan
 
 SiS163U support is experimental. The passive scan found zero SSIDs on the
 tested Topcom adapter.
 
-Install `eth_SiS163U.Class` and `eth_SiS163U.Driver` in `LIBS:USB2/`.
+Install `eth_SiS163U.Class` and `eth_SiS163U.Driver` in `LIBS:USB2/` and reboot.
 Run the scan with USB2WirelessManager 0.36 or later and the Topcom
 `0D8E:0163` attached.
 
@@ -114,9 +120,12 @@ Unit 0 is the default. Association and data transfer are still in development.
 
 ## Saved profiles and startup
 
-Install `usb2wifi.library` 1.27 or later in `LIBS:`.
+Install the matching `usb2wifi.library` in `LIBS:`. The current stack requires
+version 1.44 or later for the manager's `AUTO` and `SETUP` commands.
 Starting with RTL8188EU driver version 1.14 and RT2870 driver version 1.31, Wi-Fi
 setup starts when the adapter registers with `usb2ethernet.device`.
+For RTL8811AU and RTL8821CU, Wi-Fi setup starts when a client configures the
+SANA-II interface.
 The library connects without a window if its saved `ETH:` record has
 autoconnect enabled and the login succeeds. If no profile matches, autoconnect
 is disabled, the connection fails, or a required password is missing, the
@@ -156,9 +165,9 @@ Enter the password and choose **Connect**. Leaving the password blank
 reuses a saved password that fits the connection or opens a password
 prompt when one is needed.
 
-A successful connection caches the network, channel and password in
-`ENV:usb2wifi` for the current boot. The file is ASCII and stores
-network credentials separately from each adapter's last connection.
+A successful profile connection records the network, channel and any newly
+entered password in `ENV:usb2wifi` for the current boot. The file is ASCII
+and stores network credentials separately from each adapter's last connection.
 
 ```text
 # SSID: name, password, hidden

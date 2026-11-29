@@ -91,6 +91,8 @@ __Keyboard_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 
 	__Keyboard_Keys( usbbase, rn, released );
 
+	HID_Media_Release( usbbase, rn );
+
 	rn->TaskAdr = NULL;
 }
 

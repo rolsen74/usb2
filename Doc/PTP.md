@@ -2,8 +2,8 @@
 
 cls_PTP.Driver uses one `PTP:` volume for compatible PTP cameras, MTP phones,
 and media players. Browse and download files from each device's directory.
-Uploads require the device to advertise the standard
-`SendObjectInfo` and `SendObject` operations.
+Uploads require the device to advertise `SendObjectInfo` and `SendObject`
+and to report the target store as read/write through `GetStorageInfo`.
 
 `cls_PTP.Class` matches the USB Still Image Capture interface (`06/01/01`).
 The driver reads the DeviceInfo vendor extension ID to identify MTP on that
@@ -40,10 +40,11 @@ Copy PTP:iPhone/Storage-00010001/DCIM/IMG_0001.JPG RAM:
 ```
 
 Directory listings are cached for each mounted store. Removing media
-invalidates the old directory tree and its open handles, even if the same
-storage ID returns. If USB event monitoring is unavailable, storage IDs
-are checked on access at most once every two seconds. Reconnect to refresh
-object changes within the same store or a same-ID swap missed by polling.
+invalidates the old directory tree and its open handles when the driver
+receives a removal event or observes the storage ID disappear. If USB event
+monitoring is unavailable, a cached storage ID list can be reused for up to
+two seconds. Reconnect to refresh object changes within the same store
+or a same-ID swap missed by polling.
 Characters that cannot be represented in an Amiga filename are replaced
 with underscores.
 
@@ -65,10 +66,11 @@ Copy RAM:IMG_0002.JPG "PTP:Digital Camera/Storage-00010001/DCIM/"
 ```
 
 The file is staged under `T:` and uploaded when the destination file handle
-closes. `T:` must have space for the full file. A successful close makes the
-new file visible in `PTP:`. The camera may limit which file types or filenames
-it accepts. Use a new filename for each upload. The driver protects existing
-files and folders against replacement, renaming, and deletion.
+closes. `T:` must have space for the full file. Uploads are limited to
+4 GiB minus 13 bytes by the USB PTP container size. A successful close makes
+the new file visible in `PTP:`. The camera may limit which file types or
+filenames it accepts. Use a new filename for each upload. The driver protects
+existing files and folders against replacement, renaming, and deletion.
 
 Directory browsing, downloads, and uploads have been tested with a mocked
 camera. MTP identification and shared-volume browsing and transfers have

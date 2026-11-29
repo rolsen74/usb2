@@ -105,6 +105,8 @@ __Keyboard_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct Real
 	}
 
 	__Keyboard_Keys( usbbase, rn, keys );
+
+	HID_Media_Data( usbbase, rn, ioreq );
 }
 
 // --

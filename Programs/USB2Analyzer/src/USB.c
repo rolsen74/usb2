@@ -1005,6 +1005,12 @@ STR name;
 			break;
 		}
 
+		case USBCLASS_Bulk_Display:
+		{
+			name = "USB Bulk Display";
+			break;
+		}
+
 		case USBCLASS_Diagnostic_Device:
 		{
 			name = "Diagnostic Device";

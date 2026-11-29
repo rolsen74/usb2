@@ -117,6 +117,8 @@ enum USBCLASS
 	USBCLASS_AV_Device,
 	USBCLASS_Billboard_Device,
 	// ..
+	USBCLASS_Bulk_Display = 0x13,
+	// ..
 	USBCLASS_Diagnostic_Device = 0xDC,
 	// ..
 	USBCLASS_Wireless_Controller = 0xE0,
@@ -868,6 +870,22 @@ enum USB2HCDType
 // Stack-wide snapshot (ID 0). Returns required bytes and copies only whole records.
 #define USB2Tag_Attr_ActiveIORequests		 ( USB2Tag_Dummy + 268 ) // [G.] struct USB2_ActiveIORequest[]
 #define USB2Tag_Attr_StackInfo				 ( USB2Tag_Dummy + 269 ) // [G.] struct USB2_StackInfo (ID 0)
+
+// Stack-wide snapshot (ID 0). Returns required bytes and copies only whole records.
+#define USB2Tag_Attr_HIDGamepads			 ( USB2Tag_Dummy + 270 )
+
+#define USB2_GAMEPAD_AXES 6
+
+struct USB2_GamepadState
+{
+	USB2_ID InterfaceID;
+	U32 Sequence;
+	U32 Buttons; // HID Button usages 1 through 32.
+	U32 AxisMask;
+	S16 Axes[USB2_GAMEPAD_AXES]; // X, Y, Z, Rx, Ry, Rz. -32768 to 32767.
+	S8 Hat; // -1 neutral, 0 north, then clockwise through 7.
+	U8 Reserved;
+};
 
 enum USB2_StackState
 {

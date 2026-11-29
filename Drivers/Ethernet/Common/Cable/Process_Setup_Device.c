@@ -19,8 +19,10 @@ unit_Process_InitUSB( struct devUnit *unit, struct USB2_DriverMessage *msg )
 	struct IONode *node;
 
 	U32 index;
+	U32 number;
 
 	IUSB2 = unit->unit_IUSB2;
+	number = unit->unit_USBInterface->IFC_Num;
 
 	unit->unit_USBRegister = IUSB2->USB2_Reg_RegisterTags(
 		USB2Tag_Reg_DriverMessage, msg,
@@ -41,8 +43,15 @@ unit_Process_InitUSB( struct devUnit *unit, struct USB2_DriverMessage *msg )
 		return ( FALSE );
 	}
 
+#ifdef WIRED_PREPARE_USB
+	if ( ! WIRED_PREPARE_USB( unit, & number ) )
+	{
+		return ( FALSE );
+	}
+#endif
+
 	unit->unit_USBBulkIn = IUSB2->USB2_EPRes_ObtainTags( unit->unit_USBRegister,
-		USB2Tag_EPRes_InterfaceNr, unit->unit_USBInterface->IFC_Num,
+		USB2Tag_EPRes_InterfaceNr, number,
 		USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
 		USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
 		USB2Tag_EPRes_NrOfIORequest, WIRED_RX_REQUEST_COUNT,
@@ -56,11 +65,14 @@ unit_Process_InitUSB( struct devUnit *unit, struct USB2_DriverMessage *msg )
 	}
 
 	unit->unit_USBBulkOut = IUSB2->USB2_EPRes_ObtainTags( unit->unit_USBRegister,
-		USB2Tag_EPRes_InterfaceNr, unit->unit_USBInterface->IFC_Num,
+		USB2Tag_EPRes_InterfaceNr, number,
 		USB2Tag_EPRes_EPDirection, EPADR_Dir_Out,
 		USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
 		USB2Tag_EPRes_NrOfIORequest, WIRED_TX_REQUEST_COUNT,
 		USB2Tag_EPRes_BufferSize, WIRED_TX_BUFFER_SIZE,
+#ifdef WIRED_TX_ZLP
+		USB2Tag_EPRes_AddZeroPacket, TRUE,
+#endif
 #ifdef WIRED_TX_TIMEOUT
 		USB2Tag_EPRes_TimeOut, WIRED_TX_TIMEOUT,
 #endif

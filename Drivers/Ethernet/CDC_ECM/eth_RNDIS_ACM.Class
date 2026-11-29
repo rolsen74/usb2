@@ -1,0 +1,6 @@
+TYPE Interface
+TITLE "RNDIS Ethernet"
+DRIVER "eth_CDC_ECM.Driver"
+CLASS 0x02
+SUBCLASS 0x02
+PROTOCOL 0xff

@@ -23,7 +23,9 @@ PTR init;
 PTR main;
 PTR free;
 STR name;
+S32 gamepad;
 
+	gamepad = FALSE;
 	error = TRUE;
 	started = 0;
 
@@ -47,6 +49,22 @@ STR name;
 				main = HID_Pointer_Main;
 				free = HID_Pointer_Free;
 				rn->Pointer_Data = __Mouse_Data;
+				break;
+			}
+
+			case 0x00010004: // Joystick
+			case 0x00010005: // Gamepad
+			{
+				if ( ! gamepad )
+				{
+					name = "Gamepad";
+					init = HID_Pointer_Init;
+					main = HID_Pointer_Main;
+					free = HID_Pointer_Free;
+					rn->Pointer_Data = HID_Gamepad_Data;
+					rn->Gamepad.Hat = -1;
+				}
+
 				break;
 			}
 
@@ -77,6 +95,11 @@ STR name;
 
 			case 0x000c0001: // Consumer Control
 			{
+				name = "Media Keys";
+				init = HID_Pointer_Init;
+				main = HID_Pointer_Main;
+				free = HID_Pointer_Free;
+				rn->Pointer_Data = HID_Media_Data;
 				break;
 			}
 
@@ -107,6 +130,7 @@ STR name;
 			if ( ( stat == TASK_Return_Stack_Okay ) || ( stat == TASK_Return_Okay ) )
 			{
 				started++;
+				gamepad |= rn->Pointer_Data == HID_Gamepad_Data;
 			}
 			else
 			{

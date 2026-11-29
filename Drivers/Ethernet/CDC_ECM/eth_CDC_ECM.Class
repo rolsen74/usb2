@@ -1,0 +1,6 @@
+TYPE Interface
+TITLE "CDC ECM Ethernet"
+DRIVER "eth_CDC_ECM.Driver"
+CLASS 0x02
+SUBCLASS 0x06
+PROTOCOL 0x00

@@ -85,11 +85,17 @@ usb2/
     ├── USB2Analyzer
     ├── USB2AudioTest
     ├── USB2BluetoothTest
+    ├── USB2CAMD
+    ├── USB2DFU
     ├── USB2DVBTest
+    ├── USB2Gamepads
+    ├── USB2MBIM
+    ├── USB2MIDI
     ├── USB2SDR
     ├── USB2SDRTest
     ├── USB2SerialMonitor
     ├── USB2SmartCardTest
+    ├── USB2TMC
     ├── USB2VideoTest
     └── USB2WirelessManager
 ```
@@ -99,6 +105,13 @@ usb2/
 Use the AmigaOS 4 cross-compiler. Run `make` for the stack or `make -f makefile_archive` to build `usb2.lha` with `lha` installed.
 
 See [USB2SDR and USB2SDRTest](Doc/USB2SDRTest.md) for receiver support, capture, and live FM.
+
+See [CAMD over USB2](Doc/USB2CAMD.md) for MIDI playback and input in CAMD applications.
+
+See [USB MIDI](Doc/USB2MIDI.md) and [USB test and measurement](Doc/USB2TMC.md) for
+the Shell tools for MIDI streaming and instrument commands.
+See [USB firmware upgrade](Doc/USB2DFU.md), [CDC ECM Ethernet](Doc/CDC_ECM.md), and
+[USB mass storage](Doc/MSD.md) for DFU, class-based Ethernet, and experimental UAS.
 
 ## License
 

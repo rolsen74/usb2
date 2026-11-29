@@ -50,9 +50,10 @@ For native output, select the corresponding AHI mode and choose a compatible
 USB device in USB2Prefs. The 24-bit HiFi mode requests packed PCM24 or
 24 valid bits in a four-byte sample. The 32-bit HiFi mode requests signed
 integer PCM32. The 8-bit mode requests signed PCM8 or unsigned PCM8.
-If the requested USB format is unavailable, playback can use a PCM16
-endpoint. If the native USB format opens but fails its first write, the
-driver also retries playback on PCM16. The HiFi modes request AHI's
+If the requested USB format is unavailable, playback can use PCM16.
+The driver also retries PCM16 if native playback fails during startup.
+For a startup retry, Automatic can try another output. First Device and
+Custom Device retry on the same output. The HiFi modes request AHI's
 32-bit mixer and can accept a 16-bit mixer buffer. The 8-bit mode
 reduces samples to 8 bits before packing them into PCM16. Debug output
 prints the active USB bit depth and encoding and reports when it uses
@@ -77,7 +78,7 @@ replace that value with the unit's saved setting, including full volume
 at 0 dB.
 
 If the slider is missing or disabled, check that the selected unit uses
-**USB2 : 16-bit stereo playback**. Run
+a USB2 playback mode. Run
 `Version DEVS:AHI/usb2.audio FILE` to check the installed driver.
 Output volume requires `usb2.audio` 6.9 or later. Install the driver and
 mode file from the same build and restart if you replaced either file.
@@ -107,9 +108,10 @@ Play the AHI Preferences test sound on the selected USB output. From
 The utility prints the AHI write error and byte count. Listen to the USB
 output to verify playback and channel routing.
 
-The driver waits for a silent USB batch to complete before reporting startup
-success. With two write slots it keeps a second silent batch queued while
-the first live batch is mixed. A normal stop lets submitted audio finish.
+The driver waits for the first silent USB write to return with transferred
+samples before reporting startup success. With two write slots it keeps
+a second silent batch queued while the first live batch is mixed. A normal
+stop lets submitted audio finish.
 After detach or a hard USB output failure, close and reopen the AHI session.
 
 To validate a hardware configuration, test sustained playback and repeated

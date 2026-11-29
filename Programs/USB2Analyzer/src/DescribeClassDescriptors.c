@@ -70,6 +70,23 @@ static const struct ClassDescriptor CDCUnion =
 
 // --
 
+static U32
+BDP_Stream_Sink_Map( struct DescriptorOutput *out, const U8 *data, U32 length, U32 offset )
+{
+	// One primary channel per sink, plus the shared secondary channel.
+	return ( Descriptor_List( out, data, length, offset,
+		DESC_FIELDS( DESC_BITS(wStreamSinkMap, 2) ), data[4] + 1 ) );
+}
+
+static const struct ClassDescriptor BDPDescriptor =
+{
+	"Bulk Display interface descriptor",
+	DESC_FIELDS( DESC_VERSION(bcdVersion), DESC_BYTE(bNumStreamSinks), DESC_BITS(bReserved, 3) ),
+	BDP_Stream_Sink_Map
+};
+
+// --
+
 const struct ClassDescriptor *
 Descriptor_Lookup( const struct ClassDescriptor *table, U32 count, U32 index )
 {
@@ -98,6 +115,13 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 
 		case USBCLASS_Video:
 			return ( Video_Descriptor( interface, data, length ) );
+
+		case USBCLASS_Bulk_Display:
+			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] == 0 ) )
+			{
+				return ( & BDPDescriptor );
+			}
+			break;
 
 		case USBCLASS_CDC_Control:
 		case USBCLASS_CDC_Data:

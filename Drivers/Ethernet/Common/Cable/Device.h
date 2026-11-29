@@ -9,7 +9,9 @@
 #ifndef WIRED_DEVICE_H
 #define WIRED_DEVICE_H
 
+#ifndef ETHERNET_MTU
 #define ETHERNET_MTU        	1522
+#endif
 #define ETHERNET_PAYLOAD_MTU	1500
 #define IS_MULTICAST(addr)		((((uint8 *)(addr))[0] & 0x01) != 0)
 #define IS_BROADCAST(addr)		((addr)[0] == 0xff && (addr)[1] == 0xff && (addr)[2] == 0xff && \

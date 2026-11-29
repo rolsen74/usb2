@@ -6,6 +6,8 @@ Select a device or interface to inspect its descriptors in the Field, Size,
 Value, and Description columns. Expand or collapse descriptor groups in
 the properties pane.
 The tree updates when the USB stack reports connection changes.
+For USB Bulk Display interfaces, the analyzer shows the protocol version,
+stream sink count, and endpoint map from the class descriptor.
 
 ## Build and run
 
@@ -15,7 +17,7 @@ Build from the repository root with the AmigaOS 4 cross-compiler:
 make -C Programs/USB2Analyzer
 ```
 
-Start AmigaOS 4 with `usb2.device` loaded, then run
+Boot AmigaOS 4 with the USB2 stack installed, then run
 `Programs/USB2Analyzer/bin/USB2Analyzer`. The distribution archive places it
 at `usb2/Tools/USB2Analyzer`; it can be run from the extracted `Tools/`
 directory. Run it without arguments to open the GUI. The Project menu uses
@@ -46,6 +48,17 @@ Fully decoded device, interface, and endpoint descriptors appear as fields.
 Extra bytes and undecoded records retain their raw data.
 The export reads the descriptors exposed by `usb2.device`.
 
-The device tree and properties view are functional. The Capture and I/O
-Request panes are present in the window but do not yet capture or display
-traffic.
+## Inspect I/O requests
+
+**Active IORequests** shows requests in progress across the stack and refreshes
+on a timer. Click a column header to sort or a request row to inspect its
+device, endpoint, requested bytes, and current state. This view requires
+`usb2.device` 1.124 or later.
+
+**Device Capture** logs completed requests for the checked controllers,
+devices, or interfaces in the tree. Check the items you want, then choose
+**Start**. **Stop** ends capture, and **Clear** empties the log. The log keeps
+the latest 256 visible entries, including requested and transferred byte
+counts and the completion status. Capture records stack request metadata.
+It requires `usb2.device` 1.123 or later and a successful notification
+subscription.

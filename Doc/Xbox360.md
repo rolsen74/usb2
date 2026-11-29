@@ -1,13 +1,15 @@
 # Xbox 360 Wired USB Controller (Experimental)
 
 This USB2 port of the original `XBox` driver matches the wired Xbox 360
-gamepad interface with class `ff`, subclass `5d`, and protocol `01`.
+gamepad interface with class `ff`, subclass `5d`, and protocol `01` on
+alternate setting 0.
 That includes the original Microsoft controller (`045e:028e`) and lets
 compatible third-party controllers bind through the same interface match.
 
 ## Build and install
 
-Run the build from the repository root with the AmigaOS 4 cross-compiler.
+Build the Xbox 360 driver separately from the distribution archive. Run
+the build from the repository root with the AmigaOS 4 cross-compiler.
 
 ```sh
 make -C Drivers/AmigaInput/Xbox360
@@ -19,18 +21,20 @@ test boot. Connect the wired controller after the stack starts.
 
 ## Status
 
-The driver polls interrupt IN and logs changes through `DebugPrintF`. Under
-FreeBSD's HID mapping, button mask bits 0–10 correspond to A, B, X, Y, LB, RB,
-Back, Start, left stick click, right stick click, and Guide in that order. The D-pad is
-reported as two axes from −1 to +1, with up and left negative. Both trigger
-values range from 0 to 255. The analog stick Y axes are negative toward up.
+The driver polls interrupt IN for 20-byte reports and logs changes through
+`DebugPrintF`. Under FreeBSD's HID mapping, button mask bits 0–10 correspond
+to A, B, X, Y, LB, RB, Back, Start, left stick click, right stick click, and
+Guide in that order. The D-pad is reported as two axes from −1 to +1, with
+up and left negative. Both trigger values range from 0 to 255. The analog
+stick Y axes are negative toward up.
 
 On the first valid input report it requests the top-left player LED over
-interrupt OUT. This
-gives a visible way to check the USB report path without the AmigaInput SDK.
+interrupt OUT. This gives a visible way to check the USB report path.
 If interrupt OUT is unavailable it tries a control `SET_REPORT` request.
-Polling continues if the LED write fails. A USB detach or task break cancels
-and drains the pending read before releasing its resources.
+Polling continues if the LED write fails. It stops after three consecutive
+USB read errors or when an interrupt IN stall cannot be cleared. A USB
+detach or Ctrl+C cancels and drains any pending read before releasing its
+resources.
 
 AmigaInput registration and event delivery still need the AmigaInput driver
 SDK. At this stage, controller input is available through the debug log.

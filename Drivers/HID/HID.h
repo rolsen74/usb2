@@ -107,6 +107,8 @@ struct HID_ReportLayout
 
 	U32 Bits[HID_Report_TypeCount];
 	U8 Keys[32];
+	U8 Media;
+	U8 HasMedia;
 };
 
 struct HID_ReportNode
@@ -143,6 +145,7 @@ struct HID_ReportNode
 	S16								Keyboard_Repeat;
 	U16								Keyboard_LEDs;
 	U8								Keys[32];
+	U8								Media;
 	S16								RawKeys[256];
 
 	U32								Pointer_X;
@@ -154,6 +157,9 @@ struct HID_ReportNode
 	U8								Tablet_InRange;
 	U8								Tablet_HasPressure;
 	U8								Tablet_HasProximity;
+
+	struct USB2_Node GamepadNode;
+	struct USB2_GamepadState Gamepad;
 
 	volatile U32					Running;
 	U8								Buttons;
@@ -254,6 +260,12 @@ struct HIDData
 	U8 *							ReportBuffer;
 	struct Task *					TaskAdr;
 };
+
+SEC_CODE void HID_Gamepad_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
+SEC_CODE void HID_Gamepad_Release( struct USBBase *usbbase, struct HID_ReportNode *rn );
+SEC_CODE U32 HID_Gamepad_Snapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );
+SEC_CODE void HID_Media_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
+SEC_CODE void HID_Media_Release( struct USBBase *usbbase, struct HID_ReportNode *rn );
 
 extern const S16 USBKeyMap1[256];
 extern const S16 USBKeyMap2[256];

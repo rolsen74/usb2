@@ -2,10 +2,13 @@
 
 USB2 binds standard bulk CCID reader interfaces with class `0B`, subclass
 `00`, and protocol `00`. A reader receives the lowest available unit
-number, starting at 0. Each slot can be queried independently.
+number, from 0 to 31. Each slot can be queried independently. Calls are
+synchronous and slots on one reader share a USB command queue.
 
-Copy `cls_SmartCard.Class` and `cls_SmartCard.Driver` to `LIBS:USB2/` and reconnect
-the reader. Run these commands from a Shell.
+Copy `cls_SmartCard.Class` and `cls_SmartCard.Driver` from the archive's
+`usb2/Libs/USB2/` directory to `LIBS:USB2/`. Reboot to load the class rule,
+then connect the reader. Run these commands from a Shell in the archive's
+`usb2/Tools/` directory.
 
 ```text
 USB2SmartCardTest
@@ -20,11 +23,11 @@ selection.
 
 AmigaOS 4 applications can open the active `cls_SmartCard.Driver` library
 and obtain its `ccid` version 1 interface. The declarations are in
-`inc_Public/interfaces/usb2smartcard.h`. Use `GetInfo` to enumerate
-readers and `Command` to check a slot, power a card on or off, or send a
-short APDU to a reader that supports APDU-level exchange. Exchange
-responses include the card's two status bytes. Command replies also
-provide the slot state and CCID reader error. Provide an output buffer
+`inc_Public/interfaces/usb2smartcard.h` in the source tree. Call `GetInfo`
+for each unit to enumerate readers. Use `Command` to check a slot, power a
+card on or off, or send a short APDU to a reader that supports APDU-level
+exchange. Exchange responses include the card's two status bytes. Command
+replies also provide the slot state and CCID reader error. Provide an output buffer
 of at least `USB2SMARTCARD_ATR_MAX` for power-on or
 `USB2SMARTCARD_APDU_RESPONSE_MAX` for exchange.
 

@@ -16,7 +16,7 @@ VERSION		:= 1
 REVISION	:= 9
 
 # Add Drivers 0/1
-DRV_MSD		:= 0
+DRV_MSD		:= 1
 DRV_HID		:= 1
 DRV_HUB		:= 1
 DRV_EHCI	:= 1
@@ -64,10 +64,6 @@ LDFLAGS		:= -nostartfiles
 #CFLAGS		+= -Wwrite-strings
 
 #LDFLAGS		+= -Wl,--no-relax
-
-# test .. trying to fix MSD breaking kickstart loader
-#CFLAGS		+= -fno-merge-constants
-# test
 
 LIBS		:=
 
@@ -117,6 +113,7 @@ LDFLAGS		+= -Wl,--cref,-M,-Map=$(MAPFILE)
 
 # Print mass storage diagnostics on serial
 MSD_DEBUG	?= 1
+MSD_UAS		?= 0
 
 # Add extra error code checks, 
 # for higher Stability and larger Binary file
@@ -140,6 +137,9 @@ SRCDIRS		:= Stack/PortDevice Stack/EthDevice Stack/MediaDevice
 ifeq ($(DRV_MSD),1)
 SRCDIRS		+= Drivers/MSD
 CFLAGS		+= -DDRV_MSD
+ifeq ($(MSD_UAS),1)
+CFLAGS		+= -DMSD_UAS
+endif
 ifeq ($(MSD_DEBUG),1)
 CFLAGS		+= -DMSD_DEBUG
 endif

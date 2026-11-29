@@ -33,6 +33,7 @@ EthClass_Entry( struct USB2DriverIFace *Self UNUSED, struct USB2_DriverMessage *
 	IExec->DebugPrintF( WIRED_NAME ": probing %04lX:%04lX interface %lu\n",
 		(U32) msg->VendorID, (U32) msg->DeviceID, (U32) msg->Interface->IFC_Num );
 
+#ifndef WIRED_ANY_INTERFACE
 	if ( msg->Interface->IFC_Num != 0 )
 	{
 		IExec->DebugPrintF( WIRED_NAME ": interface %lu skipped, only interface 0 is supported\n",
@@ -40,6 +41,7 @@ EthClass_Entry( struct USB2DriverIFace *Self UNUSED, struct USB2_DriverMessage *
 
 		return ( FALSE );
 	}
+#endif
 
 	unit = IExec->AllocVecTags( sizeof( *unit ), AVT_Clear, 0, TAG_END );
 

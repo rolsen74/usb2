@@ -12,6 +12,7 @@ make -C Drivers/AmigaInput/CompPro
 ```
 
 The build produces the startup stub at `Drivers/AmigaInput/CompPro/bin/CompPro.Driver`.
+This stub is built separately from the distribution archive.
 USB attachment, input reports, and AmigaInput registration are pending.
 The AmigaInput callback sources require the SDK header
 `proto/amigainput_driver.h` when integrated into the build.

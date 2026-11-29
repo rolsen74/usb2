@@ -6,9 +6,9 @@ The Video class driver matches USB Video Class (UVC) VideoStreaming
 interfaces (class `0x0E`, subclass `0x02`) and adds capture units when
 compatible cameras attach. It supports MJPEG and raw YUY2 over bulk
 and isochronous IN endpoints. The driver prefers MJPEG when the camera offers
-it and selects the first frame size by default. Applications can use
-`VIDEO_CMD_GET_MODE` to enumerate the camera's supported capture settings and
-`VIDEO_CMD_SET_MODE` to request one while capture is stopped.
+it and tries the camera's advertised default frame and interval first.
+Applications can use `VIDEO_CMD_GET_MODE` to enumerate the camera's supported
+capture settings and `VIDEO_CMD_SET_MODE` to request one while capture is stopped.
 `VIDEO_CMD_QUERY` reports the negotiated format and interval, and `CMD_READ`
 captures one frame. Use `VIDEO_CMD_STOP` to discard buffered packets when
 pausing capture.
@@ -24,9 +24,10 @@ make -C Drivers/Video
 make -C Drivers/Video/Test
 ```
 
-Install the matching USB2 stack, then copy `Drivers/Video/bin/cls_Video.Driver` and `Drivers/Video/cls_Video.Class` to
-`Libs:USB2` on AmigaOS 4. Install `vid_PlayStationEye.Class` there for the
-PlayStation Eye. Run `USB2VideoTest` to open the settings window
+Install the matching USB2 stack, then copy `Drivers/Video/bin/cls_Video.Driver`
+and `Drivers/Video/cls_Video.Class` to `Libs:USB2` on AmigaOS 4. Install
+`Drivers/Video/vid_PlayStationEye.Class` there for the PlayStation Eye.
+Reboot to load the class rules. Run `USB2VideoTest` to open the settings window
 with **Video Capture**, **Audio Capture**, and **Audio Output** groups.
 Video Capture is checked when a camera is available. If multiple video units
 are available, use the **Camera** selector to update the modes and default
@@ -41,8 +42,8 @@ controller and port path. Pending reads fail with a detach error. After
 reconnection the same open handle can query the mode and start a new capture.
 USB2VideoTest keeps the preview window open and checks for the camera once
 a second. It restores the selected mode and resumes live video when the
-camera returns. A disconnect ends the current AVI recording, which is saved
-when the preview window closes.
+camera returns. A disconnect ends and finalizes the current AVI recording.
+The tool publishes the recording when the preview window closes.
 The distribution archive places the tool in `Tools/`. Click **Start** to
 hide settings and start the checked groups. With Video Capture unchecked,
 an audio session window opens and the camera stream stays idle. Close the
@@ -91,9 +92,9 @@ For video recording, check **Save AVI** in the **Video Capture** group and
 choose a destination with its file picker. The default is
 `RAM:usb2video.avi`. The AVI contains the captured MJPEG or YUY2 frames.
 Playback uses the average captured frame rate when the timer is available.
-When **Save WAV** is also checked, audio goes to a separate WAV. Both files
-are finalized when you close the session window. AVI capture continues if only
-the preview decoder fails. AVI recording stops at the 2 GiB limit. If the
+When **Save WAV** is also checked, audio goes to a separate WAV. The tool
+publishes the files when you close the session window. AVI capture continues
+if only the preview decoder fails. AVI recording stops at the 2 GiB limit. If the
 requested filename is occupied or publication fails, the tool keeps the
 finalized recording separately and displays its path.
 
@@ -107,7 +108,9 @@ USB audio device with a three-write queue. Other outputs buffer two blocks. Moni
 keeps playing queued writes after a short write and refills the buffer when
 the queue runs dry. USB playback carries leftover resampled samples into the
 next 32 ms write so block boundaries follow the USB packet cadence.
-Monitoring fills the unused part of a short input block with silence.
+Monitoring inserts silence for a reported whole USB input batch gap. When
+no gap duration is available, it fills the unused part of a short input block
+with silence. The WAV records the PCM received from the input.
 `TRACE` reports USB input losses, short output writes,
 underruns, and dropped monitor blocks when the audio session ends. With
 `usb2audio.device` 1.10, repeated USB playback gaps or dropped monitor blocks
@@ -115,9 +118,11 @@ can trigger a monitor restart. The monitor drains submitted writes and refills
 from recent audio while capture and WAV recording continue.
 Recording continues if the monitoring output stops.
 
-Run `USB2VideoTest MODES` in a Shell to list unit 0's resolutions and frame
-rates. Launch at a listed setting with, for example, `USB2VideoTest MODE 4`.
-Use `UNIT` with either command to choose a different camera.
+Run `USB2VideoTest MODES` in a Shell to list resolutions and frame rates
+for the camera selected by [USB2Prefs](USB2Prefs.md), or unit 0 when the
+preference is **Automatic**. Launch at a listed setting with, for example,
+`USB2VideoTest MODE 4`. Use `UNIT` with either command to choose a specific
+camera.
 The preview title shows the measured display rate and
 the negotiated camera frame rate while capture is running.
 For a continuous range, the list includes the default and the two endpoints.
@@ -131,7 +136,8 @@ The driver allows ten seconds for an active read to produce a complete
 frame. A timed-out request reports zero frame bytes.
 If the tool cannot open a video unit, check that `cls_Video.Driver` and the
 class file for the camera are installed. Use `cls_Video.Class` for UVC or
-`vid_PlayStationEye.Class` for the PlayStation Eye, then reconnect the camera.
+`vid_PlayStationEye.Class` for the PlayStation Eye. Reboot if you installed
+or updated the class file, then reconnect the camera if needed.
 
 ## Compatibility and validation
 
@@ -147,9 +153,10 @@ See the [EHCI guide](EHCI.md) for split-transfer limits. SuperSpeed
 isochronous burst and Mult modes are unsupported.
 
 Video uses three USB read buffers while capturing. For high-speed isochronous
-input, EHCI schedules 16 ms batches back to back, with up to two linked in
-hardware and the third waiting in the host controller's queue. Existing
-applications that register two buffers continue to use two requests.
+input with a 125, 250, or 500 µs service interval, the driver uses 16 ms
+batches on EHCI. Up to two can be linked in hardware and the third can wait
+in the host controller's queue. Existing applications that register two buffers
+continue to use two requests.
 The video driver keeps unused packets from a completed batch for the next frame.
 After a known gap in the USB reads, it discards the partial frame and waits for
 a frame boundary.

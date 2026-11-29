@@ -3,11 +3,17 @@
 ROOTDIR				:= $(realpath .)
 BINDIR				:= $(ROOTDIR)/_Data
 
+ifeq ($(shell uname),AmigaOS)
+ARCHIVE_STRIP := strip
+else
+ARCHIVE_STRIP := ppc-amigaos-strip
+endif
+
 ###########################################################################
 
 all: build_all
 
-.PHONY: all build_all build_dir_tree build_stack build_printer build_video build_sdr_test build_dvb_test build_bluetooth_test \
+.PHONY: all build_all build_dir_tree build_stack build_printer build_video build_sdr_test build_dvb_test build_bluetooth_test build_midi build_gamepads build_mbim build_tmc build_dfu build_ecm \
 	build_ptp build_serial build_smartcard build_audio build_prefs build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_analyzer \
 	build_rtl8811au build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager build_serial_monitor build_busy_wait build_archive
 
@@ -95,6 +101,28 @@ build_dvb_test: | build_dir_tree
 	$(MAKE) -C Programs/USB2DVBTest
 	cp Programs/USB2DVBTest/bin/USB2DVBTest $(BINDIR)/usb2/Tools
 
+build_midi: | build_dir_tree
+	$(MAKE) -C Programs/USB2MIDI
+	cp Programs/USB2MIDI/bin/USB2MIDI $(BINDIR)/usb2/Tools
+	$(MAKE) -C Programs/USB2CAMD
+	cp Programs/USB2CAMD/bin/USB2CAMD $(BINDIR)/usb2/Tools
+
+build_gamepads: | build_dir_tree
+	$(MAKE) -C Programs/USB2Gamepads
+	cp Programs/USB2Gamepads/bin/USB2Gamepads $(BINDIR)/usb2/Tools
+
+build_mbim: | build_dir_tree
+	$(MAKE) -C Programs/USB2MBIM
+	cp Programs/USB2MBIM/bin/USB2MBIM $(BINDIR)/usb2/Tools
+
+build_dfu: | build_dir_tree
+	$(MAKE) -C Programs/USB2DFU
+	cp Programs/USB2DFU/bin/USB2DFU $(BINDIR)/usb2/Tools
+
+build_tmc: | build_dir_tree
+	$(MAKE) -C Programs/USB2TMC
+	cp Programs/USB2TMC/bin/USB2TMC $(BINDIR)/usb2/Tools
+
 ###########################################################################
 
 build_busy_wait: | build_dir_tree
@@ -171,6 +199,11 @@ build_prefs: | build_dir_tree
 	cp Programs/USB2Prefs/USB2.info $(BINDIR)/usb2/Prefs/USB2.info
 
 ###########################################################################
+
+build_ecm: | build_dir_tree
+	$(MAKE) -C Drivers/Ethernet/CDC_ECM
+	$(MAKE) -C Drivers/Ethernet/CDC_ECM strip
+	cp Drivers/Ethernet/CDC_ECM/bin/eth_CDC_ECM.Driver Drivers/Ethernet/CDC_ECM/*.Class $(BINDIR)/usb2/Libs/USB2
 
 build_ax88772: | build_dir_tree
 	$(MAKE) -C Drivers/Ethernet/AX88772
@@ -304,8 +337,13 @@ build_wireless_manager: | build_dir_tree
 
 ###########################################################################
 
-build_archive: build_stack build_printer build_video build_sdr_test build_dvb_test build_busy_wait build_bluetooth_test build_ptp build_serial build_serial_monitor build_smartcard build_audio build_prefs \
-	build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_rtl8811au build_analyzer build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager
+build_archive: build_stack build_printer build_video build_sdr_test build_dvb_test build_midi build_gamepads build_mbim build_tmc build_dfu build_busy_wait build_bluetooth_test build_ptp build_serial build_serial_monitor build_smartcard build_audio build_prefs \
+	build_ecm build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_rtl8811au build_analyzer build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager
+	$(ARCHIVE_STRIP) "$(BINDIR)/usb2/Kickstart/"*.kmod "$(BINDIR)/usb2/Devs/AHI/"*.audio \
+		"$(BINDIR)/usb2/Libs/"*.library "$(BINDIR)/usb2/Libs/USB2/"*.Driver \
+		"$(BINDIR)/usb2/Prefs/USB2" "$(BINDIR)/usb2/Tools/"*
+	# Retain the SDK archives' link symbols.
+	$(ARCHIVE_STRIP) --strip-debug "$(BINDIR)/usb2/SDK/lib/"*.a
 	@echo "Building Archive"
 	@rm -f usb2.lha
 	cd "$(BINDIR)" && lha a "$(ROOTDIR)/usb2.lha" usb2

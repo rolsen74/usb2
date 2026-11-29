@@ -1,8 +1,9 @@
 # USB2Prefs
 
-Copy `Prefs/USB2` from the USB2 archive to `SYS:Prefs/USB2` and run it. The tabs are Audio, Bluetooth,
-Ethernet, Parallel, Printer, Serial, and Video. Open the **Unit** chooser
-in the page's default group, such as **Default Audio**, to select a setting.
+Copy `Prefs/USB2` and `Prefs/USB2.info` from the USB2 archive to `SYS:Prefs/`
+and run **USB2**. The tabs are Audio, Bluetooth, Ethernet, Parallel, Printer,
+Serial, and Video. Open the **Unit** chooser in the page's default group,
+such as **Default Audio**, to select a setting.
 
 - **Automatic** keeps the service's normal selection.
 - **First Device** uses the lowest registered compatible unit. If it is busy, the
@@ -25,8 +26,8 @@ uses `usb2wifi.library` 1.49 or later for the **Default** subtab.
 
 - AHI uses the Audio preference for each new allocation.
 - `USB2VideoTest` and `USB2BluetoothTest` use the preference when you omit
-  `UNIT`. An explicit unit overrides the preference. Bluetooth First
-  selection requires Bluetooth2 1.26 or later.
+  `UNIT`. An explicit unit overrides the preference. Use the matching
+  Bluetooth2 module and USB Bluetooth class driver with `USB2BluetoothTest`.
 - Applications can open `usb2ethernet.device`, `usb2serial.device`,
   `usb2parallel.device`, `usb2printer.device`, or `usb2video.device` on
   unit **65536** (`USB2_DEFAULT_UNIT`) from a DOS process to follow the
@@ -39,7 +40,8 @@ uses `usb2wifi.library` 1.49 or later for the **Default** subtab.
 
 The stack matches returning devices by USB vendor ID, product ID, interface,
 and serial number. A device without a usable serial must return to the same USB
-port path. Mass storage also matches the logical unit number on the USB device.
+port path. When built with `DRV_MSD=1`, mass storage also matches the logical
+unit number on the USB device.
 
 - Audio, serial, and printer keep an open unit reserved while the device is
   disconnected. Submit new I/O after it returns. Interrupted transfers report

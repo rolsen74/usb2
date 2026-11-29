@@ -74,6 +74,10 @@ HID_Pointer_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 		HID_Mouse_Button( usbbase, rn, index, FALSE );
 	}
 
+	HID_Media_Release( usbbase, rn );
+
+	HID_Gamepad_Release( usbbase, rn );
+
 	rn->TaskAdr = NULL;
 }
 

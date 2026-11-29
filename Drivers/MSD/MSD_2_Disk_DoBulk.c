@@ -47,6 +47,15 @@ MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 		goto bailout;
 	}
 
+#ifdef MSD_UAS
+	if ( msddev->msddev_UASCommand )
+	{
+		retval = MSD_UAS_Transfer( usbbase, msddisk, dbs );
+
+		goto bailout;
+	}
+#endif
+
 	if ( ( msddev->msddev_RecoveryRequired ) && ( ! MSD_DoBulk_Recovery( usbbase, msddisk ) ) )
 	{
 		goto bailout;

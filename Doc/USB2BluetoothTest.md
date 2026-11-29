@@ -7,14 +7,18 @@ version, manufacturer ID, and Bluetooth address.
 
 ## Install and test
 
-1. Build `bluetooth2.kmod` from the companion Bluetooth2 repository.
-   Use Bluetooth2 1.3 or later for discovery. Install it in `SYS:Kickstart/` and add
+1. Get `bluetooth2.kmod` from the companion Bluetooth2 repository or its
+   `bt2.lha` archive. The current USB class driver and test tool use
+   `bluetooth2.device` main interface version 4. Use matching builds.
+   Install the module in `SYS:Kickstart/` and add
    `MODULE Kickstart/bluetooth2.kmod` to your USB2 Kicklayout entry.
 2. Copy `cls_Bluetooth.Class` and `cls_Bluetooth.Driver` from the USB2 archive's
-   `Libs/USB2/` directory to `LIBS:USB2/`, and reboot.
+   `Libs/USB2/` directory to `LIBS:USB2/`. The test tool is in the archive's
+   `Tools/` directory. Reboot to load the module.
 3. Plug in a Bluetooth dongle. The serial console reports its assigned
-   unit. Run `USB2BluetoothTest` from a Shell for unit 0 or pass `UNIT=1`
-   to test unit 1.
+   unit. Run `USB2BluetoothTest` from a Shell to use the
+   [USB2Prefs default](USB2Prefs.md#using-the-defaults), or pass `UNIT=1`
+   to test unit 1. **Automatic** uses unit 0.
 4. Unplug a dongle and check for the detach message. A probe for that unit
    then reports that the controller is unavailable. Plug it back in and
    use the unit shown in the new attach message.
@@ -43,12 +47,11 @@ USB2BluetoothTest DISCOVER UNIT=1
 ```
 
 Bluetooth2 scans for about five seconds and reports each address and device
-class once. Discovery requires Bluetooth.Driver 1.1 or later.
+class once.
 
 ### Look up a device name
 
-Use Bluetooth2 1.6, Bluetooth.Driver 1.4, and USB2BluetoothTest 0.8. Copy an
-address from discovery and keep the peer within range.
+Copy an address from discovery and keep the peer within range.
 
 ```text
 USB2BluetoothTest UNIT=1 NAME=AA:BB:CC:DD:EE:FF
@@ -59,7 +62,7 @@ controller to reach the peer. The Shell replaces non-ASCII bytes with `?`.
 
 ### Make the Amiga discoverable
 
-With Bluetooth2 1.7, Bluetooth.Driver 1.5, and USB2BluetoothTest 0.9, run:
+Run the visibility test with a name and duration:
 
 ```text
 USB2BluetoothTest UNIT=0 VISIBLE AS="Amiga X5000" SECONDS=60
@@ -76,8 +79,7 @@ with the KY-BT100 (`1131:1001`) and D-Link DBT-122 (`07d1:f101`).
 
 ## Test Bluetooth data with L2CAP echo
 
-With Bluetooth2 1.8, Bluetooth.Driver 1.6, and USB2BluetoothTest 0.10, substitute
-the address of a nearby Classic Bluetooth peer:
+Substitute the address of a nearby Classic Bluetooth peer:
 
 ```text
 USB2BluetoothTest UNIT=0 ECHO=AA:BB:CC:DD:EE:FF
@@ -90,7 +92,7 @@ echo response.
 
 ## Browse Classic Bluetooth services
 
-With Bluetooth2 1.9, Bluetooth.Driver 1.7, and USB2BluetoothTest 0.11, run:
+Use the peer address to query its services:
 
 ```text
 USB2BluetoothTest UNIT=0 SERVICES=AA:BB:CC:DD:EE:FF
@@ -98,12 +100,11 @@ USB2BluetoothTest UNIT=0 SERVICES=AA:BB:CC:DD:EE:FF
 
 The test queries the peer's public SDP records over a Basic Mode L2CAP
 channel. Each row shows the record handle, its first service-class UUID,
-and the name when the peer supplies one. Bluetooth2 1.10 and later also
-show the RFCOMM channel when it is published. The test lists up to 32 records.
+and the name and RFCOMM channel when the peer publishes them. The test lists
+up to 32 records.
 
 ## Test an RFCOMM serial channel
 
-Use Bluetooth2 1.10, Bluetooth.Driver 1.8, and USB2BluetoothTest 0.12.
 Start a Classic Bluetooth serial service on the peer and use `SERVICES`
 to find its RFCOMM channel. Then run the test with that channel number:
 
@@ -115,8 +116,7 @@ If a saved bond exists, the test uses it to authenticate and enable
 encryption. It opens the RFCOMM multiplexer and serial channel, exchanges
 modem status, and closes the connection.
 
-With Bluetooth2 1.11, Bluetooth.Driver 1.9, and USB2BluetoothTest 0.13,
-add `TEXT` to send data and `REPLY` to wait for the peer's first non-empty
+Add `TEXT` to send data and `REPLY` to wait for the peer's first non-empty
 frame. Use a peer serial application that can receive and answer the text.
 
 ```text
@@ -131,8 +131,7 @@ An Amiga serial device for continuous transfers is future work.
 
 ### Send a binary file
 
-With Bluetooth2 1.12, Bluetooth.Driver 1.10, and USB2BluetoothTest 0.14,
-start a serial receiver on the peer and capture its raw input to a file.
+Start a serial receiver on the peer and capture its raw input to a file.
 Then run:
 
 ```text
@@ -145,8 +144,7 @@ Compare the captured file with the source to verify the transfer on hardware.
 
 ### Receive a binary file
 
-With Bluetooth2 1.13, Bluetooth.Driver 1.11, and USB2BluetoothTest 0.15,
-enter the exact size of the file the peer will send:
+Enter the exact size of the file the peer will send:
 
 ```text
 USB2BluetoothTest UNIT=0 RFCOMM=AA:BB:CC:DD:EE:FF CHANNEL=1 SAVE="RAM:received.bin" BYTES=4096
@@ -159,8 +157,7 @@ and Ctrl-C cancels the capture.
 
 ### Send with Bluetooth Object Push
 
-With Bluetooth2 1.16, Bluetooth.Driver 1.12 or later, and USB2BluetoothTest
-0.18, start the peer's Bluetooth file receiver. The sender looks up the
+Start the peer's Bluetooth file receiver. The sender looks up the
 Object Push service (class `$1105`) directly.
 
 ```text
@@ -168,7 +165,6 @@ USB2BluetoothTest UNIT=0 RFCOMM=AA:BB:CC:DD:EE:FF PUSH="RAM:sample.bin"
 ```
 
 You can specify `CHANNEL=3` if the receiver's Object Push channel is 3.
-Bluetooth2 1.14 and 1.15 require the explicit channel.
 
 The peer receives the source filename and can ask whether to accept the
 file. The command reports success after the receiver accepts the entire
@@ -190,7 +186,6 @@ cancellation, and the window title shows the result.
 
 ## Play a WAV on a Bluetooth speaker
 
-Install Bluetooth2 1.17, Bluetooth.Driver 1.14, and USB2BluetoothTest 0.19.
 Put the speaker in pairing mode and use **Scan Classic** or `DISCOVER` to
 find its address. The speaker must support Classic A2DP and the SBC codec.
 If it requires authentication, playback can reuse a bond saved with `BOND`.
@@ -204,16 +199,14 @@ streams the file and encodes SBC during playback. Press Ctrl-C to stop.
 In the ReAction window, select the speaker and WAV file, then click
 **Play WAV**. Playback on a physical speaker is awaiting validation.
 
-Bluetooth2 1.20 lets audio connections negotiate faster BR/EDR packet
-types. Bluetooth.Driver 1.16 queues controller events ahead of audio writes.
+Audio connections can negotiate faster BR/EDR packet types. The USB class
+driver queues controller events ahead of audio writes.
 Look for the `Bluetooth2 A2DP:` line in serial output after playback.
 It compares the audio duration with the controller send time and reports
 late packets and peak lag in milliseconds.
 
 ## Monitor a Classic Bluetooth keyboard or mouse
 
-Monitoring requires Bluetooth2 1.21, Bluetooth.Driver 1.17, and
-USB2BluetoothTest 0.21 or later.
 Use `DISCOVER` to find the address of a Classic Bluetooth keyboard or mouse
 that supports Boot Protocol. If needed, use `BOND` first to save a link key
 for the same adapter and peripheral.
@@ -229,8 +222,7 @@ duration, or when you press Ctrl-C.
 
 ### Use a Classic keyboard or mouse in Workbench
 
-With Bluetooth2 1.22, Bluetooth.Driver 1.18, and USB2BluetoothTest 0.22,
-save a bond using the same adapter and peripheral, then start input.
+Save a bond using the same adapter and peripheral, then start input.
 
 ```text
 USB2BluetoothTest UNIT=0 BOND=AA:BB:CC:DD:EE:FF
@@ -240,15 +232,14 @@ USB2BluetoothTest UNIT=0 HID=AA:BB:CC:DD:EE:FF INPUT
 The session sends Boot Protocol keys, modifiers, relative movement and
 three mouse buttons to `input.device`. Ctrl-C or disconnect ends the
 session and releases any keys or buttons that are still held. The adapter
-is reserved for input while the command runs. Bluetooth2 1.24 returns a busy
+is reserved for input while the command runs. Bluetooth2 returns a busy
 result to conflicting controller requests during an input or audio session.
 Physical validation, key
 repeat, keyboard LEDs, and BLE HID over GATT are pending.
 
 ## Scan and advertise over Bluetooth LE
 
-Bluetooth2 1.15, Bluetooth.Driver 1.13, and USB2BluetoothTest 0.17 add
-Bluetooth Low Energy testing with an LE-capable controller.
+Use an LE-capable controller for Bluetooth Low Energy testing.
 
 ```text
 USB2BluetoothTest UNIT=0 LESCAN SECONDS=10
@@ -264,8 +255,8 @@ use legacy LE advertising on the primary channels and support Ctrl-C.
 
 ## Test legacy PIN pairing
 
-Install Bluetooth2 1.4 and Bluetooth.Driver 1.2. Put a Classic Bluetooth
-device that supports legacy PIN pairing into pairing mode and find its address
+Put a Classic Bluetooth device that supports legacy PIN pairing into pairing
+mode and find its address
 with `DISCOVER`. Use that address in the command:
 
 ```text
@@ -278,8 +269,7 @@ the saved bonds alone.
 
 ## Save and reuse a bond
 
-With Bluetooth2 1.5, Bluetooth.Driver 1.3, and USB2BluetoothTest 0.7, run
-`BOND` while the peer is in pairing mode. Then run `RECONNECT` using the same
+Run `BOND` while the peer is in pairing mode. Then run `RECONNECT` using the same
 dongle and peer address.
 
 ```text

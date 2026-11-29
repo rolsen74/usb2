@@ -52,6 +52,10 @@ unit_Process_FreeUSB( struct devUnit *unit )
 
 	if ( unit->unit_USBRegister )
 	{
+#ifdef WIRED_FREE_USB
+		WIRED_FREE_USB( unit );
+#endif
+
 		IUSB2->USB2_Reg_Unregister( unit->unit_USBRegister );
 	}
 }
