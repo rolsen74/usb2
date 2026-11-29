@@ -9,7 +9,7 @@
 // --
 
 #include <proto/dos.h>
-#include "SDRTest.h"
+#include "SDR.h"
 
 // --
 
@@ -26,7 +26,7 @@ struct TunerProbe
 static const struct TunerProbe Tuners[] =
 {
 	{ "Rafael Micro R820T family",	SDR_R820T_ADDRESS, 0xff, 0x69 },
-	{ "Rafael Micro R828D",		0x0074, 0xff, 0x69 },
+	{ "Rafael Micro R828D",		SDR_R828D_ADDRESS, 0xff, 0x69 },
 	{ "Elonics E4000",		0x02c8, 0xff, 0x40 },
 	{ "Fitipower FC0013",		0x00c6, 0xff, 0xa3 },
 	{ "Fitipower FC0012",		0x00c6, 0xff, 0xa1 },
@@ -60,7 +60,6 @@ SDR_ProbeTuner( struct USB2_EPResource *control, U8 *tunerAddress )
 		goto close_gate;
 	}
 
-	result = RETURN_WARN;
 	previous = 0xffff;
 	error = 0;
 	id = 0;
@@ -89,6 +88,8 @@ SDR_ProbeTuner( struct USB2_EPResource *control, U8 *tunerAddress )
 			}
 			else
 			{
+				result = RETURN_WARN;
+
 				Printf( "I2C $%02lx register $%02lx returned $%02lx.\n",
 					(U32) ( previous & 0xff ), (U32) ( previous >> 8 ), (U32) id );
 			}
@@ -107,6 +108,10 @@ SDR_ProbeTuner( struct USB2_EPResource *control, U8 *tunerAddress )
 	if ( result == RETURN_WARN )
 	{
 		Printf( "No known tuner ID matched.\n" );
+	}
+	else if ( result == RETURN_FAIL )
+	{
+		Printf( "The tuner probe could not read any tuner ID.\n" );
 	}
 
 close_gate:

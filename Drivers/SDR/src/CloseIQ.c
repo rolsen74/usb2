@@ -8,23 +8,33 @@
 
 // --
 
-#include "SDRTest.h"
+#include <proto/dos.h>
+#include "SDR.h"
 
 // --
 
 S32
-SDR_CloseIQ( struct USB2_EPResource *control, struct USB2_EPResource *bulk )
+SDR_CloseIQ( struct USB2_EPResource *control, struct USB2_EPResource *bulk, U8 address, U32 requests, S32 stalled )
 {
 	S32 stopped;
 
 	stopped = TRUE;
+
+	stalled |= SDR_DrainIQ( bulk, requests );
 
 	if ( SDR_HoldFIFO( control, TRUE ) )
 	{
 		stopped = FALSE;
 	}
 
-	if ( ( SDR_SetI2CGate( control, TRUE ) ) || ( ! SDR_R820T_Standby( control ) ) )
+	if ( ( stalled ) && ( ! USB2_EPRes_Destall( bulk ) ) )
+	{
+		Printf( "Could not clear the SDR Bulk IN endpoint stall.\n" );
+
+		stopped = FALSE;
+	}
+
+	if ( ( SDR_SetI2CGate( control, TRUE ) ) || ( ! SDR_R820T_Standby( control, address ) ) )
 	{
 		stopped = FALSE;
 	}

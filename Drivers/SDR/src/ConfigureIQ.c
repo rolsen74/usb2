@@ -8,7 +8,7 @@
 
 // --
 
-#include "SDRTest.h"
+#include "SDR.h"
 
 // --
 
@@ -40,7 +40,7 @@ SDR_HoldFIFO( struct USB2_EPResource *control, S32 reset )
 // --
 
 S32
-SDR_ConfigureIQ( struct USB2_EPResource *control )
+SDR_ConfigureIQ( struct USB2_EPResource *control, const struct SDRTuning *tuning, U32 intermediate )
 {
 	static const U8 coefficients[] =
 	{
@@ -64,6 +64,8 @@ SDR_ConfigureIQ( struct USB2_EPResource *control )
 	U32 index;
 	U32 shift;
 	U32 ratio;
+	U32 correction;
+	U32 clock;
 
 	if ( ( SDR_WriteRegister( control, RTL_USB_EPA_MAXPKT, RTL_USB_BLOCK, 0x0002, 2 ) ) ||
 		( SDR_HoldFIFO( control, TRUE ) ) ||
@@ -97,14 +99,18 @@ SDR_ConfigureIQ( struct USB2_EPResource *control )
 		}
 	}
 
-	shift = -(S32) ( ( (U64) SDR_IF_HZ << 22 ) / SDR_CLOCK_HZ );
-	ratio = ( ( (U64) SDR_CLOCK_HZ << 22 ) / SDR_SAMPLE_RATE ) & 0x0ffffffc;
+	clock = SDR_CLOCK_HZ + (S32) ( (S64) SDR_CLOCK_HZ * tuning->PPM / 1000000 );
+	shift = -(S32) ( ( (U64) intermediate << 22 ) / clock );
+	ratio = ( ( (U64) SDR_CLOCK_HZ << 22 ) / tuning->SampleRate ) & 0x0ffffffc;
+	correction = -(S32) ( (S64) tuning->PPM * 16777216 / 1000000 );
 
 	if ( ( SDR_WriteDemod( control, 1, 0x19, ( shift >> 16 ) & 0x3f, 1 ) ) ||
 		( SDR_WriteDemod( control, 1, 0x1a, shift >> 8, 1 ) ) ||
 		( SDR_WriteDemod( control, 1, 0x1b, shift, 1 ) ) ||
 		( SDR_WriteDemod( control, 1, 0x9f, ratio >> 16, 2 ) ) ||
 		( SDR_WriteDemod( control, 1, 0xa1, ratio, 2 ) ) ||
+		( SDR_WriteDemod( control, 1, 0x3f, correction, 1 ) ) ||
+		( SDR_WriteDemod( control, 1, 0x3e, ( correction >> 8 ) & 0x3f, 1 ) ) ||
 		( SDR_WriteDemod( control, 1, 0x01, 0x14, 1 ) ) ||
 		( SDR_WriteDemod( control, 1, 0x01, 0x10, 1 ) ) )
 	{

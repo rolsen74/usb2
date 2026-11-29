@@ -12,14 +12,21 @@ CFLAGS := -O2 -Wall -Wextra -MMD -MP -mcrt=newlib -I../../inc_Public -D__USE_INL
 SOURCES := $(sort $(wildcard src/*.c))
 OBJECTS := $(patsubst src/%.c,$(OBJDIR)/%.o,$(SOURCES))
 OBJECTS += $(OBJDIR)/Wav.o
+SDR_DRIVER := ../../Drivers/SDR
+SDR_LIBRARY := $(SDR_DRIVER)/bin/libusb2sdr.a
 
-.PHONY: all clean
+.PHONY: all clean FORCE
 
 all: $(TOOL_BINDIR)/$(TARGET)
 
-$(TOOL_BINDIR)/$(TARGET): $(OBJECTS)
+$(TOOL_BINDIR)/$(TARGET): $(OBJECTS) $(SDR_LIBRARY)
 	mkdir -p $(TOOL_BINDIR)
-	$(CC) -mcrt=newlib -o $@ $(OBJECTS) -lm
+	$(CC) -mcrt=newlib -o $@ $(OBJECTS) $(SDR_LIBRARY) -lm
+
+$(SDR_LIBRARY): FORCE
+	$(MAKE) -C $(SDR_DRIVER)
+
+FORCE:
 
 $(OBJDIR)/%.o: src/%.c makefile
 	mkdir -p $(OBJDIR)

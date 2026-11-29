@@ -10,7 +10,7 @@
 
 #include <proto/dos.h>
 #include <string.h>
-#include "SDRTest.h"
+#include "SDR.h"
 
 // --
 
@@ -30,6 +30,9 @@
 struct R820T
 {
 	struct USB2_EPResource *Control;
+	U32 Clock;
+	U8 Address;
+	U8 VCOReference;
 	U8 Registers[R820T_LAST_REG + 1];
 };
 
@@ -63,7 +66,7 @@ WriteRegisters( struct R820T *tuner, U8 reg, const U8 *values, U16 count )
 
 		memcpy( data + 1, values, bytes );
 
-		error = SDR_Control( tuner->Control, SDR_R820T_ADDRESS, RTL_I2C_WRITE, data, bytes + 1 );
+		error = SDR_Control( tuner->Control, tuner->Address, RTL_I2C_WRITE, data, bytes + 1 );
 
 		if ( error )
 		{
@@ -109,11 +112,11 @@ ReadStatus( struct R820T *tuner, U8 *status, U16 count )
 
 	reg = 0;
 
-	error = SDR_Control( tuner->Control, SDR_R820T_ADDRESS, RTL_I2C_WRITE, &reg, 1 );
+	error = SDR_Control( tuner->Control, tuner->Address, RTL_I2C_WRITE, &reg, 1 );
 
 	if ( ! error )
 	{
-		error = SDR_Control( tuner->Control, SDR_R820T_ADDRESS, RTL_I2C_READ, status, count );
+		error = SDR_Control( tuner->Control, tuner->Address, RTL_I2C_READ, status, count );
 	}
 
 	if ( error )
@@ -178,21 +181,21 @@ SetPLL( struct R820T *tuner, U32 frequency )
 
 	fine = ( status[4] >> 4 ) & 3;
 
-	if ( ( fine > 2 ) && ( dividerCode ) )
+	if ( ( fine > tuner->VCOReference ) && ( dividerCode ) )
 	{
 		dividerCode--;
 	}
-	else if ( ( fine < 2 ) && ( dividerCode < 7 ) )
+	else if ( ( fine < tuner->VCOReference ) && ( dividerCode < 7 ) )
 	{
 		dividerCode++;
 	}
 
 	// The VCO feedback divider is an integer and a 16-bit fraction.
-	scaled = ( ( vco << 16 ) + SDR_CLOCK_HZ ) / ( 2 * SDR_CLOCK_HZ );
+	scaled = ( ( vco << 16 ) + tuner->Clock ) / ( 2 * tuner->Clock );
 	integer = scaled >> 16;
 	fraction = scaled;
 
-	if ( ( integer < 13 ) || ( integer > 63 ) )
+	if ( ( integer < 13 ) || ( integer >= 128U / tuner->VCOReference ) )
 	{
 		Printf( "R820T PLL divider is out of range for %lu Hz.\n", frequency );
 
@@ -295,13 +298,128 @@ CalibrateFilter( struct R820T *tuner )
 
 // --
 
+static S32
+SetTrackingFilter( struct R820T *tuner, U32 frequency )
+{
+	static const struct
+	{
+		U16 MHz;
+		U8 Mux;
+		U8 Filter;
+	} bands[] = {
+		{ 0, 2, 0xdf }, { 50, 2, 0xbe }, { 55, 2, 0x8b }, { 60, 2, 0x7b },
+		{ 65, 2, 0x69 }, { 70, 2, 0x58 }, { 75, 2, 0x44 }, { 90, 2, 0x34 },
+		{ 110, 2, 0x24 }, { 140, 2, 0x14 }, { 180, 2, 0x13 }, { 250, 2, 0x11 },
+		{ 280, 2, 0 }, { 310, 0x41, 0 }, { 588, 0x40, 0 },
+	};
+	U32 band;
+	U32 mhz;
+
+	mhz = frequency / 1000000;
+	band = sizeof( bands ) / sizeof( bands[0] ) - 1;
+
+	while ( bands[band].MHz > mhz )
+	{
+		band--;
+	}
+
+	return ( ( ! WriteMasked( tuner, 0x17, 0x08, mhz < 75 ? 0x08 : 0 ) ) &&
+		( ! WriteMasked( tuner, 0x1a, 0xc3, bands[band].Mux ) ) &&
+		( ! WriteMasked( tuner, 0x1b, 0xff, bands[band].Filter ) ) );
+}
+
+// --
+
+static S32
+SetGain( struct R820T *tuner, S32 gain )
+{
+	static const U8 lnaSteps[] = { 9, 13, 40, 38, 13, 31, 22, 26, 31, 26, 14, 19, 5, 35, 13 };
+	static const S16 mixerSteps[] = { 5, 10, 10, 19, 9, 10, 25, 17, 10, 8, 16, 13, 6, 3, -8 };
+	U32 lna;
+	U32 mixer;
+	S32 total;
+
+	if ( gain < 0 )
+	{
+		return ( TRUE );
+	}
+
+	lna = 0;
+	mixer = 0;
+	total = 0;
+
+	while( ( total < gain ) && ( lna < sizeof( lnaSteps ) ) )
+	{
+		total += lnaSteps[lna++];
+
+		if ( total < gain )
+		{
+			total += mixerSteps[mixer++];
+		}
+	}
+
+	return ( ( ! WriteMasked( tuner, 0x05, 0x1f, 0x10 | lna ) ) &&
+		( ! WriteMasked( tuner, 0x07, 0x1f, mixer ) ) &&
+		( ! WriteMasked( tuner, 0x0c, 0x9f, 0x08 ) ) );
+}
+
+// --
+
+static S32
+SetInput( struct R820T *tuner, enum SDRBoard board, U32 frequency )
+{
+	U8 value;
+	U8 notch;
+	U8 input;
+	S32 hf;
+
+	if ( board == SDR_BOARD_STANDARD )
+	{
+		return ( ( tuner->Address != SDR_R828D_ADDRESS ) ||
+			( ! WriteMasked( tuner, 0x05, 0x60, ( frequency > 345000000U ) ? 0 : 0x60 ) ) );
+	}
+
+	hf = ( frequency <= SDR_CLOCK_HZ );
+
+	if ( ( hf ) && ( ( WriteMasked( tuner, 0x1a, 0xc3, 0x40 ) ) ||
+		( WriteMasked( tuner, 0x1b, 0xff, 0 ) ) ) )
+	{
+		return ( FALSE );
+	}
+
+	// GPIO 5 switches the upconverter input on newer Blog boards.
+	if ( ( SDR_Control( tuner->Control, 0x3004, 0x0200, &value, 1 ) ) ||
+		( SDR_WriteRegister( tuner->Control, 0x3004, 0x0200, value & ~0x20, 1 ) ) ||
+		( SDR_Control( tuner->Control, 0x3003, 0x0200, &value, 1 ) ) ||
+		( SDR_WriteRegister( tuner->Control, 0x3003, 0x0200, value | 0x20, 1 ) ) ||
+		( SDR_Control( tuner->Control, 0x3001, 0x0200, &value, 1 ) ) ||
+		( SDR_WriteRegister( tuner->Control, 0x3001, 0x0200, hf ? value & ~0x20 : value | 0x20, 1 ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( board == SDR_BOARD_BLOG_V4_LITE )
+	{
+		return ( ! WriteMasked( tuner, 0x05, 0x60, hf ? 0x60 : 0 ) );
+	}
+
+	notch = ( ( ( frequency >= 85000000U ) && ( frequency <= 112000000U ) ) ||
+		( ( frequency >= 172000000U ) && ( frequency <= 242000000U ) ) ) ? 0 : 0x08;
+	input = hf ? 0x20 : ( frequency < 250000000U ) ? 0x60 : 0;
+
+	return ( ( ! WriteMasked( tuner, 0x17, 0x08, notch ) ) &&
+		( ! WriteMasked( tuner, 0x06, 0x08, hf ? 0x08 : 0 ) ) &&
+		( ! WriteMasked( tuner, 0x05, 0x60, input ) ) );
+}
+
+// --
+
 S32
-SDR_R820T_Tune( struct USB2_EPResource *control, U32 frequency )
+SDR_R820T_Tune( struct USB2_EPResource *control, const struct SDRTuning *tuning, U32 intermediate, enum SDRBoard board )
 {
 	static const struct RegisterSetting settings[] =
 	{
-		// 3.57 MHz IF and 6 MHz analog filter.
-		{ 0x0b, 0xef, 0x6b }, { 0x07, 0x80, 0x00 },
+		{ 0x07, 0x80, 0x00 },
 		{ 0x06, 0x30, 0x10 }, { 0x1e, 0x60, 0x60 },
 		{ 0x05, 0x80, 0x00 }, { 0x1f, 0x80, 0x00 },
 		{ 0x0f, 0x80, 0x00 }, { 0x19, 0x60, 0x60 },
@@ -323,8 +441,17 @@ SDR_R820T_Tune( struct USB2_EPResource *control, U32 frequency )
 	U8 filter;
 
 	tuner.Control = control;
-	localOscillator = frequency + SDR_IF_HZ;
-	filter = ( localOscillator < 110000000U ) ? 0x34 : 0x24;
+	tuner.Address = tuning->TunerAddress;
+	tuner.VCOReference = ( ( tuner.Address == SDR_R828D_ADDRESS ) || ( board == SDR_BOARD_BLOG_V4_LITE ) ) ? 1 : 2;
+	tuner.Clock = ( ( tuner.Address == SDR_R828D_ADDRESS ) && ( board == SDR_BOARD_STANDARD ) ) ? 16000000U : SDR_CLOCK_HZ;
+	tuner.Clock += (S32) ( (S64) tuner.Clock * tuning->PPM / 1000000 );
+	localOscillator = tuning->Frequency + intermediate;
+	filter = ( tuning->Bandwidth == 8000000 ) ? 0x0b : ( tuning->Bandwidth == 7000000 ) ? 0x2a : 0x6b;
+
+	if ( ( board != SDR_BOARD_STANDARD ) && ( tuning->Frequency <= SDR_CLOCK_HZ ) )
+	{
+		localOscillator += SDR_CLOCK_HZ;
+	}
 
 	if ( ( WriteRegisters( &tuner, R820T_FIRST_REG, InitialRegisters, sizeof( InitialRegisters ) ) ) ||
 		( WriteMasked( &tuner, 0x0c, 0x0f, 0x00 ) ) ||
@@ -343,18 +470,19 @@ SDR_R820T_Tune( struct USB2_EPResource *control, U32 frequency )
 		}
 	}
 
-	if ( WriteMasked( &tuner, 0x1b, 0xff, filter ) )
+	if ( ( WriteMasked( &tuner, 0x0b, 0xef, filter ) ) || ( ! SetTrackingFilter( &tuner, localOscillator ) ) ||
+		( ! SetGain( &tuner, tuning->Gain ) ) || ( ! SetPLL( &tuner, localOscillator ) ) )
 	{
 		return ( FALSE );
 	}
 
-	return ( SetPLL( &tuner, localOscillator ) );
+	return ( SetInput( &tuner, board, tuning->Frequency ) );
 }
 
 // --
 
 S32
-SDR_R820T_Standby( struct USB2_EPResource *control )
+SDR_R820T_Standby( struct USB2_EPResource *control, U8 address )
 {
 	static const U8 registers[][2] =
 	{
@@ -368,6 +496,7 @@ SDR_R820T_Standby( struct USB2_EPResource *control )
 	U32 index;
 
 	tuner.Control = control;
+	tuner.Address = address;
 
 	for ( index = 0; index < sizeof( registers ) / sizeof( registers[0] ); index++ )
 	{

@@ -10,6 +10,7 @@
 
 #include <proto/dos.h>
 #include "SDRTest.h"
+#include "../../../Drivers/SDR/src/OutputFile.h"
 
 // --
 
@@ -17,26 +18,37 @@ S32
 SDR_SaveIQ( const char *path, const U8 *samples, U32 bytes )
 {
 	BPTR file;
-	S32 written;
+	const char *failure;
 	S32 closed;
+	S32 closeError;
 
-	file = Open( path, MODE_NEWFILE );
+	file = SDR_OpenOutput( path, &failure );
 
 	if ( ! file )
 	{
-		PrintFault( IoErr(), path );
+		Printf( "%s (%s)\n", failure, path );
 
 		return ( FALSE );
 	}
 
-	written = Write( file, samples, bytes );
+	failure = SDR_AppendOutput( file, samples, bytes, 0 );
 
 	closed = Close( file );
 
-	if ( ( written != (S32) bytes ) || ( ! closed ) )
-	{
-		Printf( "Could not save the complete I/Q capture to %s.\n", path );
+	closeError = closed ? 0 : IoErr();
 
+	if ( failure )
+	{
+		Printf( "%s (%s)\n", failure, path );
+	}
+
+	if ( ! closed )
+	{
+		PrintFault( closeError, path );
+	}
+
+	if ( ( failure ) || ( ! closed ) )
+	{
 		return ( FALSE );
 	}
 

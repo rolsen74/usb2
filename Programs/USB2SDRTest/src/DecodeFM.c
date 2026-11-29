@@ -15,9 +15,8 @@
 // --
 
 S32
-SDR_DecodeFM( const char *inputPath, const char *outputPath )
+SDR_DecodeFM( const char *inputPath, const char *outputPath, U32 sampleRate )
 {
-	U8 *iq;
 	S64 size;
 	BPTR input;
 	BPTR outputLock;
@@ -25,7 +24,6 @@ SDR_DecodeFM( const char *inputPath, const char *outputPath )
 	S32 same;
 	S32 result;
 
-	iq = NULL;
 	result = RETURN_FAIL;
 
 	input = Open( inputPath, MODE_OLDFILE );
@@ -62,7 +60,7 @@ SDR_DecodeFM( const char *inputPath, const char *outputPath )
 
 	size = GetFileSize( input );
 
-	if ( ( size < 0 ) || ( size > 0x7fffffff ) || ( size & 1 ) )
+	if ( ( size < 0 ) || ( size & 1 ) )
 	{
 		Printf( "Expected raw unsigned 8-bit I/Q with complete sample pairs in %s.\n", inputPath );
 
@@ -76,32 +74,14 @@ SDR_DecodeFM( const char *inputPath, const char *outputPath )
 		goto bailout;
 	}
 
-	iq = AllocVecTags( (U32) size, TAG_END );
-
-	if ( ! iq )
-	{
-		Printf( "Could not allocate the I/Q input buffer.\n" );
-
-		goto bailout;
-	}
-
-	if ( Read( input, iq, size ) != size )
-	{
-		Printf( "Could not read all of %s.\n", inputPath );
-
-		goto bailout;
-	}
-
 	Printf( "Decoding %s to mono FM audio...\n", inputPath );
 
-	if ( SDR_SaveFM( outputPath, iq, (U32) size ) )
+	if ( SDR_WriteFM( outputPath, NULL, input, size, sampleRate ) )
 	{
 		result = RETURN_OK;
 	}
 
 bailout:
-	FreeVec( iq );
-
 	Close( input );
 
 	return ( result );

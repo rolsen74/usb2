@@ -11,8 +11,7 @@
 #include <math.h>
 #include <string.h>
 #include <proto/exec.h>
-#include "SDRTest.h"
-#include "../../../Drivers/Audio/Test/Wav.h"
+#include "FM.h"
 
 // --
 
@@ -41,6 +40,8 @@ struct SDRFMDecoder
 	double Alpha;
 	double DCDecay;
 	U32 Rate;
+	U32 MultiplexRate;
+	double OffsetAlpha;
 	U32 Position;
 	S32 Started;
 };
@@ -80,14 +81,14 @@ BuildLowpass( S16 *coefficients, U32 taps, double cutoff, double phase )
 // --
 
 struct SDRFMDecoder *
-SDR_CreateFMDecoder( U32 audioRate )
+SDR_CreateFMDecoder( U32 sampleRate, U32 audioRate )
 {
 	struct SDRFMDecoder *decoder;
 
 	U32 phase;
 	double cutoff;
 
-	if ( ( ! audioRate ) || ( audioRate > SDR_FM_MPX_RATE ) )
+	if ( ( ! audioRate ) || ( audioRate > sampleRate / SDR_FM_DECIMATION ) )
 	{
 		return ( NULL );
 	}
@@ -100,12 +101,14 @@ SDR_CreateFMDecoder( U32 audioRate )
 	}
 
 	decoder->Rate = audioRate;
-	decoder->Position = SDR_FM_MPX_RATE - 1;
+	decoder->MultiplexRate = sampleRate / SDR_FM_DECIMATION;
+	decoder->Position = decoder->MultiplexRate - 1;
+	decoder->OffsetAlpha = 1.0 - exp( -2.0 * FM_PI * 100.0 / decoder->MultiplexRate );
 	decoder->Alpha = 1.0 - exp( -1.0 / ( audioRate * 50e-6 ) );
 	decoder->DCDecay = exp( -2.0 * FM_PI * 20.0 / audioRate );
-	cutoff = MIN( 15000.0, audioRate * 0.4 ) / SDR_FM_MPX_RATE;
+	cutoff = MIN( 15000.0, audioRate * 0.4 ) / decoder->MultiplexRate;
 
-	BuildLowpass( decoder->IQCoefficients, FM_IQ_TAPS, 106000.0 / SDR_SAMPLE_RATE, 0.0 );
+	BuildLowpass( decoder->IQCoefficients, FM_IQ_TAPS, 106000.0 / sampleRate, 0.0 );
 
 	for( phase = 0; phase < FM_PHASES; phase++ )
 	{
@@ -168,8 +171,8 @@ Demodulate( struct SDRFMDecoder *decoder, const U8 *iq, U32 samples )
 			decoder->Started = TRUE;
 		}
 
-		decoder->OffsetI += 0.00245 * ( i - decoder->OffsetI );
-		decoder->OffsetQ += 0.00245 * ( q - decoder->OffsetQ );
+		decoder->OffsetI += decoder->OffsetAlpha * ( i - decoder->OffsetI );
+		decoder->OffsetQ += decoder->OffsetAlpha * ( q - decoder->OffsetQ );
 		centeredI = i - decoder->OffsetI;
 		centeredQ = q - decoder->OffsetQ;
 		cross = decoder->PreviousI * centeredQ - decoder->PreviousQ * centeredI;
@@ -205,7 +208,7 @@ SDR_ProcessFM( struct SDRFMDecoder *decoder, const U8 *iq, U32 pairs, U8 *pcm )
 	position = decoder->Position;
 	limit = samples * decoder->Rate;
 	frames = 0;
-	scale = 28000.0 * SDR_FM_MPX_RATE / ( 2.0 * FM_PI * 75000.0 * FM_PHASE_SCALE * FM_FILTER_SCALE );
+	scale = 28000.0 * decoder->MultiplexRate / ( 2.0 * FM_PI * 75000.0 * FM_PHASE_SCALE * FM_FILTER_SCALE );
 
 	if ( ! samples )
 	{
@@ -234,10 +237,11 @@ SDR_ProcessFM( struct SDRFMDecoder *decoder, const U8 *iq, U32 pairs, U8 *pcm )
 
 		value = lround( decoder->Deemphasized );
 
-		Audio_WriteLE16( pcm, (U16) MIN( 32767, MAX( -32768, value ) ) );
-
+		value = MIN( 32767, MAX( -32768, value ) );
+		pcm[0] = (U8) value;
+		pcm[1] = (U16) value >> 8;
 		pcm += 2;
-		position += SDR_FM_MPX_RATE;
+		position += decoder->MultiplexRate;
 		frames++;
 	}
 

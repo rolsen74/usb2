@@ -78,11 +78,15 @@ usb2/
 │   └── usb2wpa3.library
 ├── Prefs/
 │   └── USB2
+├── SDK/
+│   ├── include/
+│   └── lib/libusb2sdr.a
 └── Tools/
     ├── USB2Analyzer
     ├── USB2AudioTest
     ├── USB2BluetoothTest
     ├── USB2DVBTest
+    ├── USB2SDR
     ├── USB2SDRTest
     ├── USB2SerialMonitor
     ├── USB2SmartCardTest
@@ -93,6 +97,8 @@ usb2/
 ## Build
 
 Use the AmigaOS 4 cross-compiler. Run `make` for the stack or `make -f makefile_archive` to build `usb2.lha` with `lha` installed.
+
+See [USB2SDR and USB2SDRTest](Doc/USB2SDRTest.md) for receiver support, capture, and live FM.
 
 ## License
 
