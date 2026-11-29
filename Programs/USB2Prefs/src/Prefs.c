@@ -12,12 +12,12 @@
 #include <string.h>
 #include <strings.h>
 #include <classes/window.h>
+#include <devices/timer.h>
 #include <devices/usb2defaults.h>
 #include <devices/usb2pcm.h>
 #include <usb2wifi.h>
 #include <gadgets/button.h>
 #include <gadgets/chooser.h>
-#include <gadgets/clicktab.h>
 #include <gadgets/layout.h>
 #include <gadgets/listbrowser.h>
 #include <images/bevel.h>
@@ -40,11 +40,11 @@ enum
 	PAGE_AUDIO,
 	PAGE_BLUETOOTH,
 	PAGE_ETHERNET,
+	PAGE_KEYBOARD,
 	PAGE_PARALLEL,
 	PAGE_PRINTER,
 	PAGE_SERIAL,
 	PAGE_VIDEO,
-	PAGE_KEYBOARD,
 	PAGE_COUNT
 };
 
@@ -60,7 +60,6 @@ enum
 {
 	CLASS_WINDOW,
 	CLASS_LAYOUT,
-	CLASS_TABS,
 	CLASS_LIST,
 	CLASS_BUTTON,
 	CLASS_CHOOSER,
@@ -70,7 +69,7 @@ enum
 
 enum
 {
-	GADGET_TABS = 1,
+	GADGET_SECTIONS = 1,
 	GADGET_DEFAULT,
 	GADGET_CUSTOM,
 	GADGET_PICK,
@@ -79,6 +78,7 @@ enum
 	GADGET_USE,
 	GADGET_CANCEL,
 	GADGET_NUMLOCK,
+	GADGET_CAPSLOCK,
 	GADGET_WIFI_PANEL = 1000
 };
 
@@ -105,33 +105,53 @@ struct Manager
 	struct IClass *PageClass;
 	struct MsgPort *Port;
 	struct IOStdReq *IO;
+	struct IORequest *KeyboardIO;
+	struct USB2IFace *KeyboardStack;
+	struct MsgPort *LockTimerPort;
+	struct TimeRequest *LockTimer;
 	struct Window *Window;
 	struct Library *WiFiBase;
 	struct USB2WiFiIFace *WiFi;
 	struct USB2WiFiPanel *WiFiPanel;
 	S32 WiFiVisited;
 	struct PrefsPage Pages[PAGE_COUNT];
+	struct List SectionRows;
 	Object *Object;
-	Object *Tabs;
+	Object *Sections;
+	Object *PageGroup;
 	Object *NumLockChooser;
+	Object *CapsLockChooser;
+	Object *LockStatus;
+	U32 ActivePage;
 	U32 NumLock;
+	U32 CapsLock;
+	U32 KeyboardLocks;
 };
 
 struct IntuitionIFace *IIntuition;
 
-static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.7 (29.11.2026)";
+static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.10 (29.11.2026)";
 static const char *const ClassNames[] =
 {
 	"window.class",
 	"gadgets/layout.gadget",
-	"gadgets/clicktab.gadget",
 	"gadgets/listbrowser.gadget",
 	"gadgets/button.gadget",
 	"gadgets/chooser.gadget",
 	"images/label.image"
 };
 
-static const char *const TabNames[] = { "Audio", "Bluetooth", "Ethernet", "Parallel", "Printer", "Serial", "Video", "Keyboard", NULL };
+static const char *const SectionNames[PAGE_COUNT] =
+{
+	[PAGE_AUDIO] = "Audio",
+	[PAGE_BLUETOOTH] = "Bluetooth",
+	[PAGE_ETHERNET] = "Ethernet",
+	[PAGE_KEYBOARD] = "Keyboard",
+	[PAGE_PARALLEL] = "Parallel",
+	[PAGE_PRINTER] = "Printer",
+	[PAGE_SERIAL] = "Serial",
+	[PAGE_VIDEO] = "Video"
+};
 static const char *const DefaultGroupTitles[PAGE_COUNT] =
 {
 	[PAGE_AUDIO] = "Default Audio",
@@ -149,15 +169,27 @@ static const char *const NumLockModes[] = {
 	[USB2_NUMLOCK_OFF] = "Always off (navigation)",
 	[USB2_NUMLOCK_COUNT] = NULL
 };
-static const char *const DeviceNames[] =
+static const char *const CapsLockModes[] = {
+	[USB2_CAPSLOCK_TOGGLE] = "Toggle with key",
+	[USB2_CAPSLOCK_IGNORE] = "Ignore key",
+	[USB2_CAPSLOCK_DOUBLE_TAP] = "Double-tap to toggle",
+	[USB2_CAPSLOCK_COUNT] = NULL
+};
+static const char *const LockStates[] = {
+	[0] = " Num Lock off    Caps Lock off",
+	[USB2_KEYLOCK_NUM] = " Num Lock on    Caps Lock off",
+	[USB2_KEYLOCK_CAPS] = " Num Lock off    Caps Lock on",
+	[USB2_KEYLOCK_NUM | USB2_KEYLOCK_CAPS] = " Num Lock on    Caps Lock on"
+};
+static const char *const DeviceNames[PAGE_COUNT] =
 {
-	AUDIO_DEVICE_NAME,
-	BLUETOOTH2_NAME,
-	USB2_ETH_DEVICE,
-	USB2_PARALLEL_DEVICE,
-	USB2_PRINTER_DEVICE,
-	USB2_SERIAL_DEVICE,
-	"usb2video.device"
+	[PAGE_AUDIO] = AUDIO_DEVICE_NAME,
+	[PAGE_BLUETOOTH] = BLUETOOTH2_NAME,
+	[PAGE_ETHERNET] = USB2_ETH_DEVICE,
+	[PAGE_PARALLEL] = USB2_PARALLEL_DEVICE,
+	[PAGE_PRINTER] = USB2_PRINTER_DEVICE,
+	[PAGE_SERIAL] = USB2_SERIAL_DEVICE,
+	[PAGE_VIDEO] = "usb2video.device"
 };
 
 static const U32 UnitPages[] =
@@ -202,6 +234,8 @@ LoadDefaults( struct Manager *manager )
 	U32 index;
 
 	manager->NumLock = USB2_ReadNumLock( IDOS );
+
+	manager->CapsLock = USB2_ReadCapsLock( IDOS );
 
 	if ( ! USB2_ReadPrefs( IDOS, & prefs ) )
 	{
@@ -271,54 +305,63 @@ PreferenceValue( const struct PrefsPage *page, const char *automatic, const char
 // --
 
 static S32
-ApplyNumLock( struct Manager *manager, S32 save )
+StoreLockMode( struct Manager *manager, const char *name, U32 tag, U32 mode, U32 previous, S32 save, S32 *pending )
 {
-	struct USB2IFace *usb2;
-	struct IORequest *request;
-
-	ULONG selected;
-	U32 mode;
 	char value;
-	S32 applied;
 
-	if ( ( ! GetAttr( CHOOSER_Selected, manager->NumLockChooser, & selected ) ) ||
-		( selected >= USB2_NUMLOCK_COUNT ) )
-	{
-		ShowError( manager, "Could not read the Num Lock choice." );
-
-		return ( FALSE );
-	}
-
-	mode = selected;
 	value = '0' + mode;
 
-	if ( ! SetVar( USB2_NUMLOCK_VAR, & value, 1, GVF_GLOBAL_ONLY | ( save ? GVF_SAVE_VAR : 0 ) ) )
+	if ( ! SetVar( name, & value, 1, GVF_GLOBAL_ONLY | ( save ? GVF_SAVE_VAR : 0 ) ) )
 	{
-		ShowError( manager, "Could not store the Num Lock choice." );
+		ShowError( manager, "Could not store the keyboard preferences." );
 
 		return ( FALSE );
 	}
 
-	request = (PTR) manager->IO;
-	applied = FALSE;
-
-	if ( ! OpenDevice( "usb2.device", 0, request, 0 ) )
+	if ( ( manager->KeyboardStack ) &&
+		( manager->KeyboardStack->USB2_Attr_Set( 0, tag, & mode, sizeof( mode ) ) == sizeof( mode ) ) )
 	{
-		usb2 = (PTR) GetInterface( (PTR) request->io_Device, "main", 1, NULL );
-
-		if ( usb2 )
-		{
-			applied = usb2->USB2_Attr_Set( 0, USB2Tag_Attr_NumLockMode, & mode, sizeof( mode ) ) == sizeof( mode );
-
-			DropInterface( (PTR) usb2 );
-		}
-
-		CloseDevice( request );
+		return ( TRUE );
 	}
 
-	if ( ( ! applied ) && ( ( mode != manager->NumLock ) || ( mode != USB2_NUMLOCK_TOGGLE ) ) )
+	if ( ( mode ) || ( mode != previous ) )
 	{
-		ShowError( manager, "The Num Lock choice was stored. Install the matching USB2 stack to apply it." );
+		*pending = TRUE;
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ApplyKeyboardPrefs( struct Manager *manager, S32 save )
+{
+	ULONG numLock;
+	ULONG capsLock;
+	S32 pending;
+
+	if ( ( ! GetAttr( CHOOSER_Selected, manager->NumLockChooser, & numLock ) ) ||
+		( numLock >= USB2_NUMLOCK_COUNT ) ||
+		( ! GetAttr( CHOOSER_Selected, manager->CapsLockChooser, & capsLock ) ) ||
+		( capsLock >= USB2_CAPSLOCK_COUNT ) )
+	{
+		ShowError( manager, "Could not read the keyboard choices." );
+
+		return ( FALSE );
+	}
+
+	pending = FALSE;
+
+	if ( ( ! StoreLockMode( manager, USB2_NUMLOCK_VAR, USB2Tag_Attr_NumLockMode, numLock, manager->NumLock, save, & pending ) ) ||
+		( ! StoreLockMode( manager, USB2_CAPSLOCK_VAR, USB2Tag_Attr_CapsLockMode, capsLock, manager->CapsLock, save, & pending ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( pending )
+	{
+		ShowError( manager, "The keyboard choices were stored. Install the matching USB2 stack to apply them." );
 	}
 
 	return ( TRUE );
@@ -337,11 +380,12 @@ ApplyDefaults( struct Manager *manager, S32 save )
 	S32 length;
 	S32 wifi;
 
-	for( index = 0; index < PAGE_KEYBOARD; index++ )
+	for( index = 0; index < PAGE_COUNT; index++ )
 	{
-		if ( ( manager->Pages[index].Mode == MODE_CUSTOM ) && ( ! manager->Pages[index].Value[0] ) )
+		if ( ( DeviceNames[index] ) && ( manager->Pages[index].Mode == MODE_CUSTOM ) &&
+			( ! manager->Pages[index].Value[0] ) )
 		{
-			snprintf( text, sizeof( text ), "Choose a custom device on the %s page.", TabNames[index] );
+			snprintf( text, sizeof( text ), "Choose a custom device on the %s page.", SectionNames[index] );
 
 			ShowError( manager, text );
 
@@ -389,7 +433,7 @@ ApplyDefaults( struct Manager *manager, S32 save )
 		return ( FALSE );
 	}
 
-	return ( ApplyNumLock( manager, save ) );
+	return ( ApplyKeyboardPrefs( manager, save ) );
 }
 
 // --
@@ -633,7 +677,18 @@ BuildKeyboardPage( struct Manager *manager )
 		GA_ID, GADGET_NUMLOCK, GA_RelVerify, TRUE, GA_TabCycle, TRUE, CHOOSER_PopUp, TRUE,
 		CHOOSER_LabelArray, NumLockModes, CHOOSER_Selected, manager->NumLock, TAG_END ), "Num Lock" );
 
-	if ( ! manager->NumLockChooser )
+	manager->CapsLockChooser = AddField( manager, layout, NewObject( manager->Classes[CLASS_CHOOSER], NULL,
+		GA_ID, GADGET_CAPSLOCK, GA_RelVerify, TRUE, GA_TabCycle, TRUE, CHOOSER_PopUp, TRUE,
+		CHOOSER_LabelArray, CapsLockModes, CHOOSER_Selected, manager->CapsLock, TAG_END ), "Caps Lock" );
+
+	manager->LockStatus = AddField( manager, layout, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+		GA_Text, " Unavailable", GA_ReadOnly, TRUE, BUTTON_BevelStyle, BVS_NONE,
+		BUTTON_Justification, BCJ_LEFT, TAG_END ), "Current state" );
+
+	if ( ( ! manager->NumLockChooser ) || ( ! manager->CapsLockChooser ) || ( ! manager->LockStatus ) ||
+		( ! AddChild( layout, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+			GA_Text, "", GA_ReadOnly, TRUE, BUTTON_BevelStyle, BVS_NONE,
+			BUTTON_Transparent, TRUE, TAG_END ), NULL ) ) )
 	{
 		DisposeObject( layout );
 
@@ -646,12 +701,11 @@ BuildKeyboardPage( struct Manager *manager )
 // --
 
 static Object *
-BuildTabs( struct Manager *manager )
+BuildPages( struct Manager *manager )
 {
 	struct TagItem tags[PAGE_COUNT + 1];
 	Object *pages;
 	Object *child;
-	Object *tabs;
 
 	U32 index;
 
@@ -683,15 +737,7 @@ BuildTabs( struct Manager *manager )
 		goto failed;
 	}
 
-	tabs = NewObject( manager->Classes[CLASS_TABS], NULL, GA_ID, GADGET_TABS,
-		GA_RelVerify, TRUE, GA_Text, TabNames, CLICKTAB_PageGroup, pages, TAG_END );
-
-	if ( ! tabs )
-	{
-		DisposeObject( pages );
-	}
-
-	return ( tabs );
+	return ( pages );
 
 failed:
 	while( index )
@@ -706,11 +752,46 @@ failed:
 
 // --
 
+static Object *
+BuildSections( struct Manager *manager )
+{
+	struct Node *node;
+
+	U32 index;
+
+	for( index = 0; index < PAGE_COUNT; index++ )
+	{
+		node = manager->ListBrowser->AllocListBrowserNode( 1,
+			LBNA_Column, 0, LBNCA_Text, SectionNames[index], TAG_END );
+
+		if ( ! node )
+		{
+			return ( NULL );
+		}
+
+		AddTail( & manager->SectionRows, node );
+	}
+
+	return ( NewObject( manager->Classes[CLASS_LIST], NULL,
+		GA_ID, GADGET_SECTIONS, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
+		LISTBROWSER_Labels, & manager->SectionRows, LISTBROWSER_Selected, PAGE_AUDIO,
+		LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_AutoFit, TRUE,
+		LISTBROWSER_VerticalProp, FALSE, LISTBROWSER_VertSeparators, FALSE,
+		LISTBROWSER_MinVisible, PAGE_COUNT, TAG_END ) );
+}
+
+// --
+
 static S32
 OpenManagerWindow( struct Manager *manager )
 {
 	Object *layout;
+	Object *body;
 	Object *footer;
+
+	static const struct TagItem sectionSize[] = {
+		{ CHILD_MinWidth, 104 }, { CHILD_WeightedWidth, 0 }, { TAG_END, 0 }
+	};
 
 	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
@@ -720,12 +801,24 @@ OpenManagerWindow( struct Manager *manager )
 		return ( FALSE );
 	}
 
-	manager->Tabs = AddChild( layout, BuildTabs( manager ), NULL );
+	body = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_SpaceInner, TRUE,
+		LAYOUT_InnerSpacing, 8, TAG_END ), NULL );
+
+	if ( ! body )
+	{
+		goto failed;
+	}
+
+	manager->Sections = AddChild( body, BuildSections( manager ), sectionSize );
+
+	manager->PageGroup = AddChild( body, BuildPages( manager ), NULL );
+
 	footer = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
 		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_EvenSize, TRUE,
 		LAYOUT_SpaceInner, TRUE, LAYOUT_InnerSpacing, 12, TAG_END ), FixedHeight );
 
-	if ( ( ! manager->Tabs ) || ( ! footer ) ||
+	if ( ( ! manager->Sections ) || ( ! manager->PageGroup ) || ( ! footer ) ||
 		( ! AddChild( footer, Button( manager, GADGET_SAVE, "_Save" ), NULL ) ) ||
 		( ! AddChild( footer, Button( manager, GADGET_USE, "_Use" ), NULL ) ) ||
 		( ! AddChild( footer, Button( manager, GADGET_CANCEL, "_Cancel" ), NULL ) ) )
@@ -734,7 +827,7 @@ OpenManagerWindow( struct Manager *manager )
 	}
 
 	manager->Object = NewObject( manager->Classes[CLASS_WINDOW], NULL,
-		WA_Title, "USB2Prefs", WA_Width, 530, WA_AutoAdjust, TRUE, WA_Activate, TRUE,
+		WA_Title, "USB2Prefs", WA_Width, 720, WA_AutoAdjust, TRUE, WA_Activate, TRUE,
 		WA_DragBar, TRUE, WA_DepthGadget, TRUE, WA_CloseGadget, TRUE, WA_SizeGadget, TRUE,
 		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY,
 		WINDOW_Position, WPOS_CENTERSCREEN, TAG_END );
@@ -1079,7 +1172,7 @@ PickDevice( struct Manager *manager, U32 type )
 		goto done;
 	}
 
-	object = NewObject( manager->Classes[CLASS_WINDOW], NULL, WA_Title, TabNames[type],
+	object = NewObject( manager->Classes[CLASS_WINDOW], NULL, WA_Title, SectionNames[type],
 		WA_Width, 480, WA_AutoAdjust, TRUE, WA_Activate, TRUE, WA_DragBar, TRUE, WA_CloseGadget, TRUE,
 		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY,
 		WINDOW_Position, WPOS_CENTERSCREEN, TAG_END );
@@ -1144,16 +1237,189 @@ SelectMode( struct Manager *manager, U32 type )
 // --
 
 static void
+UpdateLockStatus( struct Manager *manager )
+{
+	const char *text;
+	U32 locks;
+
+	if ( ! manager->KeyboardStack )
+	{
+		return;
+	}
+
+	if ( manager->KeyboardStack->USB2_Attr_Get( 0, USB2Tag_Attr_KeyboardLocks, & locks, sizeof( locks ) ) == sizeof( locks ) )
+	{
+		locks &= USB2_KEYLOCK_NUM | USB2_KEYLOCK_CAPS;
+		text = LockStates[locks];
+	}
+	else
+	{
+		locks = ~0U;
+		text = " Unavailable";
+	}
+
+	if ( locks != manager->KeyboardLocks )
+	{
+		manager->KeyboardLocks = locks;
+
+		RefreshSetGadgetAttrs( (struct Gadget *) manager->LockStatus, manager->Window, NULL, GA_Text, text, TAG_END );
+	}
+}
+
+// --
+
+static void
+OpenKeyboardStack( struct Manager *manager )
+{
+	struct IORequest *request;
+
+	request = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_ReplyPort, manager->Port,
+		ASOIOR_Size, sizeof( *request ), TAG_END );
+
+	if ( ! request )
+	{
+		return;
+	}
+
+	if ( OpenDevice( "usb2.device", 0, request, 0 ) )
+	{
+		FreeSysObject( ASOT_IOREQUEST, request );
+
+		return;
+	}
+
+	manager->KeyboardIO = request;
+
+	manager->KeyboardStack = (PTR) GetInterface( (PTR) request->io_Device, "main", 1, NULL );
+}
+
+// --
+
+static void
+ScheduleLockTimer( struct TimeRequest *timer )
+{
+	timer->Request.io_Command = TR_ADDREQUEST;
+	timer->Request.io_Flags = 0;
+	timer->Time.Seconds = 0;
+	timer->Time.Microseconds = 250000;
+
+	SendIO( & timer->Request );
+}
+
+// --
+
+static void
+OpenLockTimer( struct Manager *manager )
+{
+	struct TimeRequest *timer;
+
+	if ( ! manager->KeyboardStack )
+	{
+		return;
+	}
+
+	manager->LockTimerPort = AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! manager->LockTimerPort )
+	{
+		return;
+	}
+
+	timer = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_ReplyPort, manager->LockTimerPort,
+		ASOIOR_Size, sizeof( *timer ), TAG_END );
+
+	if ( ! timer )
+	{
+		return;
+	}
+
+	if ( OpenDevice( TIMERNAME, UNIT_MICROHZ, & timer->Request, 0 ) )
+	{
+		FreeSysObject( ASOT_IOREQUEST, timer );
+
+		return;
+	}
+
+	manager->LockTimer = timer;
+
+	ScheduleLockTimer( timer );
+}
+
+// --
+
+static void
+CloseLockTimer( struct Manager *manager )
+{
+	struct IORequest *request;
+
+	if ( manager->LockTimer )
+	{
+		request = & manager->LockTimer->Request;
+
+		if ( ! CheckIO( request ) )
+		{
+			AbortIO( request );
+		}
+
+		WaitIO( request );
+
+		CloseDevice( request );
+
+		FreeSysObject( ASOT_IOREQUEST, manager->LockTimer );
+	}
+
+	if ( manager->LockTimerPort )
+	{
+		FreeSysObject( ASOT_PORT, manager->LockTimerPort );
+	}
+}
+
+// --
+
+static void
+SelectPage( struct Manager *manager )
+{
+	ULONG selected;
+
+	if ( ( ! GetAttr( LISTBROWSER_Selected, manager->Sections, & selected ) ) ||
+		( selected >= PAGE_COUNT ) || ( selected == manager->ActivePage ) )
+	{
+		return;
+	}
+
+	manager->ActivePage = selected;
+
+	if ( selected == PAGE_ETHERNET )
+	{
+		manager->WiFiVisited = TRUE;
+	}
+
+	SetGadgetAttrs( (struct Gadget *) manager->PageGroup, manager->Window, NULL,
+		PAGE_Current, selected, TAG_END );
+
+	IDoMethod( manager->Object, WM_RETHINK );
+
+	if ( selected == PAGE_KEYBOARD )
+	{
+		UpdateLockStatus( manager );
+	}
+}
+
+// --
+
+static void
 RunWindow( struct Manager *manager )
 {
 	ULONG mask;
+	ULONG timerMask;
+	ULONG signals;
 	ULONG event;
 	ULONG type;
 	U16 code;
 	U32 gadget;
 
 	mask = 0;
-	type = PAGE_AUDIO;
+	timerMask = 0;
 
 	GetAttr( WINDOW_SigMask, manager->Object, & mask );
 
@@ -1162,11 +1428,28 @@ RunWindow( struct Manager *manager )
 		return;
 	}
 
+	if ( manager->LockTimer )
+	{
+		timerMask = 1UL << manager->LockTimerPort->mp_SigBit;
+	}
+
 	for( ;; )
 	{
-		if ( Wait( mask | SIGBREAKF_CTRL_C ) & SIGBREAKF_CTRL_C )
+		signals = Wait( mask | timerMask | SIGBREAKF_CTRL_C );
+
+		if ( signals & SIGBREAKF_CTRL_C )
 		{
 			return;
+		}
+
+		if ( ( signals & timerMask ) && ( GetMsg( manager->LockTimerPort ) ) )
+		{
+			if ( manager->ActivePage == PAGE_KEYBOARD )
+			{
+				UpdateLockStatus( manager );
+			}
+
+			ScheduleLockTimer( manager->LockTimer );
 		}
 
 		while( ( event = IDoMethod( manager->Object, WM_HANDLEINPUT, & code ) ) != WMHI_LASTMSG )
@@ -1184,31 +1467,34 @@ RunWindow( struct Manager *manager )
 
 			gadget = event & WMHI_GADGETMASK;
 
-			GetAttr( CLICKTAB_Current, manager->Tabs, & type );
-
-			if ( type == PAGE_ETHERNET )
+			if ( gadget == GADGET_SECTIONS )
 			{
-				manager->WiFiVisited = TRUE;
+				SelectPage( manager );
 
-				if ( ( manager->WiFiPanel ) && ( gadget >= GADGET_WIFI_PANEL ) && ( gadget < GADGET_WIFI_PANEL + 16 ) )
-				{
-					manager->WiFi->HandleProfilePanel( manager->WiFiPanel, manager->Window, gadget );
+				continue;
+			}
 
-					continue;
-				}
+			type = manager->ActivePage;
+
+			if ( ( type == PAGE_ETHERNET ) && ( manager->WiFiPanel ) &&
+				( gadget >= GADGET_WIFI_PANEL ) && ( gadget < GADGET_WIFI_PANEL + 16 ) )
+			{
+				manager->WiFi->HandleProfilePanel( manager->WiFiPanel, manager->Window, gadget );
+
+				continue;
 			}
 
 			switch( gadget )
 			{
 				case GADGET_DEFAULT:
-					if ( type < PAGE_KEYBOARD )
+					if ( DeviceNames[type] )
 					{
 						SelectMode( manager, type );
 					}
 					break;
 
 				case GADGET_CUSTOM:
-					if ( type < PAGE_KEYBOARD )
+					if ( DeviceNames[type] )
 					{
 						PickDevice( manager, type );
 					}
@@ -1244,6 +1530,10 @@ main( void )
 	result = RETURN_FAIL;
 
 	memset( & manager, 0, sizeof( manager ) );
+
+	manager.KeyboardLocks = ~0U;
+
+	NewList( & manager.SectionRows );
 
 	intuition = OpenLibrary( "intuition.library", 50 );
 
@@ -1305,12 +1595,30 @@ main( void )
 
 	if ( ( manager.ListBrowser ) && ( manager.PageClass ) && ( OpenManagerWindow( & manager ) ) )
 	{
+		OpenKeyboardStack( & manager );
+
+		OpenLockTimer( & manager );
+
 		RunWindow( & manager );
 
 		result = RETURN_OK;
 	}
 
 done:
+	CloseLockTimer( & manager );
+
+	if ( manager.KeyboardStack )
+	{
+		DropInterface( (PTR) manager.KeyboardStack );
+	}
+
+	if ( manager.KeyboardIO )
+	{
+		CloseDevice( manager.KeyboardIO );
+
+		FreeSysObject( ASOT_IOREQUEST, manager.KeyboardIO );
+	}
+
 	if ( manager.Object )
 	{
 		DisposeObject( manager.Object );
@@ -1333,6 +1641,8 @@ done:
 
 	if ( manager.ListBrowser )
 	{
+		manager.ListBrowser->FreeListBrowserList( & manager.SectionRows );
+
 		DropInterface( (PTR) manager.ListBrowser );
 	}
 

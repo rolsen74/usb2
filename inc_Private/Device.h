@@ -74,6 +74,8 @@ struct USBBase
 	U8					  usb_HID_NumLock;
 	U8					  usb_HID_NumLockMode;
 	U8					  usb_HID_NumLockLive;
+	U8					  usb_HID_CapsLockMode;
+	U8					  usb_HID_CapsLockLive;
 	S16					  usb_HID_Prev_Code[2];
 	U16					  usb_HID_Prev_Qual[2];
 

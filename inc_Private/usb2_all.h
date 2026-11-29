@@ -186,6 +186,7 @@ SEC_CODE void USB2_Bind_Enumerated( struct USBBase *usbbase );
 SEC_CODE S32 USB2_FullBoot_Wait( struct USBBase *usbbase );
 #ifdef DRV_HID
 SEC_CODE void HID_Set_NumLock( struct USBBase *usbbase, U32 mode, S32 live );
+SEC_CODE void HID_Set_CapsLock( struct USBBase *usbbase, U32 mode, S32 live );
 #endif
 SEC_CODE void USB2_FullBoot_Complete( struct USBBase *usbbase, S32 ready );
 SEC_CODE void USB2_DeviceQuery( struct IOStdReq *ioreq, U16 type, const U16 *commands );

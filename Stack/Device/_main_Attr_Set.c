@@ -24,13 +24,21 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id UNUSED, U32 tag, PTR buffer, 
 	usbbase = (PTR) Self->Data.LibBase;
 
 #ifdef DRV_HID
-	if ( ( ! id ) && ( tag == USB2Tag_Attr_NumLockMode ) && ( buffer ) && ( buffersize == sizeof( mode ) ) )
+	if ( ( ! id ) && ( buffer ) && ( buffersize == sizeof( mode ) ) &&
+		( ( tag == USB2Tag_Attr_NumLockMode ) || ( tag == USB2Tag_Attr_CapsLockMode ) ) )
 	{
 		MEM_COPY( buffer, &mode, sizeof( mode ) );
 
-		if ( mode < USB2_NUMLOCK_COUNT )
+		if ( ( tag == USB2Tag_Attr_NumLockMode ) && ( mode < USB2_NUMLOCK_COUNT ) )
 		{
 			HID_Set_NumLock( usbbase, mode, TRUE );
+
+			return ( buffersize );
+		}
+
+		if ( ( tag == USB2Tag_Attr_CapsLockMode ) && ( mode < USB2_CAPSLOCK_COUNT ) )
+		{
+			HID_Set_CapsLock( usbbase, mode, TRUE );
 
 			return ( buffersize );
 		}

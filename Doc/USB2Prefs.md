@@ -1,16 +1,17 @@
 # USB2Prefs
 
 Copy `Prefs/USB2` and `Prefs/USB2.info` from the USB2 archive to `SYS:Prefs/`
-and run **USB2**. The tabs are Audio, Bluetooth, Ethernet, Parallel, Printer,
-Serial, Video, and Keyboard. Open the **Unit** chooser in a device page's
-default group, such as **Default Audio**, to select a setting.
+and run **USB2**. Choose Audio, Bluetooth, Ethernet, Keyboard, Parallel,
+Printer, Serial, or Video from the alphabetical list on the left. The
+selected page opens on the right. Open the **Unit** chooser in a device
+page's default group, such as **Default Audio**, to select a setting.
 
 - **Automatic** keeps the service's normal selection.
 - **First Device** uses the lowest registered compatible unit. If it is busy, the
   request can fail instead of trying a different unit.
 - **Custom Device** uses the item selected with the **Custom** button. Audio
   selects an output by endpoint ID. Ethernet selects a driver by name and
-  uses its lowest registered unit. The other device tabs select a unit number.
+  uses its lowest registered unit. The other device pages select a unit number.
 
 **Use** applies the choices for this session, **Save** also keeps them
 across reboots, and **Cancel** discards edits. Device defaults apply on the
@@ -18,13 +19,23 @@ next open.
 
 ## Keyboard
 
-The **Keyboard** tab controls Num Lock for all keyboards handled by USB2.
+The **Keyboard** page shows the current Num Lock and Caps Lock states for
+keyboards handled by USB2. This works with keyboards that have no lock LEDs.
+
 Choose **Toggle with key** for normal Num Lock behavior. **Always on (numbers)**
 fixes the keypad in numeric mode. **Always off (navigation)** fixes it in
 navigation mode. Both fixed modes ignore the Num Lock key.
 
-**Use** and **Save** apply the mode immediately to connected USB keyboards.
-The stack loads the saved choice at full boot, once DOS and the environment
+For Caps Lock, **Ignore key** turns Caps Lock off and ignores later presses.
+**Double-tap to toggle** changes the state after two presses on the same
+keyboard within the double-click delay set in AmigaOS Input preferences.
+As in the CapsLock commodity, each press in a rapid sequence is compared
+with the preceding press. The keyboard LED and current state follow any
+accepted change. If you run the CapsLock commodity, disable it in
+Commodities Exchange when using this USB2 mode.
+
+**Use** and **Save** apply the choices immediately to connected USB keyboards.
+The stack loads the saved choices at full boot, once DOS and the environment
 are available.
 
 ## Ethernet

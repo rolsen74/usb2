@@ -885,6 +885,22 @@ enum USB2NumLockMode
 	USB2_NUMLOCK_COUNT
 };
 
+// Stack-wide Caps Lock mode (ID 0). [S.] U32, enum USB2CapsLockMode.
+#define USB2Tag_Attr_CapsLockMode ( USB2Tag_Dummy + 272 )
+
+enum USB2CapsLockMode
+{
+	USB2_CAPSLOCK_TOGGLE,
+	USB2_CAPSLOCK_IGNORE,
+	USB2_CAPSLOCK_DOUBLE_TAP,
+	USB2_CAPSLOCK_COUNT
+};
+
+// Current USB2 keyboard lock state (ID 0). [G.] U32, USB2_KEYLOCK_* flags.
+#define USB2Tag_Attr_KeyboardLocks ( USB2Tag_Dummy + 273 )
+#define USB2_KEYLOCK_NUM  ( 1U << 0 )
+#define USB2_KEYLOCK_CAPS ( 1U << 1 )
+
 #define USB2_GAMEPAD_AXES 6
 
 struct USB2_GamepadState

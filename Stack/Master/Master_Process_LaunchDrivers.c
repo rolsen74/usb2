@@ -41,6 +41,8 @@ __myProcess_Entry ( void )
 
 #ifdef DRV_HID
 	HID_Set_NumLock( usbbase, USB2_ReadNumLock( usbbase->usb_IDOS ), FALSE );
+
+	HID_Set_CapsLock( usbbase, USB2_ReadCapsLock( usbbase->usb_IDOS ), FALSE );
 #endif
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_Task_Semaphore );

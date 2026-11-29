@@ -130,6 +130,7 @@ struct HID_ReportNode
 	struct USB2_MsgPort				Timer_MsgPort;
 	struct TimeVal					Time_Repeat;
 	struct TimeVal					Time_Thresh;
+	struct TimeVal					CapsLockTap;
 
 	struct Preferences				Prefs_Buffer;
 
@@ -144,6 +145,7 @@ struct HID_ReportNode
 
 	S16								Keyboard_Repeat;
 	U16								Keyboard_LEDs;
+	U8								CapsLockTapped;
 	U8								Keys[32];
 	U8								Media;
 	S16								RawKeys[256];
@@ -278,8 +280,9 @@ SEC_CODE U32	HID_Main(				struct USBBase *usbbase, struct HIDData *hd, S32 *prom
 SEC_CODE void	Report_Free(			struct USBBase *usbbase, struct HIDData *hd );
 
 SEC_CODE void	USB_Send_LED(			struct USBBase *usbbase, struct HID_ReportNode *rn, U32 LEDStat );
-SEC_CODE void HID_NumLock_Notify( struct USBBase *usbbase, struct HID_ReportNode *source );
-SEC_CODE void HID_NumLock_LED( struct USBBase *usbbase, struct HID_ReportNode *rn );
+SEC_CODE void HID_Keyboard_NotifyLocks( struct USBBase *usbbase, struct HID_ReportNode *source );
+SEC_CODE void HID_Keyboard_LockLEDs( struct USBBase *usbbase, struct HID_ReportNode *rn );
+SEC_CODE S32 HID_CapsLock_Press( struct USBBase *usbbase, struct HID_ReportNode *rn );
 
 SEC_CODE S32	Report_Add_Usage(		struct USBBase *usbbase, struct HIDData *hd, struct USB2_Header *list, U32 minusage, U32 maxusage );
 SEC_CODE S32	Report_Read_Item(		struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi );

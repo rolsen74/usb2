@@ -48,7 +48,7 @@ __Keyboard_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 
 	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
 
-	HID_NumLock_LED( usbbase, rn );
+	HID_Keyboard_LockLEDs( usbbase, rn );
 
 	while ( TRUE )
 	{
@@ -101,7 +101,7 @@ __Keyboard_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 
 		if ( ( mask & SIGBREAKF_CTRL_D ) && ( rn->Running ) )
 		{
-			HID_NumLock_LED( usbbase, rn );
+			HID_Keyboard_LockLEDs( usbbase, rn );
 		}
 	}
 

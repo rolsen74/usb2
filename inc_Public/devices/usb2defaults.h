@@ -15,6 +15,7 @@
 
 #define USB2_PREFS_VAR "USB2-Prefs"
 #define USB2_NUMLOCK_VAR "USB2-NumLock"
+#define USB2_CAPSLOCK_VAR "USB2-CapsLock"
 #define USB2_DEFAULTS_VAR "USB2-DefaultUnits"
 #define USB2_DEFAULT_UNIT 65536UL
 #define USB2_UNIT_AUTOMATIC (-1)
@@ -52,18 +53,18 @@ struct USB2Prefs
 #undef Close
 
 static inline U32
-USB2_ReadNumLock( struct DOSIFace *dos )
+USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, U32 modes )
 {
 	char text[4];
 	BPTR file;
 	S32 count;
 
-	count = dos->GetVar( USB2_NUMLOCK_VAR, text, sizeof( text ), GVF_GLOBAL_ONLY );
+	count = dos->GetVar( name, text, sizeof( text ), GVF_GLOBAL_ONLY );
 
 	if ( count < 0 )
 	{
 		// Full boot may run before the saved variables have been restored to ENV:.
-		file = dos->Open( "SYS:Prefs/Env-Archive/" USB2_NUMLOCK_VAR, MODE_OLDFILE );
+		file = dos->Open( archive, MODE_OLDFILE );
 
 		if ( file )
 		{
@@ -73,12 +74,26 @@ USB2_ReadNumLock( struct DOSIFace *dos )
 		}
 	}
 
-	if ( ( count == 1 ) && ( text[0] >= '0' ) && ( text[0] < '0' + USB2_NUMLOCK_COUNT ) )
+	if ( ( count == 1 ) && ( text[0] >= '0' ) && ( (U32) ( text[0] - '0' ) < modes ) )
 	{
 		return ( text[0] - '0' );
 	}
 
-	return ( USB2_NUMLOCK_TOGGLE );
+	return ( 0 );
+}
+
+static inline U32
+USB2_ReadNumLock( struct DOSIFace *dos )
+{
+	return ( USB2_ReadLockMode( dos, USB2_NUMLOCK_VAR,
+		"SYS:Prefs/Env-Archive/" USB2_NUMLOCK_VAR, USB2_NUMLOCK_COUNT ) );
+}
+
+static inline U32
+USB2_ReadCapsLock( struct DOSIFace *dos )
+{
+	return ( USB2_ReadLockMode( dos, USB2_CAPSLOCK_VAR,
+		"SYS:Prefs/Env-Archive/" USB2_CAPSLOCK_VAR, USB2_CAPSLOCK_COUNT ) );
 }
 
 #pragma pop_macro("Close")

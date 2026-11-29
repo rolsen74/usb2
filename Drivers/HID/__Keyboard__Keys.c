@@ -136,9 +136,14 @@ __Keyboard_Keys( struct USBBase *usbbase, struct HID_ReportNode *rn, const U8 *k
 		{
 			switch ( usage )
 			{
-				case 57:
-					usbbase->usb_HID_Qualifiers ^= IEQUALIFIER_CAPSLOCK;
-					rn->Keyboard_LEDs ^= HID_LED_CapsLock;
+				case USBHID_BOOTKBD_KEY_CAPSLOCK:
+					if ( ! HID_CapsLock_Press( usbbase, rn ) )
+					{
+						rn->RawKeys[usage] = -1;
+
+						continue;
+					}
+
 					break;
 
 				case 71:
@@ -157,7 +162,7 @@ __Keyboard_Keys( struct USBBase *usbbase, struct HID_ReportNode *rn, const U8 *k
 					rn->Keyboard_LEDs = ( rn->Keyboard_LEDs & ~HID_LED_NumLock ) |
 						( usbbase->usb_HID_NumLock ? HID_LED_NumLock : 0 );
 
-					HID_NumLock_Notify( usbbase, rn );
+					HID_Keyboard_NotifyLocks( usbbase, rn );
 
 					break;
 			}
@@ -167,7 +172,8 @@ __Keyboard_Keys( struct USBBase *usbbase, struct HID_ReportNode *rn, const U8 *k
 
 			if ( raw >= 0 )
 			{
-				if ( ( usage != 57 ) && ( usage != 71 ) && ( usage != USBHID_BOOTKBD_KEY_NUMLOCK ) )
+				if ( ( usage != USBHID_BOOTKBD_KEY_CAPSLOCK ) && ( usage != 71 ) &&
+					( usage != USBHID_BOOTKBD_KEY_NUMLOCK ) )
 				{
 					repeat = usage;
 				}

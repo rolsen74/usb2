@@ -132,6 +132,23 @@ PTR mem;
 		}
 
 #ifdef DRV_HID
+		case USB2Tag_Attr_KeyboardLocks:
+		{
+			if ( ! id )
+			{
+				SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+				value = ( usbbase->usb_HID_NumLock ? USB2_KEYLOCK_NUM : 0 ) |
+					( ( usbbase->usb_HID_Qualifiers & IEQUALIFIER_CAPSLOCK ) ? USB2_KEYLOCK_CAPS : 0 );
+
+				SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+
+				mem = &value;
+				len = sizeof( value );
+			}
+			break;
+		}
+
 		case USB2Tag_Attr_HIDGamepads:
 		{
 			return ( id ? 0 : HID_Gamepad_Snapshot( usbbase, buffer, buffersize ) );

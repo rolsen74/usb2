@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-files = ('HID_Hold_Input.c', 'Input_Raw_key.c', 'Keyboard_NumLock.c', '__Keyboard__Keys.c', '__Boot_Keyboard_Data.c',
+files = ('HID_Hold_Input.c', 'Input_Raw_key.c', 'Keyboard_Locks.c', '__Keyboard__Keys.c', '__Boot_Keyboard_Data.c',
          'Report_Read_Value.c', 'Report_Get_Usage.c', '__Keyboard_Data.c', 'Media_Data.c')
 prefix = r'''
 #include <assert.h>
@@ -32,9 +32,11 @@ typedef int64_t S64;
 #define HID_LED_NumLock 1
 #define HID_LED_CapsLock 2
 #define HID_LED_ScrollLock 4
+#define USBHID_BOOTKBD_KEY_CAPSLOCK 0x39
 #define USBHID_BOOTKBD_KEY_NUMLOCK 0x53
 #define SIGBREAKF_CTRL_D 0x2000
 enum { USB2_NUMLOCK_TOGGLE, USB2_NUMLOCK_ON, USB2_NUMLOCK_OFF };
+enum { USB2_CAPSLOCK_TOGGLE, USB2_CAPSLOCK_IGNORE, USB2_CAPSLOCK_DOUBLE_TAP };
 #define USBHID_BOOTKBD_MODF_LCTRL 0x01
 #define USBHID_BOOTKBD_MODF_LSHIFT 0x02
 #define USBHID_BOOTKBD_MODF_LALT 0x04
@@ -76,6 +78,9 @@ struct InputEvent {
 };
 struct IOStdReq { int io_Command; void *io_Data; U32 io_Length; };
 struct USB2_Node { struct USB2_Node *Next; void *un_Data; };
+struct TimeVal { U32 Seconds,Microseconds; };
+struct TimerIFace { void (*GetUpTime)(struct TimeVal *); };
+struct IntuitionIFace { S32 (*DoubleClick)(U32, U32, U32, U32); };
 struct ExecIFace {
     void (*Disable)(void);
     void (*Enable)(void);
@@ -84,12 +89,14 @@ struct ExecIFace {
 struct USBBase {
     U32 usb_HID_Held[133], usb_HID_Qualifiers;
     U8 usb_HID_NumLock, usb_HID_NumLockMode, usb_HID_NumLockLive;
+    U8 usb_HID_CapsLockMode, usb_HID_CapsLockLive;
     struct USB2_Node *usb_HID_Keyboards;
     struct ExecIFace *usb_IExec;
+    struct TimerIFace *usb_ITimer;
+    struct IntuitionIFace *usb_IIntuition;
     U16 usb_HID_Prev_Code[2],usb_HID_Prev_Qual[2];
     int usb_HID_Semaphore;
 };
-struct TimeVal { U32 Seconds,Microseconds; };
 struct HID_ReportNode;
 struct HID_ReportLayout { U8 Keys[32], Media, HasMedia; struct HID_ReportNode *Owner[1]; };
 struct HIDData { struct HID_ReportLayout *Layouts[256]; U8 NumberedInput; };
@@ -107,10 +114,11 @@ struct HID_ReportNode {
     struct { struct TimeVal Time; struct IOStdReq Request; } Timer_IOReq;
     struct { struct TimeVal KeyRptDelay, KeyRptSpeed; } Prefs_Buffer;
     struct TimeVal Time_Repeat,Time_Thresh;
+    struct TimeVal CapsLockTap;
     U32 Timer_Added,Running;
     S16 RawKeys[256],Keyboard_Repeat;
     U16 Keyboard_LEDs;
-    U8 Keys[32], Media;
+    U8 Keys[32], Media, CapsLockTapped;
     struct HIDData *HIDData;
     struct HID_BitNode *BitHeader;
 };
@@ -121,6 +129,17 @@ static struct InputEvent events[128];
 static U32 event_count;
 static U32 led_count;
 static U16 last_leds;
+static U32 now_us;
+static U32 click_delay;
+static void uptime(struct TimeVal *time) {
+    *time = (struct TimeVal){ now_us / 1000000, now_us % 1000000 };
+}
+static S32 double_click(U32 start_s, U32 start_us, U32 end_s, U32 end_us) {
+    U32 start = start_s * 1000000 + start_us;
+    U32 end = end_s * 1000000 + end_us;
+    assert(end >= start);
+    return end - start <= click_delay;
+}
 static void IO_DO(struct IOStdReq *io) {
     assert(io->io_Command == IND_ADDEVENT);
     assert(io->io_Length == sizeof(struct InputEvent));
@@ -197,21 +216,21 @@ int main(void) {
 
     {
         struct USBBase fixed = {0};
-        struct HID_ReportNode keyboard = { .Keyboard_LEDs = HID_LED_CapsLock };
+        struct HID_ReportNode keyboard = { .Keyboard_LEDs = HID_LED_ScrollLock };
         U32 before = event_count;
         U32 led_before = led_count;
 
         HID_Set_NumLock(&fixed, USB2_NUMLOCK_ON, FALSE);
-        HID_NumLock_LED(&fixed, &keyboard);
-        assert(led_count == led_before + 1 && last_leds == (HID_LED_CapsLock | HID_LED_NumLock));
+        HID_Keyboard_LockLEDs(&fixed, &keyboard);
+        assert(led_count == led_before + 1 && last_leds == (HID_LED_ScrollLock | HID_LED_NumLock));
         boot(&fixed,&keyboard,0,0x53);
         boot(&fixed,&keyboard,0,0);
         assert(event_count == before && fixed.usb_HID_NumLock);
         boot(&fixed,&keyboard,0,0x60);
         expect(0x3e,0x0100);
         HID_Set_NumLock(&fixed, USB2_NUMLOCK_OFF, TRUE);
-        HID_NumLock_LED(&fixed, &keyboard);
-        assert(led_count == led_before + 2 && last_leds == HID_LED_CapsLock);
+        HID_Keyboard_LockLEDs(&fixed, &keyboard);
+        assert(led_count == led_before + 2 && last_leds == HID_LED_ScrollLock);
         HID_Set_NumLock(&fixed, USB2_NUMLOCK_ON, FALSE);
         assert(fixed.usb_HID_NumLockMode == USB2_NUMLOCK_OFF && !fixed.usb_HID_NumLock);
         boot(&fixed,&keyboard,0,0);
@@ -228,6 +247,94 @@ int main(void) {
         expect(0x5a,0x0100);
         assert(fixed.usb_HID_NumLock);
         boot(&fixed,&keyboard,0,0);
+    }
+
+    {
+        struct USBBase fixed = {0};
+        struct HID_ReportNode keyboard = {0};
+        U32 before;
+
+        boot(&fixed,&keyboard,0,0x39);
+        expect(0x62,IEQUALIFIER_CAPSLOCK);
+        assert(last_leds == HID_LED_CapsLock);
+        HID_Set_CapsLock(&fixed, USB2_CAPSLOCK_IGNORE, TRUE);
+        HID_Keyboard_LockLEDs(&fixed, &keyboard);
+        assert(!(fixed.usb_HID_Qualifiers & IEQUALIFIER_CAPSLOCK) && last_leds == 0);
+        boot(&fixed,&keyboard,0,0);
+        expect(0xe2,0);
+        HID_Set_CapsLock(&fixed, USB2_CAPSLOCK_TOGGLE, FALSE);
+        before = event_count;
+        boot(&fixed,&keyboard,0,0x39);
+        boot(&fixed,&keyboard,0,0x39);
+        boot(&fixed,&keyboard,0,0);
+        assert(event_count == before && !(fixed.usb_HID_Qualifiers & IEQUALIFIER_CAPSLOCK));
+        boot(&fixed,&keyboard,0,4);
+        expect(0x20,0);
+        boot(&fixed,&keyboard,0,0);
+        HID_Set_CapsLock(&fixed, USB2_CAPSLOCK_TOGGLE, TRUE);
+        boot(&fixed,&keyboard,0,0x39);
+        boot(&fixed,&keyboard,0,0);
+        boot(&fixed,&keyboard,0,4);
+        expect(0x20,IEQUALIFIER_CAPSLOCK);
+    }
+
+    {
+        struct TimerIFace timer = { uptime };
+        struct IntuitionIFace intuition = { double_click };
+        struct USBBase fixed = { .usb_ITimer = &timer, .usb_IIntuition = &intuition };
+        struct HID_ReportNode keyboard = {0}, other = {0};
+        struct USB2_Node registered = { .un_Data = &keyboard };
+        U32 before = event_count;
+        U32 led_before = led_count;
+
+        HID_Set_CapsLock(&fixed, USB2_CAPSLOCK_DOUBLE_TAP, FALSE);
+        click_delay = 400000;
+        now_us = 1900000;
+        boot(&fixed,&keyboard,0,0x39);
+        now_us += 50000;
+        boot(&fixed,&keyboard,0,0x39);
+        boot(&fixed,&keyboard,0,0);
+        boot(&fixed,&other,0,0x39);
+        boot(&fixed,&other,0,0);
+        assert(event_count == before && led_count == led_before);
+
+        now_us = 2100000;
+        boot(&fixed,&keyboard,0,0x39);
+        expect(0x62,IEQUALIFIER_CAPSLOCK);
+        assert(led_count == led_before + 1 && last_leds == HID_LED_CapsLock);
+        boot(&fixed,&keyboard,0,0);
+        expect(0xe2,IEQUALIFIER_CAPSLOCK);
+
+        now_us += 100000;
+        boot(&fixed,&keyboard,0,0x39);
+        expect(0x62,0);
+        boot(&fixed,&keyboard,0,0);
+        expect(0xe2,0);
+
+        before = event_count;
+        now_us += click_delay + 1;
+        boot(&fixed,&keyboard,0,0x39);
+        boot(&fixed,&keyboard,0,0);
+        click_delay = 50000;
+        now_us += 50001;
+        boot(&fixed,&keyboard,0,0x39);
+        boot(&fixed,&keyboard,0,0);
+        assert(event_count == before);
+
+        fixed.usb_HID_Keyboards = &registered;
+        HID_Set_CapsLock(&fixed, USB2_CAPSLOCK_TOGGLE, TRUE);
+        HID_Set_CapsLock(&fixed, USB2_CAPSLOCK_DOUBLE_TAP, TRUE);
+        fixed.usb_HID_Keyboards = NULL;
+        now_us += 10000;
+        boot(&fixed,&keyboard,0,0x39);
+        boot(&fixed,&keyboard,0,0);
+        assert(event_count == before);
+
+        now_us += 10000;
+        boot(&fixed,&keyboard,0,0x39);
+        expect(0x62,IEQUALIFIER_CAPSLOCK);
+        boot(&fixed,&keyboard,0,0);
+        expect(0xe2,IEQUALIFIER_CAPSLOCK);
     }
 
     struct HID_UsageNode modifier_range = { .Min=0x700e0, .Max=0x700e7 };
