@@ -57,7 +57,7 @@ usb2/
 │   │   ├── misc_Wacom.Driver
 │   │   ├── cls_Video.Class
 │   │   ├── cls_Video.Driver
-│   │   ├── vid_PlayStationEye.Class
+│   │   ├── misc_PlayStationEye.Class
 │   │   ├── eth_RT2870.Class
 │   │   ├── eth_RT2870.Driver
 │   │   ├── eth_AX88772.Class

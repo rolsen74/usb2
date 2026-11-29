@@ -13,7 +13,7 @@ capture settings and `VIDEO_CMD_SET_MODE` to request one while capture is stoppe
 captures one frame. Use `VIDEO_CMD_STOP` to discard buffered packets when
 pausing capture.
 
-The Sony PlayStation Eye (`1415:2000`) uses `vid_PlayStationEye.Class`
+The Sony PlayStation Eye (`1415:2000`) uses `misc_PlayStationEye.Class`
 with the same video driver. Its OV534/OV772x capture path offers bulk YUY2
 at 640 × 480 and 320 × 240, with 640 × 480 at 30 fps as the default.
 
@@ -26,7 +26,7 @@ make -C Drivers/Video/Test
 
 Install the matching USB2 stack, then copy `Drivers/Video/bin/cls_Video.Driver`
 and `Drivers/Video/cls_Video.Class` to `Libs:USB2` on AmigaOS 4. Install
-`Drivers/Video/vid_PlayStationEye.Class` there for the PlayStation Eye.
+`Drivers/Video/misc_PlayStationEye.Class` there for the PlayStation Eye.
 Reboot to load the class rules. Run `USB2VideoTest` to open the settings window
 with **Video Capture**, **Audio Capture**, and **Audio Output** groups.
 Video Capture is checked when a camera is available. If multiple video units
@@ -136,7 +136,7 @@ The driver allows ten seconds for an active read to produce a complete
 frame. A timed-out request reports zero frame bytes.
 If the tool cannot open a video unit, check that `cls_Video.Driver` and the
 class file for the camera are installed. Use `cls_Video.Class` for UVC or
-`vid_PlayStationEye.Class` for the PlayStation Eye. Reboot if you installed
+`misc_PlayStationEye.Class` for the PlayStation Eye. Reboot if you installed
 or updated the class file, then reconnect the camera if needed.
 
 ## Compatibility and validation
