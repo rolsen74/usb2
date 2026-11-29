@@ -114,8 +114,12 @@ SEC_CODE S32
 HID_Init( struct USBBase *usbbase, struct HIDData *hd )
 {
 	struct USB2_Interface_Desc *ifcdsc;
+	struct USB2UnitIdentity identity;
+	struct USB2_DevicePolicy policy;
 
 	U32 boot;
+	U32 boot_keyboard;
+	U32 report_only;
 	U32 parsed;
 	U32 count;
 
@@ -150,10 +154,23 @@ HID_Init( struct USBBase *usbbase, struct HIDData *hd )
 	boot = ( ifcdsc->InterfaceSubClass == USBHID_SUBCLASS_BOOT ) &&
 		( ( ifcdsc->InterfaceProtocol == USBHID_PROTOCOL_KEYBOARD ) ||
 		  ( ifcdsc->InterfaceProtocol == USBHID_PROTOCOL_MOUSE ) );
+	boot_keyboard = ( boot ) && ( ifcdsc->InterfaceProtocol == USBHID_PROTOCOL_KEYBOARD );
 	parsed = FALSE;
 	hd->Driver_Mode = HID_DMode_Report;
 
-	if ( ( ifcdsc->InterfaceSubClass != USBHID_SUBCLASS_BOOT ) || ( SetProtocol( usbbase, hd, 1 ) ) )
+	USB2_ReadUnitIdentity( &identity, hd->StartMsg, 0 );
+
+	USB2_GetDevicePolicy( usbbase, &identity, &policy, NULL );
+
+	report_only = ( boot_keyboard ) && ( policy.Compatibility & USB2_COMPAT_REPORT_KEYBOARD );
+
+	if ( ( boot_keyboard ) && ( ! report_only ) &&
+		( policy.Compatibility & USB2_COMPAT_BOOT_KEYBOARD ) && ( SetProtocol( usbbase, hd, 0 ) ) )
+	{
+		hd->Driver_Mode = HID_DMode_Boot;
+		hd->InputBufferSize = sizeof( struct USB2_BootKeyboard );
+	}
+	else if ( ( ifcdsc->InterfaceSubClass != USBHID_SUBCLASS_BOOT ) || ( SetProtocol( usbbase, hd, 1 ) ) )
 	{
 		for ( count = 0; ( count < 5 ) && ( ! hd->AllocationFailed ); count++ )
 		{
@@ -165,9 +182,9 @@ HID_Init( struct USBBase *usbbase, struct HIDData *hd )
 		}
 	}
 
-	if ( ( ! parsed ) || ( Report_Bind_Drivers( usbbase, hd ) ) )
+	if ( ( hd->Driver_Mode == HID_DMode_Report ) && ( ( ! parsed ) || ( Report_Bind_Drivers( usbbase, hd ) ) ) )
 	{
-		if ( ( ! boot ) || ( hd->AllocationFailed ) || ( ! SetProtocol( usbbase, hd, 0 ) ) )
+		if ( ( ! boot ) || ( report_only ) || ( hd->AllocationFailed ) || ( ! SetProtocol( usbbase, hd, 0 ) ) )
 		{
 			return ( FALSE );
 		}

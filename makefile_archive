@@ -52,6 +52,7 @@ build_stack: | build_dir_tree
 	$(MAKE) -f makefile && \
 	$(MAKE) -f makefile strip && \
 	cp bin/usb2.kmod $(BINDIR)/usb2/Kickstart
+	cp Drivers/MSD/MSD_Quirks_FreeBSD.LICENSE $(BINDIR)/usb2
 	@echo "Stack done"
 
 ###########################################################################
@@ -93,7 +94,10 @@ build_sdr_test: | build_dir_tree
 	mkdir -p $(BINDIR)/usb2/SDK/lib $(addprefix $(BINDIR)/usb2/SDK/include/,devices interfaces inline4 proto)
 	cp Drivers/SDR/bin/libusb2sdr.a $(BINDIR)/usb2/SDK/lib
 	cp inc_Public/devices/usb2.h inc_Public/devices/usb2sdr.h $(BINDIR)/usb2/SDK/include/devices
+	cp inc_Public/devices/usb2deviceprefs.h $(BINDIR)/usb2/SDK/include/devices
 	cp inc_Public/interfaces/usb2.h $(BINDIR)/usb2/SDK/include/interfaces
+	cp inc_Public/interfaces/usb2unitidentity.h $(BINDIR)/usb2/SDK/include/interfaces
+	cp inc_Public/interfaces/usb2port.h inc_Public/interfaces/usb2units.h $(BINDIR)/usb2/SDK/include/interfaces
 	cp inc_Public/inline4/usb2.h $(BINDIR)/usb2/SDK/include/inline4
 	cp inc_Public/proto/usb2.h $(BINDIR)/usb2/SDK/include/proto
 

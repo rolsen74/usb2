@@ -65,7 +65,8 @@ MSD_Disk_TransferBlocks( struct USBBase *usbbase, struct MSDDevice *msddev,
 
 	if ( write )
 	{
-		if ( ( msddisk->msddisk_DeviceType == DG_CDROM ) ||
+		if ( ( msddisk->msddisk_MountPolicy == USB2_STORAGE_READONLY ) ||
+			( msddisk->msddisk_DeviceType == DG_CDROM ) ||
 			( ( msddisk->msddisk_Removable ) && ( MSD_SCSI_GetWriteProtect( usbbase, msddisk, & protected ) ) && ( protected ) ) )
 		{
 			ioreq->io_Error = TDERR_WriteProt;

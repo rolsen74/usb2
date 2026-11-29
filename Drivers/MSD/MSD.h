@@ -43,6 +43,11 @@
 #define MSD_Protocol_Bulk			  0x50
 #define MSD_Protocol_UAS			  0x62
 
+#define MSD_QUIRK_PREFER_BOT   ( 1U << 0 )
+#define MSD_QUIRK_SINGLE_LUN   ( 1U << 1 )
+#define MSD_QUIRK_FIX_CAPACITY ( 1U << 2 )
+#define MSD_QUIRK_READ_RESIDUE ( 1U << 3 )
+
 #define REQCODE_MassStorage_GetMaxLUN 254
 #define REQCODE_MassStorage_Reset	  255
 
@@ -210,11 +215,14 @@ struct MSDDevice
 	U32							msddev_Bulk_TagID;
 	U32							msddev_References;
 	U32							msddev_InterfaceNr;
+	U16 msddev_Quirks;
 	U8							msddev_SubClass;
 
 	// --
 	U8 Running;
 	U8 msddev_Detached;
+	U8 msddev_MountPolicy;
+	struct USB2_DeviceDefaults msddev_Defaults;
 	U8 msddev_RecoveryRequired;
 #ifdef MSD_UAS
 	struct USB2_EPResource *msddev_UASCommand;
@@ -271,6 +279,7 @@ struct MSDDisk
 	struct MSDStatCallback * msddisk_StatNext;
 
 	// -- Config
+	U8 msddisk_MountPolicy;
 	U8 msddisk_DeviceType; // Disk or CDRom
 	U8 msddisk_Removable;
 	U8 msddisk_MediaPresent;
@@ -291,6 +300,42 @@ struct MSDDisk
 	struct MSDTraceState msddisk_SenseTrace;
 #endif
 };
+
+// --
+
+static inline S32
+MSD_IsOptical( const struct MSDDisk *disk )
+{
+	return ( ( disk->msddisk_DeviceType == DG_CDROM ) || ( disk->msddisk_DeviceType == DG_OPTICAL_DISK ) );
+}
+
+// --
+
+static inline U8
+MSD_MountPolicy( const struct MSDDisk *disk, U8 override, const struct USB2_DeviceDefaults *defaults )
+{
+	U32 kind;
+
+	if ( override )
+	{
+		return ( override );
+	}
+
+	if ( MSD_IsOptical( disk ) )
+	{
+		kind = USB2_STORAGE_OPTICAL;
+	}
+	else if ( disk->msddisk_MSDDev->msddev_SubClass == MSD_SubClass_UFI )
+	{
+		kind = USB2_STORAGE_FLOPPY;
+	}
+	else
+	{
+		kind = USB2_STORAGE_DISK;
+	}
+
+	return ( USB2_StorageDefault( defaults, kind ) );
+}
 
 // --
 
@@ -394,6 +439,7 @@ SEC_CODE S32 MSD_Disk_CommandError( struct USBBase *usbbase, struct MSDDisk *msd
 SEC_CODE S32 MSD_Disk_TransferBlocks( struct USBBase *usbbase, struct MSDDevice *msddev, struct IOStdReq *ioreq, U64 offset, S32 write );
 SEC_CODE void MSD_Disk_CancelWrites( struct USBBase *usbbase, struct MSDDisk *msddisk );
 S32 MSD_Disk_MediaCheck ( struct USBBase * usbbase, struct MSDDisk * msddisk );
+SEC_CODE U16 MSD_GetQuirks( U16 vendor, U16 product, U16 version );
 SEC_CODE void MSD_Disk_Announce( struct USBBase *usbbase, struct MSDDisk *msddisk );
 void MSD_Disk_NotifyChange ( struct USBBase * usbbase, struct MSDDisk * msddisk );
 

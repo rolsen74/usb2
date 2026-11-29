@@ -282,6 +282,8 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 
 	SEMAPHORE_INIT ( &usbbase->usb_HID_Semaphore );
 
+	SEMAPHORE_INIT ( &usbbase->usb_DevicePrefsLock );
+
 	SEMAPHORE_INIT ( &usbbase->usb_MSDSemaphore );
 
 	SEMAPHORE_INIT ( &usbbase->usb_Fkt_Semaphore );

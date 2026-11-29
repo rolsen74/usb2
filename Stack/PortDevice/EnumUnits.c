@@ -16,14 +16,23 @@ SEC_CODE void
 PortDevice_EnumUnits( struct USB2PortDevice *base, struct IOStdReq *request )
 {
 	struct USB2PortUnit *unit;
-	struct USB2UnitInfo entry;
+	struct USB2PortUnitInfo entry;
 
 	U8 *buffer;
 	U32 count;
+	U32 size;
 
 	request->io_Actual = 0;
 
-	if ( request->io_Offset != USB2_UNIT_LIST_VERSION )
+	if ( request->io_Offset == USB2_PORT_UNIT_LIST_VERSION )
+	{
+		size = sizeof( entry );
+	}
+	else if ( request->io_Offset == USB2_UNIT_LIST_VERSION )
+	{
+		size = sizeof( entry.Unit );
+	}
+	else
 	{
 		request->io_Error = IOERR_NOCMD;
 
@@ -39,7 +48,7 @@ PortDevice_EnumUnits( struct USB2PortDevice *base, struct IOStdReq *request )
 		count += ( unit->BeginPort && ! unit->Quiescing );
 	}
 
-	request->io_Actual = count * sizeof( entry );
+	request->io_Actual = count * size;
 
 	if ( ( request->io_Actual > request->io_Length ) || ( ( count ) && ( ! request->io_Data ) ) )
 	{
@@ -56,12 +65,17 @@ PortDevice_EnumUnits( struct USB2PortDevice *base, struct IOStdReq *request )
 				continue;
 			}
 
-			entry.Number = unit->Number;
-			entry.Flags = ( ( unit->Opens ) || ( unit->Closing ) ) ? USB2_UNIT_BUSY : 0;
+			entry.Unit.Number = unit->Number;
+			entry.Unit.Flags = ( ( unit->Opens ) || ( unit->Closing ) ) ? USB2_UNIT_BUSY : 0;
 
-			base->IExec->CopyMem( & entry, buffer, sizeof( entry ) );
+			if ( size == sizeof( entry ) )
+			{
+				base->IExec->CopyMem( &unit->Identity, &entry.Identity, sizeof( entry.Identity ) );
+			}
 
-			buffer += sizeof( entry );
+			base->IExec->CopyMem( &entry, buffer, size );
+
+			buffer += size;
 		}
 	}
 

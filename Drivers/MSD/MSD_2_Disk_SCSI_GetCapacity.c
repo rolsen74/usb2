@@ -88,7 +88,22 @@ U32 invalid_geometry;
 		goto bailout;
 	}
 
-	*blocks = last + 1;
+	// Affected direct-access devices return the block count instead of the last LBA.
+	if ( ( msddisk->msddisk_DeviceType == DG_DIRECT_ACCESS ) &&
+		( msddisk->msddisk_MSDDev->msddev_Quirks & MSD_QUIRK_FIX_CAPACITY ) )
+	{
+		if ( ! last )
+		{
+			goto bailout;
+		}
+
+		*blocks = last;
+	}
+	else
+	{
+		*blocks = last + 1;
+	}
+
 	*block_size = size;
 	retval = TRUE;
 

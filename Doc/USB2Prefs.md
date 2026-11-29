@@ -2,7 +2,7 @@
 
 Copy `Prefs/USB2` and `Prefs/USB2.info` from the USB2 archive to `SYS:Prefs/`
 and run **USB2**. Choose Audio, Bluetooth, Ethernet, Keyboard, Parallel,
-Printer, Serial, or Video from the alphabetical list on the left. The
+Printer, Serial, Storage, or Video from the list on the left. The
 selected page opens on the right. Open the **Unit** chooser in a device
 page's default group, such as **Default Audio**, to select a setting.
 
@@ -19,8 +19,9 @@ next open.
 
 ## Keyboard
 
-The **Keyboard** page shows the current Num Lock and Caps Lock states for
-keyboards handled by USB2. This works with keyboards that have no lock LEDs.
+The **Lock keys** group on the **Keyboard** page shows live Num Lock and Caps
+Lock states below their settings. This works with keyboards that have no lock
+LEDs.
 
 Choose **Toggle with key** for normal Num Lock behavior. **Always on (numbers)**
 fixes the keypad in numeric mode. **Always off (navigation)** fixes it in
@@ -45,6 +46,56 @@ The last two manage Wi-Fi profiles. Add, edit, or remove entries there. A device
 its saved SSID and enable autoconnect. The main **Save**, **Use**, and
 **Cancel** buttons also apply to the Wi-Fi edits. The integrated editor
 uses `usb2wifi.library` 1.49 or later for the **Default** subtab.
+
+## Per-device settings
+
+Open USB2 Prefs with the device connected. On **Keyboard**, **Parallel**,
+**Serial**, and **Storage**, pick it from **Connected device** and choose a
+setting to create a rule for that unit. The **Device overrides** list shows
+rules you can select, edit, or remove, including rules for disconnected
+devices. USB2 identifies each interface by its USB IDs and serial number, or
+by its USB port path when it has no usable serial. A storage setting covers
+all LUNs on that interface.
+
+- **Storage** starts with **Automatic** for each media type. Automatic mounts
+  USB floppy drives identified by their UFI interface and CD-ROM and optical
+  units read-only. It mounts hard disks and other direct-access devices
+  read-write. Choose **Skip automount** to leave a raw `usb2disk.device` unit
+  available for manual mounting. Read-only mode blocks disk writes and
+  mutating Direct SCSI requests. Physical write protection applies in all modes.
+- **Serial** lets you set baud rate, parity, and stop bits independently,
+  even with no adapter connected. The defaults apply at the first open of a
+  new session, with eight data bits. Applications can override the line
+  settings with `SDCMD_SETPARAMS`.
+- **Parallel** lets you set standard, fast, or slow I/O mode and standard or
+  ACK handshaking. USB2 sets the corresponding `IOExtPar` flags when an
+  application opens `usb2parallel.device`. The connected backend must support
+  the selected mode. You can set the defaults before connecting an adapter.
+- **Keyboard** offers **Automatic**, **Boot protocol**, and **Report protocol**
+  for boot-capable USB keyboards. Automatic tries Report protocol first and
+  can fall back to Boot protocol. Boot protocol requests the simple boot
+  format first. Report protocol uses the keyboard's report descriptor and
+  disables boot fallback if report setup fails.
+- **Storage** can prefer Bulk-Only Transport for a storage interface that
+  offers it. UAS selection is available in builds with `MSD_UAS=1`.
+  Select **Automatic** in a device or model's **Storage transport** override
+  to bypass its built-in Bulk-Only preference. [Mass-storage device quirks](MSDQuirks.md)
+
+To override a default for a whole model, enter its USB
+vendor and product IDs as `VID:PID` (for example `1234:abcd`). Enter an optional
+comment in the wider field beside the ID, click **Add ID**, then select a
+behavior. To edit a saved comment, select the model row, edit the field, and
+click **Add ID** again. The device can be disconnected. **Use default**
+inherits the next applicable setting. A rule for a specific connected or
+previously saved device takes precedence over the model rule, then the page
+default applies if neither has an override. Select a rule and click **Remove
+override** to delete it from the list.
+
+Reconnect a device after applying a Storage or keyboard protocol change.
+USB2 loads saved choices at full boot. Devices bound before that point can
+retain their early boot protocol or mounts until they are reconnected. For
+a disk that was discovered early and still has no announcement or open
+handle, USB2 applies the policy before the first full-boot announcement.
 
 ## Using the defaults
 

@@ -24,6 +24,7 @@ MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 	U32 actual;
 	U32 status;
 	S32 allow_short;
+	S32 ignore_residue;
 	S32 retval;
 
 	TASK_NAME_ENTER( "MSD_Disk_DoBulk" );
@@ -94,10 +95,13 @@ MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 
 	status = msddisk->msddisk_CSW.csw_Status;
 	residue = LE_SWAP32( msddisk->msddisk_CSW.csw_DataResidue );
+	ignore_residue = ( msddev->msddev_Quirks & MSD_QUIRK_READ_RESIDUE ) &&
+		( status == MSDCSW_Status_CmdPassed ) &&
+		( ( ! dbs->dbs_Data_Length ) || ( ( dbs->dbs_Flags & DOBULKF_DIR_MASK ) == DOBULKF_DIR_IN ) );
 
 	if ( ( LE_SWAP32( msddisk->msddisk_CSW.csw_Signature ) != MSDCSW_Signature ) ||
 		( LE_SWAP32( msddisk->msddisk_CSW.csw_Tag ) != msddev->msddev_Bulk_TagID ) ||
-		( status > MSDCSW_Status_CmdFailed ) || ( residue > dbs->dbs_Data_Length ) ||
+		( status > MSDCSW_Status_CmdFailed ) || ( ( ! ignore_residue ) && ( residue > dbs->dbs_Data_Length ) ) ||
 		( dbs->dbs_Data_Actual > dbs->dbs_Data_Length ) )
 	{
 		MSDDEBUG( "MSD: Invalid CSW or data count for SCSI $%02lx (status %lu, residue %lu, USB actual %lu)\n",
@@ -108,7 +112,7 @@ MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 
 	// OUT residue reports bytes processed, which can be fewer than bytes sent.
 	// IN can include padding or a bridge that reports zero residue on a short read.
-	actual = MIN( dbs->dbs_Data_Length - residue, dbs->dbs_Data_Actual );
+	actual = ignore_residue ? dbs->dbs_Data_Actual : MIN( dbs->dbs_Data_Length - residue, dbs->dbs_Data_Actual );
 
 	if ( dbr )
 	{

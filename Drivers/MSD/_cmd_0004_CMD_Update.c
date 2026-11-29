@@ -31,7 +31,9 @@ struct MSDDisk *msddisk;
 	{
 		ioreq->io_Error = TDERR_DiskChanged;
 	}
-	else if ( ( msddisk->msddisk_DeviceType != DG_CDROM ) && ( msddev->msddev_SubClass != MSD_SubClass_UFI ) && ( msddev->msddev_SubClass != MSD_SubClass_SFF ) && ( ! MSD_SCSI_SynchronizeCache( usbbase, msddisk, &result ) ) )
+	else if ( ( msddisk->msddisk_MountPolicy != USB2_STORAGE_READONLY ) && ( msddisk->msddisk_DeviceType != DG_CDROM ) &&
+		( msddev->msddev_SubClass != MSD_SubClass_UFI ) && ( msddev->msddev_SubClass != MSD_SubClass_SFF ) &&
+		( ! MSD_SCSI_SynchronizeCache( usbbase, msddisk, &result ) ) )
 	{
 		ioreq->io_Error = MSD_Disk_CommandError( usbbase, msddisk, &result );
 	}

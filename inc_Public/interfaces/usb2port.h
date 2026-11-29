@@ -13,6 +13,8 @@
 
 #include <exec/interfaces.h>
 #include <exec/ports.h>
+#include <interfaces/usb2unitidentity.h>
+#include <interfaces/usb2units.h>
 
 // --
 
@@ -24,6 +26,15 @@
 #define USB2_SERIAL_RECONNECT_REVISION 9
 #define USB2_PARALLEL_RECONNECT_REVISION 7
 #define USB2_PRINTER_RECONNECT_REVISION 11
+
+// USB2_CMD_ENUM_UNITS on USB2_PORT_BACKEND_UNIT, with io_Offset set to 2.
+#define USB2_PORT_UNIT_LIST_VERSION 2
+
+struct USB2PortUnitInfo
+{
+	struct USB2UnitInfo Unit;
+	struct USB2UnitIdentity Identity;
+};
 
 struct USB2PortUnit;
 struct USB2_DriverMessage;

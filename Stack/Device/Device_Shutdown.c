@@ -38,6 +38,11 @@ ROMExit ( struct USBBase * usbbase, STR file UNUSED )
 
 	MASTER_SHUTDOWN ();
 
+	if ( usbbase->usb_DevicePrefs )
+	{
+		MEM_FREEVEC( usbbase->usb_DevicePrefs );
+	}
+
 	if ( usbbase->usb_Master_Intern )
 	{
 		MEM_FREEVEC ( usbbase->usb_Master_Intern );

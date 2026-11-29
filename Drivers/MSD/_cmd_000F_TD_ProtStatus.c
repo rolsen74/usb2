@@ -41,7 +41,7 @@ S32 reply;
 	{
 		ioreq->io_Error = TDERR_DiskChanged;
 	}
-	else if ( msddisk->msddisk_DeviceType == DG_CDROM )
+	else if ( ( msddisk->msddisk_MountPolicy == USB2_STORAGE_READONLY ) || ( msddisk->msddisk_DeviceType == DG_CDROM ) )
 	{
 		ioreq->io_Error = 0;
 	}

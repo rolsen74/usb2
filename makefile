@@ -184,6 +184,7 @@ RESSRCS		+= Stack/Device/Fullboot.c		# Fullboot should be after Device.c
 #
 SRCS		+= Stack/Config/Alloc.c
 SRCS		+= Stack/Device/Fullboot_Wait.c
+SRCS		+= Stack/Device/DevicePrefs.c
 SRCS		+= Stack/Config/Free.c
 SRCS		+= Stack/Config/Lock.c
 SRCS		+= Stack/Config/Unlock.c

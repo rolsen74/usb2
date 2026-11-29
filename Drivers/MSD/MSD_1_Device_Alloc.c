@@ -13,18 +13,68 @@
 
 // --
 
+SEC_CODE static struct USB2_Interface_Desc *
+FindBOT( struct USB2_DriverMessage *msg, U32 remaining )
+{
+	struct USB2_Interface_Desc *descriptor;
+
+	U8 *data;
+	U32 length;
+
+	data = (PTR) msg->ConfigDescriptors;
+
+	if ( ! data )
+	{
+		return ( NULL );
+	}
+
+	while ( remaining >= 2 )
+	{
+		length = data[0];
+
+		if ( ( length < 2 ) || ( length > remaining ) )
+		{
+			break;
+		}
+
+		if ( ( data[1] == DSCTYPE_Interface ) && ( length >= sizeof( *descriptor ) ) )
+		{
+			descriptor = (PTR) data;
+
+			if ( ( descriptor->InterfaceNumber == msg->InterfaceDescriptor->InterfaceNumber ) &&
+				( descriptor->InterfaceClass == USBCLASS_Mass_Storage ) &&
+				( descriptor->InterfaceSubClass == msg->InterfaceDescriptor->InterfaceSubClass ) &&
+				( descriptor->InterfaceProtocol == MSD_Protocol_Bulk ) )
+			{
+				return ( descriptor );
+			}
+		}
+
+		data += length;
+		remaining -= length;
+	}
+
+	return ( NULL );
+}
+
+// --
+
 SEC_CODE struct MSDDevice *MSD_Device_Alloc( struct USBBase *usbbase, struct USB2_DriverMessage *msg )
 {
 struct USB2_Interface_Desc *ifcdsc;
+struct USB2_Interface_Desc *bot;
 struct RealRegister *reg;
 struct MSDDevice *msddev;
 struct MSDDisk *msddisk;
+struct USB2UnitIdentity identity;
+struct USB2_DevicePolicy policy;
 U32 do_bulk_out;
 U32 do_bulk_in;
 U32 MaxLun;
 U32 ifcnr;
 S32 error;
 U32 lun;
+S32 avoid_uas;
 
 	TASK_NAME_ENTER( "MSD_Device_Alloc" );
 	USBERROR( "MSD : MSD_Device_Alloc" );
@@ -74,6 +124,41 @@ U32 lun;
 	ifcdsc	= msg->InterfaceDescriptor;
 	ifcnr	= ifcdsc->InterfaceNumber;
 
+	USB2_ReadUnitIdentity( &identity, msg, 0 );
+
+	USB2_GetDevicePolicy( usbbase, &identity, &policy, &msddev->msddev_Defaults );
+
+	msddev->msddev_Quirks = MSD_GetQuirks( msg->VendorID, msg->DeviceID,
+		LE_SWAP16( reg->reg_Function->fkt_DeviceDescriptor->DeviceVers ) );
+
+	msddev->msddev_MountPolicy = policy.Mount;
+	bot = NULL;
+	avoid_uas = ( msddev->msddev_Quirks & MSD_QUIRK_PREFER_BOT ) &&
+		( ! ( policy.Compatibility & USB2_COMPAT_AUTO_STORAGE ) );
+
+	if ( msddev->msddev_Quirks )
+	{
+		MSDDEBUG( "MSD: %04lX:%04lX firmware %04lX quirks $%lx\n",
+			(U32) msg->VendorID, (U32) msg->DeviceID, (U32) LE_SWAP16( reg->reg_Function->fkt_DeviceDescriptor->DeviceVers ),
+			(U32) msddev->msddev_Quirks );
+	}
+
+	if ( ( avoid_uas ) || ( policy.Compatibility & USB2_COMPAT_PREFER_BOT ) )
+	{
+		bot = ( ifcdsc->InterfaceProtocol == MSD_Protocol_Bulk ) ? ifcdsc :
+			FindBOT( msg, reg->reg_Function->fkt_Config_Desc_Size );
+
+		if ( ( bot ) && ( bot != ifcdsc ) )
+		{
+			if ( ! ( msg->IUSB2->USB2_Ifc_SetAlt )( &reg->reg_Public, msg->Interface, bot->AlternateSetting ) )
+			{
+				goto bailout;
+			}
+
+			ifcdsc = bot;
+		}
+	}
+
 	msddev->msddev_InterfaceNr = ifcnr;
 	msddev->msddev_SubClass = ifcdsc->InterfaceSubClass;
 
@@ -85,7 +170,7 @@ U32 lun;
 	// Support check
 
 #ifdef MSD_UAS
-	if ( msddev->msddev_SubClass == MSD_SubClass_SCSI )
+	if ( ( ! bot ) && ( ! avoid_uas ) && ( msddev->msddev_SubClass == MSD_SubClass_SCSI ) )
 	{
 		error = MSD_UAS_Open( usbbase, msddev, msg );
 
@@ -97,6 +182,8 @@ U32 lun;
 
 		if ( error > 0 )
 		{
+			// These command workarounds come from the Bulk-Only tables.
+			msddev->msddev_Quirks = 0;
 			MaxLun = 0;
 			goto allocate_disks;
 		}
@@ -180,7 +267,7 @@ U32 lun;
 
 	// --
 
-	if ( ifcdsc->InterfaceProtocol == MSD_Protocol_Bulk )
+	if ( ( ifcdsc->InterfaceProtocol == MSD_Protocol_Bulk ) && ( ! ( msddev->msddev_Quirks & MSD_QUIRK_SINGLE_LUN ) ) )
 	{
 		USBERROR( "MSD : MSD_Device_Alloc : Retrieving MSD MaxLun" );
 
@@ -188,7 +275,7 @@ U32 lun;
 	}
 	else
 	{
-		MaxLun = 0; // Zero if not Bulk
+		MaxLun = 0;
 	}
 
 #ifdef MSD_UAS

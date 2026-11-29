@@ -23,7 +23,7 @@ struct USB2UnitIdentity
 };
 
 static inline void
-USB2_ReadUnitIdentity( struct USB2UnitIdentity *identity, const struct USB2_DriverMessage *msg, uint32_t instance )
+USB2_ReadUnitIdentityAt( struct USB2UnitIdentity *identity, struct USB2IFace *usb2, USB2_ID id )
 {
 	uint32_t length;
 	uint32_t index;
@@ -33,17 +33,7 @@ USB2_ReadUnitIdentity( struct USB2UnitIdentity *identity, const struct USB2_Driv
 	identity->SerialLength = 0;
 	identity->Port.Depth = 0;
 
-	if ( ( ! msg ) || ( ! msg->Function ) || ( ! msg->InterfaceDescriptor ) || ( ! msg->IUSB2 ) )
-	{
-		return;
-	}
-
-	identity->VendorID = msg->VendorID;
-	identity->DeviceID = msg->DeviceID;
-	identity->Interface = msg->InterfaceDescriptor->InterfaceNumber;
-	identity->Instance = instance;
-
-	length = ( msg->IUSB2->USB2_Attr_Get )( msg->Function->FKT_ID, USB2Tag_Attr_SerialStr,
+	length = ( usb2->USB2_Attr_Get )( id, USB2Tag_Attr_SerialStr,
 		identity->Serial, sizeof( identity->Serial ) );
 
 	if ( ( length >= 4 ) && ( length <= sizeof( identity->Serial ) ) &&
@@ -70,13 +60,32 @@ USB2_ReadUnitIdentity( struct USB2UnitIdentity *identity, const struct USB2_Driv
 		}
 	}
 
-	length = ( msg->IUSB2->USB2_Attr_Get )( msg->Function->FKT_ID, USB2Tag_Attr_PortPath,
+	length = ( usb2->USB2_Attr_Get )( id, USB2Tag_Attr_PortPath,
 		&identity->Port, sizeof( identity->Port ) );
 
 	if ( ( length != sizeof( identity->Port ) ) || ( identity->Port.Depth > USB2_PORT_PATH_DEPTH ) )
 	{
 		identity->Port.Depth = 0;
 	}
+}
+
+static inline void
+USB2_ReadUnitIdentity( struct USB2UnitIdentity *identity, const struct USB2_DriverMessage *msg, uint32_t instance )
+{
+	identity->SerialLength = 0;
+	identity->Port.Depth = 0;
+
+	if ( ( ! msg ) || ( ! msg->Function ) || ( ! msg->InterfaceDescriptor ) || ( ! msg->IUSB2 ) )
+	{
+		return;
+	}
+
+	identity->VendorID = msg->VendorID;
+	identity->DeviceID = msg->DeviceID;
+	identity->Interface = msg->InterfaceDescriptor->InterfaceNumber;
+	identity->Instance = instance;
+
+	USB2_ReadUnitIdentityAt( identity, msg->IUSB2, msg->Function->FKT_ID );
 }
 
 static inline int

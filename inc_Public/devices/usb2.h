@@ -898,6 +898,7 @@ enum USB2CapsLockMode
 
 // Current USB2 keyboard lock state (ID 0). [G.] U32, USB2_KEYLOCK_* flags.
 #define USB2Tag_Attr_KeyboardLocks ( USB2Tag_Dummy + 273 )
+#define USB2Tag_Attr_DevicePrefs ( USB2Tag_Dummy + 274 ) // [GS] struct USB2_DevicePrefs, ID 0
 #define USB2_KEYLOCK_NUM  ( 1U << 0 )
 #define USB2_KEYLOCK_CAPS ( 1U << 1 )
 

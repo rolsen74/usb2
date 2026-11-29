@@ -57,6 +57,54 @@ CopyLineParams( struct IOExtSer *dst, const struct IOExtSer *src )
 
 // --
 
+SEC_CODE static void
+ApplySerialLine( struct IOExtSer *request, const struct USB2_DevicePolicy *policy )
+{
+	if ( policy->Baud )
+	{
+		request->io_Baud = policy->Baud;
+	}
+
+	if ( policy->StopBits )
+	{
+		request->io_StopBits = policy->StopBits;
+	}
+
+	if ( policy->Parity )
+	{
+		request->io_SerFlags &= ~( SERF_PARTY_ON | SERF_PARTY_ODD );
+		request->io_ExtFlags = 0;
+
+		if ( policy->Parity != USB2_PARITY_NONE )
+		{
+			request->io_SerFlags |= SERF_PARTY_ON |
+				( policy->Parity == USB2_PARITY_ODD ? SERF_PARTY_ODD : 0 );
+		}
+	}
+}
+
+// --
+
+SEC_CODE static void
+ApplyParallelLine( struct IOExtPar *request, const struct USB2_DevicePolicy *policy )
+{
+	static const U8 mode_flags[] = { 0, 0, PARF_FASTMODE, PARF_SLOWMODE };
+
+	if ( policy->ParallelMode )
+	{
+		request->io_ParFlags = ( request->io_ParFlags & ~( PARF_FASTMODE | PARF_SLOWMODE ) ) |
+			mode_flags[policy->ParallelMode];
+	}
+
+	if ( policy->ParallelHandshake )
+	{
+		request->io_ParFlags = ( request->io_ParFlags & ~PARF_ACKMODE ) |
+			( policy->ParallelHandshake == USB2_PARALLEL_HANDSHAKE_ACK ? PARF_ACKMODE : 0 );
+	}
+}
+
+// --
+
 SEC_CODE void
 PortDevice_SetParams( struct USB2SerialIFace *Self, struct USB2PortUnit *unit, const struct IOExtSer *params )
 {
@@ -112,6 +160,8 @@ PortDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request,
 	struct USB2PortUnit *unit;
 	struct ExecIFace *IExec;
 	struct USB2Prefs prefs;
+	struct USB2_DevicePolicy policy;
+	struct IOExtSer *serial;
 	enum USB2DefaultDevice preference;
 
 	S32 wait_error;
@@ -246,19 +296,41 @@ PortDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request,
 		unit->Shared = shared;
 		unit->Opens++;
 
-		if ( ( unit->SerialSessions ) && ( unit->Opens == 1 ) )
-		{
-			IExec->Signal( unit->AbortPort->mp_SigTask, 1UL << unit->AbortPort->mp_SigBit );
-		}
-
 		if ( base->Type == PORT_SERIAL )
 		{
-			SerialDefaults( (PTR)request );
+			serial = (PTR) request;
+
+			SerialDefaults( serial );
+
+			if ( ( unit->SerialSessions ) && ( unit->Opens == 1 ) )
+			{
+				USB2_GetDevicePolicy( usbbase, &unit->Identity, &policy, NULL );
+
+				if ( ( policy.Baud ) || ( policy.Parity ) || ( policy.StopBits ) )
+				{
+					ApplySerialLine( serial, &policy );
+
+					CopyLineParams( &unit->SerialParams, serial );
+
+					unit->SerialParamsValid = TRUE;
+				}
+			}
 
 			if ( unit->SerialParamsValid )
 			{
-				CopyLineParams( (PTR)request, &unit->SerialParams );
+				CopyLineParams( serial, &unit->SerialParams );
 			}
+		}
+		else if ( base->Type == PORT_PARALLEL )
+		{
+			USB2_GetDevicePolicy( usbbase, &unit->Identity, &policy, NULL );
+
+			ApplyParallelLine( (PTR) request, &policy );
+		}
+
+		if ( ( unit->SerialSessions ) && ( unit->Opens == 1 ) )
+		{
+			IExec->Signal( unit->AbortPort->mp_SigTask, 1UL << unit->AbortPort->mp_SigBit );
 		}
 	}
 

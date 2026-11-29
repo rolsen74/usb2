@@ -121,6 +121,18 @@ PTR mem;
 
 	switch( tag )
 	{
+		case USB2Tag_Attr_DevicePrefs:
+		{
+			if ( ( id ) || ( ! buffer ) || ( buffersize < sizeof( struct USB2_DevicePrefs ) ) )
+			{
+				return ( 0 );
+			}
+
+			USB2_GetDevicePrefs( usbbase, buffer );
+
+			return ( sizeof( struct USB2_DevicePrefs ) );
+		}
+
 		case USB2Tag_Attr_StackInfo:
 		{
 			if ( StackInfo( usbbase, &stack ) )

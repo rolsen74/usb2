@@ -39,6 +39,8 @@ __myProcess_Entry ( void )
 
 	Master_ReplyStart( IExec, tm, TRUE );
 
+	USB2_LoadDevicePrefs( usbbase );
+
 #ifdef DRV_HID
 	HID_Set_NumLock( usbbase, USB2_ReadNumLock( usbbase->usb_IDOS ), FALSE );
 

@@ -15,6 +15,37 @@
 #if 1
 
 SEC_CODE static void
+LoadEarlyMountPolicy( struct USBBase *usbbase, struct MSDDevice *msddev )
+{
+	struct USB2UnitIdentity identity;
+	struct USB2_DevicePolicy policy;
+	struct USB2_DeviceDefaults defaults;
+	struct MSDBase *msdbase;
+	struct MSDDisk *disk;
+
+	msdbase = msddev->msddev_MSDBase;
+
+	USB2_ReadUnitIdentity( &identity, msddev->msddev_StartMsg, 0 );
+
+	USB2_GetDevicePolicy( usbbase, &identity, &policy, &defaults );
+
+	SEMAPHORE_OBTAIN( &msdbase->msdbase_MSDDisk_Semaphore );
+
+	for ( disk = Header_Head( &msddev->msddev_MSDDisk_Header ); disk; disk = Node_Next( disk ) )
+	{
+		// Keep the policy of an early system disk that is already in use.
+		if ( ( ! disk->msddisk_Announced ) && ( ! disk->msddisk_OpenCnt ) )
+		{
+			disk->msddisk_MountPolicy = MSD_MountPolicy( disk, policy.Mount, &defaults );
+		}
+	}
+
+	SEMAPHORE_RELEASE( &msdbase->msdbase_MSDDisk_Semaphore );
+}
+
+// --
+
+SEC_CODE static void
 MSD_Resume( struct USBBase *usbbase, PTR data, PTR unused UNUSED )
 {
 	struct USB2_DriverMessage *msg;
@@ -23,6 +54,8 @@ MSD_Resume( struct USBBase *usbbase, PTR data, PTR unused UNUSED )
 
 	msddev = data;
 	msg = msddev->msddev_StartMsg;
+
+	LoadEarlyMountPolicy( usbbase, msddev );
 
 	// The mounter may have become available after early boot.
 	for( msddisk = Header_Head( &msddev->msddev_MSDDisk_Header ); msddisk; msddisk = Node_Next( msddisk ) )

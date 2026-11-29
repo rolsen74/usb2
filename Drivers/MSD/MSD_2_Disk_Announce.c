@@ -21,13 +21,13 @@ MSD_Disk_Announce( struct USBBase *usbbase, struct MSDDisk *msddisk )
 	S32 optical;
 	S32 announced;
 
-	if ( ( msddisk->msddisk_Announced ) || ( msddisk->msddisk_MSDDev->msddev_Detached ) )
+	if ( ( msddisk->msddisk_Announced ) || ( msddisk->msddisk_MSDDev->msddev_Detached ) ||
+		( msddisk->msddisk_MountPolicy == USB2_STORAGE_MANUAL ) )
 	{
 		return;
 	}
 
-	optical = ( msddisk->msddisk_DeviceType == DG_CDROM ) ||
-		( msddisk->msddisk_DeviceType == DG_OPTICAL_DISK );
+	optical = MSD_IsOptical( msddisk );
 
 	// The initial mount scan needs readable optical media.
 	if ( ( optical ) && ( ( ! msddisk->msddisk_MediaPresent ) || ( ! msddisk->msddisk_Block_Size ) ) )

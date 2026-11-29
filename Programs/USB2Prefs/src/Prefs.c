@@ -9,10 +9,12 @@
 // --
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <classes/window.h>
 #include <devices/timer.h>
+#include <devices/usb2deviceprefs.h>
 #include <devices/usb2defaults.h>
 #include <devices/usb2pcm.h>
 #include <usb2wifi.h>
@@ -20,6 +22,7 @@
 #include <gadgets/chooser.h>
 #include <gadgets/layout.h>
 #include <gadgets/listbrowser.h>
+#include <gadgets/string.h>
 #include <images/bevel.h>
 #include <images/label.h>
 #include <interfaces/bluetooth2.h>
@@ -44,6 +47,7 @@ enum
 	PAGE_PARALLEL,
 	PAGE_PRINTER,
 	PAGE_SERIAL,
+	PAGE_STORAGE,
 	PAGE_VIDEO,
 	PAGE_COUNT
 };
@@ -64,6 +68,7 @@ enum
 	CLASS_BUTTON,
 	CLASS_CHOOSER,
 	CLASS_LABEL,
+	CLASS_STRING,
 	CLASS_COUNT
 };
 
@@ -79,6 +84,17 @@ enum
 	GADGET_CANCEL,
 	GADGET_NUMLOCK,
 	GADGET_CAPSLOCK,
+	GADGET_POLICY_DEVICE,
+	GADGET_POLICY_FIRST,
+	GADGET_POLICY_LAST = GADGET_POLICY_FIRST + 7,
+	GADGET_POLICY_CONNECTED,
+	GADGET_POLICY_ADD,
+	GADGET_POLICY_REMOVE,
+	GADGET_POLICY_DEFAULT_MOUNT,
+	GADGET_POLICY_DEFAULT_END = GADGET_POLICY_DEFAULT_MOUNT + USB2_STORAGE_KIND_COUNT,
+	GADGET_POLICY_DEFAULT_PROTOCOL = GADGET_POLICY_DEFAULT_END,
+	GADGET_POLICY_DEFAULT_LINE,
+	GADGET_POLICY_DEFAULT_LINE_LAST = GADGET_POLICY_DEFAULT_LINE + GADGET_POLICY_LAST - GADGET_POLICY_FIRST,
 	GADGET_WIFI_PANEL = 1000
 };
 
@@ -97,6 +113,58 @@ struct PickerItem
 	char Value[USB2_PREF_SELECTOR_SIZE];
 };
 
+#define POLICY_DEVICE_LIMIT ( 2 * USB2_DEVICE_PREFS_MAX )
+#define POLICY_STORAGE  USB2_DEVICE_MODEL_STORAGE
+#define POLICY_SERIAL   USB2_DEVICE_MODEL_SERIAL
+#define POLICY_PARALLEL USB2_DEVICE_MODEL_PARALLEL
+#define POLICY_KEYBOARD USB2_DEVICE_MODEL_KEYBOARD
+
+enum PolicyField
+{
+	POLICY_MOUNT,
+	POLICY_BAUD,
+	POLICY_PARITY,
+	POLICY_STOPS,
+	POLICY_BOOT,
+	POLICY_BOT,
+	POLICY_PARALLEL_MODE,
+	POLICY_PARALLEL_HANDSHAKE,
+	POLICY_FIELD_COUNT
+};
+
+struct PolicyDevice
+{
+	struct USB2UnitIdentity Identity;
+	U32 Capabilities;
+	S32 Connected;
+	char ID[sizeof( "0000:0000" )];
+	char Description[112];
+	char Label[128];
+};
+
+struct PolicyPage
+{
+	struct List Devices;
+	struct ColumnInfo *Columns;
+	Object *Device;
+	Object *Connected;
+	Object *ID;
+	Object *Comment;
+	Object *Remove;
+	Object *DefaultProtocol;
+	Object *DefaultLine[POLICY_FIELD_COUNT];
+	Object *DefaultMount[USB2_STORAGE_KIND_COUNT];
+	Object *Controls[POLICY_FIELD_COUNT];
+	const char *Labels[POLICY_DEVICE_LIMIT + 1];
+	U8 Rows[POLICY_DEVICE_LIMIT];
+	U8 ConnectedRows[USB2_DEVICE_PREFS_MAX];
+	U32 ConnectedCount;
+	U32 ConnectedSelection;
+	U32 Count;
+	U32 Selected;
+	S32 RowsDirty;
+};
+
 struct Manager
 {
 	struct ClassLibrary *Bases[CLASS_COUNT];
@@ -105,8 +173,13 @@ struct Manager
 	struct IClass *PageClass;
 	struct MsgPort *Port;
 	struct IOStdReq *IO;
-	struct IORequest *KeyboardIO;
-	struct USB2IFace *KeyboardStack;
+	struct IORequest *USBStackIO;
+	struct USB2IFace *USBStack;
+	struct USB2_DevicePrefs *DevicePrefs;
+	struct PolicyDevice *PolicyDevices;
+	struct PolicyPage PolicyPages[PAGE_COUNT];
+	U32 PolicyDeviceCount;
+	S32 DevicePrefsChanged;
 	struct MsgPort *LockTimerPort;
 	struct TimeRequest *LockTimer;
 	struct Window *Window;
@@ -121,7 +194,7 @@ struct Manager
 	Object *PageGroup;
 	Object *NumLockChooser;
 	Object *CapsLockChooser;
-	Object *LockStatus;
+	Object *LockStatus[2];
 	U32 ActivePage;
 	U32 NumLock;
 	U32 CapsLock;
@@ -130,7 +203,7 @@ struct Manager
 
 struct IntuitionIFace *IIntuition;
 
-static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.10 (29.11.2026)";
+static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.17 (29.11.2026)";
 static const char *const ClassNames[] =
 {
 	"window.class",
@@ -138,7 +211,8 @@ static const char *const ClassNames[] =
 	"gadgets/listbrowser.gadget",
 	"gadgets/button.gadget",
 	"gadgets/chooser.gadget",
-	"images/label.image"
+	"images/label.image",
+	"gadgets/string.gadget"
 };
 
 static const char *const SectionNames[PAGE_COUNT] =
@@ -150,6 +224,7 @@ static const char *const SectionNames[PAGE_COUNT] =
 	[PAGE_PARALLEL] = "Parallel",
 	[PAGE_PRINTER] = "Printer",
 	[PAGE_SERIAL] = "Serial",
+	[PAGE_STORAGE] = "Storage",
 	[PAGE_VIDEO] = "Video"
 };
 static const char *const DefaultGroupTitles[PAGE_COUNT] =
@@ -175,11 +250,15 @@ static const char *const CapsLockModes[] = {
 	[USB2_CAPSLOCK_DOUBLE_TAP] = "Double-tap to toggle",
 	[USB2_CAPSLOCK_COUNT] = NULL
 };
-static const char *const LockStates[] = {
-	[0] = " Num Lock off    Caps Lock off",
-	[USB2_KEYLOCK_NUM] = " Num Lock on    Caps Lock off",
-	[USB2_KEYLOCK_CAPS] = " Num Lock off    Caps Lock on",
-	[USB2_KEYLOCK_NUM | USB2_KEYLOCK_CAPS] = " Num Lock on    Caps Lock on"
+static const struct
+{
+	U32 Flag;
+	const char *Off;
+	const char *On;
+	const char *Unavailable;
+} LockStates[] = {
+	{ USB2_KEYLOCK_NUM, "Num Lock: Off", "Num Lock: On", "Num Lock: Unavailable" },
+	{ USB2_KEYLOCK_CAPS, "Caps Lock: Off", "Caps Lock: On", "Caps Lock: Unavailable" }
 };
 static const char *const DeviceNames[PAGE_COUNT] =
 {
@@ -190,6 +269,49 @@ static const char *const DeviceNames[PAGE_COUNT] =
 	[PAGE_PRINTER] = USB2_PRINTER_DEVICE,
 	[PAGE_SERIAL] = USB2_SERIAL_DEVICE,
 	[PAGE_VIDEO] = "usb2video.device"
+};
+
+static const char *const MountModes[] = { "Use default", "Mount read-only", "Skip automount", "Mount read-write", NULL };
+static const char *const DefaultMountModes[] = { "Automatic", "Mount read-only", "Skip automount", "Mount read-write", NULL };
+static const char *const MediaNames[] = { "Hard disks", "Floppies", "CD-ROM and optical" };
+static const char *const BaudModes[] = {
+	"Use default", "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", NULL
+};
+static const U32 BaudRates[] = { 0, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400 };
+static const char *const ParityModes[] = { "Use default", "None", "Odd", "Even", NULL };
+static const char *const StopModes[] = { "Use default", "1", "2", NULL };
+static const char *const ParallelModes[] = { "Use default", "Standard", "Fast", "Slow", NULL };
+static const char *const HandshakeModes[] = { "Use default", "Standard", "ACK", NULL };
+static const char *const DefaultBaudModes[] = {
+	"Driver default", "1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200", "230400", NULL
+};
+static const char *const DefaultParityModes[] = { "Driver default", "None", "Odd", "Even", NULL };
+static const char *const DefaultStopModes[] = { "Driver default", "1", "2", NULL };
+static const char *const DefaultParallelModes[] = { "Driver default", "Standard", "Fast", "Slow", NULL };
+static const char *const DefaultHandshakeModes[] = { "Driver default", "Standard", "ACK", NULL };
+static const char *const *const DefaultLineModes[POLICY_FIELD_COUNT] = {
+	[POLICY_BAUD] = DefaultBaudModes, [POLICY_PARITY] = DefaultParityModes, [POLICY_STOPS] = DefaultStopModes,
+	[POLICY_PARALLEL_MODE] = DefaultParallelModes, [POLICY_PARALLEL_HANDSHAKE] = DefaultHandshakeModes
+};
+static const char *const BootModes[] = { "Use default", "Automatic", "Boot protocol", "Report protocol", NULL };
+static const U8 BootFlags[] = { 0, USB2_COMPAT_AUTO_KEYBOARD, USB2_COMPAT_BOOT_KEYBOARD, USB2_COMPAT_REPORT_KEYBOARD };
+static const char *const TransportModes[] = { "Use default", "Automatic", "Prefer Bulk-Only Transport", NULL };
+
+static const struct
+{
+	U32 Page;
+	U32 Capability;
+	const char *Label;
+	const char *const *Choices;
+} PolicyFields[POLICY_FIELD_COUNT] = {
+	[POLICY_MOUNT]  = { PAGE_STORAGE, POLICY_STORAGE, "Automount", MountModes },
+	[POLICY_BAUD]   = { PAGE_SERIAL, POLICY_SERIAL, "Baud rate", BaudModes },
+	[POLICY_PARITY] = { PAGE_SERIAL, POLICY_SERIAL, "Parity", ParityModes },
+	[POLICY_STOPS]  = { PAGE_SERIAL, POLICY_SERIAL, "Stop bits", StopModes },
+	[POLICY_BOOT]   = { PAGE_KEYBOARD, POLICY_KEYBOARD, "Keyboard protocol", BootModes },
+	[POLICY_BOT]    = { PAGE_STORAGE, POLICY_STORAGE, "Storage transport", TransportModes },
+	[POLICY_PARALLEL_MODE] = { PAGE_PARALLEL, POLICY_PARALLEL, "I/O mode", ParallelModes },
+	[POLICY_PARALLEL_HANDSHAKE] = { PAGE_PARALLEL, POLICY_PARALLEL, "Handshake", HandshakeModes }
 };
 
 static const U32 UnitPages[] =
@@ -291,6 +413,302 @@ LoadDefaults( struct Manager *manager )
 
 // --
 
+static U32
+PolicyCapabilities( struct USB2IFace *usb2, const struct USB2_Interface *ifc )
+{
+	U8 *config;
+	U32 size;
+	U32 remaining;
+	U32 span;
+	U32 result;
+
+	if ( ( usb2->USB2_Attr_Get( ifc->FKT_ID, USB2Tag_Attr_ConfigSize, &size, sizeof( size ) ) != sizeof( size ) ) ||
+		( ! size ) || ( size > 65535 ) )
+	{
+		return ( 0 );
+	}
+
+	config = AllocVecTags( size, TAG_END );
+
+	if ( ! config )
+	{
+		return ( 0 );
+	}
+
+	result = 0;
+
+	if ( usb2->USB2_Attr_Get( ifc->FKT_ID, USB2Tag_Attr_ConfigDesc, config, size ) == size )
+	{
+		for ( remaining = 0; size - remaining >= 2; remaining += span )
+		{
+			U8 *descriptor;
+
+			descriptor = config + remaining;
+			span = descriptor[0];
+
+			if ( ( span < 2 ) || ( span > size - remaining ) )
+			{
+				break;
+			}
+
+			if ( ( span >= sizeof( struct USB2_Interface_Desc ) ) && ( descriptor[1] == DSCTYPE_Interface ) &&
+				( descriptor[2] == ifc->IFC_Num ) )
+			{
+				if ( descriptor[5] == USBCLASS_Mass_Storage )
+				{
+					result |= POLICY_STORAGE;
+				}
+				else if ( ( descriptor[5] == USBCLASS_HID ) && ( descriptor[6] == 1 ) && ( descriptor[7] == 1 ) )
+				{
+					result |= POLICY_KEYBOARD;
+				}
+			}
+		}
+	}
+
+	FreeVec( config );
+
+	return ( result );
+}
+
+// --
+
+static void
+PolicyLabel( struct PolicyDevice *row, struct USB2IFace *usb2, USB2_ID id )
+{
+	const struct USB2UnitIdentity *identity;
+
+	U8 descriptor[255];
+	char product[42];
+	U32 size;
+	U32 index;
+	U32 used;
+	U32 prefix;
+
+	identity = &row->Identity;
+	snprintf( row->ID, sizeof( row->ID ), "%04x:%04x", (unsigned) identity->VendorID, (unsigned) identity->DeviceID );
+
+	if ( ! USB2_HasUnitIdentity( identity ) )
+	{
+		strcpy( row->Label, row->ID );
+
+		return;
+	}
+
+	product[0] = 0;
+	used = 0;
+
+	if ( usb2 )
+	{
+		size = usb2->USB2_Attr_Get( id, USB2Tag_Attr_ProductStr, descriptor, sizeof( descriptor ) );
+
+		if ( ( size >= 4 ) && ( size <= sizeof( descriptor ) ) && ( descriptor[0] == size ) &&
+			( ! ( size & 1 ) ) && ( descriptor[1] == DSCTYPE_String ) )
+		{
+			for ( index = 2; ( index < size ) && ( used < sizeof( product ) - 1 ); index += 2 )
+			{
+				product[used++] = ( ! descriptor[index + 1 ] && descriptor[index] >= 32 && descriptor[index] < 127 ) ?
+					descriptor[index] : '?';
+			}
+
+			product[used] = 0;
+		}
+	}
+
+	prefix = product[0] ? used + 2 : 0;
+
+	used = snprintf( row->Description, sizeof( row->Description ), "%s%sif %u%s",
+		product, product[0] ? "  " : "", (unsigned) identity->Interface, usb2 ? "" : " (disconnected)" );
+
+	if ( identity->Port.Depth )
+	{
+		used += snprintf( row->Description + used, sizeof( row->Description ) - used, "  @%lx", (unsigned long) identity->Port.Controller );
+
+		for ( index = 0; index < identity->Port.Depth; index++ )
+		{
+			used += snprintf( row->Description + used, sizeof( row->Description ) - used, ".%lu",
+				(unsigned long) identity->Port.Ports[index] );
+		}
+	}
+
+	snprintf( row->Label, sizeof( row->Label ), "%s%s%s %s",
+		product, product[0] ? "  " : "", row->ID, row->Description + prefix );
+}
+// --
+
+static int
+ComparePolicyDevices( const void *left, const void *right )
+{
+	const struct PolicyDevice *a;
+	const struct PolicyDevice *b;
+
+	a = left;
+	b = right;
+
+	return ( strcasecmp( a->Label, b->Label ) );
+}
+
+// --
+
+static PTR ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count );
+
+// --
+
+static void
+LoadConnectedPorts( struct Manager *manager, U32 type, U32 capability )
+{
+	const struct USB2PortUnitInfo *entry;
+	struct USB2PortUnitInfo *units;
+	struct PolicyDevice *row;
+
+	U32 count;
+	U32 index;
+
+	units = ReadChoices( manager, type, TRUE, &count );
+
+	for ( index = 0; ( index < count ) && ( manager->PolicyDeviceCount < USB2_DEVICE_PREFS_MAX ); index++ )
+	{
+		entry = &units[index];
+
+		if ( ! USB2_HasUnitIdentity( &entry->Identity ) )
+		{
+			continue;
+		}
+
+		row = &manager->PolicyDevices[manager->PolicyDeviceCount++];
+		row->Identity = entry->Identity;
+		row->Capabilities = capability;
+		row->Connected = TRUE;
+
+		snprintf( row->ID, sizeof( row->ID ), "%04x:%04x",
+			(unsigned) row->Identity.VendorID, (unsigned) row->Identity.DeviceID );
+
+		snprintf( row->Description, sizeof( row->Description ), "Unit %lu%s",
+			(unsigned long) entry->Unit.Number, ( entry->Unit.Flags & USB2_UNIT_BUSY ) ? " (busy)" : "" );
+
+		snprintf( row->Label, sizeof( row->Label ), "%s  %s", row->ID, row->Description );
+	}
+
+	FreeVec( units );
+}
+
+// --
+
+static void
+LoadDevicePolicies( struct Manager *manager )
+{
+	struct USB2_DevicePrefs *prefs;
+	struct USB2IFace *usb2;
+	struct USB2_Interface ifc;
+	struct USB2_Device_Desc descriptor;
+	struct PolicyDevice *row;
+	const struct USB2_DevicePreference *entry;
+
+	U32 index;
+	U32 candidate;
+	U32 capabilities;
+
+	usb2 = manager->USBStack;
+
+	if ( ! usb2 )
+	{
+		return;
+	}
+
+	prefs = AllocVecTags( sizeof( *prefs ), AVT_Clear, 0, TAG_END );
+
+	if ( ! prefs )
+	{
+		return;
+	}
+
+	if ( usb2->USB2_Attr_Get( 0, USB2Tag_Attr_DevicePrefs, prefs, sizeof( *prefs ) ) != sizeof( *prefs ) )
+	{
+		FreeVec( prefs );
+
+		return;
+	}
+
+	manager->DevicePrefs = prefs;
+
+	manager->PolicyDevices = AllocVecTags( POLICY_DEVICE_LIMIT * sizeof( *row ), AVT_Clear, 0, TAG_END );
+
+	if ( ! manager->PolicyDevices )
+	{
+		return;
+	}
+
+	LoadConnectedPorts( manager, PAGE_SERIAL, POLICY_SERIAL );
+
+	LoadConnectedPorts( manager, PAGE_PARALLEL, POLICY_PARALLEL );
+
+	for ( candidate = 0; manager->PolicyDeviceCount < USB2_DEVICE_PREFS_MAX; candidate++ )
+	{
+		if ( usb2->USB2_Ifc_FindTags( USB2Tag_Find_SeeClaimed, TRUE, USB2Tag_Find_Index, candidate,
+			USB2Tag_Find_Copy, &ifc, TAG_END ) != &ifc )
+		{
+			break;
+		}
+
+		capabilities = PolicyCapabilities( usb2, &ifc );
+
+		if ( ( ! capabilities ) ||
+			( usb2->USB2_Attr_Get( ifc.FKT_ID, USB2Tag_Attr_DeviceDesc, &descriptor, sizeof( descriptor ) ) != sizeof( descriptor ) ) )
+		{
+			continue;
+		}
+
+		row = &manager->PolicyDevices[manager->PolicyDeviceCount];
+		row->Capabilities = capabilities;
+		row->Identity.VendorID = LE_SWAP16( descriptor.VendorID );
+		row->Identity.DeviceID = LE_SWAP16( descriptor.DeviceID );
+		row->Identity.Interface = ifc.IFC_Num;
+
+		USB2_ReadUnitIdentityAt( &row->Identity, usb2, ifc.FKT_ID );
+
+		if ( USB2_HasUnitIdentity( &row->Identity ) )
+		{
+			row->Connected = TRUE;
+
+			PolicyLabel( row, usb2, ifc.FKT_ID );
+
+			manager->PolicyDeviceCount++;
+		}
+	}
+
+	for ( candidate = 0; candidate < prefs->Count; candidate++ )
+	{
+		entry = &prefs->Entries[candidate];
+
+		for ( index = 0; index < manager->PolicyDeviceCount; index++ )
+		{
+			if ( USB2_MatchUnitIdentity( &entry->Identity, &manager->PolicyDevices[index].Identity ) )
+			{
+				break;
+			}
+		}
+
+		if ( index < manager->PolicyDeviceCount )
+		{
+			continue;
+		}
+
+		row = &manager->PolicyDevices[manager->PolicyDeviceCount++];
+		row->Identity = entry->Identity;
+		row->Capabilities = entry->ModelPages |
+			( ( entry->Policy.Baud || entry->Policy.Parity || entry->Policy.StopBits ) ? POLICY_SERIAL : 0 ) |
+			( ( entry->Policy.ParallelMode || entry->Policy.ParallelHandshake ) ? POLICY_PARALLEL : 0 ) |
+			( ( entry->Policy.Mount || ( entry->Policy.Compatibility & USB2_COMPAT_STORAGE_MASK ) ) ? POLICY_STORAGE : 0 ) |
+			( ( entry->Policy.Compatibility & USB2_COMPAT_KEYBOARD_MASK ) ? POLICY_KEYBOARD : 0 );
+
+		PolicyLabel( row, NULL, 0 );
+	}
+
+	qsort( manager->PolicyDevices, manager->PolicyDeviceCount, sizeof( *row ), ComparePolicyDevices );
+}
+
+// --
+
 static const char *
 PreferenceValue( const struct PrefsPage *page, const char *automatic, const char *first )
 {
@@ -318,8 +736,8 @@ StoreLockMode( struct Manager *manager, const char *name, U32 tag, U32 mode, U32
 		return ( FALSE );
 	}
 
-	if ( ( manager->KeyboardStack ) &&
-		( manager->KeyboardStack->USB2_Attr_Set( 0, tag, & mode, sizeof( mode ) ) == sizeof( mode ) ) )
+	if ( ( manager->USBStack ) &&
+		( manager->USBStack->USB2_Attr_Set( 0, tag, & mode, sizeof( mode ) ) == sizeof( mode ) ) )
 	{
 		return ( TRUE );
 	}
@@ -362,6 +780,42 @@ ApplyKeyboardPrefs( struct Manager *manager, S32 save )
 	if ( pending )
 	{
 		ShowError( manager, "The keyboard choices were stored. Install the matching USB2 stack to apply them." );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ApplyDevicePolicies( struct Manager *manager, S32 save )
+{
+	struct USB2_DevicePrefs *prefs;
+
+	U32 length;
+
+	prefs = manager->DevicePrefs;
+
+	if ( ( ! prefs ) || ( ( ! manager->DevicePrefsChanged ) && ( ! save ) ) )
+	{
+		return ( TRUE );
+	}
+
+	length = USB2_DevicePrefsSize( prefs->Count );
+
+	if ( ! SetVar( USB2_DEVICE_PREFS_VAR, (PTR) prefs, length, GVF_GLOBAL_ONLY | GVF_BINARY_VAR |
+		( save ? GVF_SAVE_VAR : 0 ) ) )
+	{
+		ShowError( manager, "Could not store the USB2 per-device settings." );
+
+		return ( FALSE );
+	}
+
+	if ( manager->USBStack->USB2_Attr_Set( 0, USB2Tag_Attr_DevicePrefs, prefs, sizeof( *prefs ) ) != sizeof( *prefs ) )
+	{
+		ShowError( manager, "The per-device settings were written. USB2 could not apply them to this session." );
+
+		return ( FALSE );
 	}
 
 	return ( TRUE );
@@ -433,7 +887,7 @@ ApplyDefaults( struct Manager *manager, S32 save )
 		return ( FALSE );
 	}
 
-	return ( ApplyKeyboardPrefs( manager, save ) );
+	return ( ( ApplyKeyboardPrefs( manager, save ) ) && ( ApplyDevicePolicies( manager, save ) ) );
 }
 
 // --
@@ -539,6 +993,1182 @@ AddField( struct Manager *manager, Object *group, Object *gadget, const char *ca
 
 // --
 
+static const struct PolicyDevice *
+SelectedPolicyDevice( const struct Manager *manager, U32 type )
+{
+	const struct PolicyPage *page;
+
+	page = &manager->PolicyPages[type];
+
+	if ( page->Selected < page->Count )
+	{
+		return ( &manager->PolicyDevices[page->Rows[page->Selected]] );
+	}
+
+	if ( page->ConnectedSelection )
+	{
+		return ( &manager->PolicyDevices[page->ConnectedRows[page->ConnectedSelection - 1]] );
+	}
+
+	return ( NULL );
+}
+
+// --
+
+static S32
+PolicyIndex( const struct Manager *manager, const struct PolicyDevice *device, struct USB2_DevicePolicy *policy )
+{
+	S32 index;
+
+	memset( policy, 0, sizeof( *policy ) );
+
+	if ( ! device )
+	{
+		return ( -1 );
+	}
+
+	if ( USB2_HasUnitIdentity( &device->Identity ) )
+	{
+		index = USB2_FindDevicePref( manager->DevicePrefs, &device->Identity );
+	}
+	else
+	{
+		index = USB2_FindModelPref( manager->DevicePrefs, device->Identity.VendorID, device->Identity.DeviceID );
+	}
+
+	if ( index >= 0 )
+	{
+		*policy = manager->DevicePrefs->Entries[index].Policy;
+	}
+
+	return ( index );
+}
+
+// --
+
+static U32
+KeyboardProtocolChoice( U8 compatibility )
+{
+	U32 index;
+
+	compatibility &= USB2_COMPAT_KEYBOARD_MASK;
+
+	for ( index = 0; index < sizeof( BootFlags ) / sizeof( BootFlags[0] ); index++ )
+	{
+		if ( compatibility == BootFlags[index] )
+		{
+			return ( index );
+		}
+	}
+
+	return ( 0 );
+}
+
+// --
+
+static U32
+PolicyFieldValue( U32 field, const struct USB2_DevicePolicy *policy )
+{
+	U32 index;
+
+	switch ( field )
+	{
+		case POLICY_MOUNT:
+			return ( policy->Mount );
+
+		case POLICY_BAUD:
+			for ( index = 0; index < sizeof( BaudRates ) / sizeof( BaudRates[0] ); index++ )
+			{
+				if ( BaudRates[index] == policy->Baud )
+				{
+					return ( index );
+				}
+			}
+			break;
+
+		case POLICY_PARITY:
+			return ( policy->Parity );
+
+		case POLICY_STOPS:
+			return ( policy->StopBits );
+
+		case POLICY_PARALLEL_MODE:
+			return ( policy->ParallelMode );
+
+		case POLICY_PARALLEL_HANDSHAKE:
+			return ( policy->ParallelHandshake );
+
+		case POLICY_BOOT:
+			return ( KeyboardProtocolChoice( policy->Compatibility ) );
+
+		case POLICY_BOT:
+			return ( ( policy->Compatibility & USB2_COMPAT_PREFER_BOT ) ? 2 :
+				!! ( policy->Compatibility & USB2_COMPAT_AUTO_STORAGE ) );
+	}
+
+	return ( 0 );
+}
+
+// --
+
+static S32
+PolicyFieldDisabled( U32 field, const struct PolicyDevice *device )
+{
+	return ( ( ! device ) || ( ! ( device->Capabilities & PolicyFields[field].Capability ) ) );
+}
+
+// --
+
+static Object *
+PolicyChooser( struct Manager *manager, U32 id, const char *const *choices, U32 selected, S32 disabled )
+{
+	return ( NewObject( manager->Classes[CLASS_CHOOSER], NULL,
+		GA_ID, id, GA_RelVerify, TRUE, GA_TabCycle, TRUE, GA_Disabled, disabled,
+		CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, choices, CHOOSER_Selected, selected, TAG_END ) );
+}
+
+// --
+
+static U32
+PolicyCapabilitiesForPage( U32 type )
+{
+	static const U8 capabilities[PAGE_COUNT] = {
+		[PAGE_KEYBOARD] = POLICY_KEYBOARD, [PAGE_SERIAL] = POLICY_SERIAL,
+		[PAGE_PARALLEL] = POLICY_PARALLEL, [PAGE_STORAGE] = POLICY_STORAGE
+	};
+
+	return ( capabilities[type] );
+}
+
+// --
+
+static S32
+HasPolicyOverride( const struct USB2_DevicePreference *entry, U32 type )
+{
+	if ( entry->ModelPages & PolicyCapabilitiesForPage( type ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( type == PAGE_SERIAL )
+	{
+		return ( ( entry->Policy.Baud ) || ( entry->Policy.Parity ) || ( entry->Policy.StopBits ) );
+	}
+
+	if ( type == PAGE_PARALLEL )
+	{
+		return ( ( entry->Policy.ParallelMode ) || ( entry->Policy.ParallelHandshake ) );
+	}
+
+	if ( type == PAGE_KEYBOARD )
+	{
+		return ( entry->Policy.Compatibility & USB2_COMPAT_KEYBOARD_MASK );
+	}
+
+	return ( ( entry->Policy.Mount ) || ( entry->Policy.Compatibility & USB2_COMPAT_STORAGE_MASK ) );
+}
+
+// --
+
+static void
+BuildConnectedChoices( struct Manager *manager, U32 type )
+{
+	const struct PolicyDevice *device;
+	struct PolicyPage *page;
+
+	U32 wanted;
+	U32 index;
+
+	page = &manager->PolicyPages[type];
+	wanted = PolicyCapabilitiesForPage( type );
+
+	for ( index = 0; index < manager->PolicyDeviceCount; index++ )
+	{
+		device = &manager->PolicyDevices[index];
+
+		if ( ( device->Connected ) && ( device->Capabilities & wanted ) )
+		{
+			page->ConnectedRows[page->ConnectedCount++] = index;
+			page->Labels[page->ConnectedCount] = device->Label;
+		}
+	}
+
+	page->Labels[0] = page->ConnectedCount ? "Select a connected device" : "No connected devices";
+}
+
+// --
+
+static void
+BuildPolicyRows( struct Manager *manager, U32 type, U32 target )
+{
+	struct PolicyPage *page;
+	struct USB2_DevicePolicy policy;
+	const struct USB2_DevicePreference *entry;
+	const struct PolicyDevice *device;
+	struct Node *node;
+
+	const char *comment;
+	S32 rule;
+	U32 wanted;
+	U32 index;
+
+	page = &manager->PolicyPages[type];
+	wanted = PolicyCapabilitiesForPage( type );
+	page->Count = 0;
+	page->Selected = ~0U;
+
+	for ( index = 0; index < manager->PolicyDeviceCount; index++ )
+	{
+		device = &manager->PolicyDevices[index];
+
+		if ( ! ( device->Capabilities & wanted ) )
+		{
+			continue;
+		}
+
+		rule = PolicyIndex( manager, device, &policy );
+
+		if ( rule < 0 )
+		{
+			continue;
+		}
+
+		entry = &manager->DevicePrefs->Entries[rule];
+
+		if ( ! HasPolicyOverride( entry, type ) )
+		{
+			continue;
+		}
+
+		comment = device->Description;
+
+		if ( ! USB2_HasUnitIdentity( &device->Identity ) )
+		{
+			comment = entry->Comment[0] ? entry->Comment : "All matching devices";
+		}
+
+		node = manager->ListBrowser->AllocListBrowserNode( 2,
+			LBNA_Column, 0, LBNCA_CopyText, TRUE, LBNCA_Text, device->ID,
+			LBNA_Column, 1, LBNCA_CopyText, TRUE, LBNCA_Text, comment, TAG_END );
+
+		if ( ! node )
+		{
+			break;
+		}
+
+		AddTail( &page->Devices, node );
+
+		if ( index == target )
+		{
+			page->Selected = page->Count;
+		}
+
+		page->Rows[page->Count++] = index;
+	}
+}
+
+// --
+
+static Object *
+BuildPolicyDefaults( struct Manager *manager, U32 type )
+{
+	const struct USB2_DeviceDefaults *defaults;
+	struct PolicyPage *page;
+	Object *layout;
+
+	U32 kind;
+	U32 protocol;
+	S32 disabled;
+
+	page = &manager->PolicyPages[type];
+	disabled = ! manager->DevicePrefs;
+	defaults = disabled ? &(const struct USB2_DeviceDefaults){ 0 } : &manager->DevicePrefs->Defaults;
+	if ( type == PAGE_KEYBOARD )
+	{
+		protocol = KeyboardProtocolChoice( defaults->Compatibility );
+		protocol = protocol ? protocol - 1 : 0;
+	}
+	else
+	{
+		protocol = !! ( defaults->Compatibility & USB2_COMPAT_PREFER_BOT );
+	}
+
+	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, LAYOUT_BevelStyle, BVS_GROUP,
+		LAYOUT_Label, "Defaults", TAG_END );
+
+	if ( ! layout )
+	{
+		return ( NULL );
+	}
+
+	if ( type == PAGE_STORAGE )
+	{
+		for ( kind = 0; kind < USB2_STORAGE_KIND_COUNT; kind++ )
+		{
+			page->DefaultMount[kind] = AddField( manager, layout, PolicyChooser( manager, GADGET_POLICY_DEFAULT_MOUNT + kind,
+				DefaultMountModes, defaults->Mount[kind], disabled ), MediaNames[kind] );
+
+			if ( ! page->DefaultMount[kind] )
+			{
+				goto failed;
+			}
+		}
+	}
+
+	page->DefaultProtocol = AddField( manager, layout,
+		PolicyChooser( manager, GADGET_POLICY_DEFAULT_PROTOCOL, type == PAGE_KEYBOARD ? BootModes + 1 : TransportModes + 1,
+			protocol, disabled ), type == PAGE_KEYBOARD ? "Keyboard protocol" : "Storage transport" );
+
+	if ( ! page->DefaultProtocol )
+	{
+		goto failed;
+	}
+
+	return ( layout );
+
+failed:
+	DisposeObject( layout );
+
+	return ( NULL );
+}
+
+// --
+
+static S32
+BuildRuleInput( struct Manager *manager, Object *panel, struct PolicyPage *page, S32 disabled )
+{
+	static const struct TagItem idWidth[] = {
+		{ CHILD_WeightedWidth, 0 }, { CHILD_MinWidth, 220 }, { TAG_END, 0 }
+	};
+	Object *row;
+	Object *id;
+
+	row = AddChild( panel, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_SpaceInner, TRUE,
+		LAYOUT_InnerSpacing, 5, TAG_END ), FixedHeight );
+
+	if ( ! row )
+	{
+		return ( FALSE );
+	}
+
+	id = AddChild( row, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_VERT, TAG_END ), idWidth );
+
+	if ( ! id )
+	{
+		return ( FALSE );
+	}
+
+	page->ID = AddField( manager, id, NewObject( manager->Classes[CLASS_STRING], NULL,
+		GA_ID, GADGET_POLICY_ADD, GA_RelVerify, TRUE, GA_TabCycle, TRUE, GA_Disabled, disabled,
+		STRINGA_MaxChars, sizeof( "0000:0000" ), TAG_END ), "USB ID (VID:PID)" );
+
+	page->Comment = AddChild( row, NewObject( manager->Classes[CLASS_STRING], NULL,
+		GA_ID, GADGET_POLICY_ADD, GA_RelVerify, TRUE, GA_TabCycle, TRUE, GA_Disabled, disabled,
+		STRINGA_MaxChars, USB2_DEVICE_COMMENT_SIZE, TAG_END ), NULL );
+
+	return ( ( page->ID ) && ( page->Comment ) );
+}
+
+// --
+
+static Object *
+BuildPolicyPanel( struct Manager *manager, U32 type )
+{
+	struct PolicyPage *page;
+	struct USB2_DevicePolicy policy;
+	const struct PolicyDevice *device;
+	Object *layout;
+	Object *buttons;
+
+	U32 field;
+	S32 disabled;
+
+	page = &manager->PolicyPages[type];
+	disabled = ( ! manager->DevicePrefs ) || ( ! manager->PolicyDevices );
+
+	BuildPolicyRows( manager, type, ~0U );
+
+	device = SelectedPolicyDevice( manager, type );
+
+	PolicyIndex( manager, device, &policy );
+
+	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, LAYOUT_BevelStyle, BVS_GROUP,
+		LAYOUT_Label, "Device overrides", TAG_END );
+
+	if ( ! layout )
+	{
+		return ( NULL );
+	}
+
+	page->Columns = manager->ListBrowser->AllocLBColumnInfo( 2,
+		LBCIA_Column, 0, LBCIA_Title, "USB ID", LBCIA_Weight, 20,
+		LBCIA_Column, 1, LBCIA_Title, "Comment", LBCIA_Weight, 80, TAG_END );
+
+	if ( ! page->Columns )
+	{
+		goto failed;
+	}
+
+	page->Device = AddChild( layout, NewObject( manager->Classes[CLASS_LIST], NULL,
+		GA_ID, GADGET_POLICY_DEVICE, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
+		LISTBROWSER_Labels, &page->Devices, LISTBROWSER_Selected, -1,
+		LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_MinVisible, 3,
+		LISTBROWSER_ColumnInfo, page->Columns, LISTBROWSER_ColumnTitles, TRUE,
+		LISTBROWSER_VertSeparators, TRUE, TAG_END ), NULL );
+
+	BuildConnectedChoices( manager, type );
+
+	page->Connected = AddField( manager, layout,
+		PolicyChooser( manager, GADGET_POLICY_CONNECTED, page->Labels, 0, ! page->ConnectedCount ), "Connected device" );
+
+	if ( ( ! page->Connected ) || ( ! BuildRuleInput( manager, layout, page, disabled ) ) )
+	{
+		goto failed;
+	}
+
+	buttons = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_EvenSize, TRUE,
+		LAYOUT_SpaceInner, TRUE, TAG_END ), FixedHeight );
+
+	if ( ( ! buttons ) || ( ! AddChild( buttons, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+		GA_ID, GADGET_POLICY_ADD, GA_Text, "Add ID", GA_RelVerify, TRUE, GA_Disabled, disabled, TAG_END ), NULL ) ) )
+	{
+		goto failed;
+	}
+
+	page->Remove = AddChild( buttons, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+		GA_ID, GADGET_POLICY_REMOVE, GA_Text, "Remove override", GA_RelVerify, TRUE, GA_Disabled, TRUE, TAG_END ), NULL );
+
+	if ( ! page->Remove )
+	{
+		goto failed;
+	}
+
+	if ( ! page->Device )
+	{
+		goto failed;
+	}
+
+	for ( field = 0; field < POLICY_FIELD_COUNT; field++ )
+	{
+		if ( PolicyFields[field].Page != type )
+		{
+			continue;
+		}
+
+		page->Controls[field] = AddField( manager, layout,
+			PolicyChooser( manager, GADGET_POLICY_FIRST + field, PolicyFields[field].Choices,
+				PolicyFieldValue( field, &policy ), PolicyFieldDisabled( field, device ) ), PolicyFields[field].Label );
+
+		if ( ! page->Controls[field] )
+		{
+			goto failed;
+		}
+	}
+
+	return ( layout );
+
+failed:
+	DisposeObject( layout );
+
+	return ( NULL );
+}
+
+// --
+
+static void
+RefreshPolicyControls( struct Manager *manager, U32 type )
+{
+	struct PolicyPage *page;
+	struct USB2_DevicePolicy policy;
+	const struct PolicyDevice *device;
+
+	U32 field;
+
+	page = &manager->PolicyPages[type];
+
+	device = SelectedPolicyDevice( manager, type );
+
+	PolicyIndex( manager, device, &policy );
+
+	if ( page->Remove )
+	{
+		RefreshSetGadgetAttrs( (struct Gadget *) page->Remove, manager->Window, NULL,
+			GA_Disabled, page->Selected >= page->Count, TAG_END );
+	}
+
+	for ( field = 0; field < POLICY_FIELD_COUNT; field++ )
+	{
+		if ( page->Controls[field] )
+		{
+			RefreshSetGadgetAttrs( (struct Gadget *) page->Controls[field], manager->Window, NULL,
+				CHOOSER_Selected, PolicyFieldValue( field, &policy ),
+				GA_Disabled, PolicyFieldDisabled( field, device ), TAG_END );
+		}
+	}
+}
+
+// --
+
+static void
+SetRuleInput( struct Manager *manager, struct PolicyPage *page, const char *id, const char *comment )
+{
+	RefreshSetGadgetAttrs( (struct Gadget *) page->ID, manager->Window, NULL, STRINGA_TextVal, id, TAG_END );
+
+	RefreshSetGadgetAttrs( (struct Gadget *) page->Comment, manager->Window, NULL, STRINGA_TextVal, comment, TAG_END );
+}
+
+// --
+
+static void
+RefreshRuleInput( struct Manager *manager, U32 type )
+{
+	const struct PolicyDevice *device;
+	struct PolicyPage *page;
+
+	const char *id;
+	const char *comment;
+	S32 rule;
+
+	page = &manager->PolicyPages[type];
+
+	if ( ! page->ID )
+	{
+		return;
+	}
+
+	id = "";
+	comment = "";
+
+	device = SelectedPolicyDevice( manager, type );
+
+	if ( device )
+	{
+		id = device->ID;
+	}
+
+	if ( ( device ) && ( ! USB2_HasUnitIdentity( &device->Identity ) ) )
+	{
+		rule = USB2_FindModelPref( manager->DevicePrefs, device->Identity.VendorID, device->Identity.DeviceID );
+
+		if ( rule >= 0 )
+		{
+			comment = manager->DevicePrefs->Entries[rule].Comment;
+		}
+	}
+
+	SetRuleInput( manager, page, id, comment );
+}
+
+// --
+
+static void
+SelectPolicyDevice( struct Manager *manager, U32 type )
+{
+	struct PolicyPage *page;
+
+	ULONG selected;
+
+	page = &manager->PolicyPages[type];
+
+	if ( ( page->Device ) && ( GetAttr( LISTBROWSER_Selected, page->Device, &selected ) ) &&
+		( selected < page->Count ) )
+	{
+		page->Selected = selected;
+
+		if ( ( page->Connected ) && ( page->ConnectedSelection ) )
+		{
+			page->ConnectedSelection = 0;
+
+			RefreshSetGadgetAttrs( (struct Gadget *) page->Connected, manager->Window, NULL, CHOOSER_Selected, 0, TAG_END );
+		}
+
+		RefreshPolicyControls( manager, type );
+
+		RefreshRuleInput( manager, type );
+	}
+}
+
+// --
+
+static void
+SelectConnectedDevice( struct Manager *manager, U32 type )
+{
+	struct PolicyPage *page;
+
+	ULONG selected;
+	U32 index;
+	U32 row;
+
+	page = &manager->PolicyPages[type];
+
+	if ( ( ! page->Connected ) || ( ! GetAttr( CHOOSER_Selected, page->Connected, &selected ) ) ||
+		( selected > page->ConnectedCount ) )
+	{
+		return;
+	}
+
+	page->Selected = ~0U;
+	page->ConnectedSelection = selected;
+
+	if ( selected )
+	{
+		row = page->ConnectedRows[selected - 1];
+
+		for ( index = 0; index < page->Count; index++ )
+		{
+			if ( page->Rows[index] == row )
+			{
+				page->Selected = index;
+				break;
+			}
+		}
+	}
+
+	RefreshSetGadgetAttrs( (struct Gadget *) page->Device, manager->Window, NULL,
+		LISTBROWSER_Selected, (S32) page->Selected, TAG_END );
+
+	RefreshPolicyControls( manager, type );
+
+	RefreshRuleInput( manager, type );
+}
+
+// --
+
+static void
+WritePolicy( struct Manager *manager, const struct PolicyDevice *device, const struct USB2_DevicePolicy *policy, S32 index )
+{
+	struct USB2_DevicePrefs *prefs;
+
+	prefs = manager->DevicePrefs;
+
+	if ( ( ! policy->Baud ) && ( ! policy->Parity ) && ( ! policy->StopBits ) &&
+		( ! policy->ParallelMode ) && ( ! policy->ParallelHandshake ) && ( ! policy->Mount ) && ( ! policy->Compatibility ) &&
+		( ( index < 0 ) || ( ! prefs->Entries[index].ModelPages ) ) )
+	{
+		if ( index >= 0 )
+		{
+			prefs->Count--;
+
+			memmove( &prefs->Entries[index], &prefs->Entries[index + 1],
+				( prefs->Count - index ) * sizeof( prefs->Entries[0] ) );
+
+			memset( &prefs->Entries[prefs->Count], 0, sizeof( prefs->Entries[0] ) );
+
+			manager->DevicePrefsChanged = TRUE;
+		}
+	}
+	else if ( ( index < 0 ) && ( prefs->Count == USB2_DEVICE_PREFS_MAX ) )
+	{
+		ShowError( manager, "The USB2 per-device settings table is full." );
+	}
+	else
+	{
+		if ( index < 0 )
+		{
+			index = prefs->Count++;
+			prefs->Entries[index].Identity = device->Identity;
+		}
+
+		prefs->Entries[index].Policy = *policy;
+		manager->DevicePrefsChanged = TRUE;
+	}
+}
+
+// --
+
+static void RebuildPolicyRows( struct Manager *manager, U32 type, U32 target );
+
+// --
+
+static void
+SetLinePolicy( struct USB2_DevicePolicy *policy, U32 field, U32 selected )
+{
+	switch ( field )
+	{
+		case POLICY_BAUD:
+			policy->Baud = BaudRates[selected];
+			break;
+
+		case POLICY_PARITY:
+			policy->Parity = selected;
+			break;
+
+		case POLICY_STOPS:
+			policy->StopBits = selected;
+			break;
+
+		case POLICY_PARALLEL_MODE:
+			policy->ParallelMode = selected;
+			break;
+
+		case POLICY_PARALLEL_HANDSHAKE:
+			policy->ParallelHandshake = selected;
+			break;
+	}
+}
+
+// --
+
+static S32
+ReadPolicyChoice( Object *chooser, U32 field, ULONG *selected )
+{
+	U32 count;
+
+	if ( ( ! chooser ) || ( ! GetAttr( CHOOSER_Selected, chooser, selected ) ) )
+	{
+		return ( FALSE );
+	}
+
+	for ( count = 0; PolicyFields[field].Choices[count]; count++ )
+	{
+	}
+
+	return ( *selected < count );
+}
+
+// --
+
+static void
+ChangePolicyField( struct Manager *manager, U32 type, U32 field )
+{
+	struct USB2_DevicePolicy policy;
+	struct PolicyPage *page;
+	const struct PolicyDevice *device;
+
+	ULONG selected;
+	S32 index;
+
+	page = &manager->PolicyPages[type];
+
+	device = SelectedPolicyDevice( manager, type );
+
+	if ( ( ! device ) || ( ! ReadPolicyChoice( page->Controls[field], field, &selected ) ) )
+	{
+		return;
+	}
+
+	index = PolicyIndex( manager, device, &policy );
+
+	switch ( field )
+	{
+		case POLICY_MOUNT:
+			policy.Mount = selected;
+			break;
+
+		case POLICY_BOOT:
+			policy.Compatibility = ( policy.Compatibility & ~USB2_COMPAT_KEYBOARD_MASK ) | BootFlags[selected];
+			break;
+
+		case POLICY_BOT:
+			policy.Compatibility = ( policy.Compatibility & ~USB2_COMPAT_STORAGE_MASK ) |
+				( selected == 2 ? USB2_COMPAT_PREFER_BOT : ( selected ? USB2_COMPAT_AUTO_STORAGE : 0 ) );
+			break;
+
+		default:
+			SetLinePolicy( &policy, field, selected );
+			break;
+	}
+
+	WritePolicy( manager, device, &policy, index );
+
+	RebuildPolicyRows( manager, type, device - manager->PolicyDevices );
+}
+
+// --
+
+static void
+RebuildPolicyRows( struct Manager *manager, U32 type, U32 target )
+{
+	struct PolicyPage *page;
+
+	page = &manager->PolicyPages[type];
+	page->RowsDirty = FALSE;
+
+	SetAttrs( page->Device, LISTBROWSER_Labels, ~0UL, TAG_END );
+
+	manager->ListBrowser->FreeListBrowserList( &page->Devices );
+
+	NewList( &page->Devices );
+
+	BuildPolicyRows( manager, type, target );
+
+	RefreshSetGadgetAttrs( (struct Gadget *) page->Device, manager->Window, NULL,
+		LISTBROWSER_Labels, &page->Devices, LISTBROWSER_Selected, (S32) page->Selected, TAG_END );
+
+	RefreshPolicyControls( manager, type );
+}
+
+// --
+
+static void
+AddPolicyID( struct Manager *manager, U32 type )
+{
+	struct USB2_DevicePrefs *prefs;
+	struct USB2_DevicePreference *entry;
+	struct PolicyDevice *device;
+	struct PolicyPage *page;
+
+	const char *id;
+	const char *digits;
+	const char *digit;
+	ULONG value;
+	U32 index;
+	U32 slot;
+	U32 offset;
+	U32 number;
+	U16 vendor;
+	U16 product;
+	S32 rule;
+
+	page = &manager->PolicyPages[type];
+	prefs = manager->DevicePrefs;
+	digits = "0123456789abcdef";
+	value = 0;
+	number = 0;
+
+	if ( ( ! prefs ) || ( ! page->ID ) || ( ! GetAttr( STRINGA_TextVal, page->ID, &value ) ) || ( ! value ) )
+	{
+		return;
+	}
+
+	id = (PTR) value;
+
+	if ( ( strlen( id ) != 9 ) || ( id[4] != ':' ) )
+	{
+		goto invalid;
+	}
+
+	for ( offset = 0; offset < 9; offset++ )
+	{
+		if ( offset == 4 )
+		{
+			continue;
+		}
+
+		digit = strchr( digits, ( id[offset] >= 'A' && id[offset] <= 'F' ) ? id[offset] + 'a' - 'A' : id[offset] );
+
+		if ( ! digit )
+		{
+			goto invalid;
+		}
+
+		number = ( number << 4 ) | ( digit - digits );
+	}
+
+	vendor = number >> 16;
+	product = number;
+
+	if ( ! vendor )
+	{
+		goto invalid;
+	}
+
+	slot = manager->PolicyDeviceCount;
+
+	for ( index = 0; index < manager->PolicyDeviceCount; index++ )
+	{
+		device = &manager->PolicyDevices[index];
+
+		if ( ( ! USB2_HasUnitIdentity( &device->Identity ) ) && ( device->Identity.VendorID == vendor ) &&
+			( device->Identity.DeviceID == product ) )
+		{
+			slot = index;
+			break;
+		}
+
+		if ( ( ! device->Capabilities ) && ( slot == manager->PolicyDeviceCount ) )
+		{
+			slot = index;
+		}
+	}
+
+	if ( slot >= POLICY_DEVICE_LIMIT )
+	{
+		ShowError( manager, "The USB ID list is full." );
+
+		return;
+	}
+
+	rule = USB2_FindModelPref( prefs, vendor, product );
+
+	if ( ( rule < 0 ) && ( prefs->Count == USB2_DEVICE_PREFS_MAX ) )
+	{
+		ShowError( manager, "The USB2 per-device settings table is full." );
+
+		return;
+	}
+
+	if ( slot == manager->PolicyDeviceCount )
+	{
+		manager->PolicyDeviceCount++;
+	}
+
+	device = &manager->PolicyDevices[slot];
+	device->Identity.VendorID = vendor;
+	device->Identity.DeviceID = product;
+	device->Capabilities |= PolicyCapabilitiesForPage( type );
+
+	PolicyLabel( device, NULL, 0 );
+
+	if ( rule < 0 )
+	{
+		rule = prefs->Count++;
+		prefs->Entries[rule].Identity = device->Identity;
+	}
+
+	entry = &prefs->Entries[rule];
+	entry->ModelPages |= PolicyCapabilitiesForPage( type );
+	value = 0;
+
+	if ( ( GetAttr( STRINGA_TextVal, page->Comment, &value ) ) && ( value ) )
+	{
+		snprintf( entry->Comment, sizeof( entry->Comment ), "%s", (const char *) value );
+	}
+
+	manager->DevicePrefsChanged = TRUE;
+	for ( index = 0; index < PAGE_COUNT; index++ )
+	{
+		if ( ( index != type ) && ( entry->ModelPages & PolicyCapabilitiesForPage( index ) ) )
+		{
+			manager->PolicyPages[index].RowsDirty = TRUE;
+		}
+	}
+
+	page->ConnectedSelection = 0;
+
+	RefreshSetGadgetAttrs( (struct Gadget *) page->Connected, manager->Window, NULL, CHOOSER_Selected, 0, TAG_END );
+
+	RebuildPolicyRows( manager, type, slot );
+
+	SetRuleInput( manager, page, "", "" );
+
+	return;
+
+invalid:
+	ShowError( manager, "Enter the four-digit hexadecimal vendor and product IDs as VID:PID." );
+}
+
+// --
+
+static void
+RemovePolicyOverride( struct Manager *manager, U32 type )
+{
+	struct USB2_DevicePolicy policy;
+	struct PolicyPage *page;
+	const struct PolicyDevice *device;
+
+	S32 index;
+	U32 row;
+
+	page = &manager->PolicyPages[type];
+	device = SelectedPolicyDevice( manager, type );
+
+	if ( ( ! device ) || ( page->Selected >= page->Count ) )
+	{
+		return;
+	}
+
+	index = PolicyIndex( manager, device, &policy );
+
+	if ( type == PAGE_SERIAL )
+	{
+		policy.Baud = 0;
+		policy.Parity = 0;
+		policy.StopBits = 0;
+	}
+	else if ( type == PAGE_PARALLEL )
+	{
+		policy.ParallelMode = 0;
+		policy.ParallelHandshake = 0;
+	}
+	else if ( type == PAGE_KEYBOARD )
+	{
+		policy.Compatibility &= ~USB2_COMPAT_KEYBOARD_MASK;
+	}
+	else
+	{
+		policy.Compatibility &= ~USB2_COMPAT_STORAGE_MASK;
+		policy.Mount = USB2_STORAGE_AUTO;
+	}
+
+	if ( index >= 0 )
+	{
+		manager->DevicePrefs->Entries[index].ModelPages &= ~PolicyCapabilitiesForPage( type );
+	}
+
+	WritePolicy( manager, device, &policy, index );
+
+	row = page->Rows[page->Selected];
+
+	if ( ! USB2_HasUnitIdentity( &device->Identity ) )
+	{
+		manager->PolicyDevices[row].Capabilities &= ~PolicyCapabilitiesForPage( type );
+	}
+
+	page->ConnectedSelection = 0;
+
+	RefreshSetGadgetAttrs( (struct Gadget *) page->Connected, manager->Window, NULL, CHOOSER_Selected, 0, TAG_END );
+
+	RebuildPolicyRows( manager, type, ~0U );
+
+	SetRuleInput( manager, page, "", "" );
+}
+
+// --
+
+static void
+ChangePolicyDefault( struct Manager *manager, U32 type, U32 gadget )
+{
+	struct USB2_DeviceDefaults *defaults;
+	struct PolicyPage *page;
+
+	ULONG selected;
+	U32 kind;
+
+	if ( ! manager->DevicePrefs )
+	{
+		return;
+	}
+
+	page = &manager->PolicyPages[type];
+	defaults = &manager->DevicePrefs->Defaults;
+
+	if ( gadget == GADGET_POLICY_DEFAULT_PROTOCOL )
+	{
+		if ( ( ! page->DefaultProtocol ) || ( ! GetAttr( CHOOSER_Selected, page->DefaultProtocol, &selected ) ) ||
+			( selected > ( type == PAGE_KEYBOARD ? 2 : 1 ) ) )
+		{
+			return;
+		}
+
+		if ( type == PAGE_KEYBOARD )
+		{
+			defaults->Compatibility = ( defaults->Compatibility & ~USB2_COMPAT_KEYBOARD_MASK ) |
+				( selected ? BootFlags[selected + 1] : 0 );
+		}
+		else
+		{
+			defaults->Compatibility = ( defaults->Compatibility & ~USB2_COMPAT_PREFER_BOT ) |
+				( selected ? USB2_COMPAT_PREFER_BOT : 0 );
+		}
+	}
+	else
+	{
+		kind = gadget - GADGET_POLICY_DEFAULT_MOUNT;
+
+		if ( ( ! page->DefaultMount[kind] ) || ( ! GetAttr( CHOOSER_Selected, page->DefaultMount[kind], &selected ) ) ||
+			( selected > USB2_STORAGE_READWRITE ) )
+		{
+			return;
+		}
+
+		defaults->Mount[kind] = selected;
+	}
+
+	manager->DevicePrefsChanged = TRUE;
+}
+
+// --
+
+static void
+ReadLineDefaults( const struct USB2_DeviceDefaults *defaults, struct USB2_DevicePolicy *policy )
+{
+	policy->Baud = defaults->Baud;
+	policy->Parity = defaults->Parity;
+	policy->StopBits = defaults->StopBits;
+	policy->ParallelMode = defaults->ParallelMode;
+	policy->ParallelHandshake = defaults->ParallelHandshake;
+}
+
+// --
+
+static void
+ChangeLineDefault( struct Manager *manager, U32 type, U32 field )
+{
+	struct USB2_DeviceDefaults *defaults;
+	struct USB2_DevicePolicy policy;
+
+	ULONG selected;
+
+	if ( ( ! manager->DevicePrefs ) ||
+		( ! ReadPolicyChoice( manager->PolicyPages[type].DefaultLine[field], field, &selected ) ) )
+	{
+		return;
+	}
+
+	defaults = &manager->DevicePrefs->Defaults;
+
+	ReadLineDefaults( defaults, &policy );
+
+	SetLinePolicy( &policy, field, selected );
+
+	defaults->Baud = policy.Baud;
+	defaults->Parity = policy.Parity;
+	defaults->StopBits = policy.StopBits;
+	defaults->ParallelMode = policy.ParallelMode;
+	defaults->ParallelHandshake = policy.ParallelHandshake;
+	manager->DevicePrefsChanged = TRUE;
+}
+
+// --
+
+static Object *
+BuildLineDefaults( struct Manager *manager, U32 type )
+{
+	struct USB2_DevicePolicy policy;
+	struct PolicyPage *page;
+	Object *layout;
+
+	U32 field;
+	S32 disabled;
+
+	page = &manager->PolicyPages[type];
+	disabled = ! manager->DevicePrefs;
+
+	memset( &policy, 0, sizeof( policy ) );
+
+	if ( ! disabled )
+	{
+		ReadLineDefaults( &manager->DevicePrefs->Defaults, &policy );
+	}
+
+	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, LAYOUT_BevelStyle, BVS_GROUP,
+		LAYOUT_Label, type == PAGE_SERIAL ? "Serial line defaults" : "Parallel line defaults", TAG_END );
+
+	if ( ! layout )
+	{
+		return ( NULL );
+	}
+
+	for ( field = 0; field < POLICY_FIELD_COUNT; field++ )
+	{
+		if ( PolicyFields[field].Page != type )
+		{
+			continue;
+		}
+
+		page->DefaultLine[field] = AddField( manager, layout, PolicyChooser( manager, GADGET_POLICY_DEFAULT_LINE + field,
+			DefaultLineModes[field], PolicyFieldValue( field, &policy ), disabled ), PolicyFields[field].Label );
+
+		if ( ! page->DefaultLine[field] )
+		{
+			DisposeObject( layout );
+
+			return ( NULL );
+		}
+	}
+
+	return ( layout );
+}
+
+// --
+
 static Object *
 BuildDefaultPage( struct Manager *manager, U32 type )
 {
@@ -577,10 +2207,22 @@ BuildDefaultPage( struct Manager *manager, U32 type )
 
 	page->Custom = AddField( manager, group, custom, "Custom" );
 
-	if ( ( ! page->UnitChooser ) || ( ! page->Custom ) ||
-		( ! AddChild( layout, NewObject( manager->Classes[CLASS_BUTTON], NULL,
-			GA_Text, "", GA_ReadOnly, TRUE, BUTTON_BevelStyle, BVS_NONE,
-			BUTTON_Transparent, TRUE, TAG_END ), NULL ) ) )
+	if ( ( ! page->UnitChooser ) || ( ! page->Custom ) )
+	{
+		goto failed;
+	}
+
+	if ( ( type == PAGE_SERIAL ) || ( type == PAGE_PARALLEL ) )
+	{
+		if ( ( ! AddChild( layout, BuildLineDefaults( manager, type ), FixedHeight ) ) ||
+			( ! AddChild( layout, BuildPolicyPanel( manager, type ), NULL ) ) )
+		{
+			goto failed;
+		}
+	}
+	else if ( ! AddChild( layout, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+		GA_Text, "", GA_ReadOnly, TRUE, BUTTON_BevelStyle, BVS_NONE,
+		BUTTON_Transparent, TRUE, TAG_END ), NULL ) )
 	{
 		goto failed;
 	}
@@ -664,6 +2306,11 @@ static Object *
 BuildKeyboardPage( struct Manager *manager )
 {
 	Object *layout;
+	Object *locks;
+	Object *states;
+	Object *cell;
+
+	U32 index;
 
 	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
@@ -673,22 +2320,88 @@ BuildKeyboardPage( struct Manager *manager )
 		return ( NULL );
 	}
 
-	manager->NumLockChooser = AddField( manager, layout, NewObject( manager->Classes[CLASS_CHOOSER], NULL,
+	locks = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE,
+		LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, "Lock keys", TAG_END ), FixedHeight );
+
+	if ( ! locks )
+	{
+		goto failed;
+	}
+
+	manager->NumLockChooser = AddField( manager, locks, NewObject( manager->Classes[CLASS_CHOOSER], NULL,
 		GA_ID, GADGET_NUMLOCK, GA_RelVerify, TRUE, GA_TabCycle, TRUE, CHOOSER_PopUp, TRUE,
 		CHOOSER_LabelArray, NumLockModes, CHOOSER_Selected, manager->NumLock, TAG_END ), "Num Lock" );
 
-	manager->CapsLockChooser = AddField( manager, layout, NewObject( manager->Classes[CLASS_CHOOSER], NULL,
+	manager->CapsLockChooser = AddField( manager, locks, NewObject( manager->Classes[CLASS_CHOOSER], NULL,
 		GA_ID, GADGET_CAPSLOCK, GA_RelVerify, TRUE, GA_TabCycle, TRUE, CHOOSER_PopUp, TRUE,
 		CHOOSER_LabelArray, CapsLockModes, CHOOSER_Selected, manager->CapsLock, TAG_END ), "Caps Lock" );
 
-	manager->LockStatus = AddField( manager, layout, NewObject( manager->Classes[CLASS_BUTTON], NULL,
-		GA_Text, " Unavailable", GA_ReadOnly, TRUE, BUTTON_BevelStyle, BVS_NONE,
-		BUTTON_Justification, BCJ_LEFT, TAG_END ), "Current state" );
+	if ( ( ! manager->NumLockChooser ) || ( ! manager->CapsLockChooser ) )
+	{
+		goto failed;
+	}
 
-	if ( ( ! manager->NumLockChooser ) || ( ! manager->CapsLockChooser ) || ( ! manager->LockStatus ) ||
-		( ! AddChild( layout, NewObject( manager->Classes[CLASS_BUTTON], NULL,
-			GA_Text, "", GA_ReadOnly, TRUE, BUTTON_BevelStyle, BVS_NONE,
-			BUTTON_Transparent, TRUE, TAG_END ), NULL ) ) )
+	states = AddChild( locks, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_BevelStyle, BVS_THIN,
+		LAYOUT_EvenSize, TRUE, TAG_END ), FixedHeight );
+
+	if ( ! states )
+	{
+		goto failed;
+	}
+
+	for ( index = 0; index < sizeof( LockStates ) / sizeof( LockStates[0] ); index++ )
+	{
+		cell = AddChild( states, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+			LAYOUT_BevelStyle, BVS_THIN, TAG_END ), NULL );
+
+		if ( ! cell )
+		{
+			goto failed;
+		}
+
+		manager->LockStatus[index] = AddChild( cell, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+			GA_Text, LockStates[index].Unavailable, GA_ReadOnly, TRUE,
+			BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, TAG_END ), NULL );
+
+		if ( ! manager->LockStatus[index] )
+		{
+			goto failed;
+		}
+	}
+
+	if ( ( ! AddChild( layout, BuildPolicyDefaults( manager, PAGE_KEYBOARD ), FixedHeight ) ) ||
+		( ! AddChild( layout, BuildPolicyPanel( manager, PAGE_KEYBOARD ), NULL ) ) )
+	{
+		goto failed;
+	}
+
+	return ( layout );
+
+failed:
+	DisposeObject( layout );
+
+	return ( NULL );
+}
+
+// --
+
+static Object *
+BuildStoragePage( struct Manager *manager )
+{
+	Object *layout;
+
+	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
+
+	if ( ! layout )
+	{
+		return ( NULL );
+	}
+
+	if ( ( ! AddChild( layout, BuildPolicyDefaults( manager, PAGE_STORAGE ), FixedHeight ) ) ||
+		( ! AddChild( layout, BuildPolicyPanel( manager, PAGE_STORAGE ), NULL ) ) )
 	{
 		DisposeObject( layout );
 
@@ -711,7 +2424,20 @@ BuildPages( struct Manager *manager )
 
 	for( index = 0; index < PAGE_COUNT; index++ )
 	{
-		child = ( index == PAGE_KEYBOARD ) ? BuildKeyboardPage( manager ) : BuildDefaultPage( manager, index );
+		switch ( index )
+		{
+			case PAGE_KEYBOARD:
+				child = BuildKeyboardPage( manager );
+				break;
+
+			case PAGE_STORAGE:
+				child = BuildStoragePage( manager );
+				break;
+
+			default:
+				child = BuildDefaultPage( manager, index );
+				break;
+		}
 
 		if ( ( child ) && ( index == PAGE_ETHERNET ) )
 		{
@@ -852,7 +2578,7 @@ failed:
 // --
 
 static PTR
-ReadChoices( struct Manager *manager, U32 type, U32 *count )
+ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count )
 {
 	struct IOStdReq *io;
 
@@ -889,7 +2615,12 @@ ReadChoices( struct Manager *manager, U32 type, U32 *count )
 	io->io_Command = USB2_CMD_ENUM_UNITS;
 	io->io_Offset = USB2_UNIT_LIST_VERSION;
 
-	if ( type == PAGE_AUDIO )
+	if ( identities )
+	{
+		io->io_Offset = USB2_PORT_UNIT_LIST_VERSION;
+		stride = sizeof( struct USB2PortUnitInfo );
+	}
+	else if ( type == PAGE_AUDIO )
 	{
 		io->io_Command = AUDIO_CMD_ENUM_ENDPOINTS;
 		io->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
@@ -1087,7 +2818,7 @@ PickDevice( struct Manager *manager, U32 type )
 
 	NewList( & rows );
 
-	entries = ReadChoices( manager, type, & count );
+	entries = ReadChoices( manager, type, FALSE, & count );
 
 	if ( ! count )
 	{
@@ -1241,35 +2972,41 @@ UpdateLockStatus( struct Manager *manager )
 {
 	const char *text;
 	U32 locks;
+	U32 index;
 
-	if ( ! manager->KeyboardStack )
+	if ( ! manager->USBStack )
 	{
 		return;
 	}
 
-	if ( manager->KeyboardStack->USB2_Attr_Get( 0, USB2Tag_Attr_KeyboardLocks, & locks, sizeof( locks ) ) == sizeof( locks ) )
+	if ( manager->USBStack->USB2_Attr_Get( 0, USB2Tag_Attr_KeyboardLocks, & locks, sizeof( locks ) ) == sizeof( locks ) )
 	{
 		locks &= USB2_KEYLOCK_NUM | USB2_KEYLOCK_CAPS;
-		text = LockStates[locks];
 	}
 	else
 	{
 		locks = ~0U;
-		text = " Unavailable";
 	}
 
 	if ( locks != manager->KeyboardLocks )
 	{
 		manager->KeyboardLocks = locks;
 
-		RefreshSetGadgetAttrs( (struct Gadget *) manager->LockStatus, manager->Window, NULL, GA_Text, text, TAG_END );
+		for ( index = 0; index < sizeof( LockStates ) / sizeof( LockStates[0] ); index++ )
+		{
+			text = ( locks == ~0U ) ? LockStates[index].Unavailable :
+				( locks & LockStates[index].Flag ) ? LockStates[index].On : LockStates[index].Off;
+
+			RefreshSetGadgetAttrs( (struct Gadget *) manager->LockStatus[index], manager->Window, NULL,
+				GA_Text, text, TAG_END );
+		}
 	}
 }
 
 // --
 
 static void
-OpenKeyboardStack( struct Manager *manager )
+OpenUSBStack( struct Manager *manager )
 {
 	struct IORequest *request;
 
@@ -1288,9 +3025,9 @@ OpenKeyboardStack( struct Manager *manager )
 		return;
 	}
 
-	manager->KeyboardIO = request;
+	manager->USBStackIO = request;
 
-	manager->KeyboardStack = (PTR) GetInterface( (PTR) request->io_Device, "main", 1, NULL );
+	manager->USBStack = (PTR) GetInterface( (PTR) request->io_Device, "main", 1, NULL );
 }
 
 // --
@@ -1313,7 +3050,7 @@ OpenLockTimer( struct Manager *manager )
 {
 	struct TimeRequest *timer;
 
-	if ( ! manager->KeyboardStack )
+	if ( ! manager->USBStack )
 	{
 		return;
 	}
@@ -1403,6 +3140,18 @@ SelectPage( struct Manager *manager )
 	{
 		UpdateLockStatus( manager );
 	}
+
+	if ( manager->PolicyPages[selected].Device )
+	{
+		if ( manager->PolicyPages[selected].RowsDirty )
+		{
+			RebuildPolicyRows( manager, selected, ~0U );
+		}
+		else
+		{
+			RefreshPolicyControls( manager, selected );
+		}
+	}
 }
 
 // --
@@ -1476,6 +3225,55 @@ RunWindow( struct Manager *manager )
 
 			type = manager->ActivePage;
 
+			if ( gadget == GADGET_POLICY_DEVICE )
+			{
+				SelectPolicyDevice( manager, type );
+
+				continue;
+			}
+
+			if ( gadget == GADGET_POLICY_CONNECTED )
+			{
+				SelectConnectedDevice( manager, type );
+
+				continue;
+			}
+
+			if ( gadget == GADGET_POLICY_ADD )
+			{
+				AddPolicyID( manager, type );
+
+				continue;
+			}
+
+			if ( gadget == GADGET_POLICY_REMOVE )
+			{
+				RemovePolicyOverride( manager, type );
+
+				continue;
+			}
+
+			if ( ( gadget >= GADGET_POLICY_DEFAULT_MOUNT ) && ( gadget <= GADGET_POLICY_DEFAULT_PROTOCOL ) )
+			{
+				ChangePolicyDefault( manager, type, gadget );
+
+				continue;
+			}
+
+			if ( ( gadget >= GADGET_POLICY_DEFAULT_LINE ) && ( gadget <= GADGET_POLICY_DEFAULT_LINE_LAST ) )
+			{
+				ChangeLineDefault( manager, type, gadget - GADGET_POLICY_DEFAULT_LINE );
+
+				continue;
+			}
+
+			if ( ( gadget >= GADGET_POLICY_FIRST ) && ( gadget <= GADGET_POLICY_LAST ) )
+			{
+				ChangePolicyField( manager, type, gadget - GADGET_POLICY_FIRST );
+
+				continue;
+			}
+
 			if ( ( type == PAGE_ETHERNET ) && ( manager->WiFiPanel ) &&
 				( gadget >= GADGET_WIFI_PANEL ) && ( gadget < GADGET_WIFI_PANEL + 16 ) )
 			{
@@ -1532,6 +3330,11 @@ main( void )
 	memset( & manager, 0, sizeof( manager ) );
 
 	manager.KeyboardLocks = ~0U;
+
+	for ( index = 0; index < PAGE_COUNT; index++ )
+	{
+		NewList( &manager.PolicyPages[index].Devices );
+	}
 
 	NewList( & manager.SectionRows );
 
@@ -1593,10 +3396,12 @@ main( void )
 
 	OpenWiFi( & manager );
 
+	OpenUSBStack( & manager );
+
+	LoadDevicePolicies( & manager );
+
 	if ( ( manager.ListBrowser ) && ( manager.PageClass ) && ( OpenManagerWindow( & manager ) ) )
 	{
-		OpenKeyboardStack( & manager );
-
 		OpenLockTimer( & manager );
 
 		RunWindow( & manager );
@@ -1607,22 +3412,26 @@ main( void )
 done:
 	CloseLockTimer( & manager );
 
-	if ( manager.KeyboardStack )
+	if ( manager.USBStack )
 	{
-		DropInterface( (PTR) manager.KeyboardStack );
+		DropInterface( (PTR) manager.USBStack );
 	}
 
-	if ( manager.KeyboardIO )
+	if ( manager.USBStackIO )
 	{
-		CloseDevice( manager.KeyboardIO );
+		CloseDevice( manager.USBStackIO );
 
-		FreeSysObject( ASOT_IOREQUEST, manager.KeyboardIO );
+		FreeSysObject( ASOT_IOREQUEST, manager.USBStackIO );
 	}
 
 	if ( manager.Object )
 	{
 		DisposeObject( manager.Object );
 	}
+
+	FreeVec( manager.PolicyDevices );
+
+	FreeVec( manager.DevicePrefs );
 
 	if ( manager.WiFiPanel )
 	{
@@ -1642,6 +3451,16 @@ done:
 	if ( manager.ListBrowser )
 	{
 		manager.ListBrowser->FreeListBrowserList( & manager.SectionRows );
+
+		for ( index = 0; index < PAGE_COUNT; index++ )
+		{
+			manager.ListBrowser->FreeListBrowserList( &manager.PolicyPages[index].Devices );
+
+			if ( manager.PolicyPages[index].Columns )
+			{
+				manager.ListBrowser->FreeLBColumnInfo( manager.PolicyPages[index].Columns );
+			}
+		}
 
 		DropInterface( (PTR) manager.ListBrowser );
 	}

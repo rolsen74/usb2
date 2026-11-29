@@ -184,6 +184,12 @@ SEC_CODE void USB2_DriverWorkerResult( struct USBBase *usbbase, struct USB2_Driv
 SEC_CODE S32 USB2_PromoteWorker( struct USBBase *usbbase, const struct USB2_WorkerHandoff *handoff );
 SEC_CODE void USB2_Bind_Enumerated( struct USBBase *usbbase );
 SEC_CODE S32 USB2_FullBoot_Wait( struct USBBase *usbbase );
+#include <devices/usb2deviceprefs.h>
+SEC_CODE void USB2_LoadDevicePrefs( struct USBBase *usbbase );
+SEC_CODE void USB2_GetDevicePrefs( struct USBBase *usbbase, struct USB2_DevicePrefs *prefs );
+SEC_CODE S32 USB2_SetDevicePrefs( struct USBBase *usbbase, const struct USB2_DevicePrefs *prefs );
+SEC_CODE void USB2_GetDevicePolicy( struct USBBase *usbbase, const struct USB2UnitIdentity *identity,
+	struct USB2_DevicePolicy *policy, struct USB2_DeviceDefaults *defaults );
 #ifdef DRV_HID
 SEC_CODE void HID_Set_NumLock( struct USBBase *usbbase, U32 mode, S32 live );
 SEC_CODE void HID_Set_CapsLock( struct USBBase *usbbase, U32 mode, S32 live );

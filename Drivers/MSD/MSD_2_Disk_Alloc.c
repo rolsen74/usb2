@@ -107,6 +107,8 @@ U8 type;
 
 	// Some USB bridges omit the removable-media bit for CD/DVD drives.
 	msddisk->msddisk_DeviceType	= type;
+
+	msddisk->msddisk_MountPolicy = MSD_MountPolicy( msddisk, msddev->msddev_MountPolicy, &msddev->msddev_Defaults );
 	msddisk->msddisk_Removable	= ( ( type == DG_CDROM ) || ( inquiry[1] & 0x80 ) ) ? TRUE : FALSE;
 
 	// --

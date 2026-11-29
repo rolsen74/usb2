@@ -20,6 +20,61 @@ struct __scsi_intern
 };
 
 // --
+
+SEC_CODE static S32
+ReadOnlySCSI( const struct MSDDisk *disk, const struct SCSICmd *scsi )
+{
+	if ( ( scsi->scsi_Length ) && ( ! ( scsi->scsi_Flags & SCSIF_READ ) ) )
+	{
+		return ( FALSE );
+	}
+
+	switch ( scsi->scsi_Command[0] )
+	{
+		case 0x00: // TEST UNIT READY
+		case 0x03: // REQUEST SENSE
+		case 0x08: // READ(6)
+		case 0x12: // INQUIRY
+		case 0x1a: // MODE SENSE(6)
+		case 0x1b: // START STOP UNIT
+		case 0x1e: // PREVENT ALLOW MEDIUM REMOVAL
+		case 0x23: // READ FORMAT CAPACITIES
+		case 0x25: // READ CAPACITY(10)
+		case 0x28: // READ(10)
+		case 0x2f: // VERIFY(10)
+		case 0x5a: // MODE SENSE(10)
+		case 0x88: // READ(16)
+		case 0x8f: // VERIFY(16)
+		case 0xa0: // REPORT LUNS
+		case 0xa8: // READ(12)
+		case 0xaf: // VERIFY(12)
+			return ( TRUE );
+
+		case 0x42: // READ SUB-CHANNEL
+		case 0x43: // READ TOC
+		case 0x44: // READ HEADER
+		case 0x45: // PLAY AUDIO(10)
+		case 0x46: // GET CONFIGURATION
+		case 0x47: // PLAY AUDIO MSF
+		case 0x4a: // GET EVENT STATUS NOTIFICATION
+		case 0x4b: // PAUSE/RESUME
+		case 0x4e: // STOP PLAY/SCAN
+		case 0x51: // READ DISC INFORMATION
+		case 0x52: // READ TRACK INFORMATION
+		case 0xa5: // PLAY AUDIO(12)
+		case 0xb9: // READ CD MSF
+		case 0xbd: // MECHANISM STATUS
+		case 0xbe: // READ CD
+			return ( MSD_IsOptical( disk ) );
+
+		case 0x9e: // SERVICE ACTION IN(16), READ CAPACITY(16)
+			return ( ( scsi->scsi_CmdLength == 16 ) && ( scsi->scsi_Command[1] == 0x10 ) );
+	}
+
+	return ( FALSE );
+}
+
+// --
 // 0x25 : SCSI_DA_READ_CAPACITY
 
 SEC_CODE static void __HDSCSI_ReadCap10( struct USBBase *usbbase, struct IOStdReq *ioreq, struct __scsi_intern *si UNUSED )
@@ -226,6 +281,13 @@ S32 reply;
 	if ( ( msddev->msddev_SubClass != MSD_SubClass_SCSI ) && ( scsi->scsi_CmdLength > 12 ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
+
+		goto bailout;
+	}
+
+	if ( ( msddisk->msddisk_MountPolicy == USB2_STORAGE_READONLY ) && ( ! ReadOnlySCSI( msddisk, scsi ) ) )
+	{
+		ioreq->io_Error = TDERR_WriteProt;
 
 		goto bailout;
 	}
