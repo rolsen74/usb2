@@ -2,19 +2,32 @@
 
 Copy `Prefs/USB2` and `Prefs/USB2.info` from the USB2 archive to `SYS:Prefs/`
 and run **USB2**. The tabs are Audio, Bluetooth, Ethernet, Parallel, Printer,
-Serial, and Video. Open the **Unit** chooser in the page's default group,
-such as **Default Audio**, to select a setting.
+Serial, Video, and Keyboard. Open the **Unit** chooser in a device page's
+default group, such as **Default Audio**, to select a setting.
 
 - **Automatic** keeps the service's normal selection.
 - **First Device** uses the lowest registered compatible unit. If it is busy, the
   request can fail instead of trying a different unit.
 - **Custom Device** uses the item selected with the **Custom** button. Audio
   selects an output by endpoint ID. Ethernet selects a driver by name and
-  uses its lowest registered unit. The other tabs select a unit number.
+  uses its lowest registered unit. The other device tabs select a unit number.
 
 **Use** applies the choices for this session, **Save** also keeps them
-across reboots, and **Cancel** discards edits. These buttons do not change
-open sessions.
+across reboots, and **Cancel** discards edits. Device defaults apply on the
+next open.
+
+## Keyboard
+
+The **Keyboard** tab controls Num Lock for all keyboards handled by USB2.
+Choose **Toggle with key** for normal Num Lock behavior. **Always on (numbers)**
+fixes the keypad in numeric mode. **Always off (navigation)** fixes it in
+navigation mode. Both fixed modes ignore the Num Lock key.
+
+**Use** and **Save** apply the mode immediately to connected USB keyboards.
+The stack loads the saved choice at full boot, once DOS and the environment
+are available.
+
+## Ethernet
 
 The **Ethernet** page has **Default**, **SSIDs**, and **Devices** subtabs.
 The last two manage Wi-Fi profiles. Add, edit, or remove entries there. A device's profile can select

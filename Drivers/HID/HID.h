@@ -160,6 +160,7 @@ struct HID_ReportNode
 
 	struct USB2_Node GamepadNode;
 	struct USB2_GamepadState Gamepad;
+	struct USB2_Node KeyboardNode;
 
 	volatile U32					Running;
 	U8								Buttons;
@@ -277,6 +278,8 @@ SEC_CODE U32	HID_Main(				struct USBBase *usbbase, struct HIDData *hd, S32 *prom
 SEC_CODE void	Report_Free(			struct USBBase *usbbase, struct HIDData *hd );
 
 SEC_CODE void	USB_Send_LED(			struct USBBase *usbbase, struct HID_ReportNode *rn, U32 LEDStat );
+SEC_CODE void HID_NumLock_Notify( struct USBBase *usbbase, struct HID_ReportNode *source );
+SEC_CODE void HID_NumLock_LED( struct USBBase *usbbase, struct HID_ReportNode *rn );
 
 SEC_CODE S32	Report_Add_Usage(		struct USBBase *usbbase, struct HIDData *hd, struct USB2_Header *list, U32 minusage, U32 maxusage );
 SEC_CODE S32	Report_Read_Item(		struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi );

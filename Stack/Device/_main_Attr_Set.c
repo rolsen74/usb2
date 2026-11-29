@@ -17,7 +17,25 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id UNUSED, U32 tag, PTR buffer, 
 {
 	struct USBBase *usbbase;
 
+#ifdef DRV_HID
+	U32 mode;
+#endif
+
 	usbbase = (PTR) Self->Data.LibBase;
+
+#ifdef DRV_HID
+	if ( ( ! id ) && ( tag == USB2Tag_Attr_NumLockMode ) && ( buffer ) && ( buffersize == sizeof( mode ) ) )
+	{
+		MEM_COPY( buffer, &mode, sizeof( mode ) );
+
+		if ( mode < USB2_NUMLOCK_COUNT )
+		{
+			HID_Set_NumLock( usbbase, mode, TRUE );
+
+			return ( buffersize );
+		}
+	}
+#endif
 
 	if ( ( tag == USB2Tag_Attr_IOCaptureFilter ) && ( buffer ) && ( buffersize == sizeof( struct USB2_IOCaptureFilter ) ) )
 	{

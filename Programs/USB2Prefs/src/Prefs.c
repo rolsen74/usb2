@@ -25,6 +25,7 @@
 #include <interfaces/bluetooth2.h>
 #include <interfaces/layout.h>
 #include <interfaces/listbrowser.h>
+#include <interfaces/usb2.h>
 #include <interfaces/usb2media.h>
 #include <interfaces/usb2eth.h>
 #include <interfaces/usb2port.h>
@@ -43,6 +44,7 @@ enum
 	PAGE_PRINTER,
 	PAGE_SERIAL,
 	PAGE_VIDEO,
+	PAGE_KEYBOARD,
 	PAGE_COUNT
 };
 
@@ -76,6 +78,7 @@ enum
 	GADGET_SAVE,
 	GADGET_USE,
 	GADGET_CANCEL,
+	GADGET_NUMLOCK,
 	GADGET_WIFI_PANEL = 1000
 };
 
@@ -110,11 +113,13 @@ struct Manager
 	struct PrefsPage Pages[PAGE_COUNT];
 	Object *Object;
 	Object *Tabs;
+	Object *NumLockChooser;
+	U32 NumLock;
 };
 
 struct IntuitionIFace *IIntuition;
 
-static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.6 (25.11.2026)";
+static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.7 (29.11.2026)";
 static const char *const ClassNames[] =
 {
 	"window.class",
@@ -126,7 +131,7 @@ static const char *const ClassNames[] =
 	"images/label.image"
 };
 
-static const char *const TabNames[] = { "Audio", "Bluetooth", "Ethernet", "Parallel", "Printer", "Serial", "Video", NULL };
+static const char *const TabNames[] = { "Audio", "Bluetooth", "Ethernet", "Parallel", "Printer", "Serial", "Video", "Keyboard", NULL };
 static const char *const DefaultGroupTitles[PAGE_COUNT] =
 {
 	[PAGE_AUDIO] = "Default Audio",
@@ -138,6 +143,12 @@ static const char *const DefaultGroupTitles[PAGE_COUNT] =
 	[PAGE_VIDEO] = "Default Video"
 };
 static const char *const Modes[] = { "Automatic", "First Device", "Custom Device", NULL };
+static const char *const NumLockModes[] = {
+	[USB2_NUMLOCK_TOGGLE] = "Toggle with key",
+	[USB2_NUMLOCK_ON] = "Always on (numbers)",
+	[USB2_NUMLOCK_OFF] = "Always off (navigation)",
+	[USB2_NUMLOCK_COUNT] = NULL
+};
 static const char *const DeviceNames[] =
 {
 	AUDIO_DEVICE_NAME,
@@ -189,6 +200,8 @@ LoadDefaults( struct Manager *manager )
 	S32 length;
 	S32 unit;
 	U32 index;
+
+	manager->NumLock = USB2_ReadNumLock( IDOS );
 
 	if ( ! USB2_ReadPrefs( IDOS, & prefs ) )
 	{
@@ -258,6 +271,62 @@ PreferenceValue( const struct PrefsPage *page, const char *automatic, const char
 // --
 
 static S32
+ApplyNumLock( struct Manager *manager, S32 save )
+{
+	struct USB2IFace *usb2;
+	struct IORequest *request;
+
+	ULONG selected;
+	U32 mode;
+	char value;
+	S32 applied;
+
+	if ( ( ! GetAttr( CHOOSER_Selected, manager->NumLockChooser, & selected ) ) ||
+		( selected >= USB2_NUMLOCK_COUNT ) )
+	{
+		ShowError( manager, "Could not read the Num Lock choice." );
+
+		return ( FALSE );
+	}
+
+	mode = selected;
+	value = '0' + mode;
+
+	if ( ! SetVar( USB2_NUMLOCK_VAR, & value, 1, GVF_GLOBAL_ONLY | ( save ? GVF_SAVE_VAR : 0 ) ) )
+	{
+		ShowError( manager, "Could not store the Num Lock choice." );
+
+		return ( FALSE );
+	}
+
+	request = (PTR) manager->IO;
+	applied = FALSE;
+
+	if ( ! OpenDevice( "usb2.device", 0, request, 0 ) )
+	{
+		usb2 = (PTR) GetInterface( (PTR) request->io_Device, "main", 1, NULL );
+
+		if ( usb2 )
+		{
+			applied = usb2->USB2_Attr_Set( 0, USB2Tag_Attr_NumLockMode, & mode, sizeof( mode ) ) == sizeof( mode );
+
+			DropInterface( (PTR) usb2 );
+		}
+
+		CloseDevice( request );
+	}
+
+	if ( ( ! applied ) && ( ( mode != manager->NumLock ) || ( mode != USB2_NUMLOCK_TOGGLE ) ) )
+	{
+		ShowError( manager, "The Num Lock choice was stored. Install the matching USB2 stack to apply it." );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 ApplyDefaults( struct Manager *manager, S32 save )
 {
 	char text[USB2_PREFS_TEXT_SIZE];
@@ -268,7 +337,7 @@ ApplyDefaults( struct Manager *manager, S32 save )
 	S32 length;
 	S32 wifi;
 
-	for( index = 0; index < PAGE_COUNT; index++ )
+	for( index = 0; index < PAGE_KEYBOARD; index++ )
 	{
 		if ( ( manager->Pages[index].Mode == MODE_CUSTOM ) && ( ! manager->Pages[index].Value[0] ) )
 		{
@@ -320,7 +389,7 @@ ApplyDefaults( struct Manager *manager, S32 save )
 		return ( FALSE );
 	}
 
-	return ( TRUE );
+	return ( ApplyNumLock( manager, save ) );
 }
 
 // --
@@ -548,6 +617,35 @@ failed:
 // --
 
 static Object *
+BuildKeyboardPage( struct Manager *manager )
+{
+	Object *layout;
+
+	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
+
+	if ( ! layout )
+	{
+		return ( NULL );
+	}
+
+	manager->NumLockChooser = AddField( manager, layout, NewObject( manager->Classes[CLASS_CHOOSER], NULL,
+		GA_ID, GADGET_NUMLOCK, GA_RelVerify, TRUE, GA_TabCycle, TRUE, CHOOSER_PopUp, TRUE,
+		CHOOSER_LabelArray, NumLockModes, CHOOSER_Selected, manager->NumLock, TAG_END ), "Num Lock" );
+
+	if ( ! manager->NumLockChooser )
+	{
+		DisposeObject( layout );
+
+		return ( NULL );
+	}
+
+	return ( layout );
+}
+
+// --
+
+static Object *
 BuildTabs( struct Manager *manager )
 {
 	struct TagItem tags[PAGE_COUNT + 1];
@@ -559,7 +657,7 @@ BuildTabs( struct Manager *manager )
 
 	for( index = 0; index < PAGE_COUNT; index++ )
 	{
-		child = BuildDefaultPage( manager, index );
+		child = ( index == PAGE_KEYBOARD ) ? BuildKeyboardPage( manager ) : BuildDefaultPage( manager, index );
 
 		if ( ( child ) && ( index == PAGE_ETHERNET ) )
 		{
@@ -1103,14 +1201,14 @@ RunWindow( struct Manager *manager )
 			switch( gadget )
 			{
 				case GADGET_DEFAULT:
-					if ( type < PAGE_COUNT )
+					if ( type < PAGE_KEYBOARD )
 					{
 						SelectMode( manager, type );
 					}
 					break;
 
 				case GADGET_CUSTOM:
-					if ( type < PAGE_COUNT )
+					if ( type < PAGE_KEYBOARD )
 					{
 						PickDevice( manager, type );
 					}

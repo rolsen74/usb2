@@ -874,6 +874,17 @@ enum USB2HCDType
 // Stack-wide snapshot (ID 0). Returns required bytes and copies only whole records.
 #define USB2Tag_Attr_HIDGamepads			 ( USB2Tag_Dummy + 270 )
 
+// Stack-wide Num Lock mode (ID 0). [S.] U32, enum USB2NumLockMode.
+#define USB2Tag_Attr_NumLockMode			 ( USB2Tag_Dummy + 271 )
+
+enum USB2NumLockMode
+{
+	USB2_NUMLOCK_TOGGLE,
+	USB2_NUMLOCK_ON,
+	USB2_NUMLOCK_OFF,
+	USB2_NUMLOCK_COUNT
+};
+
 #define USB2_GAMEPAD_AXES 6
 
 struct USB2_GamepadState

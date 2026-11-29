@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-files = ('HID_Hold_Input.c', 'Input_Raw_key.c', '__Keyboard__Keys.c', '__Boot_Keyboard_Data.c',
+files = ('HID_Hold_Input.c', 'Input_Raw_key.c', 'Keyboard_NumLock.c', '__Keyboard__Keys.c', '__Boot_Keyboard_Data.c',
          'Report_Read_Value.c', 'Report_Get_Usage.c', '__Keyboard_Data.c', 'Media_Data.c')
 prefix = r'''
 #include <assert.h>
@@ -32,6 +32,9 @@ typedef int64_t S64;
 #define HID_LED_NumLock 1
 #define HID_LED_CapsLock 2
 #define HID_LED_ScrollLock 4
+#define USBHID_BOOTKBD_KEY_NUMLOCK 0x53
+#define SIGBREAKF_CTRL_D 0x2000
+enum { USB2_NUMLOCK_TOGGLE, USB2_NUMLOCK_ON, USB2_NUMLOCK_OFF };
 #define USBHID_BOOTKBD_MODF_LCTRL 0x01
 #define USBHID_BOOTKBD_MODF_LSHIFT 0x02
 #define USBHID_BOOTKBD_MODF_LALT 0x04
@@ -72,9 +75,17 @@ struct InputEvent {
     U8 ie_Prev1DownCode,ie_Prev1DownQual,ie_Prev2DownCode,ie_Prev2DownQual;
 };
 struct IOStdReq { int io_Command; void *io_Data; U32 io_Length; };
+struct USB2_Node { struct USB2_Node *Next; void *un_Data; };
+struct ExecIFace {
+    void (*Disable)(void);
+    void (*Enable)(void);
+    void (*Signal)(void *, U32);
+};
 struct USBBase {
     U32 usb_HID_Held[133], usb_HID_Qualifiers;
-    U8 usb_HID_NumLock;
+    U8 usb_HID_NumLock, usb_HID_NumLockMode, usb_HID_NumLockLive;
+    struct USB2_Node *usb_HID_Keyboards;
+    struct ExecIFace *usb_IExec;
     U16 usb_HID_Prev_Code[2],usb_HID_Prev_Qual[2];
     int usb_HID_Semaphore;
 };
@@ -90,6 +101,7 @@ struct HID_BitNode {
     S64 MinLogical,MaxLogical;
 };
 struct HID_ReportNode {
+    void *TaskAdr;
     struct InputEvent Input_Event;
     struct IOStdReq Input_IOReq;
     struct { struct TimeVal Time; struct IOStdReq Request; } Timer_IOReq;
@@ -107,6 +119,8 @@ void HID_Media_Data(struct USBBase *, struct HID_ReportNode *, struct RealReques
 struct USB2_BootKeyboard { U8 Modifier, Reserved, Keycode[6]; };
 static struct InputEvent events[128];
 static U32 event_count;
+static U32 led_count;
+static U16 last_leds;
 static void IO_DO(struct IOStdReq *io) {
     assert(io->io_Command == IND_ADDEVENT);
     assert(io->io_Length == sizeof(struct InputEvent));
@@ -114,7 +128,9 @@ static void IO_DO(struct IOStdReq *io) {
     events[event_count++] = *(struct InputEvent *)io->io_Data;
 }
 static void USB_Send_LED(struct USBBase *b, struct HID_ReportNode *n, U16 leds) {
-    (void)b; (void)n; (void)leds;
+    (void)b; (void)n;
+    last_leds = leds;
+    led_count++;
 }
 #define USB2_KEYMAP_STORAGE static
 #include "Drivers/HID/KeyboardMap.h"
@@ -178,6 +194,41 @@ int main(void) {
     boot(&base,&node,0,0x58);
     expect(0x43,0x0100);
     boot(&base,&node,0,0);
+
+    {
+        struct USBBase fixed = {0};
+        struct HID_ReportNode keyboard = { .Keyboard_LEDs = HID_LED_CapsLock };
+        U32 before = event_count;
+        U32 led_before = led_count;
+
+        HID_Set_NumLock(&fixed, USB2_NUMLOCK_ON, FALSE);
+        HID_NumLock_LED(&fixed, &keyboard);
+        assert(led_count == led_before + 1 && last_leds == (HID_LED_CapsLock | HID_LED_NumLock));
+        boot(&fixed,&keyboard,0,0x53);
+        boot(&fixed,&keyboard,0,0);
+        assert(event_count == before && fixed.usb_HID_NumLock);
+        boot(&fixed,&keyboard,0,0x60);
+        expect(0x3e,0x0100);
+        HID_Set_NumLock(&fixed, USB2_NUMLOCK_OFF, TRUE);
+        HID_NumLock_LED(&fixed, &keyboard);
+        assert(led_count == led_before + 2 && last_leds == HID_LED_CapsLock);
+        HID_Set_NumLock(&fixed, USB2_NUMLOCK_ON, FALSE);
+        assert(fixed.usb_HID_NumLockMode == USB2_NUMLOCK_OFF && !fixed.usb_HID_NumLock);
+        boot(&fixed,&keyboard,0,0);
+        expect(0xbe,0x0100);
+        before = event_count;
+        boot(&fixed,&keyboard,0,0x53);
+        boot(&fixed,&keyboard,0,0);
+        assert(event_count == before && !fixed.usb_HID_NumLock);
+        boot(&fixed,&keyboard,0,0x60);
+        expect(0x4c,0);
+        boot(&fixed,&keyboard,0,0);
+        HID_Set_NumLock(&fixed, USB2_NUMLOCK_TOGGLE, TRUE);
+        boot(&fixed,&keyboard,0,0x53);
+        expect(0x5a,0x0100);
+        assert(fixed.usb_HID_NumLock);
+        boot(&fixed,&keyboard,0,0);
+    }
 
     struct HID_UsageNode modifier_range = { .Min=0x700e0, .Max=0x700e7 };
     struct HID_UsageNode key_range = { .Min=0x70000, .Max=0x700ff };

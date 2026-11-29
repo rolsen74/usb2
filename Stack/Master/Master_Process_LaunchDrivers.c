@@ -10,6 +10,9 @@
 
 #include "usb2_all.h"
 #include "Master.h"
+#ifdef DRV_HID
+#include <devices/usb2defaults.h>
+#endif
 
 // --
 
@@ -35,6 +38,10 @@ __myProcess_Entry ( void )
 	in		= usbbase->usb_Master_Intern;
 
 	Master_ReplyStart( IExec, tm, TRUE );
+
+#ifdef DRV_HID
+	HID_Set_NumLock( usbbase, USB2_ReadNumLock( usbbase->usb_IDOS ), FALSE );
+#endif
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_Task_Semaphore );
 

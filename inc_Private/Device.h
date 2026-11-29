@@ -68,9 +68,12 @@ struct USBBase
 
 	struct USB2_Semaphore usb_HID_Semaphore;
 	struct USB2_Header usb_HID_Gamepads;
+	struct USB2_Header usb_HID_Keyboards;
 	U32					  usb_HID_Held[128 + 5];
 	U32					  usb_HID_Qualifiers;
 	U8					  usb_HID_NumLock;
+	U8					  usb_HID_NumLockMode;
+	U8					  usb_HID_NumLockLive;
 	S16					  usb_HID_Prev_Code[2];
 	U16					  usb_HID_Prev_Qual[2];
 

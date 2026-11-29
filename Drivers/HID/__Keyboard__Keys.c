@@ -145,10 +145,20 @@ __Keyboard_Keys( struct USBBase *usbbase, struct HID_ReportNode *rn, const U8 *k
 					rn->Keyboard_LEDs ^= HID_LED_ScrollLock;
 					break;
 
-				case 83:
+				case USBHID_BOOTKBD_KEY_NUMLOCK:
+					if ( usbbase->usb_HID_NumLockMode != USB2_NUMLOCK_TOGGLE )
+					{
+						rn->RawKeys[usage] = -1;
+
+						continue;
+					}
+
 					usbbase->usb_HID_NumLock = ! usbbase->usb_HID_NumLock;
 					rn->Keyboard_LEDs = ( rn->Keyboard_LEDs & ~HID_LED_NumLock ) |
 						( usbbase->usb_HID_NumLock ? HID_LED_NumLock : 0 );
+
+					HID_NumLock_Notify( usbbase, rn );
+
 					break;
 			}
 
@@ -157,7 +167,7 @@ __Keyboard_Keys( struct USBBase *usbbase, struct HID_ReportNode *rn, const U8 *k
 
 			if ( raw >= 0 )
 			{
-				if ( ( usage != 57 ) && ( usage != 71 ) && ( usage != 83 ) )
+				if ( ( usage != 57 ) && ( usage != 71 ) && ( usage != USBHID_BOOTKBD_KEY_NUMLOCK ) )
 				{
 					repeat = usage;
 				}

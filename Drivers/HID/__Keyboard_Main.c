@@ -37,6 +37,19 @@ __Keyboard_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 	handoff.Ports[2] = &rn->Timer_MsgPort.ump_MsgPort;
 	handoff.Owners[0] = &rn->TaskAdr;
 
+	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+	if ( ! rn->KeyboardNode.un_Data )
+	{
+		rn->KeyboardNode.un_Data = rn;
+
+		NODE_ADDTAIL( &usbbase->usb_HID_Keyboards, &rn->KeyboardNode );
+	}
+
+	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+
+	HID_NumLock_LED( usbbase, rn );
+
 	while ( TRUE )
 	{
 		while ( ( ioreq = MSGPORT_GETMSG( &rn->IOReq_MsgPort ) ) )
@@ -85,7 +98,18 @@ __Keyboard_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 				return;
 			}
 		}
+
+		if ( ( mask & SIGBREAKF_CTRL_D ) && ( rn->Running ) )
+		{
+			HID_NumLock_LED( usbbase, rn );
+		}
 	}
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+	NODE_REMNODE( &usbbase->usb_HID_Keyboards, &rn->KeyboardNode );
+
+	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
 
 	MEM_SET( released, 0, sizeof( released ) );
 

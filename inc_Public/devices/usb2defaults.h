@@ -14,6 +14,7 @@
 #include <interfaces/usb2units.h>
 
 #define USB2_PREFS_VAR "USB2-Prefs"
+#define USB2_NUMLOCK_VAR "USB2-NumLock"
 #define USB2_DEFAULTS_VAR "USB2-DefaultUnits"
 #define USB2_DEFAULT_UNIT 65536UL
 #define USB2_UNIT_AUTOMATIC (-1)
@@ -43,6 +44,46 @@ struct USB2Prefs
 
 #pragma push_macro("GetVar")
 #undef GetVar
+#pragma push_macro("Open")
+#undef Open
+#pragma push_macro("Read")
+#undef Read
+#pragma push_macro("Close")
+#undef Close
+
+static inline U32
+USB2_ReadNumLock( struct DOSIFace *dos )
+{
+	char text[4];
+	BPTR file;
+	S32 count;
+
+	count = dos->GetVar( USB2_NUMLOCK_VAR, text, sizeof( text ), GVF_GLOBAL_ONLY );
+
+	if ( count < 0 )
+	{
+		// Full boot may run before the saved variables have been restored to ENV:.
+		file = dos->Open( "SYS:Prefs/Env-Archive/" USB2_NUMLOCK_VAR, MODE_OLDFILE );
+
+		if ( file )
+		{
+			count = dos->Read( file, text, sizeof( text ) );
+
+			dos->Close( file );
+		}
+	}
+
+	if ( ( count == 1 ) && ( text[0] >= '0' ) && ( text[0] < '0' + USB2_NUMLOCK_COUNT ) )
+	{
+		return ( text[0] - '0' );
+	}
+
+	return ( USB2_NUMLOCK_TOGGLE );
+}
+
+#pragma pop_macro("Close")
+#pragma pop_macro("Read")
+#pragma pop_macro("Open")
 
 static inline S32
 USB2_ReadPrefs( struct DOSIFace *dos, struct USB2Prefs *prefs )
