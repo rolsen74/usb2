@@ -9,6 +9,7 @@
 // --
 
 #include "Legacy.h"
+#include "MCTP.h"
 
 // --
 
@@ -65,11 +66,13 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 	S32 matched;
 	S32 selected;
 	S32 wire_adapter;
+	S32 mctp;
 	S32 complete;
 
 	device = &target->Device;
 	target->Protocol = protocol < 0 ? 0 : protocol;
 	wire_adapter = ( base_class == USBCLASS_Miscellaneous ) && ( subclass == 2 );
+	mctp = base_class == 0x14;
 
 	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, &target->Device, sizeof( target->Device ) ) !=
 		sizeof( target->Device ) )
@@ -115,6 +118,12 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 				( MatchInterface( desc, base_class, subclass, protocol, device_code ) );
 			matched |= selected;
 
+			if ( ( mctp ) && ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) &&
+				( ( desc[3] ) || ( desc[4] != 2 ) ) )
+			{
+				break;
+			}
+
 			if ( ( selected ) && ( alternate < 0 ) )
 			{
 				target->Alternate = desc[3];
@@ -126,6 +135,12 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 			{
 				target->Protocol = desc[7];
 			}
+		}
+		else if ( ( selected ) && ( mctp ) && ( desc[1] == DSCTYPE_EndPoint ) &&
+			( ( length < 7 ) || ( ! ( desc[2] & 15 ) ) || ( desc[2] & 0x70 ) ||
+				( desc[3] != EPATT_Type_Bulk ) || ( ( desc[4] | ( desc[5] << 8 ) ) != MCTP_USB_PACKET ) ) )
+		{
+			break;
 		}
 		else if ( ( selected ) && ( wire_adapter ) &&
 			( desc[1] == LEGACY_WIRE_ADAPTER_DESC ) && ( length >= sizeof( target->Adapter ) ) )

@@ -9,20 +9,19 @@
 // --
 
 #include "Legacy.h"
+#include "MCTP.h"
 
 // --
 
 #define MCTP_DMTF_HIGH 0x1a
 #define MCTP_DMTF_LOW 0xb4
-#define MCTP_USB_HEADER 4
 #define MCTP_PACKET_MIN 5
 #define MCTP_MAX_FRAME 255
-#define MCTP_USB_PACKET 512
 
 // --
 
-static S32
-ValidFrames( const U8 *data, U32 size )
+S32
+Legacy_MCTPValidFrames( const U8 *data, U32 size )
 {
 	U32 offset;
 	U32 length;
@@ -30,6 +29,11 @@ ValidFrames( const U8 *data, U32 size )
 
 	offset = 0;
 	destination = 0;
+
+	if ( size > MCTP_USB_PACKET )
+	{
+		return ( FALSE );
+	}
 
 	while ( size - offset >= MCTP_USB_HEADER + MCTP_PACKET_MIN )
 	{
@@ -59,13 +63,25 @@ ValidFrames( const U8 *data, U32 size )
 
 // --
 
+void
+Legacy_MCTPFrameHeader( U8 *data, U8 size )
+{
+	data[0] = MCTP_DMTF_HIGH;
+	data[1] = MCTP_DMTF_LOW;
+	data[2] = 0;
+	data[3] = size;
+}
+
+// --
+
 static S32
-Send( struct USB2_EPResource *resource, const char *path )
+Send( struct USB2_EPResource *resource, const char *path, S32 framed )
 {
 	FILE *file;
 
-	U8 data[MCTP_MAX_FRAME + 1];
+	U8 data[MCTP_USB_PACKET + 1];
 	U32 length;
+	U32 offset;
 	S32 valid;
 
 	file = fopen( path, "rb" );
@@ -75,22 +91,44 @@ Send( struct USB2_EPResource *resource, const char *path )
 		return ( FALSE );
 	}
 
-	length = fread( data + MCTP_USB_HEADER, 1, sizeof( data ) - MCTP_USB_HEADER, file );
+	offset = framed ? 0 : MCTP_USB_HEADER;
+
+	length = fread( data + offset, 1, framed ? sizeof( data ) : MCTP_MAX_FRAME + 1 - offset, file );
+
 	valid = ! ferror( file );
 
 	fclose( file );
 
-	if ( ( ! valid ) || ( length < MCTP_PACKET_MIN ) || ( length > MCTP_MAX_FRAME - MCTP_USB_HEADER ) ||
-		( data[MCTP_USB_HEADER] != 1 ) )
+	if ( ! valid )
 	{
 		return ( FALSE );
 	}
 
-	length += MCTP_USB_HEADER;
-	data[0] = MCTP_DMTF_HIGH;
-	data[1] = MCTP_DMTF_LOW;
-	data[2] = 0;
-	data[3] = length;
+	if ( ! framed )
+	{
+		if ( ( length < MCTP_PACKET_MIN ) || ( length > MCTP_MAX_FRAME - offset ) || ( ( data[offset] & 15 ) != 1 ) )
+		{
+			return ( FALSE );
+		}
+
+		length += offset;
+		data[offset] &= 15;
+
+		Legacy_MCTPFrameHeader( data, length );
+	}
+	else
+	{
+		if ( ! Legacy_MCTPValidFrames( data, length ) )
+		{
+			return ( FALSE );
+		}
+
+		for ( offset = 0; offset < length; offset += data[offset + 3] )
+		{
+			data[offset + 2] = 0;
+			data[offset + 4] &= 15;
+		}
+	}
 
 	return ( Legacy_BulkTransfer( resource, data, length, FALSE ) == (S32) length );
 }
@@ -108,7 +146,7 @@ Receive( struct USB2_EPResource *resource, const char *path )
 
 	actual = Legacy_BulkTransfer( resource, data, sizeof( data ), TRUE );
 
-	if ( ( actual <= 0 ) || ( ! ValidFrames( data, actual ) ) )
+	if ( ( actual <= 0 ) || ( ! Legacy_MCTPValidFrames( data, actual ) ) )
 	{
 		return ( FALSE );
 	}
@@ -127,23 +165,90 @@ Receive( struct USB2_EPResource *resource, const char *path )
 
 // --
 
+static S32
+Control( struct USB2_Register *reg, const struct LegacyTarget *target, U8 owner, U8 endpoint )
+{
+	struct USB2_EPResource *in;
+	struct USB2_EPResource *out;
+
+	S32 result;
+
+	in = Legacy_BulkEndpoint( reg, target->Interface.IFC_Num, target->Inputs[0] );
+
+	if ( ! in )
+	{
+		return ( FALSE );
+	}
+
+	out = Legacy_BulkEndpoint( reg, target->Interface.IFC_Num, target->Outputs[0] );
+
+	result = FALSE;
+
+	if ( out )
+	{
+		if ( ( in->EndPointMax == MCTP_USB_PACKET ) && ( out->EndPointMax == MCTP_USB_PACKET ) )
+		{
+			result = Legacy_MCTPControl( in, out, owner, endpoint );
+		}
+
+		if ( out->IORequests[0]->io_Error == USB2Err_Host_Stall )
+		{
+			USB2_EPRes_Destall( out );
+		}
+
+		USB2_EPRes_Release( out );
+	}
+
+	if ( in->IORequests[0]->io_Error == USB2Err_Host_Stall )
+	{
+		USB2_EPRes_Destall( in );
+	}
+
+	USB2_EPRes_Release( in );
+
+	return ( result );
+}
+
+// --
+
 S32
 Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
 {
 	struct USB2_EPResource *resource;
 
 	U8 endpoint;
+	U32 owner;
+	U32 assigned;
 	S32 read;
+	S32 framed;
+	S32 discover;
 	S32 result;
 
-	if ( argc != 2 )
+	if ( ( argc < 2 ) || ( argc > 3 ) )
 	{
 		return ( FALSE );
 	}
 
-	read = ! strcmp( argv[0], "receive" );
+	discover = ! strcmp( argv[0], "discover" );
 
-	if ( ( ! read ) && ( strcmp( argv[0], "send" ) ) )
+	if ( ( discover ) || ( ! strcmp( argv[0], "get-eid" ) ) )
+	{
+		assigned = 0;
+
+		if ( ( argc != ( discover ? 3 : 2 ) ) || ( ! Legacy_Number( argv[1], MCTP_EID_MAX, &owner ) ) || ( owner < MCTP_EID_MIN ) ||
+			( ( discover ) && ( ( ! Legacy_Number( argv[2], MCTP_EID_MAX, &assigned ) ) ||
+				( assigned < MCTP_EID_MIN ) || ( assigned == owner ) ) ) )
+		{
+			return ( FALSE );
+		}
+
+		return ( Control( reg, target, owner, assigned ) );
+	}
+
+	read = ! strcmp( argv[0], "receive" );
+	framed = ! strcmp( argv[0], "send-frames" );
+
+	if ( ( argc != 2 ) || ( ( ! read ) && ( ! framed ) && ( strcmp( argv[0], "send" ) ) ) )
 	{
 		return ( FALSE );
 	}
@@ -158,7 +263,7 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 	}
 
 	result = ( resource->EndPointMax == MCTP_USB_PACKET ) &&
-		( ( read ) ? Receive( resource, argv[1] ) : Send( resource, argv[1] ) );
+		( ( read ) ? Receive( resource, argv[1] ) : Send( resource, argv[1], framed ) );
 
 	USB2_EPRes_Release( resource );
 

@@ -154,19 +154,41 @@ Physical bridge testing is pending.
 
 ```text
 USB2Legacy mctp
+USB2Legacy mctp INDEX get-eid OWNER
+USB2Legacy mctp INDEX discover OWNER EID
 USB2Legacy mctp INDEX send PACKET
+USB2Legacy mctp INDEX send-frames FRAMES
 USB2Legacy mctp INDEX receive FRAMES
 ```
 
 The tool handles the DSP0283 1.0.1 non-spanning MCTP 1.x binding on
 high-speed endpoints. `send` reads one binary MCTP packet including
 its four-byte MCTP transport header and adds the USB binding header.
+`send-frames` sends one USB bulk packet containing one or more already
+framed MCTP packets for the same destination EID. It accepts 9–512 bytes
+in total and 9–255 bytes per frame, including the binding headers. Both send
+commands clear reserved header bits before transmission.
 `receive` saves one USB bulk packet with its validated binding headers
 intact, including each packet if several are packed together.
-The calling application handles endpoint IDs, fragmentation,
-discovery, and higher-level messages. Physical validation is pending.
 
-[DMTF DSP0283 1.0.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.0.1.pdf)
+`get-eid` queries the selected interface's current endpoint ID and reports
+0 if it is unassigned. If this host owns the MCTP bus, use `discover` to
+prepare that interface for discovery, assign its ID with the standard
+Set Endpoint ID operation, and verify the resulting ID. This can change an
+existing assignment from the same bus. If verification fails after Set,
+use `get-eid` to check the device's current state.
+Use the local bus owner's EID for `OWNER` and an unused EID for the endpoint.
+Both values must be distinct and in the range 8 through 254.
+After reconnecting, run `USB2Legacy mctp` again to identify the interface's
+current index before assigning its EID. Each invocation opens and releases
+its own USB resources. After a response timeout, allow six seconds before
+repeating the command so the peer's old transaction can expire.
+
+Automatic bus-wide discovery, hot-plug monitoring, bridge routing and
+downstream EID pools remain outside the command's scope. Applications handle
+message fragmentation and higher-level protocols. Physical validation is pending.
+
+[DMTF DSP0283 1.0.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.0.1.pdf) · [DMTF DSP0236 1.3.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.1.pdf)
 
 ## USB I3C (3C 00 00)
 

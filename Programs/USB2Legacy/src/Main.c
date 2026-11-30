@@ -82,6 +82,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	U32 count;
 	U32 wanted;
 	U32 number;
+	U32 speed;
 	S32 result;
 	S32 matched;
 
@@ -116,6 +117,12 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			target.OutputCount = 0;
 
 			matched = Legacy_Match( &target, base_class, mode == LEGACY_MCTP ? 1 : 5, protocol, FALSE, 0 );
+		}
+
+		if ( ( matched ) && ( mode == LEGACY_MCTP ) )
+		{
+			matched = ( USB2_Attr_Get( target.Interface.FKT_ID, USB2Tag_Attr_Speed, &speed, sizeof( speed ) ) == sizeof( speed ) ) &&
+				( speed == USBSPEED_High );
 		}
 
 		if ( ( ! matched ) ||
@@ -315,7 +322,7 @@ Mode( int argc, char **argv )
 		return ( LEGACY_BRIDGE );
 	}
 
-	if ( ( ! strcmp( argv[1], "mctp" ) ) && ( ( argc == 2 ) || ( argc == 5 ) ) )
+	if ( ( ! strcmp( argv[1], "mctp" ) ) && ( ( argc == 2 ) || ( argc == 5 ) || ( argc == 6 ) ) )
 	{
 		return ( LEGACY_MCTP );
 	}
@@ -430,7 +437,9 @@ main( int argc, char **argv )
 			"\nUSB2Legacy phdc INDEX receive ENDPOINT LIMIT PREFIX [LENGTH ...]"
 			"\nUSB2Legacy phdc INDEX interrupt ENDPOINT LIMIT OUTPUT"
 			"\nUSB2Legacy bridge [INDEX [capabilities|status CONNECTOR]]"
-			"\nUSB2Legacy mctp [INDEX send|receive FILE]"
+			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
+			"\nUSB2Legacy mctp INDEX get-eid OWNER"
+			"\nUSB2Legacy mctp INDEX discover OWNER EID"
 			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets FILE | init | notify | exchange INPUT OUTPUT LIMIT]]"
 			"\nUSB2Legacy irda [INDEX [receiving | check-busy | sniff 0|1 | unicast [FILE] | receive FILE | send FILE [SPEED [BOFS]]]]"
 			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status]]"
