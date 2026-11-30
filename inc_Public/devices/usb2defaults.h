@@ -11,11 +11,14 @@
 #include <devices/usb2.h>
 #include <dos/var.h>
 #include <interfaces/dos.h>
+#include <interfaces/exec.h>
 #include <interfaces/usb2units.h>
 
 #define USB2_PREFS_VAR "USB2-Prefs"
 #define USB2_NUMLOCK_VAR "USB2-NumLock"
 #define USB2_CAPSLOCK_VAR "USB2-CapsLock"
+#define USB2_NOTIFICATIONS_VAR "USB2-Notifications"
+#define USB2_NOTIFICATION_PREFS_VAR "USB2-NotificationPrefs"
 #define USB2_DEFAULTS_VAR "USB2-DefaultUnits"
 #define USB2_DEFAULT_UNIT 65536UL
 #define USB2_UNIT_AUTOMATIC (-1)
@@ -51,6 +54,8 @@ struct USB2Prefs
 #undef Read
 #pragma push_macro("Close")
 #undef Close
+#pragma push_macro("CopyMem")
+#undef CopyMem
 
 static inline U32
 USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, U32 modes )
@@ -96,6 +101,76 @@ USB2_ReadCapsLock( struct DOSIFace *dos )
 		"SYS:Prefs/Env-Archive/" USB2_CAPSLOCK_VAR, USB2_CAPSLOCK_COUNT ) );
 }
 
+static inline U32
+USB2_ReadNotifications( struct DOSIFace *dos )
+{
+	return ( USB2_ReadLockMode( dos, USB2_NOTIFICATIONS_VAR,
+		"SYS:Prefs/Env-Archive/" USB2_NOTIFICATIONS_VAR, USB2_NOTIFY_MASK + 1 ) );
+}
+
+static inline S32
+USB2_ValidNotificationPrefs( const struct USB2_NotificationPrefs *prefs )
+{
+	U32 event;
+
+	for ( event = 0; event < USB2_NOTIFY_EVENTS; event++ )
+	{
+		if ( ( prefs->Mode[event] & ~USB2_NOTIFY_MASK ) ||
+			( prefs->SoundPath[event][USB2_NOTIFY_PATH_SIZE - 1] ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	return ( TRUE );
+}
+
+static inline void
+USB2_ReadNotificationPrefs( struct DOSIFace *dos, struct ExecIFace *exec, struct USB2_NotificationPrefs *prefs )
+{
+	static const struct USB2_NotificationPrefs defaults;
+
+	struct
+	{
+		struct USB2_NotificationPrefs Prefs;
+		U8 Extra;
+	} data;
+
+	BPTR file;
+	S32 count;
+	U32 mode;
+
+	count = dos->GetVar( USB2_NOTIFICATION_PREFS_VAR, (PTR) &data, sizeof( data ),
+		GVF_GLOBAL_ONLY | GVF_BINARY_VAR | GVF_DONT_NULL_TERM );
+
+	if ( count < 0 )
+	{
+		file = dos->Open( "SYS:Prefs/Env-Archive/" USB2_NOTIFICATION_PREFS_VAR, MODE_OLDFILE );
+
+		if ( file )
+		{
+			count = dos->Read( file, &data, sizeof( data ) );
+
+			dos->Close( file );
+		}
+	}
+
+	if ( ( count == sizeof( data.Prefs ) ) && ( USB2_ValidNotificationPrefs( &data.Prefs ) ) )
+	{
+		exec->CopyMem( &data.Prefs, prefs, sizeof( *prefs ) );
+
+		return;
+	}
+
+	mode = USB2_ReadNotifications( dos );
+
+	exec->CopyMem( &defaults, prefs, sizeof( *prefs ) );
+
+	prefs->Mode[USB2_NOTIFY_ADDED] = mode;
+	prefs->Mode[USB2_NOTIFY_REMOVED] = mode;
+}
+
+#pragma pop_macro("CopyMem")
 #pragma pop_macro("Close")
 #pragma pop_macro("Read")
 #pragma pop_macro("Open")

@@ -23,10 +23,12 @@ __myProcess_Main ( struct USBBase * usbbase, struct intern * in )
 	{
 		if ( in->Stopping )
 		{
+			Master_Service_Device_Alerts ( usbbase, in );
+
 			myHandle_Cmds ( usbbase, in );
 
 			if ( ( ! in->LauncherRunning ) && ( in->Shutdown_TM_List.uh_Nodes == 0 )
-				 && ( usbbase->usb_HCDASync.ua_Counter == 0 ) )
+				 && ( usbbase->usb_HCDASync.ua_Counter == 0 ) && ( ! in->AlertRunning ) )
 			{
 				break;
 			}
@@ -132,6 +134,10 @@ __myProcess_Main ( struct USBBase * usbbase, struct intern * in )
 			__myProcess_LaunchDrivers ( usbbase, in );
 		}
 
+		if ( ! in->Stopping )
+		{
+			Master_Service_Device_Alerts ( usbbase, in );
+		}
 	}
 }
 

@@ -9,6 +9,7 @@
 // --
 
 #include "usb2_all.h"
+#include <devices/usb2defaults.h>
 
 // --
 
@@ -17,9 +18,7 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id UNUSED, U32 tag, PTR buffer, 
 {
 	struct USBBase *usbbase;
 
-#ifdef DRV_HID
 	U32 mode;
-#endif
 
 	usbbase = (PTR) Self->Data.LibBase;
 
@@ -29,6 +28,28 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id UNUSED, U32 tag, PTR buffer, 
 		return ( MSD_SetQuirkOverrides( usbbase, buffer, buffersize ) );
 	}
 #endif
+
+	if ( ( tag == USB2Tag_Attr_Notifications ) && ( ! id ) && ( buffer ) && ( buffersize == sizeof( mode ) ) )
+	{
+		MEM_COPY( buffer, &mode, sizeof( mode ) );
+
+		if ( ! ( mode & ~USB2_NOTIFY_MASK ) )
+		{
+			USB2_Set_Device_Alerts( usbbase, NULL, mode );
+
+			return ( buffersize );
+		}
+
+		return ( 0 );
+	}
+
+	if ( ( tag == USB2Tag_Attr_NotificationPrefs ) && ( ! id ) && ( buffer ) &&
+		( buffersize == sizeof( struct USB2_NotificationPrefs ) ) && ( USB2_ValidNotificationPrefs( buffer ) ) )
+	{
+		USB2_Set_Device_Alerts( usbbase, buffer, 0 );
+
+		return ( buffersize );
+	}
 
 	if ( ( tag == USB2Tag_Attr_DevicePrefs ) && ( ! id ) && ( buffer ) &&
 		( buffersize == sizeof( struct USB2_DevicePrefs ) ) && ( USB2_SetDevicePrefs( usbbase, buffer ) ) )

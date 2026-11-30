@@ -10,9 +10,7 @@
 
 #include "usb2_all.h"
 #include "Master.h"
-#ifdef DRV_HID
 #include <devices/usb2defaults.h>
-#endif
 
 // --
 
@@ -26,6 +24,7 @@ __myProcess_Entry ( void )
 	struct intern *			in;
 	struct ExecIFace *		IExec;
 	struct USBBase *		usbbase;
+	struct USB2_NotificationPrefs alerts;
 
 	// --
 
@@ -40,6 +39,10 @@ __myProcess_Entry ( void )
 	Master_ReplyStart( IExec, tm, TRUE );
 
 	USB2_LoadDevicePrefs( usbbase );
+
+	USB2_ReadNotificationPrefs( usbbase->usb_IDOS, IExec, &alerts );
+
+	USB2_Set_Device_Alerts( usbbase, &alerts, 0 );
 
 #ifdef DRV_HID
 	HID_Set_NumLock( usbbase, USB2_ReadNumLock( usbbase->usb_IDOS ), FALSE );

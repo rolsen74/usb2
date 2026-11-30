@@ -129,6 +129,34 @@ PTR mem;
 		}
 #endif
 
+		case USB2Tag_Attr_Notifications:
+		{
+			if ( ! id )
+			{
+				value = USB2_Get_Device_Alerts( usbbase, NULL );
+				len = sizeof( value );
+				mem = &value;
+			}
+			break;
+		}
+
+		case USB2Tag_Attr_NotificationPrefs:
+		{
+			len = sizeof( struct USB2_NotificationPrefs );
+
+			if ( ( id ) || ( ( buffer ) && ( buffersize < len ) ) )
+			{
+				return ( 0 );
+			}
+
+			if ( buffer )
+			{
+				USB2_Get_Device_Alerts( usbbase, buffer );
+			}
+
+			return ( len );
+		}
+
 		case USB2Tag_Attr_DevicePrefs:
 		{
 			if ( ( id ) || ( ! buffer ) || ( buffersize < sizeof( struct USB2_DevicePrefs ) ) )

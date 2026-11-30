@@ -904,6 +904,8 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_MemoryUsage ( USB2Tag_Dummy + 276 ) // [G.] struct USB2_MemoryUsage, ID 0
 // Stack-wide snapshot (ID 0). Returns required bytes and copies only whole records.
 #define USB2Tag_Attr_MemoryPools ( USB2Tag_Dummy + 277 ) // [G.] struct USB2_MemoryPoolStats[]
+#define USB2Tag_Attr_Notifications ( USB2Tag_Dummy + 278 ) // [GS] U32 flags, ID 0
+#define USB2Tag_Attr_NotificationPrefs ( USB2Tag_Dummy + 279 ) // [GS] struct USB2_NotificationPrefs, ID 0
 #define USB2Tag_Attr_MSDQuirks ( USB2Tag_Dummy + 280 ) // [GS] ID 0, Get rules, Set session overrides
 #define USB2_MSD_QUIRK_PREFER_BOT   ( 1U << 0 )
 #define USB2_MSD_QUIRK_SINGLE_LUN   ( 1U << 1 )
@@ -929,6 +931,24 @@ struct USB2_MSDQuirkRule
 	U16 LastVersion;
 	U16 BuiltIn;
 	U16 Reserved;
+};
+
+#define USB2_NOTIFY_SOUND ( 1U << 0 )
+#define USB2_NOTIFY_DESKTOP ( 1U << 1 )
+#define USB2_NOTIFY_MASK ( USB2_NOTIFY_SOUND | USB2_NOTIFY_DESKTOP )
+#define USB2_NOTIFY_PATH_SIZE 512
+
+enum USB2_NotificationEvent
+{
+	USB2_NOTIFY_ADDED,
+	USB2_NOTIFY_REMOVED,
+	USB2_NOTIFY_EVENTS
+};
+
+struct USB2_NotificationPrefs
+{
+	U32 Mode[USB2_NOTIFY_EVENTS];
+	char SoundPath[USB2_NOTIFY_EVENTS][USB2_NOTIFY_PATH_SIZE];
 };
 
 #define USB2_KEYLOCK_NUM  ( 1U << 0 )

@@ -114,6 +114,7 @@ struct USBBase
 	// Master
 	struct USB2_TaskNode		 usb_Master_Task;
 	PTR							 usb_Master_Intern;
+	struct USB2_NotificationPrefs usb_NotificationPrefs;
 	struct USB2_MsgPort *		 usb_Master_MsgPort;
 	U32							 usb_DriverDirLock;
 	enum USB2_FullBootState		 usb_FullBootState;
