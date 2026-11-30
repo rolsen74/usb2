@@ -1092,6 +1092,12 @@ STR name;
 		case USBCLASS_Miscellaneous:
 		{
 			name = "Miscellaneous";
+
+			if ( ( subclass == 0x02 ) && ( protocol == 0x01 ) )
+			{
+				name = "Composite Device (Interface Associations)";
+			}
+
 			break;
 		}
 
