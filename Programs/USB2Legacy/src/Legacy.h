@@ -38,7 +38,8 @@ enum LegacyMode
 	LEGACY_VISION_EVENT,
 	LEGACY_VISION_STREAM,
 	LEGACY_AMP,
-	LEGACY_DVBCI
+	LEGACY_DVBCI,
+	LEGACY_DVBMEDIA
 };
 
 struct LegacyTarget
@@ -71,6 +72,7 @@ S32 Legacy_Vision( struct USB2_Register *reg, const struct LegacyTarget *target,
 S32 Legacy_OBMF( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_DVBCI_Association( const struct LegacyTarget *target );
+S32 Legacy_DVBMedia( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_DVBCI( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_AMP( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_IrDA( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

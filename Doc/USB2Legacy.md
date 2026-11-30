@@ -277,3 +277,18 @@ association. It receives or sends one session protocol data unit per
 USB transfer. The message file uses the EN 50221 session framing.
 The caller handles session negotiation and Conditional Access Module resources.
 [ETSI TS 103 605](https://www.etsi.org/deliver/etsi_ts/103600_103699/103605/01.01.01_60/ts_103605v010101p.pdf)
+
+## DVB Common Interface Media
+
+```text
+USB2Legacy dvbmedia
+USB2Legacy dvbmedia 0 send LTS FILE
+USB2Legacy dvbmedia 0 receive LTS FILE
+```
+
+Send or receive one MPEG transport-stream fragment on an already configured
+DVB-CI media interface. Supply the local transport-stream ID as `LTS`.
+The command handles USB fragment headers without descriptors and files
+of complete 188-byte MPEG transport packets. It leaves stream negotiation
+and media processing to the caller.
+[ETSI TS 103 605](https://www.etsi.org/deliver/etsi_ts/103600_103699/103605/01.01.01_60/ts_103605v010101p.pdf)

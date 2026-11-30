@@ -113,7 +113,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x06` | `0x02` | Not implemented | STEP RAW content-protection transport. |
 | `0xEF` | `0x07` | `0x01` | Partial | DVB Common Interface function discovery through its Interface Association Descriptor. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x07` | `0x01` | Partial | DVB Common Interface command interface with session-message transport. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x07` | `0x02` | Not implemented | DVB Common Interface media interface. |
+| `0xEF` | `0x07` | `0x02` | Partial | DVB Common Interface media interface with MPEG transport-stream fragment I/O. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x08` | `0x01` | Partial | OCP Secure Firmware Recovery capability, identity, and status queries. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x09` | `0x01` | Partial | OCP OBMF-ICP capability inspection and bulk message transport. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xFE` | `0x01` | `0x01` | Partial | DFU runtime discovery and detach for devices that re-enumerate on their own. [USB2DFU](Doc/USB2DFU.md) |

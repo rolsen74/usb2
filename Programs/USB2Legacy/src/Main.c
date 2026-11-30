@@ -66,7 +66,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_VISION_EVENT] = { "USB3 Vision Event", USBCLASS_Miscellaneous, 5, 1 },
 		[LEGACY_VISION_STREAM] = { "USB3 Vision Stream", USBCLASS_Miscellaneous, 5, 2 },
 		[LEGACY_AMP] = { "Bluetooth AMP Controller", USBCLASS_Wireless_Controller, 1, 4 },
-		[LEGACY_DVBCI] = { "DVB Common Interface Command", USBCLASS_Miscellaneous, 7, 1 }
+		[LEGACY_DVBCI] = { "DVB Common Interface Command", USBCLASS_Miscellaneous, 7, 1 },
+		[LEGACY_DVBMEDIA] = { "DVB Common Interface Media", USBCLASS_Miscellaneous, 7, 2 }
 	};
 
 	const char *name;
@@ -117,7 +118,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) ||
 			( ( ( mode == LEGACY_VISION_EVENT ) || ( mode == LEGACY_VISION_STREAM ) ) && ( target.InputCount != 1 ) ) ||
 			( ( mode == LEGACY_AMP ) && ( ! target.InterruptIn ) ) ||
-			( ( mode == LEGACY_DVBCI ) && ( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ||
+			( ( ( mode == LEGACY_DVBCI ) || ( mode == LEGACY_DVBMEDIA ) ) &&
+				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ||
 				( ! Legacy_DVBCI_Association( &target ) ) ) ) )
 		{
 			continue;
@@ -177,6 +179,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_MCTP )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_DVBMEDIA )
+			{
+				result = Legacy_DVBMedia( reg, &target, argc - 3, argv + 3 );
 			}
 			else if ( mode == LEGACY_DVBCI )
 			{
@@ -317,6 +323,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_DVBCI );
 	}
 
+	if ( ( ! strcmp( argv[1], "dvbmedia" ) ) && ( ( argc == 2 ) || ( argc == 6 ) ) )
+	{
+		return ( LEGACY_DVBMEDIA );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -363,7 +374,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy amp [INDEX]"
-			"\nUSB2Legacy dvbci [INDEX send|receive FILE]" );
+			"\nUSB2Legacy dvbci [INDEX send|receive FILE]"
+			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]" );
 
 		return ( RETURN_WARN );
 	}
