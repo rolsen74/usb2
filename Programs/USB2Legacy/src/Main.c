@@ -327,8 +327,7 @@ Mode( int argc, char **argv )
 		return ( LEGACY_MCTP );
 	}
 
-	if ( ( ! strcmp( argv[1], "i3c" ) ) &&
-		( ( argc == 2 ) || ( argc == 4 ) || ( argc == 5 ) || ( argc == 7 ) ) )
+	if ( ( ! strcmp( argv[1], "i3c" ) ) && ( ( argc == 2 ) || ( argc >= 4 ) ) )
 	{
 		return ( LEGACY_I3C );
 	}
@@ -440,7 +439,11 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
 			"\nUSB2Legacy mctp INDEX discover OWNER EID"
-			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets FILE | init | notify | exchange INPUT OUTPUT LIMIT]]"
+			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets [FILE] | init | notify | exchange INPUT OUTPUT LIMIT]]"
+			"\nUSB2Legacy i3c INDEX read ADDRESS LENGTH OUTPUT"
+			"\nUSB2Legacy i3c INDEX write ADDRESS INPUT"
+			"\nUSB2Legacy i3c INDEX transfer ADDRESS COMMAND [COMMAND ...]"
+			"\n  COMMAND is read LENGTH OUTPUT or write INPUT"
 			"\nUSB2Legacy irda [INDEX [receiving | check-busy | sniff 0|1 | unicast [FILE] | receive FILE | send FILE [SPEED [BOFS]]]]"
 			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status]]"
 			"\nUSB2Legacy obmf [INDEX [exchange REQUEST RESPONSE]]"

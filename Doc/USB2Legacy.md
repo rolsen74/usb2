@@ -195,19 +195,43 @@ message fragmentation and higher-level protocols. Physical validation is pending
 ```text
 USB2Legacy i3c
 USB2Legacy i3c INDEX capabilities FILE
+USB2Legacy i3c INDEX targets
 USB2Legacy i3c INDEX targets FILE
 USB2Legacy i3c INDEX init
 USB2Legacy i3c INDEX notify
 USB2Legacy i3c INDEX exchange INPUT OUTPUT LIMIT
+USB2Legacy i3c INDEX read ADDRESS LENGTH OUTPUT
+USB2Legacy i3c INDEX write ADDRESS INPUT
+USB2Legacy i3c INDEX transfer ADDRESS write INPUT read LENGTH OUTPUT
 ```
 
 The table commands save the raw USB I3C capability or target table.
+`targets` without a file lists the current addresses and device types.
 `init` starts dynamic address assignment on an uninitialized primary
 controller that already knows its targets and waits for its result.
 `notify` reads an interrupt notification. `exchange` sends and receives
 caller-supplied I3C command blocks once the bus is initialized.
-Applications prepare command blocks and manage target configuration
-and bus ownership. Physical controller testing is pending.
+
+Use the listed I3C address in decimal or hexadecimal for SDR private
+transfers on an initialized bus. `read` requests an exact byte count.
+`write` sends the bytes of a nonempty file. `transfer` submits up to
+16 dependent commands for one address, where each command is
+`read LENGTH OUTPUT` or `write INPUT`. Commands stop after a bus error.
+The combined input and requested output size is limited to 65,535 bytes.
+The controller's buffer must also hold the command and response headers.
+Use a separate output file for each read. Read files are saved after the
+whole bus transfer succeeds. Earlier writes may take effect before a
+later command fails.
+
+Use the structured commands with exclusive control of the bridge.
+Reading its full target table clears the device's change flags. If a
+submitted request has no confirmed result, reconnect the bridge and
+initialize the bus if required before running another structured command.
+USB2Legacy uses a volatile record under `ENV:USB2` to prevent reuse of that
+interface's outstanding request IDs.
+
+Applications manage target configuration and controller ownership.
+Physical controller testing is pending.
 
 [USB-IF I3C Device Class 1.1](https://www.usb.org/sites/default/files/USB%20I3C%20Device%20Class%20Revision%201.1.pdf)
 

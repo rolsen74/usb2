@@ -9,15 +9,12 @@
 // --
 
 #include "Legacy.h"
+#include "I3C.h"
 
 // --
 
-#define I3C_GET_CAPABILITY 0x04
 #define I3C_INITIALIZE_BUS 0x05
-#define I3C_GET_TARGETS 0x06
-#define I3C_CLASS_IN ( REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface )
 #define I3C_CLASS_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
-#define I3C_CONTROLLER 1
 #define I3C_BUS_INITIALIZATION_STATUS 1
 
 // --
@@ -30,30 +27,58 @@ Word( const U8 *data )
 
 // --
 
-static S32
-ReadTable( struct USB2_Register *reg, U16 number, U8 request, const char *path )
+U8 *
+Legacy_I3CReadTable( struct USB2_Register *reg, U16 number, U8 request, U32 *size )
 {
-	FILE *file;
-
 	U8 header[4];
 	U8 *data;
 	U32 length;
-	U32 written;
-	S32 result;
 
 	if ( Legacy_Control( reg, I3C_CLASS_IN, request, 0, number, header, sizeof( header ) ) != sizeof( header ) )
 	{
-		return ( FALSE );
+		return ( NULL );
 	}
 
 	length = Word( header );
 
 	if ( ( length < sizeof( header ) ) || ( length & 3 ) )
 	{
-		return ( FALSE );
+		return ( NULL );
 	}
 
 	data = malloc( length );
+
+	if ( ! data )
+	{
+		return ( NULL );
+	}
+
+	if ( ( Legacy_Control( reg, I3C_CLASS_IN, request, 0, number, data, length ) != (S32) length ) ||
+		( Word( data ) != length ) )
+	{
+		free( data );
+
+		return ( NULL );
+	}
+
+	*size = length;
+
+	return ( data );
+}
+
+// --
+
+static S32
+SaveTable( struct USB2_Register *reg, U16 number, U8 request, const char *path )
+{
+	FILE *file;
+
+	U8 *data;
+	U32 length;
+	U32 written;
+	S32 result;
+
+	data = Legacy_I3CReadTable( reg, number, request, &length );
 
 	if ( ! data )
 	{
@@ -62,22 +87,52 @@ ReadTable( struct USB2_Register *reg, U16 number, U8 request, const char *path )
 
 	result = FALSE;
 
-	if ( ( Legacy_Control( reg, I3C_CLASS_IN, request, 0, number, data, length ) == (S32) length ) &&
-		( Word( data ) == length ) )
+	file = fopen( path, "wb" );
+
+	if ( file )
 	{
-		file = fopen( path, "wb" );
+		written = fwrite( data, 1, length, file );
 
-		if ( file )
-		{
-			written = fwrite( data, 1, length, file );
-
-			result = ( fclose( file ) == 0 ) && ( written == length );
-		}
+		result = ( fclose( file ) == 0 ) && ( written == length );
 	}
 
 	free( data );
 
 	return ( result );
+}
+
+// --
+
+static S32
+ListTargets( struct USB2_Register *reg, U16 number )
+{
+	U8 *data;
+	U32 length;
+	U32 offset;
+
+	data = Legacy_I3CReadTable( reg, number, I3C_GET_TARGETS, &length );
+
+	if ( ! data )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( data[2] ) || ( data[3] ) || ( ( length - 4 ) % I3C_TARGET_ENTRY_SIZE ) )
+	{
+		free( data );
+
+		return ( FALSE );
+	}
+
+	for ( offset = 4; offset < length; offset += I3C_TARGET_ENTRY_SIZE )
+	{
+		printf( "0x%02X  %s\n", (unsigned) data[offset],
+			( data[offset + 2] >> 4 ) == 0 ? "I3C" : ( data[offset + 2] >> 4 ) == 1 ? "I2C" : "unknown type" );
+	}
+
+	free( data );
+
+	return ( TRUE );
 }
 
 // --
@@ -174,17 +229,21 @@ Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int ar
 		{
 			return ( Notify( reg, number, FALSE ) );
 		}
+		if ( ! strcmp( argv[0], "targets" ) )
+		{
+			return ( ListTargets( reg, number ) );
+		}
 	}
 	else if ( argc == 2 )
 	{
 		if ( ! strcmp( argv[0], "capabilities" ) )
 		{
-			return ( ReadTable( reg, number, I3C_GET_CAPABILITY, argv[1] ) );
+			return ( SaveTable( reg, number, I3C_GET_CAPABILITY, argv[1] ) );
 		}
 
 		if ( ! strcmp( argv[0], "targets" ) )
 		{
-			return ( ReadTable( reg, number, I3C_GET_TARGETS, argv[1] ) );
+			return ( SaveTable( reg, number, I3C_GET_TARGETS, argv[1] ) );
 		}
 	}
 	else if ( ( argc == 4 ) && ( ! strcmp( argv[0], "exchange" ) ) )
@@ -192,7 +251,7 @@ Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int ar
 		return ( Legacy_ExchangeFiles( reg, target, argc - 1, argv + 1, 0 ) );
 	}
 
-	return ( FALSE );
+	return ( Legacy_I3CPrivate( reg, target, argc, argv ) );
 }
 
 // --
