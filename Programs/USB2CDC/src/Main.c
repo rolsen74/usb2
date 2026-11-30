@@ -94,7 +94,7 @@ Save( const char *path, const U8 *data, U32 length )
 // --
 
 static U8 *
-Load( const char *path, U32 *size )
+Load( const char *path, U32 limit, U32 *size )
 {
 	FILE *file;
 
@@ -114,7 +114,7 @@ Load( const char *path, U32 *size )
 	{
 		length = ftell( file );
 
-		if ( ( length >= 0 ) && ( (unsigned long) length <= USB2_CDC_MAX_TRANSFER ) &&
+		if ( ( length >= 0 ) && ( (unsigned long) length <= limit ) &&
 			( ! fseek( file, 0, SEEK_SET ) ) )
 		{
 			bytes = malloc( length ? length : 1 );
@@ -170,7 +170,8 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 
 	if ( ( write ) && ( path ) )
 	{
-		data = Load( path, &length );
+		data = Load( path, ( ( target->SubClass == 0x05 ) && ( command->Operation == USB2_CDC_SEND ) ) ?
+			USB2_CDC_MAX_CAPI_TRANSFER : USB2_CDC_MAX_TRANSFER, &length );
 
 		if ( ! data )
 		{
@@ -190,6 +191,12 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 	}
 
 	result = cdc->Control( target, command, data, length, &actual );
+
+	if ( ( result == USB2_CDC_SHORT_BUFFER ) && ( target->SubClass == 0x05 ) &&
+		( command->Operation == USB2_CDC_RECEIVE ) )
+	{
+		fprintf( stderr, "USB2CDC: CAPI message needs %u bytes.\n", (unsigned) actual );
+	}
 
 	if ( ( ! result ) && ( ! write ) && ( path ) && ( ! Save( path, data, actual ) ) )
 	{
@@ -300,6 +307,10 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 			{
 				printf( "Handset specification %X.%02X\n", (unsigned) desc[4], (unsigned) desc[3] );
 			}
+			else if ( ( target->SubClass == 0x05 ) && ( desc[2] == 0x0e ) && ( length == 4 ) )
+			{
+				printf( "CAPI model %s\n", ( desc[3] & 1 ) ? "intelligent" : "simple" );
+			}
 			else if ( ( target->SubClass == 0x0a ) && ( desc[2] == 0x12 ) && ( length >= 21 ) )
 			{
 				PrintGUID( desc + 5 );
@@ -351,6 +362,7 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 	U32 request;
 	U32 value;
 	U32 length;
+	U32 limit;
 	S32 read;
 	S32 result;
 
@@ -449,8 +461,10 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 
 	if ( ( ( read ) && ( argc == 7 ) ) || ( ( argc == 6 ) && ( ! strcmp( argv[1], "send" ) ) ) )
 	{
+		limit = interfaces[index].SubClass == 0x05 ? USB2_CDC_MAX_CAPI_TRANSFER : USB2_CDC_MAX_TRANSFER;
+
 		if ( ( Number( argv[3], 255, &request ) ) && ( Number( argv[4], 255, &value ) ) &&
-			( ( ! read ) || ( ( Number( argv[5], USB2_CDC_MAX_TRANSFER, &length ) ) && ( length ) ) ) )
+			( ( ! read ) || ( ( Number( argv[5], limit, &length ) ) && ( length ) ) ) )
 		{
 			command.Operation = read ? USB2_CDC_RECEIVE : USB2_CDC_SEND;
 			command.DataInterface = request;

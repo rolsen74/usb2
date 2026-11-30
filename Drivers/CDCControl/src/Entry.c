@@ -45,6 +45,11 @@ ValidConfig( const struct CDCInterface *cdc )
 
 	switch ( cdc->Info.SubClass )
 	{
+		case 0x05:
+		{
+			return ( CDC_CAPIConfig( cdc ) );
+		}
+
 		case 0x08:
 		{
 			desc = CDC_FindFunctional( cdc, 0x11, 5 );

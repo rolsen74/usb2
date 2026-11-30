@@ -82,9 +82,37 @@ and packet format used by their ISDN hardware.
 ## CAPI Control (02 05)
 
 `USB2CDC read DEVICE 0x3A 0 64 FILE` reads the 64-byte CAPI 2.0
-profile. Use `send` and `receive` on the paired bulk CDC Data
-interface to transport CAPI messages supplied by the application.
-`notify` reads standard CDC notifications when the endpoint is present.
+profile. Use `members` to see the simple or intelligent device model
+and identify its paired `0A 00 93` data interface. Select the alternate
+with two endpoints.
+
+```text
+USB2CDC send DEVICE INTERFACE ALTERNATE FILE
+USB2CDC receive DEVICE INTERFACE ALTERNATE LENGTH FILE
+USB2CDC idle DEVICE
+```
+
+Each file holds one complete CAPI message. Include the inline data
+after a `DATA_B3_REQ` or `DATA_B3_IND` message. A message and its inline
+data can total up to 131,070 bytes. If the receive buffer is too small,
+retry with the required length shown by the tool. The message stays
+available for retry.
+
+One receive can wait indefinitely for the next message. While it waits,
+another caller can send on the same interface and alternate or read the
+profile or descriptors. Wait for the first receive to finish before
+starting another or changing alternates. Once a message starts, each
+USB read has a two-second timeout.
+
+Use `idle` from another Shell to cancel a waiting receive. Cancellation,
+malformed input, and USB transfer errors can make the stream boundary
+uncertain. The driver reports an I/O error when this happens. Reconnect
+the device to start a new session. `idle` and changing alternates can
+also require reconnection when the driver has buffered part of the next
+message.
+
+Applications handle CAPI registration, simple-device management messages,
+and ISDN call control. Physical testing is pending.
 
 ## ATM Networking Control (02 07)
 

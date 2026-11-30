@@ -19,6 +19,11 @@ CloseChannel( struct CDCInterface *cdc, struct CDCChannel **link )
 
 	channel = *link;
 
+	if ( ( cdc->Info.SubClass == 0x05 ) && ( ( channel->CAPISize ) || ( channel->ReadOffset != channel->ReadSize ) ) )
+	{
+		cdc->CAPIOutOfSync = TRUE;
+	}
+
 	if ( channel->In )
 	{
 		cdc->USB->USB2_EPRes_Release( channel->In );
@@ -35,11 +40,18 @@ CloseChannel( struct CDCInterface *cdc, struct CDCChannel **link )
 
 	if ( ( channel->Alternate ) && ( ! cdc->Stopped ) )
 	{
-		if ( ( ! cdc->USB->USB2_Ifc_SetAlt( cdc->Registration, channel->Interface, 0 ) ) &&
-			( cdc->Info.SubClass == 0x0b ) )
+		if ( ! cdc->USB->USB2_Ifc_SetAlt( cdc->Registration, channel->Interface, 0 ) )
 		{
-			// Keep the claim so a failed OBEX reset can be retried.
-			return ( FALSE );
+			if ( cdc->Info.SubClass == 0x0b )
+			{
+				// Keep the claim so a failed OBEX reset can be retried.
+				return ( FALSE );
+			}
+
+			if ( cdc->Info.SubClass == 0x05 )
+			{
+				cdc->CAPIOutOfSync = TRUE;
+			}
 		}
 	}
 
@@ -49,7 +61,7 @@ CloseChannel( struct CDCInterface *cdc, struct CDCChannel **link )
 
 	IExec->FreeVec( channel );
 
-	return ( TRUE );
+	return ( ! cdc->CAPIOutOfSync );
 }
 
 // --
@@ -65,7 +77,7 @@ CDC_Idle( struct CDCInterface *cdc )
 		}
 	}
 
-	return ( TRUE );
+	return ( ! cdc->CAPIOutOfSync );
 }
 
 // --
@@ -77,9 +89,11 @@ OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 	struct USB2_Interface *interface;
 
 	S32 obex;
+	S32 framed;
 
 	interface = cdc->USB->USB2_Ifc_FindTags( USB2Tag_Find_FunctionID, &cdc->Info.FunctionID,
-		USB2Tag_Find_Class, USBCLASS_CDC_Data, USB2Tag_Find_InterfaceNumber, number, TAG_END );
+		cdc->Info.SubClass == 0x05 ? TAG_IGNORE : USB2Tag_Find_Class, USBCLASS_CDC_Data,
+		USB2Tag_Find_InterfaceNumber, number, TAG_END );
 
 	if ( ! interface )
 	{
@@ -101,6 +115,7 @@ OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 	}
 
 	obex = cdc->Info.SubClass == 0x0b;
+	framed = ( obex ) || ( cdc->Info.SubClass == 0x05 );
 	channel->Interface = interface;
 	channel->Number = number;
 	channel->Next = cdc->Channels;
@@ -127,13 +142,13 @@ OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 
 	channel->In = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, number,
 		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
-		USB2Tag_EPRes_BufferSize, obex ? USB2Val_BufferSize_MaxPacketSize : 0, TAG_END );
+		USB2Tag_EPRes_BufferSize, framed ? USB2Val_BufferSize_MaxPacketSize : 0, TAG_END );
 
 	channel->Out = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, number,
 		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_Out, TAG_END );
 
 	if ( ( ( ! channel->In ) && ( ! channel->Out ) ) ||
-		( ( obex ) && ( ( ! channel->In ) || ( ! channel->Out ) || ( ! channel->In->BufferSize ) ) ) )
+		( ( framed ) && ( ( ! channel->In ) || ( ! channel->Out ) || ( ! channel->In->BufferSize ) ) ) )
 	{
 		CloseChannel( cdc, &cdc->Channels );
 
@@ -208,7 +223,25 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( USB2_CDC_BAD_ARGUMENT );
 	}
 
-	if ( cdc->Info.SubClass == 0x0b )
+	if ( ( cdc->Info.SubClass != 0x05 ) && ( request->Length > USB2_CDC_MAX_TRANSFER ) )
+	{
+		return ( USB2_CDC_BAD_ARGUMENT );
+	}
+
+	if ( cdc->Info.SubClass == 0x05 )
+	{
+		if ( cdc->CAPIOutOfSync )
+		{
+			return ( USB2_CDC_IO_ERROR );
+		}
+
+		if ( ( ! CDC_CAPIMember( cdc, command->DataInterface, command->Alternate ) ) ||
+			( ( command->Operation == USB2_CDC_SEND ) && ( ! CDC_ValidCAPIMessage( request->Data, request->Length ) ) ) )
+		{
+			return ( USB2_CDC_BAD_ARGUMENT );
+		}
+	}
+	else if ( cdc->Info.SubClass == 0x0b )
 	{
 		if ( ! CDC_OBEXMember( cdc, command->DataInterface, command->Alternate ) )
 		{
@@ -240,6 +273,12 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	}
 
 	read = command->Operation == USB2_CDC_RECEIVE;
+
+	if ( ( read ) && ( cdc->Info.SubClass == 0x05 ) )
+	{
+		return ( CDC_ReadCAPI( cdc, channel, request ) );
+	}
+
 	if ( ( read ) && ( cdc->Info.SubClass == 0x0b ) )
 	{
 		return ( CDC_ReadOBEX( cdc, channel, request ) );
@@ -275,6 +314,15 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 		if ( cdc->Info.SubClass == 0x0b )
 		{
 			CDC_Idle( cdc );
+		}
+		else if ( cdc->Info.SubClass == 0x05 )
+		{
+			cdc->CAPIOutOfSync = TRUE;
+
+			if ( ! cdc->CAPIReadPending )
+			{
+				CDC_Idle( cdc );
+			}
 		}
 
 		return ( USB2_CDC_IO_ERROR );

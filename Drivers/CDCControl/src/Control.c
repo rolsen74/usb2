@@ -20,6 +20,7 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 
 	struct CDCRequest request;
 
+	U32 limit;
 	S32 result;
 
 	if ( actual )
@@ -27,8 +28,20 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 		*actual = 0;
 	}
 
-	if ( ( ! target ) || ( ! command ) || ( command->Reserved ) ||
-		( length > USB2_CDC_MAX_TRANSFER ) || ( ( length ) && ( ! data ) ) )
+	if ( ( ! target ) || ( ! command ) || ( command->Reserved ) || ( ( length ) && ( ! data ) ) )
+	{
+		return ( USB2_CDC_BAD_ARGUMENT );
+	}
+
+	limit = USB2_CDC_MAX_TRANSFER;
+
+	if ( ( target->SubClass == 0x05 ) &&
+		( ( command->Operation == USB2_CDC_SEND ) || ( command->Operation == USB2_CDC_RECEIVE ) ) )
+	{
+		limit = USB2_CDC_MAX_CAPI_TRANSFER;
+	}
+
+	if ( length > limit )
 	{
 		return ( USB2_CDC_BAD_ARGUMENT );
 	}

@@ -15,6 +15,7 @@
 #define USB2_CDC_DRIVER "cls_CDCControl.Driver"
 #define USB2_CDC_INTERFACE "cdc"
 #define USB2_CDC_MAX_TRANSFER 65535U
+#define USB2_CDC_MAX_CAPI_TRANSFER ( 2U * USB2_CDC_MAX_TRANSFER )
 
 enum USB2_CDCOperation
 {

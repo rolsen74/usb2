@@ -56,6 +56,156 @@ CDC_HasMember( const struct CDCInterface *cdc, U8 number )
 // --
 
 S32
+CDC_CAPIMember( const struct CDCInterface *cdc, U8 number, U8 alternate )
+{
+	const U8 *desc;
+	U32 offset;
+	U32 length;
+	U32 index;
+	U8 directions;
+	U8 direction;
+	S32 control;
+	S32 selected;
+	S32 found;
+	S32 member;
+	S32 union_found;
+
+	directions = 0;
+	control = FALSE;
+	selected = FALSE;
+	found = FALSE;
+	member = FALSE;
+	union_found = FALSE;
+
+	for ( offset = 0; offset + 2 <= cdc->ConfigSize; offset += length )
+	{
+		desc = cdc->Config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > cdc->ConfigSize - offset ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			if ( length < 9 )
+			{
+				return ( FALSE );
+			}
+
+			control = ( desc[2] == cdc->Info.InterfaceNumber ) && ( ! desc[3] );
+			selected = ( desc[2] == number ) && ( desc[3] == alternate );
+
+			if ( selected )
+			{
+				if ( ( found ) || ( desc[4] != 2 ) || ( desc[5] != USBCLASS_CDC_Data ) ||
+					( desc[6] ) || ( desc[7] != 0x93 ) )
+				{
+					return ( FALSE );
+				}
+
+				found = TRUE;
+			}
+		}
+		else if ( ( control ) && ( desc[1] == 0x24 ) && ( length >= 3 ) && ( desc[2] == 0x06 ) )
+		{
+			if ( ( union_found ) || ( length < 5 ) || ( desc[3] != cdc->Info.InterfaceNumber ) )
+			{
+				return ( FALSE );
+			}
+
+			union_found = TRUE;
+
+			for ( index = 4; index < length; index++ )
+			{
+				if ( desc[index] == number )
+				{
+					if ( member )
+					{
+						return ( FALSE );
+					}
+
+					member = TRUE;
+				}
+			}
+		}
+		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
+		{
+			if ( ( length < 7 ) || ( ! ( desc[2] & EPADR_EndPoint_Mask ) ) ||
+				( desc[2] & 0x70 ) || ( ! ( ( (U32) desc[5] << 8 | desc[4] ) & 0x7ff ) ) ||
+				( ( desc[3] & EPATT_Type_Mask ) != EPATT_Type_Bulk ) )
+			{
+				return ( FALSE );
+			}
+
+			direction = ( desc[2] & EPADR_Dir_Mask ) ? 1 : 2;
+
+			if ( directions & direction )
+			{
+				return ( FALSE );
+			}
+
+			directions |= direction;
+		}
+	}
+
+	return ( ( offset == cdc->ConfigSize ) && ( member ) && ( found ) && ( directions == 3 ) );
+}
+
+// --
+
+S32
+CDC_CAPIConfig( const struct CDCInterface *cdc )
+{
+	const U8 *desc;
+	U32 offset;
+	U32 length;
+	S32 number;
+
+	if ( cdc->Info.Protocol )
+	{
+		return ( FALSE );
+	}
+
+	desc = CDC_FindFunctional( cdc, 0x0e, 4 );
+
+	if ( ( ! desc ) || ( desc[0] != 4 ) )
+	{
+		return ( FALSE );
+	}
+
+	number = -1;
+
+	for ( offset = 0; offset + 2 <= cdc->ConfigSize; offset += length )
+	{
+		desc = cdc->Config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > cdc->ConfigSize - offset ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( desc[1] == DSCTYPE_Interface ) && ( length >= 9 ) && ( desc[2] != number ) &&
+			( desc[5] == USBCLASS_CDC_Data ) && ( ! desc[6] ) && ( desc[7] == 0x93 ) &&
+			( CDC_CAPIMember( cdc, desc[2], desc[3] ) ) )
+		{
+			if ( number >= 0 )
+			{
+				return ( FALSE );
+			}
+
+			number = desc[2];
+		}
+	}
+
+	return ( ( offset == cdc->ConfigSize ) && ( number >= 0 ) );
+}
+
+// --
+
+S32
 CDC_OBEXMember( const struct CDCInterface *cdc, U8 number, U8 alternate )
 {
 	const U8 *desc;
