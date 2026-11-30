@@ -100,12 +100,12 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x02` | `0x02` | Partial | Wireless USB Wire Adapter Multifunction Peripheral. Adapter and remote-pipe inspection. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x03` | `0x01` | Partial | Wireless USB Cable-Based Association. Wired request and response transport. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x04` | `0x01` | Supported | RNDIS over Ethernet. [RNDIS](Doc/CDC_ECM.md) |
-| `0xEF` | `0x04` | `0x02` | Not implemented | RNDIS over Wi-Fi. |
-| `0xEF` | `0x04` | `0x03` | Not implemented | RNDIS over WiMAX. |
-| `0xEF` | `0x04` | `0x04` | Not implemented | RNDIS over WWAN. |
-| `0xEF` | `0x04` | `0x05` | Not implemented | RNDIS carrying raw IPv4 datagrams. |
-| `0xEF` | `0x04` | `0x06` | Not implemented | RNDIS carrying raw IPv6 datagrams. |
-| `0xEF` | `0x04` | `0x07` | Not implemented | RNDIS over GPRS. |
+| `0xEF` | `0x04` | `0x02` | Partial | RNDIS over Wi-Fi. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x03` | Partial | RNDIS over WiMAX. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x04` | Partial | RNDIS over WWAN. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x05` | Partial | RNDIS carrying raw IPv4 datagrams. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x06` | Partial | RNDIS carrying raw IPv6 datagrams. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x07` | Partial | RNDIS over GPRS. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x05` | `0x00` | Partial | USB3 Vision control interface with GenCP register reads. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x05` | `0x01` | Partial | USB3 Vision event capture for enabled single-event notifications. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x05` | `0x02` | Partial | USB3 Vision single-frame capture from a configured stream. [USB2Legacy](Doc/USB2Legacy.md) |

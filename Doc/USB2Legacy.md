@@ -307,3 +307,17 @@ the reply. This verifies the USB debug transport and the target stub's
 response. An interactive debugging session needs a GDB transport client.
 [USB Debug Class specification](https://www.usb.org/sites/default/files/documents/usb_debug_class_rev_1_0_final_0.pdf)
 [GDB Remote Serial Protocol](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Remote-Protocol.html)
+
+## RNDIS Media Control
+
+```text
+USB2Legacy rndis
+USB2Legacy rndis 0
+```
+
+The tool lists RNDIS control interfaces with USB protocol codes 02 through
+07. Select an interface to initialize its control channel, display the
+reported medium and supported OIDs, then close the control channel.
+Network association, cellular sessions, and IP traffic are outside this
+diagnostic tool.
+[Microsoft RNDIS USB control-channel mapping](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/control-channel-characteristics)

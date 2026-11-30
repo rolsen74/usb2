@@ -40,7 +40,8 @@ enum LegacyMode
 	LEGACY_AMP,
 	LEGACY_DVBCI,
 	LEGACY_DVBMEDIA,
-	LEGACY_GDB
+	LEGACY_GDB,
+	LEGACY_RNDIS
 };
 
 struct LegacyTarget
@@ -56,7 +57,7 @@ struct LegacyTarget
 	U8 InterruptIn;
 };
 
-S32 Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, U8 protocol, S32 device_code );
+S32 Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S32 device_code );
 S32 Legacy_FunctionDescriptor( const struct LegacyTarget *target, U8 *buffer, U32 minimum );
 U8 *Legacy_Config( const USB2_ID *id, U32 *size );
 S32 Legacy_Number( const char *text, U32 limit, U32 *number );
@@ -72,6 +73,9 @@ S32 Legacy_VisionEvent( struct USB2_Register *reg, const struct LegacyTarget *ta
 S32 Legacy_Vision( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_OBMF( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
+struct USB2_EPResource *Legacy_InterruptInput( struct USB2_Register *reg, const struct LegacyTarget *target );
+S32 Legacy_InterruptRead( struct USB2_EPResource *resource, U8 *data, U32 length );
+S32 Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_GDB( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_DVBCI_Association( const struct LegacyTarget *target );
 S32 Legacy_DVBMedia( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

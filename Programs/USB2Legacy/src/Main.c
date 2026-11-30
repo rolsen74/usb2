@@ -47,7 +47,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		const char *Name;
 		U8 Class;
 		U8 Subclass;
-		U8 Protocol;
+		S32 Protocol;
 	} classes[] =
 	{
 		[LEGACY_ACTIVESYNC] = { "ActiveSync", USBCLASS_Miscellaneous, 1, 1 },
@@ -68,13 +68,14 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_AMP] = { "Bluetooth AMP Controller", USBCLASS_Wireless_Controller, 1, 4 },
 		[LEGACY_DVBCI] = { "DVB Common Interface Command", USBCLASS_Miscellaneous, 7, 1 },
 		[LEGACY_DVBMEDIA] = { "DVB Common Interface Media", USBCLASS_Miscellaneous, 7, 2 },
-		[LEGACY_GDB] = { "USB GNU Remote Debug", 0xdc, 2, 1 }
+		[LEGACY_GDB] = { "USB GNU Remote Debug", 0xdc, 2, 1 },
+		[LEGACY_RNDIS] = { "RNDIS Control", USBCLASS_Miscellaneous, 4, -1 }
 	};
 
 	const char *name;
 	U8 base_class;
 	U8 subclass;
-	U8 protocol;
+	S32 protocol;
 	U32 index;
 	U32 count;
 	U32 wanted;
@@ -121,16 +122,18 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			( ( mode == LEGACY_AMP ) && ( ! target.InterruptIn ) ) ||
 			( ( ( mode == LEGACY_DVBCI ) || ( mode == LEGACY_DVBMEDIA ) ) &&
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ||
-				( ! Legacy_DVBCI_Association( &target ) ) ) ) )
+				( ! Legacy_DVBCI_Association( &target ) ) ) ) ||
+			( ( mode == LEGACY_RNDIS ) && ( ( target.Protocol < 2 ) || ( target.Protocol > 7 ) ||
+				( ! target.InterruptIn ) ) ) )
 		{
 			continue;
 		}
 
 		if ( argc == 2 )
 		{
-			printf( "%u  %04X:%04X  interface %u  %s\n", (unsigned) count,
+			printf( "%u  %04X:%04X  interface %u  %s (protocol %02X)\n", (unsigned) count,
 				(unsigned) LE_SWAP16( target.Device.VendorID ), (unsigned) LE_SWAP16( target.Device.DeviceID ),
-				(unsigned) target.Interface.IFC_Num, name );
+				(unsigned) target.Interface.IFC_Num, name, (unsigned) target.Protocol );
 		}
 		else if ( count == wanted )
 		{
@@ -180,6 +183,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_MCTP )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_RNDIS )
+			{
+				result = Legacy_RNDIS( reg, &target );
 			}
 			else if ( mode == LEGACY_GDB )
 			{
@@ -338,6 +345,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_GDB );
 	}
 
+	if ( ( ! strcmp( argv[1], "rndis" ) ) && ( argc <= 3 ) )
+	{
+		return ( LEGACY_RNDIS );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -386,7 +398,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy amp [INDEX]"
 			"\nUSB2Legacy dvbci [INDEX send|receive FILE]"
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
-			"\nUSB2Legacy gdb [INDEX]" );
+			"\nUSB2Legacy gdb [INDEX]"
+			"\nUSB2Legacy rndis [INDEX]" );
 
 		return ( RETURN_WARN );
 	}
