@@ -65,7 +65,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_VISION] = { "USB3 Vision Control", USBCLASS_Miscellaneous, 5, 0 },
 		[LEGACY_VISION_EVENT] = { "USB3 Vision Event", USBCLASS_Miscellaneous, 5, 1 },
 		[LEGACY_VISION_STREAM] = { "USB3 Vision Stream", USBCLASS_Miscellaneous, 5, 2 },
-		[LEGACY_AMP] = { "Bluetooth AMP Controller", USBCLASS_Wireless_Controller, 1, 4 }
+		[LEGACY_AMP] = { "Bluetooth AMP Controller", USBCLASS_Wireless_Controller, 1, 4 },
+		[LEGACY_DVBCI] = { "DVB Common Interface Command", USBCLASS_Miscellaneous, 7, 1 }
 	};
 
 	const char *name;
@@ -115,7 +116,9 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) ) &&
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) ||
 			( ( ( mode == LEGACY_VISION_EVENT ) || ( mode == LEGACY_VISION_STREAM ) ) && ( target.InputCount != 1 ) ) ||
-			( ( mode == LEGACY_AMP ) && ( ! target.InterruptIn ) ) )
+			( ( mode == LEGACY_AMP ) && ( ! target.InterruptIn ) ) ||
+			( ( mode == LEGACY_DVBCI ) && ( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ||
+				( ! Legacy_DVBCI_Association( &target ) ) ) ) )
 		{
 			continue;
 		}
@@ -174,6 +177,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_MCTP )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_DVBCI )
+			{
+				result = Legacy_DVBCI( reg, &target, argc - 3, argv + 3 );
 			}
 			else if ( mode == LEGACY_AMP )
 			{
@@ -305,6 +312,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_AMP );
 	}
 
+	if ( ( ! strcmp( argv[1], "dvbci" ) ) && ( ( argc == 2 ) || ( argc == 5 ) ) )
+	{
+		return ( LEGACY_DVBCI );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -350,7 +362,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision [INDEX [read ADDRESS LENGTH FILE]]"
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
-			"\nUSB2Legacy amp [INDEX]" );
+			"\nUSB2Legacy amp [INDEX]"
+			"\nUSB2Legacy dvbci [INDEX send|receive FILE]" );
 
 		return ( RETURN_WARN );
 	}

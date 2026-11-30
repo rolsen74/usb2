@@ -111,8 +111,8 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x05` | `0x02` | Partial | USB3 Vision single-frame capture from a configured stream. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x06` | `0x01` | Not implemented | Stream Transport Efficient Protocol (STEP) for content protection. |
 | `0xEF` | `0x06` | `0x02` | Not implemented | STEP RAW content-protection transport. |
-| `0xEF` | `0x07` | `0x01` | Not implemented | DVB Common Interface command function in an Interface Association Descriptor. |
-| `0xEF` | `0x07` | `0x01` | Not implemented | DVB Common Interface command interface in an Interface Descriptor. |
+| `0xEF` | `0x07` | `0x01` | Partial | DVB Common Interface function discovery through its Interface Association Descriptor. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x07` | `0x01` | Partial | DVB Common Interface command interface with session-message transport. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x07` | `0x02` | Not implemented | DVB Common Interface media interface. |
 | `0xEF` | `0x08` | `0x01` | Partial | OCP Secure Firmware Recovery capability, identity, and status queries. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x09` | `0x01` | Partial | OCP OBMF-ICP capability inspection and bulk message transport. [USB2Legacy](Doc/USB2Legacy.md) |

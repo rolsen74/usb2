@@ -263,3 +263,17 @@ Select an AMP controller to send the HCI Read Local AMP Info command.
 The tool reports controller status, type, and PAL capabilities.
 Bluetooth AMP link management and network traffic are outside the tool.
 [Bluetooth Core 5.1, Volumes 2 and 4](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/538/Core_5F00_v5.1.pdf)
+
+## DVB Common Interface Commands
+
+```text
+USB2Legacy dvbci
+USB2Legacy dvbci 0 receive MESSAGE
+USB2Legacy dvbci 0 send MESSAGE
+```
+
+The tool matches the command interface within its DVB-CI interface
+association. It receives or sends one session protocol data unit per
+USB transfer. The message file uses the EN 50221 session framing.
+The caller handles session negotiation and Conditional Access Module resources.
+[ETSI TS 103 605](https://www.etsi.org/deliver/etsi_ts/103600_103699/103605/01.01.01_60/ts_103605v010101p.pdf)
