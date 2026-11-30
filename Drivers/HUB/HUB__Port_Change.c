@@ -148,7 +148,8 @@ S32 draining;
 	SEMAPHORE_OBTAIN( & usbbase->usb_LockSemaphore );
 
 	recover = ( fn ) && ( fn->fkt_PortRecovery == PORT_RECOVERY_READY ) && ( hn->hn_AcceptIO )
-		&& ( ! in->Function->fkt_Detach ) && ( fn->fkt_HCDGeneration == hn->hn_Generation );
+		&& ( ! in->Function->fkt_Detach ) && ( fn->fkt_HCDGeneration == hn->hn_Generation ) &&
+		( ( ! fn->fkt_PortRecoveryAfter ) || ( HUB_Uptime( usbbase ) >= fn->fkt_PortRecoveryAfter ) );
 
 	draining = ( fn ) && ( fn->fkt_PortRecovery == PORT_RECOVERY_DRAINING ) &&
 		( fn->fkt_HCDGeneration == hn->hn_Generation );

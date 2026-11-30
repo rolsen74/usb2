@@ -1,17 +1,25 @@
 # USB2DFU
 
-For devices already in update mode, use the commands below. To list
-runtime DFU interfaces and switch a self-detaching device into update mode,
-use these commands.
+List the runtime interfaces and select the device to switch into DFU
+update mode.
 
 ```text
 USB2DFU RUNTIME
 USB2DFU DETACH DEVICE 0
 ```
 
-After re-enumeration, list the update-mode interfaces before selecting an
-index for upload or download. If the runtime interface needs a host port
-reset, use the device's documented procedure to enter update mode.
+For a self-detaching device, USB2DFU sends `DFU_DETACH` and the device
+reconnects on its own. Run `USB2DFU` after it reconnects to find its
+update-mode index.
+
+On USB 1.x or 2.0 links, the updated stack can also switch devices that
+require a host reset and advertise a nonzero detach timeout. The hub waits
+briefly for the selected device's pending I/O, sends `DFU_DETACH`, and
+submits a reset for its port before the advertised deadline. USB2DFU
+reports the new update-mode index for `ALT 0` after the same port
+re-enumerates in DFU mode. Retry once pending I/O or controller activity
+finishes if the tool reports that either is busy. A failed reset can
+trigger normal USB recovery. Device-side reset timing remains untested.
 
 Run `USB2DFU` from the archive's `Tools/` directory to list DFU-mode
 interfaces that offer the requested alternate setting. `ALT` selects the
@@ -39,7 +47,6 @@ the device for the result. If the device reports that it is waiting for
 a reset, follow its documented reset procedure. Check the installed
 firmware after the device restarts.
 
-The tool uses standard DFU requests. A host port reset and vendor-specific
-flashing protocols such as DfuSe are outside the tool. Physical validation
-is pending.
+The tool uses standard DFU requests. Vendor-specific flashing protocols
+such as DfuSe are outside its scope. Physical validation is pending.
 [USB DFU 1.1 specification](https://www.usb.org/sites/default/files/DFU_1.1.pdf)

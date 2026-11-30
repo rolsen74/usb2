@@ -22,6 +22,15 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 
 	usbbase = (PTR) Self->Data.LibBase;
 
+#ifdef DRV_HUB
+	if ( ( tag == USB2Tag_Attr_DFUDetach ) && ( buffer ) && ( buffersize == sizeof( struct USB2_DFUDetach ) ) )
+	{
+		USB2_DFUDetach( usbbase, id, buffer );
+
+		return ( buffersize );
+	}
+#endif
+
 #ifdef DRV_MSD
 	if ( ( tag == USB2Tag_Attr_MSDQuirks ) && ( ! id ) && ( buffer ) )
 	{

@@ -147,6 +147,7 @@ endif
 
 ifeq ($(DRV_HUB),1)
 SRCDIRS		+= Drivers/HUB
+SRCS		+= Stack/Function/DFU_Detach.c
 CFLAGS		+= -DDRV_HUB
 endif
 

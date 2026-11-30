@@ -15,10 +15,17 @@
 static BOOL
 DFU_Descriptor( struct DFUTarget *target, const U8 *config, U32 size, U8 protocol )
 {
+	const U8 *functional;
+
 	U32 length;
 	BOOL active;
+	BOOL selected;
+	BOOL present;
 
+	functional = NULL;
 	active = FALSE;
+	selected = FALSE;
+	present = FALSE;
 
 	while( size >= 2 )
 	{
@@ -26,35 +33,53 @@ DFU_Descriptor( struct DFUTarget *target, const U8 *config, U32 size, U8 protoco
 
 		if ( ( length < 2 ) || ( length > size ) )
 		{
-			break;
+			return ( FALSE );
 		}
 
 		if ( config[1] == DSCTYPE_Interface )
 		{
 			active = ( ( length >= sizeof( struct USB2_Interface_Desc ) ) &&
-				( config[2] == target->Interface.IFC_Num ) && ( config[3] == target->Alternate ) &&
+				( config[2] == target->Interface.IFC_Num ) &&
 				( config[5] == USBCLASS_Application_Specific ) && ( config[6] == DFU_SUBCLASS ) &&
-				( config[7] == protocol ) );
+				( config[7] == protocol ) && ( ! config[4] ) );
+			selected = ( active ) && ( config[3] == target->Alternate );
+			present |= selected;
 		}
 		else if ( ( active ) && ( config[1] == 0x21 ) && ( length >= 9 ) )
 		{
 			if ( ( config[8] != 1 ) || ( ( config[7] != 0 ) && ( config[7] != 0x10 ) ) )
 			{
-				return ( FALSE );
+				if ( selected )
+				{
+					return ( FALSE );
+				}
 			}
-
-			target->Attributes = config[2];
-			target->DetachTimeout = (U16) config[3] | ( (U16) config[4] << 8 );
-			target->TransferSize = (U16) config[5] | ( (U16) config[6] << 8 );
-
-			return ( ( protocol == DFU_RUNTIME ) || ( target->TransferSize ) );
+			else if ( selected )
+			{
+				functional = config;
+				break;
+			}
+			// A single functional descriptor can apply to all DFU alternates.
+			else if ( ( ! functional ) && ( protocol == DFU_MODE ) )
+			{
+				functional = config;
+			}
 		}
 
 		config += length;
 		size -= length;
 	}
 
-	return ( FALSE );
+	if ( ( ! present ) || ( ! functional ) )
+	{
+		return ( FALSE );
+	}
+
+	target->Attributes = functional[2];
+	target->DetachTimeout = (U16) functional[3] | ( (U16) functional[4] << 8 );
+	target->TransferSize = (U16) functional[5] | ( (U16) functional[6] << 8 );
+
+	return ( ( protocol == DFU_RUNTIME ) || ( target->TransferSize ) );
 }
 
 // --

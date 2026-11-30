@@ -36,7 +36,7 @@ S32 err;
 			{
 				USBDEBUG( "RootHUB : Write : Set Feature" );
 
-				err = __Set_Feature( sd, hn, usbbase );
+				err = __Set_Feature( sd, hn, usbbase, ioreq );
 				break;
 			}
 

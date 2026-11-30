@@ -24,6 +24,19 @@ enum USB2_PortRecovery
 };
 
 #define DEVICE_ALERT_NAME_SIZE 64
+#define USBNC_DFUDetach 0xff00
+
+struct USB2_DFUDetachRequest
+{
+	struct USB2_NotifyMessage Notify;
+	struct RealFunctionNode *Function;
+	struct RealRequest *Transfer;
+	USB2_ID FunctionID;
+	U32 Port;
+	U32 Result;
+	U16 Interface;
+	U16 Timeout;
+};
 
 struct RealFunctionNode
 {
@@ -40,6 +53,8 @@ struct RealFunctionNode
 	struct USB2_Semaphore fkt_Semaphore;
 	//	struct USB2_ASync *				fkt_HUB_ASync;
 	struct RealFunctionNode * fkt_Parent;
+	struct USB2_DFUDetachRequest *fkt_DFUDetach;
+	U64 fkt_PortRecoveryAfter;
 	USB2_ID					  fkt_NotifyID;
 	//	STR								fkt_ProcessName;
 
@@ -112,6 +127,7 @@ struct RealFunctionNode
 
 S32 USB2_Function_Publish ( struct USBBase * usbbase, struct RealFunctionNode * fn );
 U32 USB2_Driver_Matches ( struct USBBase * usbbase, USB2_ID id, U32 tag, STR buffer, U32 capacity );
+void USB2_DFUDetach ( struct USBBase *usbbase, USB2_ID id, struct USB2_DFUDetach *detach );
 
 /***************************************************************************/
 

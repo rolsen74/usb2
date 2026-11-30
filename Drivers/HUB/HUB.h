@@ -86,6 +86,8 @@ struct intern
 	U32		EnumEpoch;
 	U32		NextPort;
 	U64		ControlDeadline;
+	U64		DFUResetDeadline;
+	U8		DFUResetStarted;
 	U64		TickDue;
 	U64		HousekeepingDue;
 };
@@ -120,6 +122,8 @@ SEC_CODE void HUB_Port_Work( struct USBBase *usbbase, struct intern *in );
 SEC_CODE void HUB_Queue_Port( struct USBBase *usbbase, struct intern *in, U32 port, U32 changed );
 SEC_CODE void HUB_Arm_Tick( struct USBBase *usbbase, struct intern *in );
 SEC_CODE S32 HUB__Port_Reset( struct USBBase *usbbase, struct intern *in, U32 port, struct USB2_PortStatus *status );
+SEC_CODE S32 HUB__Port_Reset_Finish( struct USBBase *usbbase, struct intern *in, U32 port, struct USB2_PortStatus *status );
+SEC_CODE void HUB_DFUDetach( struct USBBase *usbbase, struct intern *in, struct USB2_DFUDetachRequest *request );
 SEC_CODE void HUB__Port_Hold( struct USBBase *usbbase, struct intern *in, U32 port, U32 address );
 SEC_CODE U32 HUB__Port_Isolate( struct USBBase *usbbase, struct intern *in, U32 port );
 SEC_CODE U32 HUB__Port_Probe_Holds( struct USBBase *usbbase, struct intern *in, U32 port );

@@ -80,7 +80,11 @@ __myHandle_Begin ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 			{
 				SEMAPHORE_OBTAIN ( &fn->fkt_Semaphore );
 
-				if ( ( ! fn->fkt_Detach ) && ( ! fn->fkt_PortRecovery ) )
+				if ( ! USB2_RequestTimeLeft( usbbase, ioreq ) )
+				{
+					ioreq->req_Public.io_Error = USB2Err_Host_Timeout;
+				}
+				else if ( ( ! fn->fkt_Detach ) && ( ! fn->fkt_PortRecovery ) )
 				{
 #ifdef DO_DEBUG
 

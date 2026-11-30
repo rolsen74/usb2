@@ -99,6 +99,15 @@ XHCI_Control_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 	bytes = (U8 *)setup;
 	low = bytes[0] | ( bytes[1] << 8 ) | ( bytes[2] << 16 ) | ( bytes[3] << 24 );
 	high = bytes[4] | ( bytes[5] << 8 ) | ( bytes[6] << 16 ) | ( bytes[7] << 24 );
+
+	// Once queued, an unpublished TD cannot be freed without rewinding the ring.
+	if ( ! USB2_RequestTimeLeft( hn->hn_USBBase, req ) )
+	{
+		req->req_Public.io_Error = USB2Err_Host_Timeout;
+
+		return ( TRUE );
+	}
+
 	XHCI_Ring_Queue ( ring, low, high, 8,
 		XHCI_TRB_TYPE ( XHCI_TRB_SETUP ) | XHCI_TRB_IDT | ( trt << 16 ) );
 

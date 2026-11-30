@@ -921,6 +921,28 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_PIDReports ( USB2Tag_Dummy + 284 )
 // [S.] Synchronous struct USB2_PIDTransfer, by interface ID. Reads update Data in place.
 #define USB2Tag_Attr_PIDTransfer ( USB2Tag_Dummy + 285 )
+// [S.] Synchronous struct USB2_DFUDetach, by claimed runtime interface ID.
+// Attr_Set returns the struct size when recognized. Check Result for the outcome.
+#define USB2Tag_Attr_DFUDetach ( USB2Tag_Dummy + 286 )
+
+enum USB2DFUDetachResult
+{
+	USB2_DFU_DETACH_OK,
+	USB2_DFU_DETACH_UNSUPPORTED,
+	USB2_DFU_DETACH_BUSY,
+	USB2_DFU_DETACH_GONE,
+	USB2_DFU_DETACH_REQUEST_FAILED,
+	USB2_DFU_DETACH_DEADLINE,
+	USB2_DFU_DETACH_RESET_FAILED,
+	USB2_DFU_DETACH_ENUM_FAILED
+};
+
+struct USB2_DFUDetach
+{
+	struct USB2_Register *Registration;
+	USB2_ID FunctionID; // Valid on OK. ID of the function re-enumerated on the same port.
+	U32 Result;
+};
 
 #define USB2_PID_OUTPUT  2
 #define USB2_PID_FEATURE 3

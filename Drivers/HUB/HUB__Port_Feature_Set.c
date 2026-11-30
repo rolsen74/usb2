@@ -49,6 +49,7 @@ SEC_CODE S32 HUB__Port_Feature_Set( struct USBBase *usbbase, struct intern *in, 
 //struct RealFunctionNode *fkt;
 struct USB2_IORequest *ioreq;
 struct USB2_SetupData *sd;
+struct RealRequest *real;
 S32 errcode;
 
 	// --
@@ -119,7 +120,17 @@ S32 errcode;
 	}
 	#endif
 
+	real = (PTR) ioreq;
+	real->req_Deadline = sel == PORT_RESET ? in->DFUResetDeadline : 0;
+	real->req_DeadlineStarted = FALSE;
+
 	errcode = HUB_Control_IO( usbbase, in, ioreq );
+
+	if ( real->req_Deadline )
+	{
+		in->DFUResetStarted = real->req_DeadlineStarted;
+		real->req_Deadline = 0;
+	}
 
 	if ( errcode != USB2Err_NoError )
 	{

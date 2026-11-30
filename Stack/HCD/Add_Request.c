@@ -40,6 +40,13 @@ myAdd_Request ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struct RealR
 	fn	= ioreq->req_Function;
 	ep	= ioreq->req_EndPoint;
 
+	if ( ! USB2_RequestTimeLeft( usbbase, ioreq ) )
+	{
+		ioreq->req_Public.io_Error = USB2Err_Host_Timeout;
+
+		return ( TRUE );
+	}
+
 	// --
 	// Endpoint Stall Info:
 	// - Control (Setup Stage)	--> Never stalls
@@ -196,6 +203,14 @@ myAdd_Request ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struct RealR
 			}
 		}
 
+		// xHCI checks before its builder writes into the live endpoint ring.
+		if ( ( ! handled ) && ( hn->hn_HCDType != HCDTYPE_XHCI ) &&
+			( ! USB2_RequestTimeLeft( usbbase, ioreq ) ) )
+		{
+			handled = TRUE;
+			err = USB2Err_Host_Timeout;
+		}
+
 		if ( ! handled )
 		{
 			// --
@@ -222,6 +237,8 @@ myAdd_Request ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struct RealR
 
 			if ( add )
 			{
+				ioreq->req_DeadlineStarted = ioreq->req_Deadline != 0;
+
 				add ( hn, ioreq );
 			}
 			else
@@ -238,6 +255,13 @@ myAdd_Request ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struct RealR
 					( ep->ep_Type == EPATT_Type_Isochronous ) ) ) )
 			{
 				timeout = ioreq->req_Public.io_TimeOut;
+
+				if ( ioreq->req_Deadline )
+				{
+					remaining = USB2_RequestTimeLeft( usbbase, ioreq );
+
+					timeout = remaining ? MIN( timeout ? timeout : remaining, remaining ) : 1U;
+				}
 
 				if ( ( hn->hn_IsEHCI ) && ( ep->ep_Type == EPATT_Type_Isochronous ) )
 				{

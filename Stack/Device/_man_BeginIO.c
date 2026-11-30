@@ -241,6 +241,10 @@ _manager_BeginIO ( struct DeviceManagerInterface * Self, struct IORequest * requ
 			{
 				request->io_Error = USB2Err_Device_Detached;
 			}
+			else if ( ( fn->fkt_DFUDetach ) && ( fn->fkt_DFUDetach->Transfer != ioreq ) )
+			{
+				request->io_Error = USB2Err_Device_Nak;
+			}
 			else if ( ( ! in ) && ( resource ) && ( ! Register_HasControlClaim ( resource->epr_Register, NULL ) ) )
 			{
 				request->io_Error = USB2Err_Stack_EndPointNotFound;

@@ -15,7 +15,8 @@
 SEC_CODE static S32 __Set_Feature( 
 		struct USB2_SetupData *sd, 
 UNUSED	struct USB2_HCDNode *hn,
-UNUSED	struct USBBase *usbbase )
+		struct USBBase *usbbase,
+		struct RealRequest *ioreq )
 {
 //U16 wLength;
 //U16 wValue;
@@ -127,9 +128,35 @@ S32 err;
 			}
 			case PORT_RESET:
 			{
+				if ( ioreq->req_Deadline )
+				{
+					U32 status;
+
+					if ( ! hn->HCD_Functions.Port_Get_Status )
+					{
+						break;
+					}
+
+					status = hn->HCD_Functions.Port_Get_Status( hn, port );
+
+					if ( ( ! ( status & HUBF_Status_Connection ) ) || ( status & HUBF_Chg_Connection ) )
+					{
+						err = USB2Err_Device_Detached;
+						break;
+					}
+
+					if ( ! USB2_RequestTimeLeft( usbbase, ioreq ) )
+					{
+						err = USB2Err_Host_Timeout;
+						break;
+					}
+				}
+
 				if ( hn->HCD_Functions.Port_Set_Reset )
 				{
 					USBDEBUG( "__Set_Feature : PORT_RESET : Port #%ld", port );
+
+					ioreq->req_DeadlineStarted = ioreq->req_Deadline != 0;
 
 					err = hn->HCD_Functions.Port_Set_Reset( hn, port );
 				}

@@ -208,6 +208,26 @@ SEC_CODE void Memory_FreeIOBuffer( struct USBBase *usbbase, PTR mem );
 SEC_CODE U32 Memory_IOBufferPhysical( struct USBBase *usbbase, PTR mem, U32 length );
 SEC_CODE S32 Memory_Snapshot( struct USBBase *usbbase, struct USB2_MemoryUsage *usage );
 SEC_CODE U32 Memory_Pool_Snapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );
+
+static inline U32
+USB2_RequestTimeLeft( struct USBBase *usbbase, const struct RealRequest *ioreq )
+{
+	struct TimeVal time;
+
+	U64 now;
+
+	if ( ! ioreq->req_Deadline )
+	{
+		return ( ~0U );
+	}
+
+	usbbase->usb_ITimer->GetUpTime( &time );
+
+	now = (U64) time.Seconds * 1000000 + time.Microseconds;
+
+	return ( now < ioreq->req_Deadline ? MIN( ioreq->req_Deadline - now, ~0U ) : 0 );
+}
+
 #ifdef DRV_MSD
 SEC_CODE S32 MSD_CreateDevice( struct USBBase *usbbase );
 SEC_CODE U32 MSD_QuirkSnapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );

@@ -82,6 +82,8 @@ struct RealRequest
 	U32				 req_Submission;
 	U32				 req_SubmitEpoch;
 	U32				 req_ExpectedEpoch;
+	U64				 req_Deadline; // Monotonic submission deadline, zero for ordinary transfers.
+	U8				 req_DeadlineStarted;
 	U8				 req_CheckEpoch;
 	U32				 req_AbortSubmission;
 	U8				 req_AbortQueued;

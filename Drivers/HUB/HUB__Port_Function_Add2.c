@@ -263,6 +263,16 @@ HUB__Port_Reset( struct USBBase *usbbase, struct intern *in, U32 port, struct US
 		return ( err );
 	}
 
+	return ( HUB__Port_Reset_Finish( usbbase, in, port, status ) );
+}
+
+// --
+
+SEC_CODE S32
+HUB__Port_Reset_Finish( struct USBBase *usbbase, struct intern *in, U32 port, struct USB2_PortStatus *status )
+{
+	S32 err;
+
 	// Preserve the reset settling intervals used before deferred enumeration.
 	HUB_DELAY_MS( in->Function->fkt_Tier ? USB_PORT_RESET_DELAY : 100 );
 
