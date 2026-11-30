@@ -78,7 +78,16 @@ CDC_LoadConfig( struct CDCInterface *cdc )
 	cdc->Config = config;
 	cdc->ConfigSize = length;
 
-	if ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x09 ) )
+	if ( cdc->Info.SubClass == 0x01 )
+	{
+		functional = CDC_FindFunctional( cdc, 0x03, 4 );
+
+		if ( functional )
+		{
+			cdc->DirectLineCapabilities = functional[3];
+		}
+	}
+	else if ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x09 ) )
 	{
 		subtype = cdc->Info.SubClass == 0x03 ? 0x18 : 0x14;
 

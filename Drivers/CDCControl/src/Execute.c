@@ -53,7 +53,7 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( GetDescriptors( cdc, request ) );
 	}
 
-	if ( command->Operation == USB2_CDC_NOTIFY )
+	if ( ( command->Operation == USB2_CDC_NOTIFY ) || ( command->Operation == USB2_CDC_NOTIFY_ENDPOINT ) )
 	{
 		return ( CDC_Notify( cdc, request ) );
 	}
@@ -90,6 +90,21 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 	if ( ! rule )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
+	}
+
+	if ( cdc->Info.SubClass == 0x01 )
+	{
+		if ( ( ( command->Request == 0x10 ) || ( command->Request == 0x15 ) ) &&
+			( ! ( cdc->DirectLineCapabilities & CDC_DIRECT_LINE_AUX ) ) )
+		{
+			return ( USB2_CDC_UNSUPPORTED );
+		}
+
+		if ( ( command->Request >= 0x12 ) && ( command->Request <= 0x14 ) &&
+			( ! ( cdc->DirectLineCapabilities & CDC_DIRECT_LINE_PULSE ) ) )
+		{
+			return ( USB2_CDC_UNSUPPORTED );
+		}
 	}
 
 	if ( ( command->Operation == USB2_CDC_READ ) && ( ! request->Length ) )

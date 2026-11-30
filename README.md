@@ -39,7 +39,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x00` | `0x00` | `0x00` | Supported (Untested) | Device class is determined from its interface descriptors. |
 | `0x01` | `--` | `--` | Partial (Untested) | USB Audio Class 1 and 2 PCM input and output, MIDI 1.0 byte streams, and MIDI 2.0 UMP transfers. [Audio](Doc/Audio.md), [MIDI](Doc/USB2MIDI.md) |
 | `0x02` | `--` | `--` | Partial (Untested) | Communications and CDC Control. Support depends on the subclass and protocol below. [USB-IF CDC specifications](https://www.usb.org/documents?search=CDC) |
-| `0x02` | `0x01` | `--` | Partial (Untested) | Direct Line Control. Hook state, pulse dialing, and other PSTN controls. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x01` | `--` | Supported (Untested) | Direct Line Control. Hook state, ring notifications, and optional pulse dialing and auxiliary-jack controls. [USB2CDC](Doc/USB2CDC.md#direct-line-control-02-01) |
 | `0x02` | `0x02` | `--` | Partial (Untested) | Abstract Control Model (ACM). Serial transport on compatible interfaces and RNDIS on matching variants. [CDC ACM serial](Doc/PL2303.md), [RNDIS](Doc/CDC_ECM.md) |
 | `0x02` | `0x03` | `--` | Partial (Untested) | Telephone Control. PSTN controls and Wireless Mobile CDC encapsulated commands. [USB2CDC](Doc/USB2CDC.md) |
 | `0x02` | `0x04` | `--` | Partial (Untested) | ISDN Multi-Channel Control. Unit parameter requests and raw bulk data channels. [USB2CDC](Doc/USB2CDC.md) |

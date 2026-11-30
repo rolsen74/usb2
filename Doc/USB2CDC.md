@@ -21,11 +21,32 @@ The codes and binary payloads below follow the USB-IF class specifications.
 
 ## Direct Line Control (02 01)
 
-Use write requests `10` through `15` for auxiliary line, hook state, pulse
-setup, pulse dialing, pulse timing, and auxiliary ringing. All send a
-value and no payload. For example, `USB2CDC write 0 0x11 0` puts interface
-0 on hook. Auxiliary line and pulse operations require the corresponding
-device capabilities. This exposes the PSTN control requests to applications.
+Select an `02 01` interface from `USB2CDC list`. Write requests `0x10`
+through `0x15` take a value and no payload. `USB2CDC write DEVICE 0x11 0`
+puts the line on hook. Values `1` and `2` select off hook and caller-ID
+monitoring. Use `USB2CDC members DEVICE` to see optional capabilities.
+With an auxiliary jack, `0x10` connects or disconnects it and `0x15`
+sets the number of rings to generate on it.
+
+For pulse dialing, set the break time in the high byte and the make time
+in the low byte of the `0x14` value, both in milliseconds. Prepare the
+line with `USB2CDC write DEVICE 0x12 0` and send pulses with
+`USB2CDC write DEVICE 0x13 PULSES`, where `PULSES` is the make/break count.
+If the descriptor requires extra pulse release, finish with
+`USB2CDC write DEVICE 0x12 0xFFFF`.
+
+`USB2CDC notify DEVICE FILE [ENDPOINT]` saves one eight-byte notification.
+The driver selects a Bulk IN or Interrupt IN endpoint automatically when
+the interface has exactly one candidate. If the interface has several,
+specify the notification endpoint's address, such as `0x82`. The endpoint
+argument applies to Direct Line Control.
+
+Byte 1 is the notification code and bytes 2–3 contain its little-endian
+value. Ring Detect (`0x09`) has value zero. Auxiliary Jack Hook State
+(`0x08`) has value zero for on hook or one for off hook and requires
+advertised auxiliary-jack support. Once an endpoint is selected, SDK
+callers supplying fewer than eight bytes receive `USB2_CDC_SHORT_BUFFER`
+with `Actual` set to eight before USB I/O. Physical device testing is pending.
 
 ## Telephone Control (02 03)
 
@@ -33,8 +54,8 @@ PSTN devices use `30`/`31` for ringer configuration, `32`/`33` for
 operation mode, `34`/`35` for line state, and `36` for digits. Request
 `35` returns the line status, including the active call index. Use
 `USB2CDC notify DEVICE FILE` to capture one CDC notification, including
-its header, from a Direct Line or Telephone Control interface equipped
-with a notification endpoint. Audio is carried on separate interfaces.
+its header, from a Telephone Control interface equipped with a
+notification endpoint. Audio is carried on separate interfaces.
 Wireless Mobile CDC Telephone Control exposes encapsulated requests
 `00` and `01` when its Telephone Control Model descriptor is present.
 The driver checks writes against the device's advertised command size.

@@ -15,6 +15,8 @@
 
 #define CDC_TIMEOUT 2000000U
 #define CDC_OBEX_HEADER_SIZE 3
+#define CDC_DIRECT_LINE_PULSE 0x01
+#define CDC_DIRECT_LINE_AUX 0x02
 
 struct CDCDriver
 {
@@ -48,6 +50,7 @@ struct CDCInterface
 	U8 *Config;
 	U32 ConfigSize;
 	U16 MaxCommand;
+	U8 DirectLineCapabilities;
 	S32 Stopped;
 };
 

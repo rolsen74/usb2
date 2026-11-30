@@ -63,7 +63,7 @@ Usage( void )
 		"USB2CDC members DEVICE\n"
 		"USB2CDC read DEVICE REQUEST VALUE LENGTH FILE\n"
 		"USB2CDC write DEVICE REQUEST VALUE [FILE]\n"
-		"USB2CDC notify DEVICE FILE\n"
+		"USB2CDC notify DEVICE FILE [ENDPOINT]\n"
 		"USB2CDC send DEVICE INTERFACE ALTERNATE FILE\n"
 		"USB2CDC receive DEVICE INTERFACE ALTERNATE LENGTH FILE\n"
 		"USB2CDC activate DEVICE INTERFACE ALTERNATE\n"
@@ -280,16 +280,23 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 		{
 			selected = ( length >= 9 ) && ( desc[2] == target->InterfaceNumber ) && ( ! desc[3] );
 		}
-		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length >= 5 ) )
+		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length >= 4 ) )
 		{
-			if ( ( desc[2] == 0x06 ) && ( desc[3] == target->InterfaceNumber ) )
+			if ( ( target->SubClass == 0x01 ) && ( desc[2] == 0x03 ) )
+			{
+				printf( "Direct Line capabilities 0x%02X%s%s%s\n", (unsigned) desc[3],
+					( desc[3] & 0x01 ) ? ", pulse dialing" : "",
+					( desc[3] & 0x02 ) ? ", auxiliary jack" : "",
+					( desc[3] & 0x04 ) ? ", extra pulse release required" : "" );
+			}
+			else if ( ( desc[2] == 0x06 ) && ( length >= 5 ) && ( desc[3] == target->InterfaceNumber ) )
 			{
 				for ( member = 4; member < length; member++ )
 				{
 					members[desc[member]] = TRUE;
 				}
 			}
-			else if ( ( target->SubClass == 0x08 ) && ( desc[2] == 0x11 ) )
+			else if ( ( target->SubClass == 0x08 ) && ( desc[2] == 0x11 ) && ( length >= 5 ) )
 			{
 				printf( "Handset specification %X.%02X\n", (unsigned) desc[4], (unsigned) desc[3] );
 			}
@@ -393,9 +400,23 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}
 
-	if ( ( argc == 4 ) && ( ! strcmp( argv[1], "notify" ) ) )
+	if ( ( ( argc == 4 ) || ( argc == 5 ) ) && ( ! strcmp( argv[1], "notify" ) ) )
 	{
 		command.Operation = USB2_CDC_NOTIFY;
+
+		if ( argc == 5 )
+		{
+			if ( ( interfaces[index].SubClass != 0x01 ) ||
+				( ! Number( argv[4], 0x8f, &value ) ) || ( value < 0x81 ) )
+			{
+				Report( USB2_CDC_BAD_ARGUMENT );
+
+				return ( RETURN_FAIL );
+			}
+
+			command.Operation = USB2_CDC_NOTIFY_ENDPOINT;
+			command.Value = value;
+		}
 
 		result = Transfer( cdc, &interfaces[index], &command, argv[3], 256 );
 
