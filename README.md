@@ -126,7 +126,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x06` | `0x01` | Not implemented | Stream Transport Efficient Protocol (STEP) for content protection. |
 | `0xEF` | `0x06` | `0x02` | Not implemented | STEP RAW content-protection transport. |
 | `0xEF` | `0x07` | `0x01` | Supported (Untested) | DVB Common Interface function discovery. Lists the command interface with its associated media and CDC EEM interfaces when present. [USB2Legacy](Doc/USB2Legacy.md#dvb-common-interface-discovery) |
-| `0xEF` | `0x07` | `0x01` | Partial (Untested) | DVB Common Interface command interface with session-message transport. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x07` | `0x01` | Partial (Untested) | DVB Common Interface command transport. Raw session messages and Resource Manager v1 profile exchange with session open and close. [USB2Legacy](Doc/USB2Legacy.md#dvb-common-interface-commands) |
 | `0xEF` | `0x07` | `0x02` | Partial (Untested) | DVB Common Interface media interface with MPEG transport-stream fragment I/O. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x08` | `0x01` | Partial (Untested) | OCP Secure Firmware Recovery capability, identity, and status queries. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x09` | `0x01` | Supported (Untested) | OCP OBMF-ICP USB message transport over bulk and advertised interrupt endpoints. Applications manage OBMF channels. [USB2Legacy](Doc/USB2Legacy.md#ocp-obmf-icp) |

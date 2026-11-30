@@ -405,15 +405,24 @@ advertises. Run `USB2Legacy dvbmedia` for the separate media indexes.
 
 ```text
 USB2Legacy dvbci
+USB2Legacy dvbci 0 profile
 USB2Legacy dvbci 0 receive MESSAGE
 USB2Legacy dvbci 0 send MESSAGE
 ```
 
 The tool matches the command interface within its DVB-CI interface
-association. It receives or sends one session protocol data unit per
-USB transfer. The message file uses the EN 50221 session framing.
-The caller handles session negotiation and Conditional Access Module resources.
-[ETSI TS 103 605](https://www.etsi.org/deliver/etsi_ts/103600_103699/103605/01.01.01_60/ts_103605v010101p.pdf)
+association. Run `profile` after connecting the module. The command waits
+up to 15 seconds for the module to open a Resource Manager v1 session and
+return its profile. It prints the profile, answers the module's optional
+enquiry with the host's only resource (Resource Manager v1), and closes the
+session. A module that requests Resource Manager v2 may retry with v1.
+Module ID assignment and conditional access are outside this diagnostic.
+Reconnect the module before retrying an incomplete exchange or unconfirmed
+closure.
+
+`send` and `receive` transfer one USB command message per file. The
+supported forms are open and close requests and responses, and a session
+number followed by one APDU. [ETSI TS 103 605](https://www.etsi.org/deliver/etsi_ts/103600_103699/103605/01.01.01_60/ts_103605v010101p.pdf) · [EN 50221](https://dvb.org/wp-content/uploads/2020/02/En50221.V1.pdf)
 
 ## DVB Common Interface Media
 

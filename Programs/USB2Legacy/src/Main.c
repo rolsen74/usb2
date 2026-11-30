@@ -367,7 +367,8 @@ Mode( int argc, char **argv )
 		return ( LEGACY_AMP );
 	}
 
-	if ( ( ! strcmp( argv[1], "dvbci" ) ) && ( ( argc == 2 ) || ( argc == 5 ) ) )
+	if ( ( ! strcmp( argv[1], "dvbci" ) ) &&
+		( ( argc == 2 ) || ( argc == 5 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "profile" ) ) ) ) )
 	{
 		return ( LEGACY_DVBCI );
 	}
@@ -454,7 +455,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy amp [INDEX]"
-			"\nUSB2Legacy dvbci [INDEX send|receive FILE]"
+			"\nUSB2Legacy dvbci [INDEX (profile | send FILE | receive FILE)]"
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
 			"\nUSB2Legacy rndis [INDEX]"

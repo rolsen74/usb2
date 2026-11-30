@@ -8,7 +8,7 @@
 
 // --
 
-#include "Legacy.h"
+#include "DVB.h"
 
 // --
 
@@ -49,9 +49,11 @@ DecodeLength( const U8 *data, U32 size, U32 *length )
 
 // --
 
-static S32
-ValidSession( const U8 *data, U32 size )
+S32
+Legacy_DVBDecode( const U8 *data, U32 size, struct DVBMessage *message )
 {
+	const U8 *apdu;
+
 	U32 length;
 	U32 offset;
 	S32 length_bytes;
@@ -69,29 +71,41 @@ ValidSession( const U8 *data, U32 size )
 	}
 
 	offset = 1 + length_bytes + length;
+	message->Tag = data[0];
+	message->Body = data + 1 + length_bytes;
 
 	switch ( data[0] )
 	{
-		case 0x90:
+		case DVB_SESSION:
 		{
 			if ( ( length != 2 ) || ( size - offset < 4 ) )
 			{
 				return ( FALSE );
 			}
 
+			apdu = data + offset;
 			offset += 3;
 
 			length_bytes = DecodeLength( data + offset, size - offset, &length );
 
-			return ( ( length_bytes ) && ( length == size - offset - length_bytes ) );
+			if ( ( ! length_bytes ) || ( length != size - offset - length_bytes ) )
+			{
+				return ( FALSE );
+			}
+
+			message->APDU = ( (U32) apdu[0] << 16 ) | ( (U32) apdu[1] << 8 ) | apdu[2];
+			message->Payload = data + offset + length_bytes;
+			message->PayloadSize = length;
+
+			return ( TRUE );
 		}
-		case 0x91:
+		case DVB_OPEN_REQUEST:
 			return ( ( length == 4 ) && ( offset == size ) );
-		case 0x92:
+		case DVB_OPEN_RESPONSE:
 			return ( ( length == 7 ) && ( offset == size ) );
-		case 0x95:
+		case DVB_CLOSE_REQUEST:
 			return ( ( length == 2 ) && ( offset == size ) );
-		case 0x96:
+		case DVB_CLOSE_RESPONSE:
 			return ( ( length == 3 ) && ( offset == size ) );
 		default:
 			return ( FALSE );
@@ -100,9 +114,21 @@ ValidSession( const U8 *data, U32 size )
 
 // --
 
+S32
+Legacy_DVBWrite( struct USB2_EPResource *resource, U8 *data, U32 size )
+{
+	resource->IORequests[0]->io_AddZeroPackets = TRUE;
+
+	return ( Legacy_BulkTransfer( resource, data, size, FALSE ) == (S32) size );
+}
+
+// --
+
 static S32
 Transfer( struct USB2_EPResource *resource, U8 *buffer, const char *path, S32 read )
 {
+	struct DVBMessage message;
+
 	FILE *file;
 
 	U32 length;
@@ -114,7 +140,8 @@ Transfer( struct USB2_EPResource *resource, U8 *buffer, const char *path, S32 re
 	{
 		actual = Legacy_BulkTransfer( resource, buffer, LEGACY_LIMIT + resource->EndPointMax, TRUE );
 
-		if ( ( actual <= 0 ) || ( (U32) actual > LEGACY_LIMIT ) || ( ! ValidSession( buffer, actual ) ) )
+		if ( ( actual <= 0 ) || ( (U32) actual > LEGACY_LIMIT ) ||
+			( ! Legacy_DVBDecode( buffer, actual, & message ) ) )
 		{
 			return ( FALSE );
 		}
@@ -143,14 +170,12 @@ Transfer( struct USB2_EPResource *resource, U8 *buffer, const char *path, S32 re
 
 	fclose( file );
 
-	if ( ( ! valid ) || ( length > LEGACY_LIMIT ) || ( ! ValidSession( buffer, length ) ) )
+	if ( ( ! valid ) || ( length > LEGACY_LIMIT ) || ( ! Legacy_DVBDecode( buffer, length, & message ) ) )
 	{
 		return ( FALSE );
 	}
 
-	resource->IORequests[0]->io_AddZeroPackets = TRUE;
-
-	return ( Legacy_BulkTransfer( resource, buffer, length, FALSE ) == (S32) length );
+	return ( Legacy_DVBWrite( resource, buffer, length ) );
 }
 
 // --
@@ -164,6 +189,11 @@ Legacy_DVBCI( struct USB2_Register *reg, const struct LegacyTarget *target, int 
 	U8 endpoint;
 	S32 read;
 	S32 result;
+
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "profile" ) ) )
+	{
+		return ( Legacy_DVBProfile( reg, target ) );
+	}
 
 	if ( argc != 2 )
 	{
