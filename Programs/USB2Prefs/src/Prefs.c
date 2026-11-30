@@ -20,6 +20,8 @@
 #include <usb2wifi.h>
 #include <gadgets/button.h>
 #include <gadgets/chooser.h>
+#include <gadgets/clicktab.h>
+#include <gadgets/getfile.h>
 #include <gadgets/layout.h>
 #include <gadgets/listbrowser.h>
 #include <gadgets/string.h>
@@ -44,6 +46,7 @@ enum
 	PAGE_BLUETOOTH,
 	PAGE_ETHERNET,
 	PAGE_KEYBOARD,
+	PAGE_NOTIFICATIONS,
 	PAGE_PARALLEL,
 	PAGE_PRINTER,
 	PAGE_SERIAL,
@@ -62,6 +65,13 @@ enum
 
 enum
 {
+	NOTIFY_SOUND_OFF,
+	NOTIFY_SOUND_BUILTIN,
+	NOTIFY_SOUND_CUSTOM
+};
+
+enum
+{
 	CLASS_WINDOW,
 	CLASS_LAYOUT,
 	CLASS_LIST,
@@ -69,7 +79,23 @@ enum
 	CLASS_CHOOSER,
 	CLASS_LABEL,
 	CLASS_STRING,
+	CLASS_GETFILE,
+	CLASS_CLICKTAB,
 	CLASS_COUNT
+};
+
+enum
+{
+	POLICY_TAB_DEFAULT,
+	POLICY_TAB_OVERRIDES
+};
+
+enum
+{
+	QUIRK_DEFAULT,
+	QUIRK_FORCE_OFF,
+	QUIRK_FORCE_ON,
+	QUIRK_FIELD_COUNT = 4
 };
 
 enum
@@ -84,6 +110,10 @@ enum
 	GADGET_CANCEL,
 	GADGET_NUMLOCK,
 	GADGET_CAPSLOCK,
+	GADGET_NOTIFY_SOUND,
+	GADGET_NOTIFY_FILE = GADGET_NOTIFY_SOUND + USB2_NOTIFY_EVENTS,
+	GADGET_NOTIFY_LAST = GADGET_NOTIFY_FILE + USB2_NOTIFY_EVENTS - 1,
+	GADGET_POLICY_TABS,
 	GADGET_POLICY_DEVICE,
 	GADGET_POLICY_FIRST,
 	GADGET_POLICY_LAST = GADGET_POLICY_FIRST + 7,
@@ -95,6 +125,8 @@ enum
 	GADGET_POLICY_DEFAULT_PROTOCOL = GADGET_POLICY_DEFAULT_END,
 	GADGET_POLICY_DEFAULT_LINE,
 	GADGET_POLICY_DEFAULT_LINE_LAST = GADGET_POLICY_DEFAULT_LINE + GADGET_POLICY_LAST - GADGET_POLICY_FIRST,
+	GADGET_QUIRK_FIRST,
+	GADGET_QUIRK_LAST = GADGET_QUIRK_FIRST + QUIRK_FIELD_COUNT - 1,
 	GADGET_WIFI_PANEL = 1000
 };
 
@@ -144,6 +176,7 @@ struct PolicyDevice
 
 struct PolicyPage
 {
+	Object *Tabs;
 	struct List Devices;
 	struct ColumnInfo *Columns;
 	Object *Device;
@@ -161,8 +194,18 @@ struct PolicyPage
 	U32 ConnectedCount;
 	U32 ConnectedSelection;
 	U32 Count;
+	U32 QuirkCount;
 	U32 Selected;
 	S32 RowsDirty;
+};
+
+struct QuirkPage
+{
+	struct USB2_MSDQuirkRule *Rules;
+	struct USB2_MSDQuirkOverride *Edits;
+	Object *Fields[QUIRK_FIELD_COUNT];
+	U32 RuleCount;
+	U32 EditCount;
 };
 
 struct Manager
@@ -178,6 +221,7 @@ struct Manager
 	struct USB2_DevicePrefs *DevicePrefs;
 	struct PolicyDevice *PolicyDevices;
 	struct PolicyPage PolicyPages[PAGE_COUNT];
+	struct QuirkPage Quirks;
 	U32 PolicyDeviceCount;
 	S32 DevicePrefsChanged;
 	struct MsgPort *LockTimerPort;
@@ -194,10 +238,14 @@ struct Manager
 	Object *PageGroup;
 	Object *NumLockChooser;
 	Object *CapsLockChooser;
+	Object *NotifySoundChooser[USB2_NOTIFY_EVENTS];
+	Object *NotifyDesktopChooser[USB2_NOTIFY_EVENTS];
+	Object *NotifySoundPath[USB2_NOTIFY_EVENTS];
 	Object *LockStatus[2];
 	U32 ActivePage;
 	U32 NumLock;
 	U32 CapsLock;
+	struct USB2_NotificationPrefs Notifications;
 	U32 KeyboardLocks;
 };
 
@@ -212,7 +260,9 @@ static const char *const ClassNames[] =
 	"gadgets/button.gadget",
 	"gadgets/chooser.gadget",
 	"images/label.image",
-	"gadgets/string.gadget"
+	"gadgets/string.gadget",
+	"gadgets/getfile.gadget",
+	"gadgets/clicktab.gadget"
 };
 
 static const char *const SectionNames[PAGE_COUNT] =
@@ -221,6 +271,7 @@ static const char *const SectionNames[PAGE_COUNT] =
 	[PAGE_BLUETOOTH] = "Bluetooth",
 	[PAGE_ETHERNET] = "Ethernet",
 	[PAGE_KEYBOARD] = "Keyboard",
+	[PAGE_NOTIFICATIONS] = "Notifications",
 	[PAGE_PARALLEL] = "Parallel",
 	[PAGE_PRINTER] = "Printer",
 	[PAGE_SERIAL] = "Serial",
@@ -358,6 +409,8 @@ LoadDefaults( struct Manager *manager )
 	manager->NumLock = USB2_ReadNumLock( IDOS );
 
 	manager->CapsLock = USB2_ReadCapsLock( IDOS );
+
+	USB2_ReadNotificationPrefs( IDOS, IExec, &manager->Notifications );
 
 	if ( ! USB2_ReadPrefs( IDOS, & prefs ) )
 	{
@@ -824,6 +877,130 @@ ApplyDevicePolicies( struct Manager *manager, S32 save )
 // --
 
 static S32
+ApplyNotifications( struct Manager *manager, S32 save )
+{
+	struct USB2_NotificationPrefs settings;
+
+	ULONG sound;
+	ULONG desktop;
+	ULONG value;
+	const char *path;
+	size_t length;
+	U32 event;
+	S32 changed;
+
+	memset( &settings, 0, sizeof( settings ) );
+
+	for ( event = 0; event < USB2_NOTIFY_EVENTS; event++ )
+	{
+		if ( ( ! GetAttr( CHOOSER_Selected, manager->NotifySoundChooser[event], &sound ) ) ||
+			( ! GetAttr( CHOOSER_Selected, manager->NotifyDesktopChooser[event], &desktop ) ) ||
+			( sound > NOTIFY_SOUND_CUSTOM ) )
+		{
+			ShowError( manager, "Could not read the notification choices." );
+
+			return ( FALSE );
+		}
+
+		settings.Mode[event] = ( sound != NOTIFY_SOUND_OFF ? USB2_NOTIFY_SOUND : 0 ) |
+			( desktop ? USB2_NOTIFY_DESKTOP : 0 );
+
+		if ( sound == NOTIFY_SOUND_BUILTIN )
+		{
+			continue;
+		}
+
+		value = 0;
+
+		GetAttr( GETFILE_FullFile, manager->NotifySoundPath[event], &value );
+
+		path = value ? (const char *) value : "";
+
+		length = strlen( path );
+
+		if ( sound == NOTIFY_SOUND_CUSTOM )
+		{
+			if ( ( ! length ) || ( ! *FilePart( path ) ) )
+			{
+				ShowError( manager, event == USB2_NOTIFY_ADDED ?
+					"Choose a custom sound file for Device added." : "Choose a custom sound file for Device removed." );
+
+				return ( FALSE );
+			}
+
+			if ( length >= sizeof( settings.SoundPath[event] ) )
+			{
+				ShowError( manager, "The notification sound path is too long." );
+
+				return ( FALSE );
+			}
+		}
+
+		if ( length < sizeof( settings.SoundPath[event] ) )
+		{
+			memcpy( settings.SoundPath[event], path, length + 1 );
+		}
+	}
+
+	changed = ( memcmp( &settings, &manager->Notifications, sizeof( settings ) ) != 0 );
+
+	if ( ( ! save ) && ( ! changed ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( ! SetVar( USB2_NOTIFICATION_PREFS_VAR, (PTR) &settings, sizeof( settings ),
+		GVF_GLOBAL_ONLY | GVF_BINARY_VAR | ( save ? GVF_SAVE_VAR : 0 ) ) )
+	{
+		ShowError( manager, "Could not store the USB2 notification preferences." );
+
+		return ( FALSE );
+	}
+
+	if ( ( ! manager->USBStack ) || ( manager->USBStack->USB2_Attr_Set( 0, USB2Tag_Attr_NotificationPrefs,
+		&settings, sizeof( settings ) ) != sizeof( settings ) ) )
+	{
+		if ( changed )
+		{
+			ShowError( manager, "The notification preferences were stored. Install the matching USB2 stack to apply them." );
+		}
+	}
+
+	manager->Notifications = settings;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ApplyQuirkOverrides( struct Manager *manager )
+{
+	struct QuirkPage *page;
+
+	U32 bytes;
+
+	page = &manager->Quirks;
+	bytes = page->EditCount * sizeof( *page->Edits );
+
+	if ( ! bytes )
+	{
+		return ( TRUE );
+	}
+
+	if ( manager->USBStack->USB2_Attr_Set( 0, USB2Tag_Attr_MSDQuirks, page->Edits, bytes ) != bytes )
+	{
+		ShowError( manager, "Could not apply the storage quirk changes." );
+
+		return ( FALSE );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 ApplyDefaults( struct Manager *manager, S32 save )
 {
 	char text[USB2_PREFS_TEXT_SIZE];
@@ -887,7 +1064,8 @@ ApplyDefaults( struct Manager *manager, S32 save )
 		return ( FALSE );
 	}
 
-	return ( ( ApplyKeyboardPrefs( manager, save ) ) && ( ApplyDevicePolicies( manager, save ) ) );
+	return ( ( ApplyKeyboardPrefs( manager, save ) ) && ( ApplyDevicePolicies( manager, save ) ) &&
+		( ApplyNotifications( manager, save ) ) && ( ApplyQuirkOverrides( manager ) ) );
 }
 
 // --
@@ -1198,6 +1376,14 @@ BuildConnectedChoices( struct Manager *manager, U32 type )
 
 // --
 
+static S32 AddQuirkRow( struct Manager *manager, struct List *list, const struct USB2_MSDQuirkRule *rule );
+static S32 LoadQuirkRules( struct Manager *manager );
+static S32 BuildQuirkControls( struct Manager *manager, Object *layout );
+static void RefreshQuirkFields( struct Manager *manager );
+static const struct USB2_MSDQuirkRule *SelectedQuirk( const struct Manager *manager );
+
+// --
+
 static void
 BuildPolicyRows( struct Manager *manager, U32 type, U32 target )
 {
@@ -1215,6 +1401,7 @@ BuildPolicyRows( struct Manager *manager, U32 type, U32 target )
 	page = &manager->PolicyPages[type];
 	wanted = PolicyCapabilitiesForPage( type );
 	page->Count = 0;
+	page->QuirkCount = 0;
 	page->Selected = ~0U;
 
 	for ( index = 0; index < manager->PolicyDeviceCount; index++ )
@@ -1264,6 +1451,19 @@ BuildPolicyRows( struct Manager *manager, U32 type, U32 target )
 		}
 
 		page->Rows[page->Count++] = index;
+	}
+
+	if ( type == PAGE_STORAGE )
+	{
+		for ( index = 0; index < manager->Quirks.RuleCount; index++ )
+		{
+			if ( ! AddQuirkRow( manager, &page->Devices, &manager->Quirks.Rules[index] ) )
+			{
+				break;
+			}
+
+			page->QuirkCount++;
+		}
 	}
 }
 
@@ -1389,6 +1589,11 @@ BuildPolicyPanel( struct Manager *manager, U32 type )
 	page = &manager->PolicyPages[type];
 	disabled = ( ! manager->DevicePrefs ) || ( ! manager->PolicyDevices );
 
+	if ( ( type == PAGE_STORAGE ) && ( ! LoadQuirkRules( manager ) ) )
+	{
+		return ( NULL );
+	}
+
 	BuildPolicyRows( manager, type, ~0U );
 
 	device = SelectedPolicyDevice( manager, type );
@@ -1396,8 +1601,7 @@ BuildPolicyPanel( struct Manager *manager, U32 type )
 	PolicyIndex( manager, device, &policy );
 
 	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, LAYOUT_BevelStyle, BVS_GROUP,
-		LAYOUT_Label, "Device overrides", TAG_END );
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
 
 	if ( ! layout )
 	{
@@ -1406,7 +1610,8 @@ BuildPolicyPanel( struct Manager *manager, U32 type )
 
 	page->Columns = manager->ListBrowser->AllocLBColumnInfo( 2,
 		LBCIA_Column, 0, LBCIA_Title, "USB ID", LBCIA_Weight, 20,
-		LBCIA_Column, 1, LBCIA_Title, "Comment", LBCIA_Weight, 80, TAG_END );
+		LBCIA_Column, 1, LBCIA_Title, type == PAGE_STORAGE ? "Comment / built-in rule" : "Comment",
+		LBCIA_Weight, 80, TAG_END );
 
 	if ( ! page->Columns )
 	{
@@ -1470,6 +1675,11 @@ BuildPolicyPanel( struct Manager *manager, U32 type )
 		}
 	}
 
+	if ( ( type == PAGE_STORAGE ) && ( manager->Quirks.RuleCount ) && ( ! BuildQuirkControls( manager, layout ) ) )
+	{
+		goto failed;
+	}
+
 	return ( layout );
 
 failed:
@@ -1510,6 +1720,11 @@ RefreshPolicyControls( struct Manager *manager, U32 type )
 				GA_Disabled, PolicyFieldDisabled( field, device ), TAG_END );
 		}
 	}
+
+	if ( ( type == PAGE_STORAGE ) && ( manager->Quirks.RuleCount ) )
+	{
+		RefreshQuirkFields( manager );
+	}
 }
 
 // --
@@ -1528,11 +1743,13 @@ static void
 RefreshRuleInput( struct Manager *manager, U32 type )
 {
 	const struct PolicyDevice *device;
+	const struct USB2_MSDQuirkRule *quirk;
 	struct PolicyPage *page;
 
 	const char *id;
 	const char *comment;
 	S32 rule;
+	char quirkID[10];
 
 	page = &manager->PolicyPages[type];
 
@@ -1549,6 +1766,18 @@ RefreshRuleInput( struct Manager *manager, U32 type )
 	if ( device )
 	{
 		id = device->ID;
+	}
+	else if ( type == PAGE_STORAGE )
+	{
+		quirk = SelectedQuirk( manager );
+
+		if ( quirk )
+		{
+			snprintf( quirkID, sizeof( quirkID ), "%04X:%04X",
+				(unsigned) quirk->Override.VendorID, (unsigned) quirk->Override.ProductID );
+
+			id = quirkID;
+		}
 	}
 
 	if ( ( device ) && ( ! USB2_HasUnitIdentity( &device->Identity ) ) )
@@ -1575,10 +1804,9 @@ SelectPolicyDevice( struct Manager *manager, U32 type )
 
 	page = &manager->PolicyPages[type];
 
-	if ( ( page->Device ) && ( GetAttr( LISTBROWSER_Selected, page->Device, &selected ) ) &&
-		( selected < page->Count ) )
+	if ( ( page->Device ) && ( GetAttr( LISTBROWSER_Selected, page->Device, &selected ) ) )
 	{
-		page->Selected = selected;
+		page->Selected = selected < page->Count + page->QuirkCount ? selected : ~0U;
 
 		if ( ( page->Connected ) && ( page->ConnectedSelection ) )
 		{
@@ -2170,6 +2398,16 @@ BuildLineDefaults( struct Manager *manager, U32 type )
 // --
 
 static Object *
+AddDefaultSpace( struct Manager *manager, Object *layout )
+{
+	return ( AddChild( layout, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+		GA_Text, "", GA_ReadOnly, TRUE, BUTTON_BevelStyle, BVS_NONE,
+		BUTTON_Transparent, TRUE, TAG_END ), NULL ) );
+}
+
+// --
+
+static Object *
 BuildDefaultPage( struct Manager *manager, U32 type )
 {
 	struct PrefsPage *page;
@@ -2214,15 +2452,13 @@ BuildDefaultPage( struct Manager *manager, U32 type )
 
 	if ( ( type == PAGE_SERIAL ) || ( type == PAGE_PARALLEL ) )
 	{
-		if ( ( ! AddChild( layout, BuildLineDefaults( manager, type ), FixedHeight ) ) ||
-			( ! AddChild( layout, BuildPolicyPanel( manager, type ), NULL ) ) )
+		if ( ! AddChild( layout, BuildLineDefaults( manager, type ), FixedHeight ) )
 		{
 			goto failed;
 		}
 	}
-	else if ( ! AddChild( layout, NewObject( manager->Classes[CLASS_BUTTON], NULL,
-		GA_Text, "", GA_ReadOnly, TRUE, BUTTON_BevelStyle, BVS_NONE,
-		BUTTON_Transparent, TRUE, TAG_END ), NULL ) )
+
+	if ( ! AddDefaultSpace( manager, layout ) )
 	{
 		goto failed;
 	}
@@ -2372,7 +2608,7 @@ BuildKeyboardPage( struct Manager *manager )
 	}
 
 	if ( ( ! AddChild( layout, BuildPolicyDefaults( manager, PAGE_KEYBOARD ), FixedHeight ) ) ||
-		( ! AddChild( layout, BuildPolicyPanel( manager, PAGE_KEYBOARD ), NULL ) ) )
+		( ! AddDefaultSpace( manager, layout ) ) )
 	{
 		goto failed;
 	}
@@ -2401,7 +2637,7 @@ BuildStoragePage( struct Manager *manager )
 	}
 
 	if ( ( ! AddChild( layout, BuildPolicyDefaults( manager, PAGE_STORAGE ), FixedHeight ) ) ||
-		( ! AddChild( layout, BuildPolicyPanel( manager, PAGE_STORAGE ), NULL ) ) )
+		( ! AddDefaultSpace( manager, layout ) ) )
 	{
 		DisposeObject( layout );
 
@@ -2409,6 +2645,506 @@ BuildStoragePage( struct Manager *manager )
 	}
 
 	return ( layout );
+}
+
+// --
+
+static Object *
+BuildNotificationsPage( struct Manager *manager )
+{
+	static const char *const popupChoices[] = { "Off", "On", NULL };
+	static const char *const soundChoices[] = { "Off", "Built-in Sound", "Custom Sound", NULL };
+	static const char *const labels[] = { "Device added", "Device removed" };
+
+	Object *layout;
+	Object *group;
+	U32 event;
+	U32 mode;
+	U32 sound;
+
+	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
+
+	if ( ! layout )
+	{
+		return ( NULL );
+	}
+
+	for ( event = 0; event < USB2_NOTIFY_EVENTS; event++ )
+	{
+		mode = manager->Notifications.Mode[event];
+		sound = NOTIFY_SOUND_OFF;
+
+		if ( mode & USB2_NOTIFY_SOUND )
+		{
+			sound = manager->Notifications.SoundPath[event][0] ? NOTIFY_SOUND_CUSTOM : NOTIFY_SOUND_BUILTIN;
+		}
+
+		group = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+			LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE,
+			LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, labels[event], TAG_END ), FixedHeight );
+
+		if ( ! group )
+		{
+			goto failed;
+		}
+
+		manager->NotifyDesktopChooser[event] = AddField( manager, group,
+			NewObject( manager->Classes[CLASS_CHOOSER], NULL, GA_RelVerify, TRUE, GA_TabCycle, TRUE, CHOOSER_PopUp, TRUE,
+				CHOOSER_LabelArray, popupChoices, CHOOSER_Selected, ( mode & USB2_NOTIFY_DESKTOP ) != 0, TAG_END ),
+			"Workbench pop-up" );
+
+		manager->NotifySoundChooser[event] = AddField( manager, group,
+			NewObject( manager->Classes[CLASS_CHOOSER], NULL, GA_ID, GADGET_NOTIFY_SOUND + event,
+				GA_RelVerify, TRUE, GA_TabCycle, TRUE, CHOOSER_PopUp, TRUE,
+				CHOOSER_LabelArray, soundChoices, CHOOSER_Selected, sound, TAG_END ), "Sound" );
+
+		manager->NotifySoundPath[event] = AddField( manager, group,
+			NewObject( manager->Classes[CLASS_GETFILE], NULL, GA_ID, GADGET_NOTIFY_FILE + event,
+				GA_RelVerify, TRUE, GA_TabCycle, TRUE, GA_Disabled, sound != NOTIFY_SOUND_CUSTOM, GETFILE_ReadOnly, TRUE,
+				GETFILE_TitleText, event == USB2_NOTIFY_ADDED ? "Choose insertion sound" : "Choose removal sound",
+				GETFILE_FullFile, manager->Notifications.SoundPath[event], TAG_END ), "Sound file" );
+
+		if ( ( ! manager->NotifySoundChooser[event] ) || ( ! manager->NotifyDesktopChooser[event] ) ||
+			( ! manager->NotifySoundPath[event] ) )
+		{
+			goto failed;
+		}
+	}
+
+	if ( ! AddChild( layout, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+		GA_Text, "", GA_ReadOnly, TRUE, BUTTON_BevelStyle, BVS_NONE, BUTTON_Transparent, TRUE, TAG_END ), NULL ) )
+	{
+		goto failed;
+	}
+
+	return ( layout );
+
+failed:
+	DisposeObject( layout );
+
+	return ( NULL );
+}
+
+// --
+
+static const char *const QuirkChoices[] = { "Use built-in", "Force off", "Force on", NULL };
+static const char *const QuirkOnChoices[] = { "Built-in (on)", "Force off", "Force on", NULL };
+static const char *const QuirkOffChoices[] = { "Built-in (off)", "Force off", "Force on", NULL };
+
+static const struct
+{
+	U16 Flag;
+	const char *Label;
+	const char *Summary;
+} QuirkFields[QUIRK_FIELD_COUNT] =
+{
+	{ USB2_MSD_QUIRK_PREFER_BOT, "Prefer Bulk-Only", "Bulk-Only" },
+	{ USB2_MSD_QUIRK_SINGLE_LUN, "Use LUN 0 only", "Single LUN" },
+	{ USB2_MSD_QUIRK_FIX_CAPACITY, "Correct capacity", "Fix capacity" },
+	{ USB2_MSD_QUIRK_READ_RESIDUE, "Ignore read residue", "Ignore read residue" }
+};
+
+// --
+
+static int
+CompareQuirkRules( const void *left, const void *right )
+{
+	const struct USB2_MSDQuirkRule *a;
+	const struct USB2_MSDQuirkRule *b;
+
+	a = left;
+	b = right;
+
+	if ( a->Override.VendorID != b->Override.VendorID )
+	{
+		return ( a->Override.VendorID - b->Override.VendorID );
+	}
+
+	if ( a->Override.ProductID != b->Override.ProductID )
+	{
+		return ( a->Override.ProductID - b->Override.ProductID );
+	}
+
+	if ( a->FirstVersion != b->FirstVersion )
+	{
+		return ( a->FirstVersion - b->FirstVersion );
+	}
+
+	return ( a->LastVersion - b->LastVersion );
+}
+
+// --
+
+static S32
+LoadQuirkRules( struct Manager *manager )
+{
+	struct QuirkPage *page;
+	struct USB2_MSDQuirkRule *rules;
+
+	U32 bytes;
+	U32 index;
+	U32 rows;
+
+	if ( ! manager->USBStack )
+	{
+		return ( TRUE );
+	}
+
+	page = &manager->Quirks;
+
+	bytes = manager->USBStack->USB2_Attr_Get( 0, USB2Tag_Attr_MSDQuirks, NULL, 0 );
+
+	if ( ! bytes )
+	{
+		return ( TRUE );
+	}
+
+	if ( bytes % sizeof( *page->Rules ) )
+	{
+		return ( FALSE );
+	}
+
+	page->RuleCount = bytes / sizeof( *page->Rules );
+
+	page->Rules = AllocVecTags( bytes, TAG_END );
+
+	page->Edits = AllocVecTags( page->RuleCount * sizeof( *page->Edits ), TAG_END );
+
+	if ( ( ! page->Rules ) || ( ! page->Edits ) ||
+		( manager->USBStack->USB2_Attr_Get( 0, USB2Tag_Attr_MSDQuirks, page->Rules, bytes ) != bytes ) )
+	{
+		return ( FALSE );
+	}
+
+	rules = page->Rules;
+
+	qsort( rules, page->RuleCount, sizeof( *rules ), CompareQuirkRules );
+
+	rows = 0;
+
+	for ( index = 0; index < page->RuleCount; index++ )
+	{
+		if ( ( rows ) && ( ! CompareQuirkRules( &rules[rows - 1], &rules[index] ) ) )
+		{
+			rules[rows - 1].BuiltIn |= rules[index].BuiltIn;
+		}
+		else
+		{
+			rules[rows++] = rules[index];
+		}
+	}
+
+	page->RuleCount = rows;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+AddQuirkRow( struct Manager *manager, struct List *list, const struct USB2_MSDQuirkRule *rule )
+{
+	struct Node *node;
+
+	U32 index;
+	char id[10];
+	char detail[128];
+	char summary[96];
+
+	snprintf( id, sizeof( id ), "%04X:%04X", (unsigned) rule->Override.VendorID, (unsigned) rule->Override.ProductID );
+
+	summary[0] = 0;
+
+	for ( index = 0; index < QUIRK_FIELD_COUNT; index++ )
+	{
+		if ( rule->BuiltIn & QuirkFields[index].Flag )
+		{
+			if ( summary[0] )
+			{
+				strlcat( summary, ", ", sizeof( summary ) );
+			}
+
+			strlcat( summary, QuirkFields[index].Summary, sizeof( summary ) );
+		}
+	}
+
+	snprintf( detail, sizeof( detail ), "Built-in %04X-%04X: %s",
+		(unsigned) rule->FirstVersion, (unsigned) rule->LastVersion, summary );
+
+	node = manager->ListBrowser->AllocListBrowserNode( 2,
+		LBNA_Column, 0, LBNCA_CopyText, TRUE, LBNCA_Text, id,
+		LBNA_Column, 1, LBNCA_CopyText, TRUE, LBNCA_Text, detail, TAG_END );
+
+	if ( ! node )
+	{
+		return ( FALSE );
+	}
+
+	AddTail( list, node );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+BuildQuirkControls( struct Manager *manager, Object *layout )
+{
+	Object *group;
+	Object *columns;
+	Object *column;
+
+	U32 index;
+	U32 first;
+
+	group = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE,
+		LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, "Quirks for this boot", TAG_END ), FixedHeight );
+
+	if ( ! group )
+	{
+		return ( FALSE );
+	}
+
+	columns = AddChild( group, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_EvenSize, TRUE, LAYOUT_SpaceInner, TRUE, TAG_END ), FixedHeight );
+
+	if ( ! columns )
+	{
+		return ( FALSE );
+	}
+
+	for ( first = 0; first < QUIRK_FIELD_COUNT; first += 2 )
+	{
+		column = AddChild( columns, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+			LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE, TAG_END ), NULL );
+
+		if ( ! column )
+		{
+			return ( FALSE );
+		}
+
+		for ( index = first; index < first + 2; index++ )
+		{
+			manager->Quirks.Fields[index] = AddField( manager, column,
+				PolicyChooser( manager, GADGET_QUIRK_FIRST + index, QuirkChoices, QUIRK_DEFAULT, TRUE ),
+				QuirkFields[index].Label );
+
+			if ( ! manager->Quirks.Fields[index] )
+			{
+				return ( FALSE );
+			}
+
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static const struct USB2_MSDQuirkRule *
+SelectedQuirk( const struct Manager *manager )
+{
+	const struct PolicyPage *page;
+	const struct PolicyDevice *device;
+	const struct USB2_MSDQuirkRule *rule;
+
+	U32 index;
+
+	page = &manager->PolicyPages[PAGE_STORAGE];
+
+	if ( ( page->Selected >= page->Count ) && ( page->Selected - page->Count < page->QuirkCount ) )
+	{
+		return ( &manager->Quirks.Rules[page->Selected - page->Count] );
+	}
+
+	device = SelectedPolicyDevice( manager, PAGE_STORAGE );
+
+	if ( device )
+	{
+		for ( index = 0; index < manager->Quirks.RuleCount; index++ )
+		{
+			rule = &manager->Quirks.Rules[index];
+
+			if ( ( rule->Override.VendorID == device->Identity.VendorID ) &&
+				( rule->Override.ProductID == device->Identity.DeviceID ) )
+			{
+				return ( rule );
+			}
+		}
+	}
+
+	return ( NULL );
+}
+
+// --
+
+static struct USB2_MSDQuirkOverride *
+FindQuirkEdit( struct QuirkPage *page, const struct USB2_MSDQuirkRule *rule )
+{
+	struct USB2_MSDQuirkOverride *edit;
+
+	U32 index;
+
+	for ( index = 0; index < page->EditCount; index++ )
+	{
+		edit = &page->Edits[index];
+
+		if ( ( edit->VendorID == rule->Override.VendorID ) && ( edit->ProductID == rule->Override.ProductID ) )
+		{
+			return ( edit );
+		}
+	}
+
+	return ( NULL );
+}
+
+// --
+
+static void
+RefreshQuirkFields( struct Manager *manager )
+{
+	struct QuirkPage *page;
+	const struct PolicyPage *storage;
+	const struct USB2_MSDQuirkRule *rule;
+	const struct USB2_MSDQuirkOverride *edit;
+
+	const char *const *choices;
+	U32 index;
+	U32 mode;
+	U16 flag;
+	S32 builtInRow;
+
+	page = &manager->Quirks;
+	storage = &manager->PolicyPages[PAGE_STORAGE];
+	builtInRow = ( storage->Selected >= storage->Count ) &&
+		( storage->Selected - storage->Count < storage->QuirkCount );
+
+	rule = SelectedQuirk( manager );
+
+	edit = NULL;
+
+	if ( rule )
+	{
+		edit = FindQuirkEdit( page, rule );
+
+		if ( ! edit )
+		{
+			edit = &rule->Override;
+		}
+	}
+
+	for ( index = 0; index < QUIRK_FIELD_COUNT; index++ )
+	{
+		flag = QuirkFields[index].Flag;
+		mode = QUIRK_DEFAULT;
+		choices = QuirkChoices;
+
+		if ( ( rule ) && ( builtInRow ) )
+		{
+			choices = ( rule->BuiltIn & flag ) ? QuirkOnChoices : QuirkOffChoices;
+		}
+
+		if ( ( edit ) && ( edit->Mask & flag ) )
+		{
+			mode = ( edit->Flags & flag ) ? QUIRK_FORCE_ON : QUIRK_FORCE_OFF;
+		}
+
+		RefreshSetGadgetAttrs( (struct Gadget *) page->Fields[index], manager->Window, NULL,
+			GA_Disabled, ! rule, CHOOSER_LabelArray, choices, CHOOSER_Selected, mode, TAG_END );
+	}
+}
+
+// --
+
+static void
+ChangeQuirkField( struct Manager *manager, U32 index )
+{
+	struct QuirkPage *page;
+	const struct USB2_MSDQuirkRule *rule;
+	struct USB2_MSDQuirkOverride *edit;
+
+	ULONG mode;
+	U16 flag;
+
+	page = &manager->Quirks;
+
+	rule = SelectedQuirk( manager );
+
+	if ( ( ! rule ) || ( ! GetAttr( CHOOSER_Selected, page->Fields[index], &mode ) ) || ( mode > QUIRK_FORCE_ON ) )
+	{
+		return;
+	}
+
+	edit = FindQuirkEdit( page, rule );
+
+	if ( ! edit )
+	{
+		edit = &page->Edits[page->EditCount++];
+		*edit = rule->Override;
+	}
+
+	flag = QuirkFields[index].Flag;
+	edit->Mask &= ~flag;
+	edit->Flags &= ~flag;
+
+	if ( mode != QUIRK_DEFAULT )
+	{
+		edit->Mask |= flag;
+	}
+
+	if ( mode == QUIRK_FORCE_ON )
+	{
+		edit->Flags |= flag;
+	}
+}
+
+// --
+
+static Object *
+BuildPolicyTabs( struct Manager *manager, U32 type, Object *defaults )
+{
+	static const char *const labels[] = { "Default", "Overrides", NULL };
+
+	Object *overrides;
+	Object *pages;
+	Object *tabs;
+
+	overrides = BuildPolicyPanel( manager, type );
+
+	if ( ! overrides )
+	{
+		DisposeObject( defaults );
+
+		return ( NULL );
+	}
+
+	pages = NewObject( manager->PageClass, NULL, PAGE_Current, POLICY_TAB_DEFAULT,
+		PAGE_Add, defaults, PAGE_Add, overrides, TAG_END );
+
+	if ( ! pages )
+	{
+		DisposeObject( overrides );
+
+		DisposeObject( defaults );
+
+		return ( NULL );
+	}
+
+	tabs = NewObject( manager->Classes[CLASS_CLICKTAB], NULL, GA_ID, GADGET_POLICY_TABS,
+		GA_RelVerify, TRUE, GA_Text, labels,
+		CLICKTAB_Current, POLICY_TAB_DEFAULT, CLICKTAB_PageGroup, pages, TAG_END );
+
+	if ( ! tabs )
+	{
+		DisposeObject( pages );
+	}
+
+	manager->PolicyPages[type].Tabs = tabs;
+
+	return ( tabs );
 }
 
 // --
@@ -2430,6 +3166,10 @@ BuildPages( struct Manager *manager )
 				child = BuildKeyboardPage( manager );
 				break;
 
+			case PAGE_NOTIFICATIONS:
+				child = BuildNotificationsPage( manager );
+				break;
+
 			case PAGE_STORAGE:
 				child = BuildStoragePage( manager );
 				break;
@@ -2442,6 +3182,10 @@ BuildPages( struct Manager *manager )
 		if ( ( child ) && ( index == PAGE_ETHERNET ) )
 		{
 			child = BuildEthernetPage( manager, child );
+		}
+		else if ( ( child ) && ( PolicyCapabilitiesForPage( index ) ) )
+		{
+			child = BuildPolicyTabs( manager, index, child );
 		}
 
 		if ( ! child )
@@ -3113,6 +3857,49 @@ CloseLockTimer( struct Manager *manager )
 
 // --
 
+static ULONG
+CurrentPolicyTab( const struct PolicyPage *page )
+{
+	ULONG selected;
+
+	selected = POLICY_TAB_DEFAULT;
+
+	if ( page->Tabs )
+	{
+		GetAttr( CLICKTAB_Current, page->Tabs, & selected );
+	}
+
+	return ( selected );
+}
+
+// --
+
+static void
+RefreshPolicyTab( struct Manager *manager, U32 type )
+{
+	struct PolicyPage *page;
+
+	page = &manager->PolicyPages[type];
+
+	if ( CurrentPolicyTab( page ) == POLICY_TAB_OVERRIDES )
+	{
+		if ( page->RowsDirty )
+		{
+			RebuildPolicyRows( manager, type, ~0U );
+		}
+		else
+		{
+			RefreshPolicyControls( manager, type );
+		}
+	}
+	else if ( type == PAGE_KEYBOARD )
+	{
+		UpdateLockStatus( manager );
+	}
+}
+
+// --
+
 static void
 SelectPage( struct Manager *manager )
 {
@@ -3136,22 +3923,7 @@ SelectPage( struct Manager *manager )
 
 	IDoMethod( manager->Object, WM_RETHINK );
 
-	if ( selected == PAGE_KEYBOARD )
-	{
-		UpdateLockStatus( manager );
-	}
-
-	if ( manager->PolicyPages[selected].Device )
-	{
-		if ( manager->PolicyPages[selected].RowsDirty )
-		{
-			RebuildPolicyRows( manager, selected, ~0U );
-		}
-		else
-		{
-			RefreshPolicyControls( manager, selected );
-		}
-	}
+	RefreshPolicyTab( manager, selected );
 }
 
 // --
@@ -3193,7 +3965,8 @@ RunWindow( struct Manager *manager )
 
 		if ( ( signals & timerMask ) && ( GetMsg( manager->LockTimerPort ) ) )
 		{
-			if ( manager->ActivePage == PAGE_KEYBOARD )
+			if ( ( manager->ActivePage == PAGE_KEYBOARD ) &&
+				( CurrentPolicyTab( &manager->PolicyPages[PAGE_KEYBOARD] ) == POLICY_TAB_DEFAULT ) )
 			{
 				UpdateLockStatus( manager );
 			}
@@ -3225,9 +3998,46 @@ RunWindow( struct Manager *manager )
 
 			type = manager->ActivePage;
 
+			if ( gadget == GADGET_POLICY_TABS )
+			{
+				RefreshPolicyTab( manager, type );
+
+				continue;
+			}
+
+			if ( ( gadget >= GADGET_NOTIFY_SOUND ) && ( gadget < GADGET_NOTIFY_FILE ) )
+			{
+				ULONG sound;
+				U32 alert;
+
+				alert = gadget - GADGET_NOTIFY_SOUND;
+
+				if ( GetAttr( CHOOSER_Selected, manager->NotifySoundChooser[alert], &sound ) )
+				{
+					RefreshSetGadgetAttrs( (struct Gadget *) manager->NotifySoundPath[alert], manager->Window, NULL,
+						GA_Disabled, sound != NOTIFY_SOUND_CUSTOM, TAG_END );
+				}
+
+				continue;
+			}
+
+			if ( ( gadget >= GADGET_NOTIFY_FILE ) && ( gadget <= GADGET_NOTIFY_LAST ) )
+			{
+				gfRequestFile( manager->NotifySoundPath[gadget - GADGET_NOTIFY_FILE], manager->Window );
+
+				continue;
+			}
+
 			if ( gadget == GADGET_POLICY_DEVICE )
 			{
 				SelectPolicyDevice( manager, type );
+
+				continue;
+			}
+
+			if ( ( gadget >= GADGET_QUIRK_FIRST ) && ( gadget <= GADGET_QUIRK_LAST ) )
+			{
+				ChangeQuirkField( manager, gadget - GADGET_QUIRK_FIRST );
 
 				continue;
 			}
@@ -3432,6 +4242,10 @@ done:
 	FreeVec( manager.PolicyDevices );
 
 	FreeVec( manager.DevicePrefs );
+
+	FreeVec( manager.Quirks.Rules );
+
+	FreeVec( manager.Quirks.Edits );
 
 	if ( manager.WiFiPanel )
 	{

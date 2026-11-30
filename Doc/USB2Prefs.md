@@ -1,7 +1,7 @@
 # USB2Prefs
 
 Copy `Prefs/USB2` and `Prefs/USB2.info` from the USB2 archive to `SYS:Prefs/`
-and run **USB2**. Choose Audio, Bluetooth, Ethernet, Keyboard, Parallel,
+and run **USB2**. Choose Audio, Bluetooth, Ethernet, Keyboard, Notifications, Parallel,
 Printer, Serial, Storage, or Video from the list on the left. The
 selected page opens on the right. Open the **Unit** chooser in a device
 page's default group, such as **Default Audio**, to select a setting.
@@ -19,9 +19,9 @@ next open.
 
 ## Keyboard
 
-The **Lock keys** group on the **Keyboard** page shows live Num Lock and Caps
-Lock states below their settings. This works with keyboards that have no lock
-LEDs.
+The **Lock keys** group on the **Keyboard → Default** tab shows live Num Lock
+and Caps Lock states below their settings. This works with keyboards that
+have no lock LEDs.
 
 Choose **Toggle with key** for normal Num Lock behavior. **Always on (numbers)**
 fixes the keypad in numeric mode. **Always off (navigation)** fixes it in
@@ -39,6 +39,23 @@ Commodities Exchange when using this USB2 mode.
 The stack loads the saved choices at full boot, once DOS and the environment
 are available.
 
+## Notifications
+
+The **Notifications** page has separate **Device added** and **Device removed**
+settings. Each event has its own **Workbench pop-up** and **Sound** controls.
+Pop-ups show the action and USB VID:PID through Ringhio.
+
+Cycle **Sound** through **Off**, **Built-in Sound**, and **Custom Sound**.
+With **Custom Sound** selected, use the **Sound file** gadget to choose an
+audio file handled by an installed AmigaOS sound datatype, such as 8SVX.
+The built-in sound is a rising tone for insertion and a falling tone for
+removal. It also plays if the custom sample cannot be played.
+
+Alerts default to **Off**. **Use** applies the settings immediately and **Save**
+keeps them across reboots. Existing `USB2-Notifications` settings apply to
+both events until you save separate preferences. The Master worker handles
+alerts after the stack finishes booting.
+
 ## Ethernet
 
 The **Ethernet** page has **Default**, **SSIDs**, and **Devices** subtabs.
@@ -49,13 +66,20 @@ uses `usb2wifi.library` 1.49 or later for the **Default** subtab.
 
 ## Per-device settings
 
-Open USB2 Prefs with the device connected. On **Keyboard**, **Parallel**,
-**Serial**, and **Storage**, pick it from **Connected device** and choose a
-setting to create a rule for that unit. The **Device overrides** list shows
-rules you can select, edit, or remove, including rules for disconnected
-devices. USB2 identifies each interface by its USB IDs and serial number, or
-by its USB port path when it has no usable serial. A storage setting covers
-all LUNs on that interface.
+**Keyboard**, **Parallel**, **Serial**, and **Storage** each have **Default**
+and **Overrides** tabs. Use **Default** for class-wide settings. On
+**Overrides**, pick a connected unit from **Connected device** and choose a
+setting to create a rule. You can also select, edit, or remove saved rules
+for disconnected devices. USB2 identifies each interface by its USB IDs and
+serial number, or by its USB port path when it has no usable serial. A storage
+setting covers all LUNs on that interface.
+
+**Storage → Overrides** also lists built-in mass-storage rules by USB ID and
+firmware range. Select a row to see that rule's built-in state and any edits.
+Choose **Use built-in**, **Force off**, or **Force on** for each quirk. The
+choices apply to all firmware versions of the selected USB ID. **Use** and
+**Save** apply quirk edits for the current boot only. Reconnect the device to
+apply them.
 
 - **Storage** starts with **Automatic** for each media type. Automatic mounts
   USB floppy drives identified by their UFI interface and CD-ROM and optical

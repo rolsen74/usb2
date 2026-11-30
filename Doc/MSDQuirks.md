@@ -5,6 +5,12 @@ entry matches a USB vendor ID, product ID, and inclusive `bcdDevice` range.
 The firmware version comes from the USB device descriptor. Rules from both
 sources can apply to the same device.
 
+Open **USB2Prefs → Storage → Overrides** to see the matching USB IDs,
+firmware ranges, and workarounds. Each field can follow the built-in rules
+or be forced off or on for that USB ID across all firmware versions.
+**Use** or **Save** applies these edits for the current boot only. Reconnect
+the device to reapply the quirks.
+
 | Upstream flag | USB2 behavior |
 |---|---|
 | Linux `US_FL_IGNORE_UAS` | Use the device's Bulk-Only Transport alternate setting, if offered. |
