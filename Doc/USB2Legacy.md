@@ -236,3 +236,18 @@ payload length. Supply a file to save the whole USB3 Vision event message.
 Enable events on the camera before running this command. The tool handles
 single-event messages up to 4 KiB.
 [Lattice USB3 Vision reference design](https://www.latticesemi.com/-/media/LatticeSemi/Documents/UserManuals/1D3/FPGA-RD-02319-1-1-CrossLinkU-NX-USB3-Vision-Reference-Design.ashx?document_id=54876)
+
+## USB3 Vision Stream
+
+```text
+USB2Legacy vision-stream
+USB2Legacy vision-stream 0 FRAME
+```
+
+Select a streaming interface on a camera with acquisition already configured
+and the stream enabled. The tool reads the configured transfer sizes from
+the camera, then saves the payload of one complete block after checking
+its leader, trailer, status, and block ID. The payload can be up to 16 MiB.
+Camera configuration, acquisition start, and pixel-format conversion are
+handled separately.
+[USB3 Vision stream register and framing reference](https://github.com/AravisProject/aravis/blob/main/src/arvuvstream.c)

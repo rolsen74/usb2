@@ -24,8 +24,8 @@
 
 // --
 
-static U64
-ReadLE( const U8 *bytes, U32 count )
+U64
+Legacy_VisionLE( const U8 *bytes, U32 count )
 {
 	U64 value;
 	U32 idx;
@@ -56,8 +56,8 @@ WriteLE( U8 *bytes, U32 count, U64 value )
 
 // --
 
-static S32
-ReadRegister( struct USB2_EPResource *in, struct USB2_EPResource *out, U16 id, U64 address, U16 length, U8 *data )
+S32
+Legacy_VisionRead( struct USB2_EPResource *in, struct USB2_EPResource *out, U16 id, U64 address, U16 length, U8 *data )
 {
 	U8 request[24];
 	U8 reply[VISION_MAX_ACK];
@@ -100,21 +100,21 @@ ReadRegister( struct USB2_EPResource *in, struct USB2_EPResource *out, U16 id, U
 			return ( FALSE );
 		}
 
-		payload = ReadLE( reply + 8, 2 );
+		payload = Legacy_VisionLE( reply + 8, 2 );
 
 		if ( payload != (U32) actual - VISION_HEADER_SIZE )
 		{
 			return ( FALSE );
 		}
 
-		if ( ReadLE( reply + 10, 2 ) != id )
+		if ( Legacy_VisionLE( reply + 10, 2 ) != id )
 		{
 			continue;
 		}
 
-		status = ReadLE( reply + 4, 2 );
+		status = Legacy_VisionLE( reply + 4, 2 );
 
-		code = ReadLE( reply + 6, 2 );
+		code = Legacy_VisionLE( reply + 6, 2 );
 
 		if ( status )
 		{
@@ -155,33 +155,33 @@ Read( struct USB2_EPResource *in, struct USB2_EPResource *out, U64 address, U32 
 
 	if ( ! path )
 	{
-		if ( ! ReadRegister( in, out, 1, 0, 4, data ) )
+		if ( ! Legacy_VisionRead( in, out, 1, 0, 4, data ) )
 		{
 			return ( FALSE );
 		}
 
-		printf( "GenCP version %u.%u\n", (unsigned) ReadLE( data + 2, 2 ), (unsigned) ReadLE( data, 2 ) );
+		printf( "GenCP version %u.%u\n", (unsigned) Legacy_VisionLE( data + 2, 2 ), (unsigned) Legacy_VisionLE( data, 2 ) );
 
 		return ( TRUE );
 	}
 
-	if ( ! ReadRegister( in, out, 1, 0x01d8, 8, data ) )
+	if ( ! Legacy_VisionRead( in, out, 1, 0x01d8, 8, data ) )
 	{
 		return ( FALSE );
 	}
 
-	bootstrap = ReadLE( data, 8 );
+	bootstrap = Legacy_VisionLE( data, 8 );
 
 	if ( ( ! bootstrap ) || ( bootstrap > (U64) -1 - 0x18 ) ||
-		( ! ReadRegister( in, out, 2, bootstrap + 0x18, 4, data ) ) )
+		( ! Legacy_VisionRead( in, out, 2, bootstrap + 0x18, 4, data ) ) )
 	{
 		return ( FALSE );
 	}
 
-	limit = ReadLE( data, 4 );
+	limit = Legacy_VisionLE( data, 4 );
 
 	if ( ( VISION_HEADER_SIZE + length > limit ) ||
-		( ! ReadRegister( in, out, 3, address, length, data ) ) )
+		( ! Legacy_VisionRead( in, out, 3, address, length, data ) ) )
 	{
 		return ( FALSE );
 	}

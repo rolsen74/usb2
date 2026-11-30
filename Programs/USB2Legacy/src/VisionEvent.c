@@ -18,14 +18,6 @@
 
 // --
 
-static U16
-Read16( const U8 *data )
-{
-	return ( (U16) data[0] | ( (U16) data[1] << 8 ) );
-}
-
-// --
-
 static S32
 Receive( struct USB2_EPResource *in, const char *path )
 {
@@ -51,17 +43,17 @@ Receive( struct USB2_EPResource *in, const char *path )
 	actual = Legacy_BulkTransfer( in, packet, capacity, TRUE );
 
 	if ( ( actual < VISION_EVENT_MIN ) || ( actual > VISION_EVENT_MAX ) ||
-		( memcmp( packet, "U3VE", 4 ) ) || ( Read16( packet + 4 ) ) ||
-		( Read16( packet + 6 ) != 0x0c00 ) ||
-		( Read16( packet + 8 ) != actual - VISION_EVENT_HEADER ) || ( Read16( packet + 12 ) ) )
+		( memcmp( packet, "U3VE", 4 ) ) || ( Legacy_VisionLE( packet + 4, 2 ) ) ||
+		( Legacy_VisionLE( packet + 6, 2 ) != 0x0c00 ) ||
+		( Legacy_VisionLE( packet + 8, 2 ) != (U32) actual - VISION_EVENT_HEADER ) || ( Legacy_VisionLE( packet + 12, 2 ) ) )
 	{
 		goto bailout;
 	}
 
 	printf( "Event 0x%04X, request %u, timestamp 0x%04X%04X%04X%04X ns, %u data bytes\n",
-		(unsigned) Read16( packet + 14 ), (unsigned) Read16( packet + 10 ),
-		(unsigned) Read16( packet + 22 ), (unsigned) Read16( packet + 20 ),
-		(unsigned) Read16( packet + 18 ), (unsigned) Read16( packet + 16 ),
+		(unsigned) Legacy_VisionLE( packet + 14, 2 ), (unsigned) Legacy_VisionLE( packet + 10, 2 ),
+		(unsigned) Legacy_VisionLE( packet + 22, 2 ), (unsigned) Legacy_VisionLE( packet + 20, 2 ),
+		(unsigned) Legacy_VisionLE( packet + 18, 2 ), (unsigned) Legacy_VisionLE( packet + 16, 2 ),
 		(unsigned) ( actual - VISION_EVENT_MIN ) );
 
 	if ( ! path )

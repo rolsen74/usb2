@@ -108,7 +108,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x04` | `0x07` | Not implemented | RNDIS over GPRS. |
 | `0xEF` | `0x05` | `0x00` | Partial | USB3 Vision control interface with GenCP register reads. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x05` | `0x01` | Partial | USB3 Vision event capture for enabled single-event notifications. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x05` | `0x02` | Not implemented | USB3 Vision streaming interface. |
+| `0xEF` | `0x05` | `0x02` | Partial | USB3 Vision single-frame capture from a configured stream. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x06` | `0x01` | Not implemented | Stream Transport Efficient Protocol (STEP) for content protection. |
 | `0xEF` | `0x06` | `0x02` | Not implemented | STEP RAW content-protection transport. |
 | `0xEF` | `0x07` | `0x01` | Not implemented | DVB Common Interface command function in an Interface Association Descriptor. |
