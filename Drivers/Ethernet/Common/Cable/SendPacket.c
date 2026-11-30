@@ -60,6 +60,14 @@ SendPacket( struct devUnit *unit, struct IONode *node )
 	}
 
 	node->FrameLength = length;
+	node->FrameType = ( (U32) frame[12] << 8 ) | frame[13];
+
+#ifdef WIRED_LOCAL_TX
+	if ( WIRED_LOCAL_TX( unit, request, frame, length ) )
+	{
+		return ( FALSE );
+	}
+#endif
 
 	request->ios2_WireError = 0;
 	usbio = node->USBRequest;

@@ -19,6 +19,7 @@ struct IONode
 	int				Active;
 	int				AbortError;
 	U32 FrameLength;
+	U32 FrameType;
 	U32 AbortWire;
 
 	struct IOSana2Req * Sana2IOReq;

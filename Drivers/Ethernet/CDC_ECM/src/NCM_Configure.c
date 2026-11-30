@@ -23,17 +23,29 @@ NCM_Configure( struct devUnit *unit )
 {
 	U8 parameters[28];
 	U8 input_size[4];
+	U8 datagram_size[2];
 	U32 divisor;
 	U32 remainder;
 	U32 alignment;
 	U32 frame;
+	U32 header;
+	U32 mtu;
 	U32 ndp;
 	U32 rx;
 	U32 tx;
 	U16 interface;
 	U16 formats;
+	S32 mbim;
 
 	interface = unit->unit_USBInterface->IFC_Num;
+	mbim = unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM;
+	header = mbim ? 0 : 14;
+	mtu = header ? ETHERNET_MTU : unit->unit_MBIMMTU;
+
+	if ( mbim )
+	{
+		Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x05, 0, interface, NULL, 0 );
+	}
 
 	if ( Wired_ControlRequest( unit, NCM_CONTROL_IN, 0x80, 0, interface, parameters, sizeof( parameters ) ) )
 	{
@@ -56,9 +68,9 @@ NCM_Configure( struct devUnit *unit )
 
 	ndp = ( 12 + alignment - 1 ) & ~( alignment - 1 );
 	frame = ndp + 16;
-	frame += ( remainder + divisor - ( ( frame + 14 ) % divisor ) ) % divisor;
+	frame += ( remainder + divisor - ( ( frame + header ) % divisor ) ) % divisor;
 
-	if ( ( frame + ETHERNET_MTU > tx ) || ( frame + ETHERNET_MTU > NCM_RECEIVE_MAX ) )
+	if ( ( frame + mtu > tx ) || ( frame + mtu > NCM_RECEIVE_MAX ) )
 	{
 		return ( FALSE );
 	}
@@ -71,14 +83,24 @@ NCM_Configure( struct devUnit *unit )
 
 	if ( ( ( formats & 2 ) && ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x84, 0, interface, NULL, 0 ) ) ) ||
 		( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x86, 0, interface, input_size, sizeof( input_size ) ) ) ||
-		( ( unit->unit_NCMCapabilities & 0x10 ) &&
+		( ( ! mbim ) && ( unit->unit_NCMCapabilities & 0x10 ) &&
 		( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x8a, 0, interface, NULL, 0 ) ) ) )
 	{
 		return ( FALSE );
 	}
 
+	if ( ( mbim ) && ( unit->unit_MBIMCapabilities & 8 ) )
+	{
+		CDC_Put16( datagram_size, mtu );
+
+		if ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x88, 0, interface, datagram_size, sizeof( datagram_size ) ) )
+		{
+			return ( FALSE );
+		}
+	}
+
 	unit->unit_CDCReceiveSize = rx;
-	unit->unit_CDCSendSize = frame + ETHERNET_MTU;
+	unit->unit_CDCSendSize = MAX( ETHERNET_MTU, frame + mtu );
 	unit->unit_NCMNDP = ndp;
 	unit->unit_NCMFrame = frame;
 

@@ -1,13 +1,46 @@
 # USB2MBIM
 
-Run `Tools/USB2MBIM` on AmigaOS 4 with USB2 active and the modem in MBIM
-mode. The tool claims the first available MBIM control interface, opens
-an MBIM session, queries Basic Connect Device Capabilities, and closes
-the session. It reports the cellular class, supported data classes, and
-maximum sessions. The tool accepts a single-fragment Device Capabilities
-response.
+## IPv4 mobile data
 
-This utility covers modem capability discovery. Establishing a mobile
-data session, exchanging IP packets, and configuring TCP/IP require a
-separate implementation. A cross-build has passed. Testing with physical
-modems is pending.
+Install `eth_CDC_MBIM.Class` and `eth_CDC_ECM.Driver` from the archive in
+`LIBS:USB2/` and reboot to load the class rule. Use a modem in native MBIM
+mode (`02 0E 00`) with its radio enabled, SIM unlocked, and mobile service
+available.
+
+Before plugging in the modem, set the global APN to the one supplied by
+your carrier. For example, if your carrier uses `internet`:
+
+```text
+SetEnv USB2MBIM_APN internet
+```
+
+The driver opens the MBIM control channel, attaches to packet service,
+and activates IPv4 session 0. It registers a unit on
+`usb2ethernet.device` and writes its assigned IPv4 address and prefix,
+gateway, DNS servers, and MTU into `ENV:USB2MBIM.<unit>`. For unit 0:
+
+```text
+Type ENV:USB2MBIM.0
+```
+
+Use these values for static IPv4 configuration in your TCP/IP stack.
+Add an on-link host route to the reported gateway when it lies outside
+the reported prefix, including a `/32` prefix. A modem that supplies no
+gateway gets a local gateway address from the driver. The driver answers
+IPv4 ARP locally and exchanges IP datagrams with the modem using NTB16.
+Unplug and reconnect after changing the APN or if the modem deactivates
+the session.
+
+This implementation covers a single IPv4 session with an APN and no
+carrier username or password. IPv6, SIM PIN entry, and the combined
+NCM/MBIM alternate setting remain outside this implementation. Physical
+modem and carrier testing are pending.
+
+## Modem capability probe
+
+With the modem unclaimed, run `Tools/USB2MBIM`. To leave it available for
+the probe, clear the global APN with `UnsetEnv USB2MBIM_APN` and reconnect
+the modem. The tool opens the first available MBIM control interface,
+queries Basic Connect Device Capabilities, and closes it. It reports
+the cellular class, supported data classes, and maximum sessions from a
+single-fragment response.

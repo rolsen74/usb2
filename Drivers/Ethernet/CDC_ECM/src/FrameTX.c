@@ -25,7 +25,7 @@ Wired_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 		return ( EEM_FrameTX( unit, buffer, length ) );
 	}
 
-	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM )
+	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) || ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) )
 	{
 		return ( NCM_FrameTX( unit, buffer, length ) );
 	}

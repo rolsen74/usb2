@@ -70,7 +70,15 @@ EthClass_Entry( struct USB2DriverIFace *Self UNUSED, struct USB2_DriverMessage *
 
 		if ( registered )
 		{
+#ifdef WIRED_UNIT_REGISTERED
+			WIRED_UNIT_REGISTERED( unit );
+#endif
+
 			unit_Process_MainLoop( unit );
+
+#ifdef WIRED_UNIT_UNREGISTERING
+			WIRED_UNIT_UNREGISTERING( unit );
+#endif
 		}
 	}
 

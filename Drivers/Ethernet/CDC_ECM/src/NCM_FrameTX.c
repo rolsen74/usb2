@@ -17,11 +17,19 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 {
 	U8 *ndp;
 	U32 frame;
+	U32 header;
 
 	frame = unit->unit_NCMFrame;
 	ndp = buffer + unit->unit_NCMNDP;
+	header = ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ? 14 : 0;
+	length -= header;
 
-	memmove( buffer + frame, buffer, length );
+	if ( header )
+	{
+		length = ( (U32) buffer[16] << 8 ) | buffer[17];
+	}
+
+	memmove( buffer + frame, buffer + header, length );
 
 	memset( buffer, 0, frame );
 
@@ -35,7 +43,7 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 
 	CDC_Put16( buffer + 10, unit->unit_NCMNDP );
 
-	memcpy( ndp, "NCM0", 4 );
+	memcpy( ndp, header ? "IPS\0" : "NCM0", 4 );
 
 	CDC_Put16( ndp + 4, 16 );
 

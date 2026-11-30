@@ -51,6 +51,14 @@ Wired_PHYLink( struct devUnit *unit )
 			{
 				RNDIS_Status( unit );
 			}
+			else if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
+			{
+				if ( ( CDC_Get32( data ) == 0x01a1 ) &&
+					( CDC_Get32( data + 4 ) == unit->unit_USBInterface->IFC_Num ) )
+				{
+					MBIM_Status( unit );
+				}
+			}
 			else if ( ( data[0] == 0xa1 ) && ( ! data[1] ) && ( data[2] <= 1 ) && ( ! data[3] ) &&
 				( data[4] == unit->unit_USBInterface->IFC_Num ) && ( ! data[5] ) && ( ! data[6] ) && ( ! data[7] ) )
 			{

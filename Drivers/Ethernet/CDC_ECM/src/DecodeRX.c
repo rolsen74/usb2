@@ -25,7 +25,7 @@ Wired_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 		return ( EEM_DecodeRX( unit, buffer, size ) );
 	}
 
-	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM )
+	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) || ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) )
 	{
 		return ( NCM_DecodeRX( unit, buffer, size ) );
 	}

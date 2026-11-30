@@ -28,6 +28,11 @@ s2_DeviceQuery( struct devUnit *unit, struct IOSana2Req *ioreq )
 		.RawMTU = ETHERNET_MTU
 	};
 
+#ifdef WIRED_PAYLOAD_MTU
+	info.MTU = WIRED_PAYLOAD_MTU( unit );
+	info.RawMTU = info.MTU + 14;
+#endif
+
 	s2_query = ioreq->ios2_StatData;
 	ioreq->ios2_WireError = 0;
 

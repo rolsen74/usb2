@@ -96,7 +96,12 @@ Driver_Setup( struct devUnit *unit )
 
 	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_EEM )
 	{
-		return ( EEM_Setup( unit ) );
+		return ( Wired_LocalMAC( unit ) );
+	}
+
+	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
+	{
+		return ( MBIM_Setup( unit ) );
 	}
 
 	if ( ! ECM_ReadMAC( unit ) )

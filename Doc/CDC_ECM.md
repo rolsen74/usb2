@@ -41,6 +41,9 @@ These paths are limited to 1,514-byte Ethernet frames. Use the adapter's
 assigned MAC in SANA-II. Host fixtures cover packet framing for NCM, EEM,
 and RNDIS. AmigaOS 4.1 in QEMU initialized an RNDIS adapter and registered
 its SANA-II unit. An end-to-end packet exchange in the guest and physical
-adapter testing are pending. The separate [USB2MBIM](USB2MBIM.md) tool
-queries modems.
+adapter testing are pending.
+
+The same driver ships an MBIM rule for native `02 0E 00` modems. See
+[MBIM mobile broadband](USB2MBIM.md) for IPv4 setup and the separate
+modem capability probe.
 [USB-IF CDC class specifications](https://www.usb.org/documents?search=CDC)

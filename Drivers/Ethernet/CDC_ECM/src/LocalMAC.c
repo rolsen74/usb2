@@ -13,7 +13,7 @@
 // --
 
 S32
-EEM_Setup( struct devUnit *unit )
+Wired_LocalMAC( struct devUnit *unit )
 {
 	struct USB2_PortPath path;
 
@@ -21,7 +21,7 @@ EEM_Setup( struct devUnit *unit )
 	U32 index;
 	U8 *address;
 
-	// EEM has no request to read a host station address.
+	// EEM and MBIM do not provide a host station address.
 	address = unit->unit_DefaultAddress;
 	hash = (U32) unit->unit_USBRegister->FKT_ID;
 	memset( & path, 0, sizeof( path ) );

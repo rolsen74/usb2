@@ -64,6 +64,12 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 			{
 				unit->unit_NCMCapabilities = config[5];
 			}
+			else if ( ( config[2] == 0x1b ) && ( length >= 12 ) )
+			{
+				unit->unit_MBIMControlSize = CDC_Get16( config + 5 );
+				unit->unit_MBIMMTU = CDC_Get16( config + 9 );
+				unit->unit_MBIMCapabilities = config[11];
+			}
 		}
 
 		config += length;
@@ -78,7 +84,7 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 	}
 
 	if ( ( size ) || ( member >= 256 ) || ( member == control ) ||
-		( ( unit->unit_CDCSubclass != CDC_SUBCLASS_RNDIS ) &&
+		( ( unit->unit_CDCSubclass != CDC_SUBCLASS_RNDIS ) && ( unit->unit_CDCSubclass != CDC_SUBCLASS_MBIM ) &&
 		( ( ! unit->unit_ECMMAC ) || ( segment < ETHERNET_MTU ) ) ) )
 	{
 		return ( FALSE );
@@ -139,6 +145,11 @@ ECM_Prepare( struct devUnit *unit, U32 *number )
 		return ( TRUE );
 	}
 
+	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) && ( ! MBIM_Prepare( unit ) ) )
+	{
+		return ( FALSE );
+	}
+
 	data = usb2->USB2_Ifc_FindTags( USB2Tag_Find_FunctionID, & unit->unit_USBRegister->FKT_ID,
 		USB2Tag_Find_Class, USBCLASS_CDC_Data, USB2Tag_Find_InterfaceNumber, member, TAG_END );
 
@@ -147,7 +158,7 @@ ECM_Prepare( struct devUnit *unit, U32 *number )
 		return ( FALSE );
 	}
 
-	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) &&
+	if ( ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) || ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ) &&
 		( ( ! usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, data, 0 ) ) || ( ! NCM_Configure( unit ) ) ) )
 	{
 		return ( FALSE );
@@ -170,9 +181,9 @@ ECM_Prepare( struct devUnit *unit, U32 *number )
 		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_AllowShortPackets, TRUE,
 		USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize, TAG_END );
 
-	unit->unit_ECMLink = TRUE;
+	unit->unit_ECMLink = unit->unit_CDCSubclass != CDC_SUBCLASS_MBIM;
 
-	return ( TRUE );
+	return ( unit->unit_ECMLink || unit->unit_ECMNotify );
 }
 
 // --
@@ -199,6 +210,13 @@ ECM_Free( struct devUnit *unit )
 		}
 
 		IExec->WaitIO( (PTR) io );
+
+		unit->unit_ECMPending = FALSE;
+	}
+
+	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
+	{
+		MBIM_Close( unit );
 	}
 
 	usb2->USB2_EPRes_Release( unit->unit_ECMNotify );

@@ -24,7 +24,20 @@
 	U32 unit_CDCReceiveSize; \
 	U32 unit_CDCSendSize; \
 	U32 unit_RNDISRequest; \
-	U64 unit_RNDISActivity;
+	U64 unit_RNDISActivity; \
+	U8 *unit_MBIMReply; \
+	U16 unit_MBIMControlSize; \
+	U16 unit_MBIMMTU; \
+	U32 unit_MBIMTransaction; \
+	U8 unit_MBIMCapabilities; \
+	U8 unit_MBIMOpened; \
+	U8 unit_MBIMActivationSent; \
+	U8 unit_MBIMPublished; \
+	U8 unit_MBIMAddress[4]; \
+	U8 unit_MBIMGateway[4]; \
+	U8 unit_MBIMDNS[2][4]; \
+	U32 unit_MBIMPrefix; \
+	char unit_MBIMAPN[101];
 
 #define WIRED_ADAPTER USB2ETH_ADAPTER_UNKNOWN
 #define WIRED_NAME "CDC ECM"
@@ -38,10 +51,16 @@
 #define WIRED_RESET_RX(unit) ( (void) (unit) )
 #define WIRED_PREPARE_USB ECM_Prepare
 #define WIRED_FREE_USB ECM_Free
+#define WIRED_LOCAL_TX ECM_LocalTX
+#define WIRED_UNIT_REGISTERED MBIM_Publish
+#define WIRED_UNIT_UNREGISTERING MBIM_Unpublish
+#define WIRED_PAYLOAD_MTU(unit) ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_MBIM ? \
+	( unit )->unit_MBIMMTU : ETHERNET_PAYLOAD_MTU )
 
 #define CDC_SUBCLASS_ECM 0x06
 #define CDC_SUBCLASS_EEM 0x0c
 #define CDC_SUBCLASS_NCM 0x0d
+#define CDC_SUBCLASS_MBIM 0x0e
 #define CDC_SUBCLASS_RNDIS 0xff
 #define RNDIS_HEADER 44
 #define RNDIS_RECEIVE_MAX 16384
@@ -56,13 +75,21 @@ U32 RNDIS_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 void RNDIS_Status( struct devUnit *unit );
 void RNDIS_Activity( struct devUnit *unit );
 void RNDIS_Keepalive( struct devUnit *unit );
-S32 EEM_Setup( struct devUnit *unit );
+S32 Wired_LocalMAC( struct devUnit *unit );
 S32 EEM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 EEM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 U32 EEM_CRC( const U8 *buffer, U32 length );
 S32 NCM_Configure( struct devUnit *unit );
 S32 NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
+S32 MBIM_Prepare( struct devUnit *unit );
+S32 MBIM_Setup( struct devUnit *unit );
+void MBIM_Close( struct devUnit *unit );
+void MBIM_Status( struct devUnit *unit );
+void MBIM_Publish( struct devUnit *unit );
+void MBIM_Unpublish( struct devUnit *unit );
+void MBIM_Receive( struct devUnit *unit, const U8 *data, U32 length );
+S32 ECM_LocalTX( struct devUnit *unit, struct IOSana2Req *request, const U8 *frame, U32 length );
 
 static inline U16
 CDC_Get16( const U8 *data )

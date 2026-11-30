@@ -20,9 +20,6 @@ Handle_BulkOutMessages( struct devUnit *unit )
 	struct IONode *node;
 	struct IOSana2Req *request;
 
-	U8 *frame;
-	U32 type;
-
 	IUSB2 = unit->unit_IUSB2;
 
 	while(( usbio = (PTR) IExec->GetMsg( unit->unit_USBBulkOut->MsgPort ) ))
@@ -62,10 +59,8 @@ Handle_BulkOutMessages( struct devUnit *unit )
 		else if ( ( usbio->io_Error == USB2Err_NoError ) && ( usbio->io_Actual == usbio->io_Length ) )
 		{
 			unit->unit_PacketsSent++;
-			frame = node->Buffer + WIRED_TX_HEADER_SIZE;
-			type = ( (U32) frame[12] << 8 ) | frame[13];
 
-			Sana2_AccountType( & unit->unit_TrackedTypes, type,
+			Sana2_AccountType( & unit->unit_TrackedTypes, node->FrameType,
 				node->FrameLength - 14, FALSE, FALSE );
 
 			UpdateThroughput( unit, node->FrameLength, 0 );

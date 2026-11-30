@@ -24,6 +24,8 @@ NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 	U32 entry;
 	U32 index;
 	U32 count;
+	S32 mbim;
+	S32 deliver;
 
 	if ( ! size )
 	{
@@ -38,6 +40,7 @@ NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 	block = CDC_Get16( buffer + 8 );
 	next = CDC_Get16( buffer + 10 );
 	count = 0;
+	mbim = unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM;
 
 	if ( ! block )
 	{
@@ -70,11 +73,13 @@ NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 		length = CDC_Get16( buffer + next + 4 );
 
 		if ( ( length < 16 ) || ( length > block - next ) || ( length & 3 ) ||
-			( memcmp( buffer + next, "NCM0", 4 ) ) ||
+			( ( ! mbim ) && ( memcmp( buffer + next, "NCM0", 4 ) ) ) ||
 			( CDC_Get32( buffer + next + length - 4 ) ) )
 		{
 			return ( FALSE );
 		}
+
+		deliver = ( ! mbim ) || ( ! memcmp( buffer + next, "IPS\0", 4 ) );
 
 		for( entry = next + 8; entry < next + length - 4; entry += 4 )
 		{
@@ -88,13 +93,20 @@ NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 			}
 
 			if ( ( frame < 12 ) || ( frame > block ) || ( bytes > block - frame ) ||
-				( bytes < 14 ) || ( bytes > ETHERNET_MTU ) ||
+				( ! bytes ) || ( ( ! mbim ) && ( ( bytes < 14 ) || ( bytes > ETHERNET_MTU ) ) ) ||
 				( ( frame < next + length ) && ( frame + bytes > next ) ) )
 			{
 				return ( FALSE );
 			}
 
-			ReadPacket( unit, buffer + frame, bytes );
+			if ( ! mbim )
+			{
+				ReadPacket( unit, buffer + frame, bytes );
+			}
+			else if ( deliver )
+			{
+				MBIM_Receive( unit, buffer + frame, bytes );
+			}
 		}
 
 		next = CDC_Get16( buffer + next + 6 );
