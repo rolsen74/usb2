@@ -278,6 +278,26 @@ static const char *const SectionNames[PAGE_COUNT] =
 	[PAGE_STORAGE] = "Storage",
 	[PAGE_VIDEO] = "Video"
 };
+
+static const U32 VisiblePages[] =
+{
+	// PAGE_AUDIO,
+	PAGE_BLUETOOTH,
+	PAGE_ETHERNET,
+	PAGE_KEYBOARD,
+	PAGE_NOTIFICATIONS,
+	PAGE_PARALLEL,
+	// PAGE_PRINTER,
+	PAGE_SERIAL,
+	PAGE_STORAGE,
+	// PAGE_VIDEO,
+};
+
+enum
+{
+	VISIBLE_PAGE_COUNT = sizeof( VisiblePages ) / sizeof( VisiblePages[0] )
+};
+
 static const char *const DefaultGroupTitles[PAGE_COUNT] =
 {
 	[PAGE_AUDIO] = "Default Audio",
@@ -1378,7 +1398,8 @@ BuildConnectedChoices( struct Manager *manager, U32 type )
 
 static S32 AddQuirkRow( struct Manager *manager, struct List *list, const struct USB2_MSDQuirkRule *rule );
 static S32 LoadQuirkRules( struct Manager *manager );
-static S32 BuildQuirkControls( struct Manager *manager, Object *layout );
+static S32 BuildStorageControls( struct Manager *manager, Object *group, const struct USB2_DevicePolicy *policy,
+	const struct PolicyDevice *device );
 static void RefreshQuirkFields( struct Manager *manager );
 static const struct USB2_MSDQuirkRule *SelectedQuirk( const struct Manager *manager );
 
@@ -1544,9 +1565,9 @@ BuildRuleInput( struct Manager *manager, Object *panel, struct PolicyPage *page,
 	Object *row;
 	Object *id;
 
-	row = AddChild( panel, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+	row = AddField( manager, panel, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
 		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_SpaceInner, TRUE,
-		LAYOUT_InnerSpacing, 5, TAG_END ), FixedHeight );
+		LAYOUT_InnerSpacing, 5, TAG_END ), "USB ID (VID:PID)" );
 
 	if ( ! row )
 	{
@@ -1561,9 +1582,9 @@ BuildRuleInput( struct Manager *manager, Object *panel, struct PolicyPage *page,
 		return ( FALSE );
 	}
 
-	page->ID = AddField( manager, id, NewObject( manager->Classes[CLASS_STRING], NULL,
+	page->ID = AddChild( id, NewObject( manager->Classes[CLASS_STRING], NULL,
 		GA_ID, GADGET_POLICY_ADD, GA_RelVerify, TRUE, GA_TabCycle, TRUE, GA_Disabled, disabled,
-		STRINGA_MaxChars, sizeof( "0000:0000" ), TAG_END ), "USB ID (VID:PID)" );
+		STRINGA_MaxChars, sizeof( "0000:0000" ), TAG_END ), FixedHeight );
 
 	page->Comment = AddChild( row, NewObject( manager->Classes[CLASS_STRING], NULL,
 		GA_ID, GADGET_POLICY_ADD, GA_RelVerify, TRUE, GA_TabCycle, TRUE, GA_Disabled, disabled,
@@ -1575,13 +1596,47 @@ BuildRuleInput( struct Manager *manager, Object *panel, struct PolicyPage *page,
 // --
 
 static Object *
+BuildPolicyButtons( struct Manager *manager, Object *layout, struct PolicyPage *page, S32 disabled )
+{
+	Object *buttons;
+
+	buttons = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_EvenSize, TRUE,
+		LAYOUT_SpaceInner, TRUE, TAG_END ), FixedHeight );
+
+	if ( ( ! buttons ) || ( ! AddChild( buttons, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+		GA_ID, GADGET_POLICY_ADD, GA_Text, "Add ID", GA_RelVerify, TRUE, GA_Disabled, disabled, TAG_END ), NULL ) ) )
+	{
+		return ( NULL );
+	}
+
+	page->Remove = AddChild( buttons, NewObject( manager->Classes[CLASS_BUTTON], NULL,
+		GA_ID, GADGET_POLICY_REMOVE, GA_Text, "Remove override", GA_RelVerify, TRUE, GA_Disabled, TRUE, TAG_END ), NULL );
+
+	return ( page->Remove );
+}
+
+// --
+
+static Object *
+BuildPolicyField( struct Manager *manager, Object *layout, U32 field, const struct USB2_DevicePolicy *policy,
+	const struct PolicyDevice *device )
+{
+	return ( AddField( manager, layout,
+		PolicyChooser( manager, GADGET_POLICY_FIRST + field, PolicyFields[field].Choices,
+			PolicyFieldValue( field, policy ), PolicyFieldDisabled( field, device ) ), PolicyFields[field].Label ) );
+}
+
+// --
+
+static Object *
 BuildPolicyPanel( struct Manager *manager, U32 type )
 {
 	struct PolicyPage *page;
 	struct USB2_DevicePolicy policy;
 	const struct PolicyDevice *device;
 	Object *layout;
-	Object *buttons;
+	Object *settings;
 
 	U32 field;
 	S32 disabled;
@@ -1625,6 +1680,11 @@ BuildPolicyPanel( struct Manager *manager, U32 type )
 		LISTBROWSER_ColumnInfo, page->Columns, LISTBROWSER_ColumnTitles, TRUE,
 		LISTBROWSER_VertSeparators, TRUE, TAG_END ), NULL );
 
+	if ( ( ! page->Device ) || ( ! BuildPolicyButtons( manager, layout, page, disabled ) ) )
+	{
+		goto failed;
+	}
+
 	BuildConnectedChoices( manager, type );
 
 	page->Connected = AddField( manager, layout,
@@ -1635,27 +1695,18 @@ BuildPolicyPanel( struct Manager *manager, U32 type )
 		goto failed;
 	}
 
-	buttons = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
-		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_EvenSize, TRUE,
-		LAYOUT_SpaceInner, TRUE, TAG_END ), FixedHeight );
-
-	if ( ( ! buttons ) || ( ! AddChild( buttons, NewObject( manager->Classes[CLASS_BUTTON], NULL,
-		GA_ID, GADGET_POLICY_ADD, GA_Text, "Add ID", GA_RelVerify, TRUE, GA_Disabled, disabled, TAG_END ), NULL ) ) )
+	if ( type == PAGE_STORAGE )
 	{
-		goto failed;
-	}
+		settings = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+			LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE,
+			LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, "Storage settings", TAG_END ), FixedHeight );
 
-	page->Remove = AddChild( buttons, NewObject( manager->Classes[CLASS_BUTTON], NULL,
-		GA_ID, GADGET_POLICY_REMOVE, GA_Text, "Remove override", GA_RelVerify, TRUE, GA_Disabled, TRUE, TAG_END ), NULL );
+		if ( ( ! settings ) || ( ! BuildStorageControls( manager, settings, &policy, device ) ) )
+		{
+			goto failed;
+		}
 
-	if ( ! page->Remove )
-	{
-		goto failed;
-	}
-
-	if ( ! page->Device )
-	{
-		goto failed;
+		return ( layout );
 	}
 
 	for ( field = 0; field < POLICY_FIELD_COUNT; field++ )
@@ -1665,19 +1716,12 @@ BuildPolicyPanel( struct Manager *manager, U32 type )
 			continue;
 		}
 
-		page->Controls[field] = AddField( manager, layout,
-			PolicyChooser( manager, GADGET_POLICY_FIRST + field, PolicyFields[field].Choices,
-				PolicyFieldValue( field, &policy ), PolicyFieldDisabled( field, device ) ), PolicyFields[field].Label );
+		page->Controls[field] = BuildPolicyField( manager, layout, field, &policy, device );
 
 		if ( ! page->Controls[field] )
 		{
 			goto failed;
 		}
-	}
-
-	if ( ( type == PAGE_STORAGE ) && ( manager->Quirks.RuleCount ) && ( ! BuildQuirkControls( manager, layout ) ) )
-	{
-		goto failed;
 	}
 
 	return ( layout );
@@ -2415,7 +2459,11 @@ BuildDefaultPage( struct Manager *manager, U32 type )
 	Object *group;
 	Object *custom;
 
+	S32 disabled;
+
 	page = & manager->Pages[type];
+	disabled = ( type == PAGE_SERIAL ) || ( type == PAGE_PARALLEL ) ||
+		( type == PAGE_ETHERNET ) || ( type == PAGE_BLUETOOTH );
 
 	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
@@ -2435,13 +2483,13 @@ BuildDefaultPage( struct Manager *manager, U32 type )
 	}
 
 	page->UnitChooser = AddField( manager, group, NewObject( manager->Classes[CLASS_CHOOSER], NULL,
-		GA_ID, GADGET_DEFAULT, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
+		GA_ID, GADGET_DEFAULT, GA_RelVerify, TRUE, GA_TabCycle, TRUE, GA_Disabled, disabled,
 		CHOOSER_PopUp, TRUE, CHOOSER_LabelArray, Modes, CHOOSER_Selected, page->Mode, TAG_END ), "Unit" );
 
 	FormatButton( page, type );
 
 	custom = NewObject( manager->Classes[CLASS_BUTTON], NULL, GA_ID, GADGET_CUSTOM,
-		GA_RelVerify, TRUE, GA_Text, page->ButtonText, GA_Disabled, page->Mode != MODE_CUSTOM, TAG_END );
+		GA_RelVerify, TRUE, GA_Text, page->ButtonText, GA_Disabled, ( disabled ) || ( page->Mode != MODE_CUSTOM ), TAG_END );
 
 	page->Custom = AddField( manager, group, custom, "Custom" );
 
@@ -2889,23 +2937,20 @@ AddQuirkRow( struct Manager *manager, struct List *list, const struct USB2_MSDQu
 // --
 
 static S32
-BuildQuirkControls( struct Manager *manager, Object *layout )
+BuildStorageControls( struct Manager *manager, Object *group, const struct USB2_DevicePolicy *policy,
+	const struct PolicyDevice *device )
 {
-	Object *group;
+	struct PolicyPage *page;
 	Object *columns;
 	Object *column;
 
+	static const U32 storage_fields[] = { POLICY_MOUNT, POLICY_BOT };
+
 	U32 index;
 	U32 first;
+	U32 field;
 
-	group = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
-		LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE,
-		LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, "Quirks for this boot", TAG_END ), FixedHeight );
-
-	if ( ! group )
-	{
-		return ( FALSE );
-	}
+	page = &manager->PolicyPages[PAGE_STORAGE];
 
 	columns = AddChild( group, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
 		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_EvenSize, TRUE, LAYOUT_SpaceInner, TRUE, TAG_END ), FixedHeight );
@@ -2923,6 +2968,20 @@ BuildQuirkControls( struct Manager *manager, Object *layout )
 		if ( ! column )
 		{
 			return ( FALSE );
+		}
+
+		field = storage_fields[first / 2];
+
+		page->Controls[field] = BuildPolicyField( manager, column, field, policy, device );
+
+		if ( ! page->Controls[field] )
+		{
+			return ( FALSE );
+		}
+
+		if ( ! manager->Quirks.RuleCount )
+		{
+			continue;
 		}
 
 		for ( index = first; index < first + 2; index++ )
@@ -3152,15 +3211,18 @@ BuildPolicyTabs( struct Manager *manager, U32 type, Object *defaults )
 static Object *
 BuildPages( struct Manager *manager )
 {
-	struct TagItem tags[PAGE_COUNT + 1];
+	struct TagItem tags[VISIBLE_PAGE_COUNT + 1];
 	Object *pages;
 	Object *child;
 
 	U32 index;
+	U32 type;
 
-	for( index = 0; index < PAGE_COUNT; index++ )
+	for( index = 0; index < VISIBLE_PAGE_COUNT; index++ )
 	{
-		switch ( index )
+		type = VisiblePages[index];
+
+		switch ( type )
 		{
 			case PAGE_KEYBOARD:
 				child = BuildKeyboardPage( manager );
@@ -3175,17 +3237,17 @@ BuildPages( struct Manager *manager )
 				break;
 
 			default:
-				child = BuildDefaultPage( manager, index );
+				child = BuildDefaultPage( manager, type );
 				break;
 		}
 
-		if ( ( child ) && ( index == PAGE_ETHERNET ) )
+		if ( ( child ) && ( type == PAGE_ETHERNET ) )
 		{
 			child = BuildEthernetPage( manager, child );
 		}
-		else if ( ( child ) && ( PolicyCapabilitiesForPage( index ) ) )
+		else if ( ( child ) && ( PolicyCapabilitiesForPage( type ) ) )
 		{
-			child = BuildPolicyTabs( manager, index, child );
+			child = BuildPolicyTabs( manager, type, child );
 		}
 
 		if ( ! child )
@@ -3229,10 +3291,10 @@ BuildSections( struct Manager *manager )
 
 	U32 index;
 
-	for( index = 0; index < PAGE_COUNT; index++ )
+	for( index = 0; index < VISIBLE_PAGE_COUNT; index++ )
 	{
 		node = manager->ListBrowser->AllocListBrowserNode( 1,
-			LBNA_Column, 0, LBNCA_Text, SectionNames[index], TAG_END );
+			LBNA_Column, 0, LBNCA_Text, SectionNames[VisiblePages[index]], TAG_END );
 
 		if ( ! node )
 		{
@@ -3244,10 +3306,10 @@ BuildSections( struct Manager *manager )
 
 	return ( NewObject( manager->Classes[CLASS_LIST], NULL,
 		GA_ID, GADGET_SECTIONS, GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-		LISTBROWSER_Labels, & manager->SectionRows, LISTBROWSER_Selected, PAGE_AUDIO,
+		LISTBROWSER_Labels, & manager->SectionRows, LISTBROWSER_Selected, 0,
 		LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_AutoFit, TRUE,
 		LISTBROWSER_VerticalProp, FALSE, LISTBROWSER_VertSeparators, FALSE,
-		LISTBROWSER_MinVisible, PAGE_COUNT, TAG_END ) );
+		LISTBROWSER_MinVisible, VISIBLE_PAGE_COUNT, TAG_END ) );
 }
 
 // --
@@ -3904,16 +3966,24 @@ static void
 SelectPage( struct Manager *manager )
 {
 	ULONG selected;
+	U32 type;
 
 	if ( ( ! GetAttr( LISTBROWSER_Selected, manager->Sections, & selected ) ) ||
-		( selected >= PAGE_COUNT ) || ( selected == manager->ActivePage ) )
+		( selected >= VISIBLE_PAGE_COUNT ) )
 	{
 		return;
 	}
 
-	manager->ActivePage = selected;
+	type = VisiblePages[selected];
 
-	if ( selected == PAGE_ETHERNET )
+	if ( type == manager->ActivePage )
+	{
+		return;
+	}
+
+	manager->ActivePage = type;
+
+	if ( type == PAGE_ETHERNET )
 	{
 		manager->WiFiVisited = TRUE;
 	}
@@ -3923,7 +3993,7 @@ SelectPage( struct Manager *manager )
 
 	IDoMethod( manager->Object, WM_RETHINK );
 
-	RefreshPolicyTab( manager, selected );
+	RefreshPolicyTab( manager, type );
 }
 
 // --
@@ -4140,6 +4210,7 @@ main( void )
 	memset( & manager, 0, sizeof( manager ) );
 
 	manager.KeyboardLocks = ~0U;
+	manager.ActivePage = VisiblePages[0];
 
 	for ( index = 0; index < PAGE_COUNT; index++ )
 	{
