@@ -1,0 +1,74 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef INTERFACES_USB2CDC_H
+#define INTERFACES_USB2CDC_H
+
+#include <exec/interfaces.h>
+#include <devices/usb2.h>
+
+#define USB2_CDC_DRIVER "cls_CDCControl.Driver"
+#define USB2_CDC_INTERFACE "cdc"
+#define USB2_CDC_MAX_TRANSFER 65535U
+
+enum USB2_CDCOperation
+{
+	USB2_CDC_READ,
+	USB2_CDC_WRITE,
+	USB2_CDC_DESCRIPTORS,
+	USB2_CDC_NOTIFY,
+	USB2_CDC_RECEIVE,
+	USB2_CDC_SEND,
+	USB2_CDC_IDLE
+};
+
+enum USB2_CDCResult
+{
+	USB2_CDC_OK,
+	USB2_CDC_NO_FUNCTION,
+	USB2_CDC_BAD_ARGUMENT,
+	USB2_CDC_NO_MEMORY,
+	USB2_CDC_IO_ERROR,
+	USB2_CDC_UNSUPPORTED,
+	USB2_CDC_SHORT_BUFFER
+};
+
+struct USB2_CDCInfo
+{
+	USB2_ID FunctionID;
+	U16 VendorID;
+	U16 ProductID;
+	U8 InterfaceNumber;
+	U8 SubClass;
+	U8 Protocol;
+	U8 Reserved;
+};
+
+struct USB2_CDCCommand
+{
+	U8 Operation;
+	U8 Request;
+	U16 Value;
+	U8 DataInterface;
+	U8 Alternate;
+	U16 Reserved;
+};
+
+struct USB2CDCIFace
+{
+	struct InterfaceData Data;
+	U32 APICALL (*Obtain)( struct USB2CDCIFace *Self );
+	U32 APICALL (*Release)( struct USB2CDCIFace *Self );
+	void APICALL (*Expunge)( struct USB2CDCIFace *Self );
+	struct Interface *APICALL (*Clone)( struct USB2CDCIFace *Self );
+	U32 APICALL (*GetInterfaces)( struct USB2CDCIFace *Self, struct USB2_CDCInfo *entries, U32 capacity );
+	S32 APICALL (*Control)( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
+		const struct USB2_CDCCommand *command, U8 *data, U32 length, U32 *actual );
+};
+
+#endif

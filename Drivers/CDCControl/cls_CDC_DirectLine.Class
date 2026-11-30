@@ -1,0 +1,5 @@
+TYPE Interface
+TITLE "CDC Direct Line Control"
+DRIVER "cls_CDCControl.Driver"
+CLASS 0x02
+SUBCLASS 0x01

@@ -1,0 +1,65 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef USB2_CDC_CONTROL_H
+#define USB2_CDC_CONTROL_H
+
+#include <proto/exec.h>
+#include <interfaces/usb2.h>
+#include <interfaces/usb2cdc.h>
+
+#define CDC_TIMEOUT 2000000U
+
+struct CDCDriver
+{
+	struct Library Library;
+	struct SignalSemaphore Lock;
+	struct List Devices;
+};
+
+struct CDCInterface
+{
+	struct Node Node;
+	struct USB2_CDCInfo Info;
+	struct USB2IFace *USB;
+	struct USB2_Register *Registration;
+	struct MsgPort *Commands;
+	S32 Stopped;
+};
+
+struct CDCRequest
+{
+	struct Message Message;
+	struct USB2_CDCCommand Command;
+	U8 *Data;
+	U32 Length;
+	U32 Actual;
+	S32 Result;
+};
+
+struct CDCControlRule
+{
+	U8 SubClass;
+	U8 Operation;
+	U8 Request;
+	U16 Minimum;
+	U16 Maximum;
+	U16 MaxValue;
+};
+
+U32 CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg );
+U32 CDC_GetInterfaces( struct USB2CDCIFace *Self, struct USB2_CDCInfo *entries, U32 capacity );
+S32 CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
+	const struct USB2_CDCCommand *command, U8 *data, U32 length, U32 *actual );
+S32 CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, struct CDCRequest *request );
+S32 CDC_CheckStop( struct CDCInterface *cdc );
+S32 CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request );
+const char *CDC_Title( U8 subclass );
+const struct CDCControlRule *CDC_Rule( U8 subclass, const struct USB2_CDCCommand *command, U32 length );
+
+#endif

@@ -1,0 +1,325 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include <dos/dos.h>
+#include <proto/exec.h>
+#include <interfaces/usb2cdc.h>
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// --
+
+#define CDC_LIST_CAPACITY 64
+
+static const char *const ResultNames[] =
+{
+	"success",
+	"interface has disconnected",
+	"invalid command arguments",
+	"out of memory",
+	"USB transfer failed",
+	"operation is unsupported for this subclass or request layout",
+	"output buffer is too small"
+};
+
+// --
+
+static S32
+Number( const char *text, U32 limit, U32 *value )
+{
+	char *end;
+	unsigned long number;
+
+	errno = 0;
+	number = strtoul( text, &end, ( text[0] == '0' && ( text[1] == 'x' || text[1] == 'X' ) ) ? 16 : 10 );
+
+	if ( ( errno ) || ( text == end ) || ( *end ) || ( number > limit ) || ( *text == '-' ) )
+	{
+		return ( FALSE );
+	}
+
+	*value = number;
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+Usage( void )
+{
+	puts( "USB2CDC list\n"
+		"USB2CDC descriptors DEVICE FILE\n"
+		"USB2CDC read DEVICE REQUEST VALUE LENGTH FILE\n"
+		"USB2CDC write DEVICE REQUEST VALUE [FILE]" );
+}
+
+// --
+
+static S32
+Save( const char *path, const U8 *data, U32 length )
+{
+	FILE *file;
+
+	S32 written;
+
+	file = fopen( path, "wb" );
+
+	if ( ! file )
+	{
+		return ( FALSE );
+	}
+
+	written = fwrite( data, 1, length, file ) == length;
+
+	return ( ( fclose( file ) == 0 ) && ( written ) );
+}
+
+// --
+
+static U8 *
+Load( const char *path, U32 *size )
+{
+	FILE *file;
+
+	U8 *bytes;
+	long length;
+
+	file = fopen( path, "rb" );
+
+	if ( ! file )
+	{
+		return ( NULL );
+	}
+
+	bytes = NULL;
+
+	if ( ! fseek( file, 0, SEEK_END ) )
+	{
+		length = ftell( file );
+
+		if ( ( length >= 0 ) && ( (unsigned long) length <= USB2_CDC_MAX_TRANSFER ) &&
+			( ! fseek( file, 0, SEEK_SET ) ) )
+		{
+			bytes = malloc( length ? length : 1 );
+
+			if ( bytes )
+			{
+				if ( fread( bytes, 1, length, file ) == (size_t) length )
+				{
+					*size = length;
+				}
+				else
+				{
+					free( bytes );
+
+					bytes = NULL;
+				}
+			}
+		}
+	}
+
+	fclose( file );
+
+	return ( bytes );
+}
+
+// --
+
+static S32
+Report( S32 result )
+{
+	if ( result )
+	{
+		fprintf( stderr, "USB2CDC: %s.\n",
+			(unsigned) result < sizeof( ResultNames ) / sizeof( ResultNames[0] ) ? ResultNames[result] : "unknown error" );
+	}
+
+	return ( result );
+}
+
+// --
+
+static S32
+Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct USB2_CDCCommand *command,
+	const char *path, U32 length )
+{
+	U8 *data;
+	U32 actual;
+	S32 write;
+	S32 result;
+
+	write = command->Operation == USB2_CDC_WRITE;
+	data = NULL;
+
+	if ( ( write ) && ( path ) )
+	{
+		data = Load( path, &length );
+
+		if ( ! data )
+		{
+			perror( path );
+
+			return ( USB2_CDC_IO_ERROR );
+		}
+	}
+	else if ( length )
+	{
+		data = malloc( length );
+
+		if ( ! data )
+		{
+			return ( Report( USB2_CDC_NO_MEMORY ) );
+		}
+	}
+
+	result = cdc->Control( target, command, data, length, &actual );
+
+	if ( ( ! result ) && ( ! write ) && ( ! Save( path, data, actual ) ) )
+	{
+		perror( path );
+
+		result = USB2_CDC_IO_ERROR;
+	}
+
+	free( data );
+
+	return ( Report( result ) );
+}
+
+// --
+
+static S32
+Run( struct USB2CDCIFace *cdc, int argc, char **argv )
+{
+	struct USB2_CDCInfo interfaces[CDC_LIST_CAPACITY];
+	struct USB2_CDCCommand command;
+
+	U32 count;
+	U32 index;
+	U32 request;
+	U32 value;
+	U32 length;
+	S32 read;
+	S32 result;
+
+	count = cdc->GetInterfaces( interfaces, CDC_LIST_CAPACITY );
+	count = count > CDC_LIST_CAPACITY ? CDC_LIST_CAPACITY : count;
+
+	if ( ( argc == 1 ) || ( ( argc == 2 ) && ( ! strcmp( argv[1], "list" ) ) ) )
+	{
+		for ( index = 0; index < count; index++ )
+		{
+			printf( "%u  %04X:%04X  02 %02X %02X  interface %u\n", (unsigned) index,
+				(unsigned) interfaces[index].VendorID, (unsigned) interfaces[index].ProductID,
+				(unsigned) interfaces[index].SubClass, (unsigned) interfaces[index].Protocol,
+				(unsigned) interfaces[index].InterfaceNumber );
+		}
+
+		if ( ! count )
+		{
+			puts( "No bound CDC control interfaces found." );
+		}
+
+		return ( count ? RETURN_OK : RETURN_WARN );
+	}
+
+	if ( ( ! count ) || ( argc < 3 ) || ( ! Number( argv[2], count - 1, &index ) ) )
+	{
+		fputs( "USB2CDC: select a device from USB2CDC list.\n", stderr );
+
+		return ( RETURN_FAIL );
+	}
+
+	command = (struct USB2_CDCCommand) { 0 };
+
+	if ( ( argc == 4 ) && ( ! strcmp( argv[1], "descriptors" ) ) )
+	{
+		command.Operation = USB2_CDC_DESCRIPTORS;
+
+		result = Transfer( cdc, &interfaces[index], &command, argv[3], USB2_CDC_MAX_TRANSFER );
+
+		return ( result ? RETURN_FAIL : RETURN_OK );
+	}
+
+	read = ! strcmp( argv[1], "read" );
+	length = 0;
+
+	if ( ( ( read ) && ( argc == 7 ) ) ||
+		( ( ! strcmp( argv[1], "write" ) ) && ( argc >= 5 ) && ( argc <= 6 ) ) )
+	{
+		if ( ( Number( argv[3], 255, &request ) ) && ( Number( argv[4], 65535, &value ) ) &&
+			( ( ! read ) || ( ( Number( argv[5], USB2_CDC_MAX_TRANSFER, &length ) ) && ( length ) ) ) )
+		{
+			command.Operation = read ? USB2_CDC_READ : USB2_CDC_WRITE;
+			command.Request = request;
+			command.Value = value;
+
+			result = Transfer( cdc, &interfaces[index], &command, read ? argv[6] : ( argc == 6 ? argv[5] : NULL ), length );
+
+			return ( result ? RETURN_FAIL : RETURN_OK );
+		}
+	}
+
+	Usage();
+
+	return ( RETURN_FAIL );
+}
+
+// --
+
+int
+main( int argc, char **argv )
+{
+	struct Library *base;
+	struct USB2CDCIFace *av;
+
+	S32 result;
+
+	if ( ( argc == 2 ) && ( ! strcmp( argv[1], "--help" ) ) )
+	{
+		Usage();
+
+		return ( RETURN_OK );
+	}
+
+	base = OpenLibrary( USB2_CDC_DRIVER, 1 );
+
+	if ( ! base )
+	{
+		base = OpenLibrary( "LIBS:USB2/" USB2_CDC_DRIVER, 1 );
+	}
+
+	if ( ! base )
+	{
+		fputs( "Could not open LIBS:USB2/" USB2_CDC_DRIVER ".\n", stderr );
+
+		return ( RETURN_FAIL );
+	}
+
+	av = (PTR) GetInterface( base, USB2_CDC_INTERFACE, 1, NULL );
+	result = RETURN_FAIL;
+
+	if ( av )
+	{
+		result = Run( av, argc, argv );
+
+		DropInterface( (PTR) av );
+	}
+
+	CloseLibrary( base );
+
+	return ( result );
+}
+
+// --

@@ -1,0 +1,144 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include "inc/CDC.h"
+#include <dos/dos.h>
+
+// --
+
+S32
+CDC_CheckStop( struct CDCInterface *cdc )
+{
+	struct USB2_NotifyMessage *message;
+
+	if ( IExec->SetSignal( 0, SIGBREAKF_CTRL_C ) & SIGBREAKF_CTRL_C )
+	{
+		cdc->Stopped = TRUE;
+	}
+
+	while ( ( message = (PTR) IExec->GetMsg( cdc->Registration->Stack_MsgPort ) ) )
+	{
+		if ( message->nm_Command == USBNC_Detached )
+		{
+			cdc->Stopped = TRUE;
+		}
+
+		IExec->ReplyMsg( (PTR) message );
+	}
+
+	return ( cdc->Stopped );
+}
+
+// --
+
+U32
+CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
+{
+	static const struct CDCInterface empty;
+
+	struct CDCDriver *base;
+	struct CDCInterface cdc;
+	struct CDCRequest *request;
+	const struct USB2_Interface_Desc *desc;
+
+	const char *title;
+	U32 mask;
+
+	if ( ( ! msg ) || ( ! msg->IUSB2 ) || ( ! msg->Interface ) || ( ! msg->InterfaceDescriptor ) )
+	{
+		return ( FALSE );
+	}
+
+	desc = msg->InterfaceDescriptor;
+
+	title = CDC_Title( desc->InterfaceSubClass );
+
+	if ( ( desc->InterfaceClass != USBCLASS_CDC_Control ) || ( ! title ) )
+	{
+		return ( FALSE );
+	}
+
+	base = (PTR) Self->Data.LibBase;
+
+	IExec->CopyMem( &empty, &cdc, sizeof( cdc ) );
+
+	cdc.USB = msg->IUSB2;
+	cdc.Info.VendorID = msg->VendorID;
+	cdc.Info.ProductID = msg->DeviceID;
+	cdc.Info.InterfaceNumber = desc->InterfaceNumber;
+	cdc.Info.SubClass = desc->InterfaceSubClass;
+	cdc.Info.Protocol = desc->InterfaceProtocol;
+
+	cdc.Commands = IExec->AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! cdc.Commands )
+	{
+		return ( FALSE );
+	}
+
+	cdc.Registration = cdc.USB->USB2_Reg_RegisterTags( USB2Tag_Reg_DriverMessage, msg,
+		USB2Tag_Reg_Title, title, TAG_END );
+
+	if ( ! cdc.Registration )
+	{
+		IExec->FreeSysObject( ASOT_PORT, cdc.Commands );
+
+		return ( FALSE );
+	}
+
+	cdc.Info.FunctionID = cdc.Registration->FKT_ID;
+	mask = cdc.Registration->Stack_MsgPortBit | ( 1UL << cdc.Commands->mp_SigBit ) | SIGBREAKF_CTRL_C;
+
+	IExec->ObtainSemaphore( &base->Lock );
+
+	IExec->AddTail( &base->Devices, &cdc.Node );
+
+	IExec->ReleaseSemaphore( &base->Lock );
+
+	while ( ! CDC_CheckStop( &cdc ) )
+	{
+		request = (PTR) IExec->GetMsg( cdc.Commands );
+
+		if ( request )
+		{
+			request->Result = CDC_Execute( &cdc, request );
+
+			IExec->ReplyMsg( &request->Message );
+		}
+		else
+		{
+			if ( IExec->Wait( mask ) & SIGBREAKF_CTRL_C )
+			{
+				cdc.Stopped = TRUE;
+			}
+		}
+	}
+
+	IExec->ObtainSemaphore( &base->Lock );
+
+	IExec->Remove( &cdc.Node );
+
+	IExec->ReleaseSemaphore( &base->Lock );
+
+	while ( ( request = (PTR) IExec->GetMsg( cdc.Commands ) ) )
+	{
+		request->Result = USB2_CDC_NO_FUNCTION;
+
+		IExec->ReplyMsg( &request->Message );
+	}
+
+	cdc.USB->USB2_Reg_Unregister( cdc.Registration );
+
+	IExec->FreeSysObject( ASOT_PORT, cdc.Commands );
+
+	return ( TRUE );
+}
+
+// --

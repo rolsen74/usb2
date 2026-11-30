@@ -1,0 +1,63 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include "inc/CDC.h"
+
+// --
+
+static const char *const Titles[] =
+{
+	[0x01] = "CDC Direct Line Control",
+};
+
+static const struct CDCControlRule Rules[] =
+{
+	// PSTN 1.2, Direct Line Control Model
+	{ 0x01, USB2_CDC_WRITE, 0x10, 0, 0, 1 },
+	{ 0x01, USB2_CDC_WRITE, 0x11, 0, 0, 2 },
+	{ 0x01, USB2_CDC_WRITE, 0x12, 0, 0, 65535 },
+	{ 0x01, USB2_CDC_WRITE, 0x13, 0, 0, 65535 },
+	{ 0x01, USB2_CDC_WRITE, 0x14, 0, 0, 65535 },
+	{ 0x01, USB2_CDC_WRITE, 0x15, 0, 0, 65535 },
+};
+
+// --
+
+const char *
+CDC_Title( U8 subclass )
+{
+	return ( ( subclass < sizeof( Titles ) / sizeof( Titles[0] ) ) ? Titles[subclass] : NULL );
+}
+
+// --
+
+const struct CDCControlRule *
+CDC_Rule( U8 subclass, const struct USB2_CDCCommand *command, U32 length )
+{
+	const struct CDCControlRule *rule;
+
+	U32 index;
+
+	for ( index = 0; index < sizeof( Rules ) / sizeof( Rules[0] ); index++ )
+	{
+		rule = &Rules[index];
+
+		if ( ( rule->SubClass == subclass ) && ( rule->Operation == command->Operation ) &&
+			( rule->Request == command->Request ) && ( length >= rule->Minimum ) &&
+			( length <= rule->Maximum ) && ( command->Value <= rule->MaxValue ) )
+		{
+			return ( rule );
+		}
+	}
+
+	return ( NULL );
+}
+
+// --
