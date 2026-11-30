@@ -133,7 +133,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xFE` | `0x01` | `0x01` | Partial (Untested) | DFU runtime discovery and detach for devices that re-enumerate on their own. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x01` | `0x02` | Supported (Untested) | DFU mode. Standard firmware upload and download. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x02` | `0x00` | Partial (Untested) | USB IrDA bridge capabilities, receive status, and raw infrared frame transfers. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xFE` | `0x03` | `0x00` | Partial (Untested) | USB Test and Measurement Class (USBTMC). Bulk instrument commands and queries. [USB2TMC](Doc/USB2TMC.md) |
+| `0xFE` | `0x03` | `0x00` | Supported (Untested) | USB Test and Measurement Class (USBTMC). Bulk instrument commands, queries, and abort and clear recovery. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFE` | `0x03` | `0x01` | Partial (Untested) | USBTMC USB488. Common bulk instrument transfers are available. USB488-specific operations are unavailable. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFF` | `0x00` | `0x00` | Device-specific | Vendor-specific device or interface. USB-IF assigns no standard protocol to this combination. Binding depends on additional identifiers such as VID:PID and a matching driver rule. |
 | `0xFF` | `0xFF` | `0x00` | Device-specific (Untested) | Android-style MTP is supported when the USB interface string is exactly `MTP`. Other interfaces with these values can use vendor-defined protocols. [PTP and MTP](Doc/PTP.md) |

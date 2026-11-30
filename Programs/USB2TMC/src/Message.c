@@ -31,8 +31,21 @@ TMC_Header( U8 *buffer, U8 message, U8 tag, U32 length, U8 attributes )
 
 // --
 
+void
+TMC_RequestIn( U8 *buffer, U8 tag, U32 length, S32 termchar )
+{
+	TMC_Header( buffer, TMC_MSG_IN, tag, length, termchar == TMC_NO_TERMCHAR ? 0 : TMC_TERMCHAR );
+
+	if ( termchar != TMC_NO_TERMCHAR )
+	{
+		buffer[9] = termchar;
+	}
+}
+
+// --
+
 BOOL
-TMC_CheckReply( const U8 *buffer, U32 actual, U8 tag, U32 wanted, U32 *length )
+TMC_CheckReply( const U8 *buffer, U32 actual, U8 tag, U32 wanted, U32 *length, U8 *attributes )
 {
 	U32 size;
 	U8 inverse;
@@ -40,19 +53,21 @@ TMC_CheckReply( const U8 *buffer, U32 actual, U8 tag, U32 wanted, U32 *length )
 	inverse = tag ^ 0xff;
 
 	if ( ( actual < TMC_HEADER ) || ( buffer[0] != TMC_MSG_IN ) ||
-		( buffer[1] != tag ) || ( buffer[2] != inverse ) )
+		( buffer[1] != tag ) || ( buffer[2] != inverse ) || ( buffer[3] ) ||
+		( buffer[8] & ~( TMC_EOM | TMC_TERMCHAR ) ) || ( buffer[9] ) || ( buffer[10] ) || ( buffer[11] ) )
 	{
 		return ( FALSE );
 	}
 
 	size = (U32) buffer[4] | ( (U32) buffer[5] << 8 ) | ( (U32) buffer[6] << 16 ) | ( (U32) buffer[7] << 24 );
 
-	if ( ( size > wanted ) || ( size > actual - TMC_HEADER ) || ( ( ! size ) && ( ! ( buffer[8] & TMC_EOM ) ) ) )
+	if ( ( size > wanted ) || ( ( ! size ) && ( ! ( buffer[8] & TMC_EOM ) ) ) )
 	{
 		return ( FALSE );
 	}
 
 	*length = size;
+	*attributes = buffer[8];
 
 	return ( TRUE );
 }

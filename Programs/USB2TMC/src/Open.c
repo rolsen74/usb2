@@ -10,44 +10,29 @@
 
 #include "TMC.h"
 
+#define TMC_INTERFACE_CAPS_OFFSET 4
+#define TMC_DEVICE_CAPS_OFFSET 5
+
 // --
 
 static BOOL
-TMC_GetCapabilities( struct TMCDevice *device, U32 number )
+TMC_GetCapabilities( struct TMCDevice *device )
 {
-	struct USB2_EPResource *control;
-	struct USB2_SetupData *setup;
-	struct USB2_IORequest *io;
-
 	U8 capabilities[24];
-	S32 error;
+	S32 status;
 
-	control = device->Reg->Res_Control;
-	setup = control->SetupData;
-	io = control->IORequests[0];
-	setup->RequestType = REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface;
-	setup->RequestCode = 7; // GET_CAPABILITIES
-	setup->Value = 0;
-	setup->Index = LE_SWAP16( number );
-	setup->Length = LE_SWAP16( sizeof( capabilities ) );
-	io->io_SetupData = setup;
-	io->io_SetupLength = sizeof( *setup );
-	io->io_Command = CMD_READ;
-	io->io_Data = capabilities;
-	io->io_Length = sizeof( capabilities );
-	io->io_AllowShortPackets = FALSE;
-	io->io_TimeOut = TMC_TIMEOUT;
+	status = TMC_Control( device, TMC_INTERFACE, TMC_GET_CAPABILITIES, 0, device->Interface,
+		capabilities, sizeof( capabilities ), TMC_TIMEOUT );
 
-	error = DoIO( (PTR) io );
-
-	io->io_Data = NULL;
-
-	if ( ( error ) || ( io->io_Actual != sizeof( capabilities ) ) || ( capabilities[0] != 1 ) )
+	if ( status != TMC_STATUS_SUCCESS )
 	{
-		FPrintf( ErrorOutput(), "USBTMC GET_CAPABILITIES failed (%ld, %lu bytes).\n", error, io->io_Actual );
+		FPrintf( ErrorOutput(), "USBTMC GET_CAPABILITIES failed (status %ld).\n", status );
 
 		return ( FALSE );
 	}
+
+	device->InterfaceCaps = capabilities[TMC_INTERFACE_CAPS_OFFSET];
+	device->DeviceCaps = capabilities[TMC_DEVICE_CAPS_OFFSET];
 
 	return ( TRUE );
 }
@@ -55,11 +40,15 @@ TMC_GetCapabilities( struct TMCDevice *device, U32 number )
 // --
 
 BOOL
-TMC_Open( struct TMCDevice *device, struct USB2_Interface *ifc )
+TMC_Open( struct TMCDevice *device, struct TMCTarget *target )
 {
-	device->Tag = 0;
+	device->Interface = target->Interface.IFC_Num;
+	device->InAddress = target->InAddress;
+	device->OutAddress = target->OutAddress;
 
-	device->Reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, & ifc->IFC_ID,
+	device->InterfaceID = target->Interface.IFC_ID;
+
+	device->Reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &target->Interface.IFC_ID,
 		USB2Tag_Reg_Title, "USB2TMC instrument", TAG_END );
 
 	if ( ! device->Reg )
@@ -69,22 +58,30 @@ TMC_Open( struct TMCDevice *device, struct USB2_Interface *ifc )
 		return ( FALSE );
 	}
 
-	device->In = USB2_EPRes_ObtainTags( device->Reg, USB2Tag_EPRes_InterfaceNr, ifc->IFC_Num,
-		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
-		USB2Tag_EPRes_BufferSize, TMC_BUFFER, TAG_END );
-
-	device->Out = USB2_EPRes_ObtainTags( device->Reg, USB2Tag_EPRes_InterfaceNr, ifc->IFC_Num,
-		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_Out,
-		USB2Tag_EPRes_BufferSize, TMC_BUFFER, TAG_END );
-
-	if ( ( ! device->In ) || ( ! device->Out ) )
+	if ( ! USB2_Ifc_SetAlt( device->Reg, &target->Interface, 0 ) )
 	{
-		FPrintf( ErrorOutput(), "Could not obtain the instrument's bulk endpoints.\n" );
+		FPrintf( ErrorOutput(), "Could not select USBTMC alternate setting zero.\n" );
 
 		return ( FALSE );
 	}
 
-	return ( TMC_GetCapabilities( device, ifc->IFC_Num ) );
+	device->In = USB2_EPRes_ObtainTags( device->Reg, USB2Tag_EPRes_InterfaceNr, (U32) device->Interface,
+		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EndPointNr, (U32) device->InAddress,
+		USB2Tag_EPRes_BufferSize, TMC_BUFFER, TAG_END );
+
+	device->Out = USB2_EPRes_ObtainTags( device->Reg, USB2Tag_EPRes_InterfaceNr, (U32) device->Interface,
+		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EndPointNr, (U32) device->OutAddress,
+		USB2Tag_EPRes_BufferSize, TMC_BUFFER, TAG_END );
+
+	if ( ( ! device->In ) || ( ! device->Out ) ||
+		( device->In->EndPointMax < TMC_HEADER ) || ( device->In->EndPointMax > TMC_BUFFER / 2 ) )
+	{
+		FPrintf( ErrorOutput(), "Could not obtain valid USBTMC bulk endpoints.\n" );
+
+		return ( FALSE );
+	}
+
+	return ( TMC_GetCapabilities( device ) );
 }
 
 // --
