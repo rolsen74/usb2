@@ -62,7 +62,10 @@ Usage( void )
 		"USB2CDC descriptors DEVICE FILE\n"
 		"USB2CDC read DEVICE REQUEST VALUE LENGTH FILE\n"
 		"USB2CDC write DEVICE REQUEST VALUE [FILE]\n"
-		"USB2CDC notify DEVICE FILE" );
+		"USB2CDC notify DEVICE FILE\n"
+		"USB2CDC send DEVICE INTERFACE ALTERNATE FILE\n"
+		"USB2CDC receive DEVICE INTERFACE ALTERNATE LENGTH FILE\n"
+		"USB2CDC idle DEVICE" );
 }
 
 // --
@@ -160,7 +163,7 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 	S32 write;
 	S32 result;
 
-	write = command->Operation == USB2_CDC_WRITE;
+	write = ( command->Operation == USB2_CDC_WRITE ) || ( command->Operation == USB2_CDC_SEND );
 	data = NULL;
 
 	if ( ( write ) && ( path ) )
@@ -186,7 +189,7 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 
 	result = cdc->Control( target, command, data, length, &actual );
 
-	if ( ( ! result ) && ( ! write ) && ( ! Save( path, data, actual ) ) )
+	if ( ( ! result ) && ( ! write ) && ( path ) && ( ! Save( path, data, actual ) ) )
 	{
 		perror( path );
 
@@ -260,6 +263,33 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		result = Transfer( cdc, &interfaces[index], &command, argv[3], 256 );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
+	}
+
+	if ( ( argc == 3 ) && ( ! strcmp( argv[1], "idle" ) ) )
+	{
+		command.Operation = USB2_CDC_IDLE;
+
+		result = Transfer( cdc, &interfaces[index], &command, NULL, 0 );
+
+		return ( result ? RETURN_FAIL : RETURN_OK );
+	}
+
+	read = ! strcmp( argv[1], "receive" );
+	length = 0;
+
+	if ( ( ( read ) && ( argc == 7 ) ) || ( ( argc == 6 ) && ( ! strcmp( argv[1], "send" ) ) ) )
+	{
+		if ( ( Number( argv[3], 255, &request ) ) && ( Number( argv[4], 255, &value ) ) &&
+			( ( ! read ) || ( ( Number( argv[5], USB2_CDC_MAX_TRANSFER, &length ) ) && ( length ) ) ) )
+		{
+			command.Operation = read ? USB2_CDC_RECEIVE : USB2_CDC_SEND;
+			command.DataInterface = request;
+			command.Alternate = value;
+
+			result = Transfer( cdc, &interfaces[index], &command, argv[argc - 1], length );
+
+			return ( result ? RETURN_FAIL : RETURN_OK );
+		}
 	}
 
 	read = ! strcmp( argv[1], "read" );

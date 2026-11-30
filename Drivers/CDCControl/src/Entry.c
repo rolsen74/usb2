@@ -137,6 +137,8 @@ CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 		IExec->ReplyMsg( &request->Message );
 	}
 
+	CDC_Idle( &cdc );
+
 	cdc.USB->USB2_Reg_Unregister( cdc.Registration );
 
 	if ( cdc.Config )

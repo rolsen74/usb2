@@ -38,3 +38,22 @@ with a notification endpoint. Audio is carried on separate interfaces.
 Wireless Mobile CDC Telephone Control exposes encapsulated requests
 `00` and `01` when its Telephone Control Model descriptor is present.
 The driver checks writes against the device's advertised command size.
+
+## Multi-Channel Control (02 04)
+
+Use `37` to set an ISDN unit parameter, `38` to read it, and `39` to
+restore its default. The low byte of VALUE is the entity ID and the
+high byte is the parameter index. `notify` reads CDC notifications when
+an interrupt endpoint is available.
+
+```text
+USB2CDC send DEVICE INTERFACE ALTERNATE FILE
+USB2CDC receive DEVICE INTERFACE ALTERNATE LENGTH FILE
+USB2CDC idle DEVICE
+```
+
+Select a CDC Data interface listed under this control interface in
+the USB Union descriptor, and choose an alternate setting with bulk
+endpoints. The driver keeps each selected data interface active between
+commands. `idle` releases them. Applications supply the link protocol
+and packet format used by their ISDN hardware.

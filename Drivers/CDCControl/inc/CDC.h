@@ -22,6 +22,16 @@ struct CDCDriver
 	struct List Devices;
 };
 
+struct CDCChannel
+{
+	struct CDCChannel *Next;
+	struct USB2_Interface *Interface;
+	struct USB2_EPResource *In;
+	struct USB2_EPResource *Out;
+	U8 Number;
+	U8 Alternate;
+};
+
 struct CDCInterface
 {
 	struct Node Node;
@@ -29,6 +39,7 @@ struct CDCInterface
 	struct USB2IFace *USB;
 	struct USB2_Register *Registration;
 	struct MsgPort *Commands;
+	struct CDCChannel *Channels;
 	U8 *Config;
 	U32 ConfigSize;
 	U16 MaxCommand;
@@ -61,6 +72,9 @@ S32 CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 	const struct USB2_CDCCommand *command, U8 *data, U32 length, U32 *actual );
 S32 CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, struct CDCRequest *request );
 S32 CDC_CheckStop( struct CDCInterface *cdc );
+S32 CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request );
+void CDC_Idle( struct CDCInterface *cdc );
+S32 CDC_HasMember( const struct CDCInterface *cdc, U8 number );
 void CDC_LoadConfig( struct CDCInterface *cdc );
 S32 CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request );
 S32 CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request );

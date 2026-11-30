@@ -58,6 +58,12 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( CDC_Notify( cdc, request ) );
 	}
 
+	if ( ( command->Operation == USB2_CDC_RECEIVE ) || ( command->Operation == USB2_CDC_SEND ) ||
+		( command->Operation == USB2_CDC_IDLE ) )
+	{
+		return ( CDC_Data( cdc, request ) );
+	}
+
 	rule = CDC_Rule( cdc->Info.SubClass, command, request->Length );
 
 	if ( ( cdc->Info.SubClass == 0x03 ) &&
