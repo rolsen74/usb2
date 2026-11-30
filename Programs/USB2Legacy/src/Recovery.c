@@ -14,7 +14,22 @@
 
 #define RECOVERY_CAPABILITIES 34
 #define RECOVERY_IDENTITY 35
-#define RECOVERY_STATUS 36
+#define RECOVERY_DEVICE_STATUS 36
+#define RECOVERY_STATUS 39
+
+// --
+
+static const char * const RecoveryPhases[16] =
+{
+	[0x0] = "Outside recovery mode",
+	[0x1] = "Waiting for recovery image",
+	[0x2] = "Booting recovery image",
+	[0x3] = "Recovery succeeded",
+	[0xc] = "Recovery failed",
+	[0xd] = "Recovery image authentication failed",
+	[0xe] = "Could not enter recovery mode",
+	[0xf] = "Invalid component address space"
+};
 
 // --
 
@@ -27,10 +42,38 @@ Read16( const U8 *data )
 // --
 
 static S32
+DescribeRecoveryStatus( const U8 *data, U32 size )
+{
+	U8 phase;
+
+	if ( size != 2 )
+	{
+		fprintf( stderr, "RECOVERY_STATUS returned %lu bytes, expected 2.\n", (unsigned long) size );
+
+		return ( FALSE );
+	}
+
+	phase = data[0] & 15;
+
+	printf( "Recovery phase 0x%X (%s), image index %u, vendor status 0x%02X\n",
+		(unsigned) phase, RecoveryPhases[phase] ? RecoveryPhases[phase] : "Reserved",
+		(unsigned) ( data[0] >> 4 ), (unsigned) data[1] );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 Describe( U16 command, const U8 *data, U32 size )
 {
 	U32 minimum;
 	U32 idx;
+
+	if ( command == RECOVERY_STATUS )
+	{
+		return ( DescribeRecoveryStatus( data, size ) );
+	}
 
 	if ( command == RECOVERY_CAPABILITIES )
 	{
@@ -93,6 +136,10 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 		}
 		else if ( ! strcmp( argv[0], "status" ) )
 		{
+			command = RECOVERY_DEVICE_STATUS;
+		}
+		else if ( ! strcmp( argv[0], "recovery-status" ) )
+		{
 			command = RECOVERY_STATUS;
 		}
 		else if ( strcmp( argv[0], "capabilities" ) )
@@ -127,7 +174,16 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 	actual = Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface, 0,
 		command, target->Interface.IFC_Num, data, limit );
 
-	result = ( actual > 0 ) && ( Describe( command, data, actual ) );
+	result = FALSE;
+
+	if ( ( command == RECOVERY_STATUS ) && ( actual < 0 ) )
+	{
+		fputs( "RECOVERY_STATUS control read failed.\n", stderr );
+	}
+	else if ( ( actual > 0 ) || ( ( command == RECOVERY_STATUS ) && ( actual == 0 ) ) )
+	{
+		result = Describe( command, data, actual );
+	}
 
 	free( data );
 
