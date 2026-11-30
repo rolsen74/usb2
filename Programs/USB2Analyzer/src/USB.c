@@ -809,6 +809,37 @@ Handle_Notify_Interface( struct USB2_NotifyMessage *msg, struct List *removed )
 
 // --
 
+static STR
+GetCDCClassName( U32 subclass )
+{
+	static STR const names[] =
+	{
+		[0x01] = "CDC Direct Line Control",
+		[0x02] = "CDC Abstract Control Model (ACM)",
+		[0x03] = "CDC Telephone Control",
+		[0x04] = "CDC Multi-Channel Control (ISDN)",
+		[0x05] = "CDC CAPI Control",
+		[0x06] = "CDC Ethernet Networking Control (ECM)",
+		[0x07] = "CDC ATM Networking Control",
+		[0x08] = "CDC Wireless Handset Control (WHCM)",
+		[0x09] = "CDC Device Management (DMM)",
+		[0x0a] = "CDC Mobile Direct Line (MDLM)",
+		[0x0b] = "CDC Object Exchange (OBEX)",
+		[0x0c] = "CDC Ethernet Emulation Model (EEM)",
+		[0x0d] = "CDC Network Control Model (NCM)",
+		[0x0e] = "CDC Mobile Broadband Interface Model (MBIM)",
+	};
+
+	if ( ( subclass < sizeof( names ) / sizeof( names[0] ) ) && ( names[subclass] ) )
+	{
+		return ( names[subclass] );
+	}
+
+	return ( "Communications and CDC Control" );
+}
+
+// --
+
 STR GetClassName( U32 class, U32 subclass, U32 protocol )
 {
 STR name;
@@ -848,7 +879,7 @@ STR name;
 
 		case USBCLASS_CDC_Control:
 		{
-			name = "Communications and CDC Control";
+			name = GetCDCClassName( subclass );
 			break;
 		}
 
