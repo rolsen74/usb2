@@ -142,7 +142,9 @@ build_u2f: | build_dir_tree
 
 build_uwb: | build_dir_tree
 	$(MAKE) -C Drivers/UWB
+	$(MAKE) -C Programs/USB2UWB
 	cp Drivers/UWB/bin/cls_UWB.Driver Drivers/UWB/cls_UWB.Class $(BINDIR)/usb2/Libs/USB2
+	cp Programs/USB2UWB/bin/USB2UWB $(BINDIR)/usb2/Tools
 	mkdir -p $(BINDIR)/usb2/SDK/include/interfaces
 	cp inc_Public/interfaces/usb2uwb.h $(BINDIR)/usb2/SDK/include/interfaces
 
