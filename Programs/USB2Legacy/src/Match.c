@@ -1,0 +1,115 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include "Legacy.h"
+
+// --
+
+U8 *
+Legacy_Config( const USB2_ID *id, U32 *size )
+{
+	U8 *config;
+
+	if ( ( USB2_Attr_Get( *id, USB2Tag_Attr_ConfigSize, size, sizeof( *size ) ) != sizeof( *size ) ) ||
+		( *size < 9 ) || ( *size > LEGACY_LIMIT ) )
+	{
+		return ( NULL );
+	}
+
+	config = malloc( *size );
+
+	if ( ( config ) && ( USB2_Attr_Get( *id, USB2Tag_Attr_ConfigDesc, config, *size ) != *size ) )
+	{
+		free( config );
+
+		config = NULL;
+	}
+
+	return ( config );
+}
+
+// --
+
+S32
+Legacy_Match( struct LegacyTarget *target, U8 subclass, U8 protocol, S32 device_code )
+{
+	const struct USB2_Device_Desc *device;
+
+	U8 *config;
+	const U8 *desc;
+	U32 size;
+	U32 length;
+	U32 offset;
+	S32 matched;
+	S32 selected;
+
+	device = &target->Device;
+	target->Protocol = protocol;
+
+	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, &target->Device, sizeof( target->Device ) ) !=
+		sizeof( target->Device ) )
+	{
+		return ( FALSE );
+	}
+
+	device_code = ( device_code ) && ( device->DeviceClass == USBCLASS_Miscellaneous ) &&
+		( device->DeviceSubClass == subclass ) && ( device->DeviceProtocol == protocol );
+
+	config = Legacy_Config( &target->Interface.FKT_ID, &size );
+
+	if ( ! config )
+	{
+		return ( FALSE );
+	}
+
+	matched = FALSE;
+	selected = FALSE;
+
+	for ( offset = 0; offset + 2 <= size; offset += length )
+	{
+		desc = config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > size - offset ) )
+		{
+			break;
+		}
+
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			selected = ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] ) &&
+				( ( ( device_code ) && ( ( ! desc[5] ) || ( desc[5] == USBCLASS_Vendor_Specific ) ) ) ||
+					( ( desc[5] == USBCLASS_Miscellaneous ) &&
+					( desc[6] == subclass ) && ( desc[7] == protocol ) ) );
+			matched |= selected;
+		}
+		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) && ( length >= 7 ) &&
+			( ( desc[3] & EPATT_Type_Mask ) == EPATT_Type_Bulk ) )
+		{
+			if ( desc[2] & EPADR_Dir_In )
+			{
+				if ( target->InputCount < sizeof( target->Inputs ) )
+				{
+					target->Inputs[target->InputCount++] = desc[2];
+				}
+			}
+			else if ( target->OutputCount < sizeof( target->Outputs ) )
+			{
+				target->Outputs[target->OutputCount++] = desc[2];
+			}
+		}
+	}
+
+	free( config );
+
+	return ( ( offset == size ) && ( matched ) );
+}
+
+// --

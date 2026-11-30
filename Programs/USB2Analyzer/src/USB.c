@@ -1093,7 +1093,11 @@ STR name;
 		{
 			name = "Miscellaneous";
 
-			if ( ( subclass == 0x02 ) && ( protocol == 0x01 ) )
+			if ( ( subclass == 0x01 ) && ( protocol == 0x01 ) )
+			{
+				name = "ActiveSync";
+			}
+			else if ( ( subclass == 0x02 ) && ( protocol == 0x01 ) )
 			{
 				name = "Composite Device (Interface Associations)";
 			}

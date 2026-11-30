@@ -1,0 +1,40 @@
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef USB2_LEGACY_H
+#define USB2_LEGACY_H
+
+#include <dos/dos.h>
+#include <proto/exec.h>
+#include <proto/usb2.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define LEGACY_LIMIT 65535U
+#define LEGACY_TIMEOUT 2000000U
+
+struct LegacyTarget
+{
+	struct USB2_Interface Interface;
+	struct USB2_Device_Desc Device;
+	U8 Protocol;
+	U8 Inputs[16];
+	U8 Outputs[16];
+	U8 InputCount;
+	U8 OutputCount;
+};
+
+S32 Legacy_Match( struct LegacyTarget *target, U8 subclass, U8 protocol, S32 device_code );
+U8 *Legacy_Config( const USB2_ID *id, U32 *size );
+S32 Legacy_Number( const char *text, U32 limit, U32 *number );
+S32 Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index, U8 *bytes, U16 length );
+S32 Legacy_Sync( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
+void Legacy_Unregister( struct USB2_Register *reg );
+
+#endif
