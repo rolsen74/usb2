@@ -33,6 +33,7 @@ typedef uint32_t U32;
 typedef int32_t S32;
 typedef uint64_t U64;
 typedef int64_t S64;
+typedef U64 USB2_ID;
 
 #define INC_PRIVATE_USB2_ALL_H
 #define SEC_CODE
@@ -57,7 +58,7 @@ struct RealRequest { struct { U8 *io_Data; U32 io_Actual, io_Length; } req_Publi
 DUMMY(USB2_MsgPort); DUMMY(IOStdReq); DUMMY(InputEvent); DUMMY(TimeRequest);
 DUMMY(TimeVal); DUMMY(Preferences);
 DUMMY(USB2_Semaphore); DUMMY(USB2_ASync);
-struct USB2_GamepadState { int Hat; };
+/* Public gamepad declarations */
 #define Header_Head(head) ((PTR)(head)->uh_Head)
 #define Node_Next(node) ((PTR)(node)->Node.next)
 #define NODE_ADDTAIL(head,node) addtail(head, &(node)->Node)
@@ -224,11 +225,13 @@ int main(void)
 
 
 def main():
+    public = (ROOT / "inc_Public/devices/usb2.h").read_text()
+    gamepads = public[public.index("#define USB2_GAMEPAD_AXES"):public.index("enum USB2_StackState")]
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "usb2_all.h").write_text("")
         harness = tmp / "touchscreen.c"
-        harness.write_text(STUBS + "\n" + "\n".join(
+        harness.write_text(STUBS.replace("/* Public gamepad declarations */", gamepads) + "\n" + "\n".join(
             (HID / f"{name}.c").read_text() for name in SOURCES
         ) + "\n" + TESTS)
         binary = tmp / "touchscreen"

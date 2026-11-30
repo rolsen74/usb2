@@ -14,7 +14,7 @@
 
 static struct RealFunctionNode *Find_Function( struct USBBase *usbbase, USB2_ID id );
 #ifdef DRV_HID
-SEC_CODE U32 HID_Gamepad_Snapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );
+SEC_CODE U32 HID_Gamepad_Snapshot( struct USBBase *usbbase, USB2_ID id, U32 tag, PTR buffer, U32 capacity );
 #endif
 
 // --
@@ -198,8 +198,9 @@ PTR mem;
 		}
 
 		case USB2Tag_Attr_HIDGamepads:
+		case USB2Tag_Attr_HIDGamepadCaps:
 		{
-			return ( id ? 0 : HID_Gamepad_Snapshot( usbbase, buffer, buffersize ) );
+			return ( HID_Gamepad_Snapshot( usbbase, id, tag, buffer, buffersize ) );
 		}
 #endif
 

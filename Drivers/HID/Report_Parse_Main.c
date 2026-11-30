@@ -65,6 +65,19 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 
 	layout->Bits[type] = offset + size;
 
+	if ( ( type != HID_Report_Input ) && ( ! ( pi->uval & 1 ) ) )
+	{
+		for ( un = Header_Head( &pi->usages ); un; un = Node_Next( un ) )
+		{
+			if ( ( un->Min >> 16 ) == 0x0f )
+			{
+				hd->GamepadPID |= ( type == HID_Report_Output ) ? USB2_GAMEPAD_PID_OUTPUT : USB2_GAMEPAD_PID_FEATURE;
+
+				break;
+			}
+		}
+	}
+
 	// Retain decoded fields while counting the space used by padding.
 	if ( ( type == HID_Report_Feature ) || ( pi->uval & 0x101 ) || ( ! pi->usages.uh_Head ) )
 	{

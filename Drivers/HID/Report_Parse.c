@@ -33,6 +33,7 @@ usbbase->usb_IExec->DebugPrintF( "\n\n## ---- ##\n" ); )
 	MEM_SET( & gstack,	0, sizeof( struct HID_GlobalNode ) );
 	MEM_SET( & pi,		0, sizeof( struct pintern ) );
 
+	hd->GamepadPID = 0;
 	pi.data		= hd->ReportBuffer;
 	pi.size		= hd->ReportSize;
 	pi.gn		= & gstack;

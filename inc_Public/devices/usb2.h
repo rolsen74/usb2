@@ -877,7 +877,7 @@ enum USB2HCDType
 #define USB2Tag_Attr_ActiveIORequests		 ( USB2Tag_Dummy + 268 ) // [G.] struct USB2_ActiveIORequest[]
 #define USB2Tag_Attr_StackInfo				 ( USB2Tag_Dummy + 269 ) // [G.] struct USB2_StackInfo (ID 0)
 
-// Stack-wide snapshot (ID 0). Returns required bytes and copies only whole records.
+// Snapshot for all gamepads (ID 0) or one interface. Copies only whole records.
 #define USB2Tag_Attr_HIDGamepads			 ( USB2Tag_Dummy + 270 )
 
 // Stack-wide Num Lock mode (ID 0). [S.] U32, enum USB2NumLockMode.
@@ -916,6 +916,7 @@ enum USB2CapsLockMode
 // Billboard snapshots. A NULL buffer queries the available byte count.
 #define USB2Tag_Attr_BOSDesc ( USB2Tag_Dummy + 281 ) // [G.] Raw BOS descriptor set
 #define USB2Tag_Attr_BillboardStrings ( USB2Tag_Dummy + 282 ) // [G.] String index byte, then raw string descriptor, repeated
+#define USB2Tag_Attr_HIDGamepadCaps ( USB2Tag_Dummy + 283 ) // [G.] struct USB2_GamepadCaps[], ID 0 or interface ID
 #define USB2_MSD_QUIRK_PREFER_BOT   ( 1U << 0 )
 #define USB2_MSD_QUIRK_SINGLE_LUN   ( 1U << 1 )
 #define USB2_MSD_QUIRK_FIX_CAPACITY ( 1U << 2 )
@@ -1001,12 +1002,25 @@ struct USB2_MemoryPoolStats
 struct USB2_GamepadState
 {
 	USB2_ID InterfaceID;
-	U32 Sequence;
+	U32 Sequence; // Zero until the first input report.
 	U32 Buttons; // HID Button usages 1 through 32.
 	U32 AxisMask;
 	S16 Axes[USB2_GAMEPAD_AXES]; // X, Y, Z, Rx, Ry, Rz. -32768 to 32767.
 	S8 Hat; // -1 neutral, 0 north, then clockwise through 7.
 	U8 Reserved;
+};
+
+#define USB2_GAMEPAD_HAS_HAT     ( 1U << 0 )
+#define USB2_GAMEPAD_PID_OUTPUT  ( 1U << 1 )
+#define USB2_GAMEPAD_PID_FEATURE ( 1U << 2 )
+
+struct USB2_GamepadCaps
+{
+	USB2_ID InterfaceID;
+	U32 Usage;      // HID application usage, including its usage page.
+	U32 AxisMask;   // Same axis order as USB2_GamepadState.
+	U32 ButtonMask; // HID Button usages 1 through 32.
+	U32 Flags;      // USB2_GAMEPAD_* capabilities advertised by the descriptor.
 };
 
 enum USB2_StackState

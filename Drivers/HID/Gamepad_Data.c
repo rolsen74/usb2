@@ -98,15 +98,12 @@ HID_Gamepad_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct Rea
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
 
-	if ( ! state.InterfaceID )
-	{
-		state.InterfaceID = rn->HIDData->StartMsg->Interface->IFC_ID;
-		rn->GamepadNode.un_Data = &rn->Gamepad;
-
-		NODE_ADDTAIL( &usbbase->usb_HID_Gamepads, &rn->GamepadNode );
-	}
-
 	state.Sequence++;
+
+	if ( ! state.Sequence )
+	{
+		state.Sequence = 1;
+	}
 
 	MEM_COPY( &state, &rn->Gamepad, sizeof( state ) );
 

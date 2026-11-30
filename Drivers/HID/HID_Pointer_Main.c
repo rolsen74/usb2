@@ -35,6 +35,11 @@ HID_Pointer_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 	handoff.Ports[1] = &rn->Input_MsgPort.ump_MsgPort;
 	handoff.Owners[0] = &rn->TaskAdr;
 
+	if ( ( rn->Running ) && ( rn->Pointer_Data == HID_Gamepad_Data ) )
+	{
+		HID_Gamepad_Register( usbbase, rn );
+	}
+
 	while ( TRUE )
 	{
 		while ( ( ioreq = MSGPORT_GETMSG( &rn->IOReq_MsgPort ) ) )

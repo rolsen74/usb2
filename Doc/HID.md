@@ -25,13 +25,22 @@ previous and next track, shuffle, and repeat. Those events can be used by
 applications that handle the corresponding raw keys.
 
 Generic USB HID gamepad and joystick collections expose up to six absolute
-axes, 32 buttons, and an optional hat switch. Move a control and run
-`Tools/USB2Gamepads` from the archive to view the latest report. Native USB2
-applications can read the same state with `USB2Tag_Attr_HIDGamepads` and ID
-zero. The attribute returns the required byte count and copies whole
-`USB2_GamepadState` records into the supplied buffer. The gamepad path
-provides one state per USB interface. AmigaInput registration and force
-feedback require separate support.
+axes, 32 buttons, and an optional hat switch. Run `Tools/USB2Gamepads`
+from the archive to see the advertised controls and latest input.
+Controllers are visible before the first report, with a zero sequence
+number until input arrives.
+
+Native clients can use `USB2Tag_Attr_HIDGamepadCaps` to enumerate controllers
+and read their declared axes, buttons, hat, and HID PID output or feature
+report flags. Query `USB2Tag_Attr_HIDGamepads` for the controller state.
+Both attributes accept ID zero for all controllers or an interface ID for
+one controller. They return the required byte count and copy whole records.
+An interface ID identifies the controller until detachment. Refresh the
+list after reconnecting.
+
+These attributes provide discovery and polling for a future AmigaInput
+driver. Building that driver needs the AmigaInput driver SDK. PID flags
+report descriptor support and do not send force-feedback effects.
 
 ## Keyboard regression test
 

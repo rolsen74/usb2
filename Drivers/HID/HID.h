@@ -189,6 +189,7 @@ struct HID_ReportNode
 
 	struct USB2_Node GamepadNode;
 	struct USB2_GamepadState Gamepad;
+	struct USB2_GamepadCaps GamepadCaps;
 	struct USB2_Node KeyboardNode;
 
 	volatile U32					Running;
@@ -288,6 +289,7 @@ struct HIDData
 	U32								InputBufferSize;
 	struct HID_ReportLayout *		Layouts[256];
 	U32								NumberedInput;
+	U32								GamepadPID;
 	U32								AllocationFailed;
 	U32								ReportSize;
 	U8 *							ReportBuffer;
@@ -295,8 +297,9 @@ struct HIDData
 };
 
 SEC_CODE void HID_Gamepad_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
+SEC_CODE void HID_Gamepad_Register( struct USBBase *usbbase, struct HID_ReportNode *rn );
 SEC_CODE void HID_Gamepad_Release( struct USBBase *usbbase, struct HID_ReportNode *rn );
-SEC_CODE U32 HID_Gamepad_Snapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );
+SEC_CODE U32 HID_Gamepad_Snapshot( struct USBBase *usbbase, USB2_ID id, U32 tag, PTR buffer, U32 capacity );
 SEC_CODE void HID_Media_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
 SEC_CODE void HID_Media_Release( struct USBBase *usbbase, struct HID_ReportNode *rn );
 
