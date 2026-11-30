@@ -18,6 +18,7 @@ enum ClassField
 	FIELD_Driver,
 	FIELD_Alias,
 	FIELD_Type,
+	FIELD_Priority,
 	FIELD_Class,
 	FIELD_SubClass,
 	FIELD_Protocol,
@@ -32,6 +33,7 @@ static const struct
 } ClassFields[FIELD_Count] = {
 	[FIELD_Title] = { "TITLE", USB2Tag_FDriver_Title },			 [FIELD_Driver] = { "DRIVER", USB2Tag_FDriver_Driver_Filename },
 	[FIELD_Alias] = { "ALIAS", USB2Tag_FDriver_Alias },			 [FIELD_Type] = { "TYPE", USB2Tag_FDriver_Type },
+	[FIELD_Priority] = { "PRIORITY", USB2Tag_FDriver_Priority },
 	[FIELD_Class] = { "CLASS", USB2Tag_FDriver_Class },			 [FIELD_SubClass] = { "SUBCLASS", USB2Tag_FDriver_SubClass },
 	[FIELD_Protocol] = { "PROTOCOL", USB2Tag_FDriver_Protocol }, [FIELD_Device] = { "DEVICE", USB2Tag_FDriver_DeviceList }
 };
@@ -275,6 +277,33 @@ ParseLine ( struct USBBase * usbbase, struct TagItem * tags, struct List * devic
 		case FIELD_Device:
 		{
 			return ( ReadDevice ( usbbase, devices, pos ) );
+		}
+
+		case FIELD_Priority:
+		{
+			S32 negative;
+
+			negative = ( *pos == '-' );
+
+			if ( ( negative ) || ( *pos == '+' ) )
+			{
+				pos++;
+			}
+
+			if ( ! ReadNumber ( &pos, &number, 100 ) )
+			{
+				return ( FALSE );
+			}
+
+			pos = SkipSpace ( pos );
+
+			if ( ( *pos ) && ( *pos != '#' ) )
+			{
+				return ( FALSE );
+			}
+
+			value = negative ? -(S32)number : (S32)number;
+			break;
 		}
 
 		case FIELD_Class:

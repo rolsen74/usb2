@@ -1,5 +1,6 @@
 TYPE Interface
 TITLE "QEMU Wacom PenPartner"
 DRIVER "misc_Wacom.Driver"
+PRIORITY 5
 CLASS 0x03
 DEVICE 0x056a:0x0000 # QEMU PenPartner
