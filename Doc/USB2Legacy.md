@@ -156,3 +156,26 @@ Applications prepare command blocks and manage target configuration
 and bus ownership. Physical controller testing is pending.
 
 [USB-IF I3C Device Class 1.1](https://www.usb.org/sites/default/files/USB%20I3C%20Device%20Class%20Revision%201.1.pdf)
+
+## USB IrDA Bridge
+
+```text
+USB2Legacy irda
+USB2Legacy irda 0
+USB2Legacy irda 0 receiving
+USB2Legacy irda 0 send FRAME [SPEED [BOFS]]
+USB2Legacy irda 0 receive FRAME
+```
+
+The tool lists bridges, reads their capability descriptors, queries receive
+activity, and transfers one raw IrLAP frame at a time. The frame file holds
+the IrLAP address, control, and optional information bytes. A status-only
+receive prints the inbound header without writing a frame.
+
+The optional speed and extra BOF fields use the USB IrDA header codes.
+Zero leaves a setting unchanged. Speed codes 1 through 9 select 2400,
+9600, 19200, 38400, 57600, 115200, 576000, 1152000, and 4000000 bits per
+second. BOF codes 1 through 8 select 48, 24, 12, 6, 3, 2, 1, and 0 extra
+BOFs. An empty input file with a setting change sends only a USB header.
+Applications handle IrLAP negotiation and higher-level infrared protocols.
+[USB IrDA Bridge specification](https://www.usb.org/sites/default/files/usbir10.pdf)

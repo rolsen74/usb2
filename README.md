@@ -118,7 +118,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x09` | `0x01` | Not implemented | OCP Open Boot and Management Framework Interface Consolidation Protocol. |
 | `0xFE` | `0x01` | `0x01` | Partial | DFU runtime discovery and detach for devices that re-enumerate on their own. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x01` | `0x02` | Supported | DFU mode. Standard firmware upload and download. [USB2DFU](Doc/USB2DFU.md) |
-| `0xFE` | `0x02` | `0x00` | Not implemented | USB IrDA bridge. |
+| `0xFE` | `0x02` | `0x00` | Partial | USB IrDA bridge capabilities, receive status, and raw infrared frame transfers. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xFE` | `0x03` | `0x00` | Partial | USB Test and Measurement Class (USBTMC). Bulk instrument commands and queries. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFE` | `0x03` | `0x01` | Partial | USBTMC USB488. Common bulk instrument transfers are available. USB488-specific operations are unavailable. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFF` | `--` | `--` | Device-specific | Vendor-defined interfaces. Support depends on the device or driver rule, for example [FTDI and PL2303 serial](Doc/PL2303.md) or [MTP](Doc/PTP.md). |
