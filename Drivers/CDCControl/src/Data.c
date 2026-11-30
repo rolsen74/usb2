@@ -160,7 +160,7 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	command = &request->Command;
 
 	if ( ( cdc->Info.SubClass != 0x04 ) && ( cdc->Info.SubClass != 0x05 ) &&
-		( cdc->Info.SubClass != 0x07 ) )
+		( cdc->Info.SubClass != 0x07 ) && ( cdc->Info.SubClass != 0x0a ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}

@@ -21,6 +21,7 @@ static const char *const Titles[] =
 	[0x07] = "CDC ATM Networking Control",
 	[0x08] = "CDC Wireless Handset Control",
 	[0x09] = "CDC Device Management",
+	[0x0A] = "CDC Mobile Direct Line",
 };
 
 static const struct CDCControlRule Rules[] =
@@ -81,9 +82,25 @@ CDC_Title( U8 subclass )
 const struct CDCControlRule *
 CDC_Rule( U8 subclass, const struct USB2_CDCCommand *command, U32 length )
 {
+	static const struct CDCControlRule mdlm_read = { 0x0a, USB2_CDC_READ, 0, 0, 65535, 65535 };
+	static const struct CDCControlRule mdlm_write = { 0x0a, USB2_CDC_WRITE, 0, 0, 65535, 65535 };
+
 	const struct CDCControlRule *rule;
 
 	U32 index;
+
+	if ( ( subclass == 0x0a ) && ( command->Request >= 0x60 ) && ( command->Request <= 0x7f ) )
+	{
+		if ( command->Operation == USB2_CDC_READ )
+		{
+			return ( &mdlm_read );
+		}
+
+		if ( command->Operation == USB2_CDC_WRITE )
+		{
+			return ( &mdlm_write );
+		}
+	}
 
 	for ( index = 0; index < sizeof( Rules ) / sizeof( Rules[0] ); index++ )
 	{

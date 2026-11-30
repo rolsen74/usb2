@@ -38,6 +38,43 @@ CDC_CheckStop( struct CDCInterface *cdc )
 
 // --
 
+static S32
+ValidConfig( const struct CDCInterface *cdc )
+{
+	const U8 *desc;
+
+	switch ( cdc->Info.SubClass )
+	{
+		case 0x08:
+		{
+			desc = CDC_FindFunctional( cdc, 0x11, 5 );
+			break;
+		}
+
+		case 0x0a:
+		{
+			desc = CDC_FindFunctional( cdc, 0x12, 21 );
+			break;
+		}
+
+		default:
+		{
+			return ( TRUE );
+		}
+	}
+
+	if ( ! desc )
+	{
+		return ( FALSE );
+	}
+
+	desc = CDC_FindFunctional( cdc, 0x06, 5 );
+
+	return ( ( desc ) && ( desc[3] == cdc->Info.InterfaceNumber ) );
+}
+
+// --
+
 U32
 CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 {
@@ -97,19 +134,15 @@ CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 
 	CDC_LoadConfig( &cdc );
 
-	if ( cdc.Info.SubClass == 0x08 )
+	if ( ! ValidConfig( &cdc ) )
 	{
-		if ( ( ! CDC_FindFunctional( &cdc, 0x11, 5 ) ) ||
-			( ! CDC_FindFunctional( &cdc, 0x06, 5 ) ) )
-		{
-			cdc.USB->USB2_Reg_Unregister( cdc.Registration );
+		cdc.USB->USB2_Reg_Unregister( cdc.Registration );
 
-			IExec->FreeVec( cdc.Config );
+		IExec->FreeVec( cdc.Config );
 
-			IExec->FreeSysObject( ASOT_PORT, cdc.Commands );
+		IExec->FreeSysObject( ASOT_PORT, cdc.Commands );
 
-			return ( FALSE );
-		}
+		return ( FALSE );
 	}
 
 	mask = cdc.Registration->Stack_MsgPortBit | ( 1UL << cdc.Commands->mp_SigBit ) | SIGBREAKF_CTRL_C;

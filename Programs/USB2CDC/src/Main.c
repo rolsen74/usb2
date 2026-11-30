@@ -205,6 +205,28 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 
 // --
 
+static void
+PrintGUID( const U8 *guid )
+{
+	U32 index;
+
+	fputs( "MDLM model ", stdout );
+
+	for ( index = 0; index < 16; index++ )
+	{
+		if ( ( index == 4 ) || ( index == 6 ) || ( index == 8 ) || ( index == 10 ) )
+		{
+			putchar( '-' );
+		}
+
+		printf( "%02X", (unsigned) guid[index] );
+	}
+
+	putchar( '\n' );
+}
+
+// --
+
 static S32
 ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 {
@@ -270,6 +292,10 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 			else if ( ( target->SubClass == 0x08 ) && ( desc[2] == 0x11 ) )
 			{
 				printf( "Handset specification %X.%02X\n", (unsigned) desc[4], (unsigned) desc[3] );
+			}
+			else if ( ( target->SubClass == 0x0a ) && ( desc[2] == 0x12 ) && ( length >= 21 ) )
+			{
+				PrintGUID( desc + 5 );
 			}
 		}
 	}

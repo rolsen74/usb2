@@ -12,6 +12,24 @@
 
 // --
 
+static S32
+ValidNotice( U8 subclass, const U8 *data, U32 length )
+{
+	if ( subclass == 0x09 )
+	{
+		return ( ( data[1] == 0x01 ) && ( ! data[2] ) && ( ! data[3] ) && ( length == 8 ) );
+	}
+
+	if ( subclass == 0x0a )
+	{
+		return ( ( data[1] >= 0x40 ) && ( data[1] <= 0x5f ) );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
 S32
 CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 {
@@ -24,7 +42,8 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	if ( ( cdc->Info.SubClass != 0x01 ) && ( cdc->Info.SubClass != 0x03 ) &&
 		( cdc->Info.SubClass != 0x04 ) && ( cdc->Info.SubClass != 0x05 ) &&
-		( cdc->Info.SubClass != 0x07 ) && ( cdc->Info.SubClass != 0x09 ) )
+		( cdc->Info.SubClass != 0x07 ) && ( cdc->Info.SubClass != 0x09 ) &&
+		( cdc->Info.SubClass != 0x0a ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -51,8 +70,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	{
 		length = 8 + ( data[6] | ( (U32) data[7] << 8 ) );
 
-		if ( ( length <= io->io_Actual ) &&
-			( ( cdc->Info.SubClass != 0x09 ) || ( ( data[1] == 0x01 ) && ( ! data[2] ) && ( ! data[3] ) && ( length == 8 ) ) ) )
+		if ( ( length <= io->io_Actual ) && ( ValidNotice( cdc->Info.SubClass, data, length ) ) )
 		{
 			request->Actual = length;
 			result = USB2_CDC_SHORT_BUFFER;
