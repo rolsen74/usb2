@@ -222,3 +222,17 @@ decimal or hexadecimal register address to save up to 500 bytes, subject
 to the camera's advertised acknowledgement limit. The file contains raw
 register data. [EMVA GenCP specification](https://www.emva.org/wp-content/uploads/GenICam_GenCP_1.3.1.pdf)
 [Aravis USB3 Vision transport](https://github.com/AravisProject/aravis/blob/main/src/arvuvcpprivate.h)
+
+## USB3 Vision Events
+
+```text
+USB2Legacy vision-event
+USB2Legacy vision-event 0 [EVENT]
+```
+
+Select an event interface to wait for one enabled notification with no
+acknowledgement request. The tool displays the event ID, timestamp, and
+payload length. Supply a file to save the whole USB3 Vision event message.
+Enable events on the camera before running this command. The tool handles
+single-event messages up to 4 KiB.
+[Lattice USB3 Vision reference design](https://www.latticesemi.com/-/media/LatticeSemi/Documents/UserManuals/1D3/FPGA-RD-02319-1-1-CrossLinkU-NX-USB3-Vision-Reference-Design.ashx?document_id=54876)

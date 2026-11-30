@@ -34,7 +34,8 @@ enum LegacyMode
 	LEGACY_IRDA,
 	LEGACY_RECOVERY,
 	LEGACY_OBMF,
-	LEGACY_VISION
+	LEGACY_VISION,
+	LEGACY_VISION_EVENT
 };
 
 struct LegacyTarget
@@ -58,6 +59,7 @@ S32 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int arg
 S32 Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 struct USB2_EPResource *Legacy_BulkEndpoint( struct USB2_Register *reg, U32 number, U8 endpoint );
 S32 Legacy_BulkTransfer( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read );
+S32 Legacy_VisionEvent( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_Vision( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_OBMF( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

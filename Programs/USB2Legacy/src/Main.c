@@ -62,7 +62,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_IRDA] = { "USB IrDA Bridge", USBCLASS_Application_Specific, 2, 0 },
 		[LEGACY_RECOVERY] = { "OCP Secure Firmware Recovery", USBCLASS_Miscellaneous, 8, 1 },
 		[LEGACY_OBMF] = { "OCP OBMF-ICP", USBCLASS_Miscellaneous, 9, 1 },
-		[LEGACY_VISION] = { "USB3 Vision Control", USBCLASS_Miscellaneous, 5, 0 }
+		[LEGACY_VISION] = { "USB3 Vision Control", USBCLASS_Miscellaneous, 5, 0 },
+		[LEGACY_VISION_EVENT] = { "USB3 Vision Event", USBCLASS_Miscellaneous, 5, 1 }
 	};
 
 	const char *name;
@@ -110,7 +111,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) ||
 			( ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_IRDA ) ||
 				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) ) &&
-				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) )
+				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) ||
+			( ( mode == LEGACY_VISION_EVENT ) && ( target.InputCount != 1 ) ) )
 		{
 			continue;
 		}
@@ -169,6 +171,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_MCTP )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_VISION_EVENT )
+			{
+				result = Legacy_VisionEvent( reg, &target, argc - 3, argv + 3 );
 			}
 			else if ( mode == LEGACY_VISION )
 			{
@@ -273,6 +279,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_VISION );
 	}
 
+	if ( ( ! strcmp( argv[1], "vision-event" ) ) && ( argc <= 4 ) )
+	{
+		return ( LEGACY_VISION_EVENT );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -315,7 +326,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy irda [INDEX [receiving | receive FILE | send FILE [SPEED [BOFS]]]]"
 			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status]]"
 			"\nUSB2Legacy obmf [INDEX [exchange REQUEST RESPONSE]]"
-			"\nUSB2Legacy vision [INDEX [read ADDRESS LENGTH FILE]]" );
+			"\nUSB2Legacy vision [INDEX [read ADDRESS LENGTH FILE]]"
+			"\nUSB2Legacy vision-event [INDEX [FILE]]" );
 
 		return ( RETURN_WARN );
 	}
