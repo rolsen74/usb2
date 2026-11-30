@@ -69,9 +69,9 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x12` | `0x00` | `0x00` | Partial | USB Type-C Bridge capability descriptors and USB PPM connector queries. [USB2Legacy](Doc/USB2Legacy.md#usb-type-c-bridge-12-00-00) |
 | `0x13` | `0x00` | `0x00` | Partial | VESA USB Bulk Display. Analyzer decodes the descriptor. Display streaming is unavailable. |
 | `0x14` | `0x00` | `0x01` | Partial | MCTP 1.x management-controller and managed-device endpoints. USB bulk packet transport. [USB2Legacy](Doc/USB2Legacy.md#mctp-over-usb-14-00-01-and-14-01-01) |
-| `0x14` | `0x00` | `0x02` | Not implemented | MCTP 2.x management-controller and managed-device endpoints. |
+| `0x14` | `0x00` | `0x02` |  | Reserved for MCTP 2.x management-controller and managed-device endpoints. [DMTF DSP0283](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.1.0.pdf) |
 | `0x14` | `0x01` | `0x01` | Partial | MCTP 1.x host interface endpoint. USB bulk packet transport. [USB2Legacy](Doc/USB2Legacy.md#mctp-over-usb-14-00-01-and-14-01-01) |
-| `0x14` | `0x01` | `0x02` | Not implemented | MCTP 2.x host interface endpoint. |
+| `0x14` | `0x01` | `0x02` |  | Reserved for MCTP 2.x host interface endpoints. [DMTF DSP0283](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.1.0.pdf) |
 | `0x3C` | `0x00` | `0x00` | Partial | I3C Device Class over USB. Capability and target queries, bus initialization, notifications, and raw bulk exchange. [USB2Legacy](Doc/USB2Legacy.md#usb-i3c-3c-00-00) |
 | `0xDC` | `0x01` | `0x01` | Not implemented | USB 2.0 compliance test device. |
 | `0xDC` | `0x02` | `0x00` | Not implemented | Vendor-defined debug target. |
