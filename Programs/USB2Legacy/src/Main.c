@@ -64,7 +64,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_OBMF] = { "OCP OBMF-ICP", USBCLASS_Miscellaneous, 9, 1 },
 		[LEGACY_VISION] = { "USB3 Vision Control", USBCLASS_Miscellaneous, 5, 0 },
 		[LEGACY_VISION_EVENT] = { "USB3 Vision Event", USBCLASS_Miscellaneous, 5, 1 },
-		[LEGACY_VISION_STREAM] = { "USB3 Vision Stream", USBCLASS_Miscellaneous, 5, 2 }
+		[LEGACY_VISION_STREAM] = { "USB3 Vision Stream", USBCLASS_Miscellaneous, 5, 2 },
+		[LEGACY_AMP] = { "Bluetooth AMP Controller", USBCLASS_Wireless_Controller, 1, 4 }
 	};
 
 	const char *name;
@@ -113,7 +114,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			( ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_IRDA ) ||
 				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) ) &&
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) ||
-			( ( ( mode == LEGACY_VISION_EVENT ) || ( mode == LEGACY_VISION_STREAM ) ) && ( target.InputCount != 1 ) ) )
+			( ( ( mode == LEGACY_VISION_EVENT ) || ( mode == LEGACY_VISION_STREAM ) ) && ( target.InputCount != 1 ) ) ||
+			( ( mode == LEGACY_AMP ) && ( ! target.InterruptIn ) ) )
 		{
 			continue;
 		}
@@ -172,6 +174,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_MCTP )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_AMP )
+			{
+				result = Legacy_AMP( reg, &target );
 			}
 			else if ( mode == LEGACY_VISION_STREAM )
 			{
@@ -294,6 +300,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_VISION_STREAM );
 	}
 
+	if ( ( ! strcmp( argv[1], "amp" ) ) && ( argc <= 3 ) )
+	{
+		return ( LEGACY_AMP );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -338,7 +349,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy obmf [INDEX [exchange REQUEST RESPONSE]]"
 			"\nUSB2Legacy vision [INDEX [read ADDRESS LENGTH FILE]]"
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
-			"\nUSB2Legacy vision-stream [INDEX FILE]" );
+			"\nUSB2Legacy vision-stream [INDEX FILE]"
+			"\nUSB2Legacy amp [INDEX]" );
 
 		return ( RETURN_WARN );
 	}

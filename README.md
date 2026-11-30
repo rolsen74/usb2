@@ -90,7 +90,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xE0` | `0x01` | `0x01` | Supported | USB Bluetooth HCI transport. Requires the companion Bluetooth stack. [Bluetooth](Doc/USB2BluetoothTest.md) |
 | `0xE0` | `0x01` | `0x02` | Partial | UWB Radio Control Interface. Raw command and event access. [USB2UWB](Doc/USB2UWB.md) |
 | `0xE0` | `0x01` | `0x03` | Supported | Remote NDIS over Ethernet. [RNDIS](Doc/CDC_ECM.md) |
-| `0xE0` | `0x01` | `0x04` | Not implemented | Bluetooth Alternate MAC/PHY (AMP) controller. |
+| `0xE0` | `0x01` | `0x04` | Partial | Bluetooth Alternate MAC/PHY (AMP) controller capability query. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xE0` | `0x02` | `0x01` | Partial | Wireless USB Host Wire Adapter control and data. Descriptor and remote-pipe inspection on WAMP devices. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xE0` | `0x02` | `0x02` | Partial | Wireless USB Device Wire Adapter control and data. Descriptor and remote-pipe inspection on WAMP devices. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xE0` | `0x02` | `0x03` | Not implemented | Wireless USB Device Wire Adapter isochronous interface. |

@@ -251,3 +251,15 @@ its leader, trailer, status, and block ID. The payload can be up to 16 MiB.
 Camera configuration, acquisition start, and pixel-format conversion are
 handled separately.
 [USB3 Vision stream register and framing reference](https://github.com/AravisProject/aravis/blob/main/src/arvuvstream.c)
+
+## Bluetooth AMP
+
+```text
+USB2Legacy amp
+USB2Legacy amp 0
+```
+
+Select an AMP controller to send the HCI Read Local AMP Info command.
+The tool reports controller status, type, and PAL capabilities.
+Bluetooth AMP link management and network traffic are outside the tool.
+[Bluetooth Core 5.1, Volumes 2 and 4](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/538/Core_5F00_v5.1.pdf)

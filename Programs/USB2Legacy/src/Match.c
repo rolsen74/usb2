@@ -111,6 +111,11 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, U8 protoc
 			memcpy( target->Adapter, desc, sizeof( target->Adapter ) );
 		}
 		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) && ( length >= 7 ) &&
+			( ( desc[3] & EPATT_Type_Mask ) == EPATT_Type_Interrupt ) && ( desc[2] & EPADR_Dir_In ) )
+		{
+			target->InterruptIn = desc[2];
+		}
+		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) && ( length >= 7 ) &&
 			( ( desc[3] & EPATT_Type_Mask ) == EPATT_Type_Bulk ) )
 		{
 			if ( desc[2] & EPADR_Dir_In )

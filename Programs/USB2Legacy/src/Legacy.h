@@ -36,7 +36,8 @@ enum LegacyMode
 	LEGACY_OBMF,
 	LEGACY_VISION,
 	LEGACY_VISION_EVENT,
-	LEGACY_VISION_STREAM
+	LEGACY_VISION_STREAM,
+	LEGACY_AMP
 };
 
 struct LegacyTarget
@@ -49,6 +50,7 @@ struct LegacyTarget
 	U8 Outputs[16];
 	U8 InputCount;
 	U8 OutputCount;
+	U8 InterruptIn;
 };
 
 S32 Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, U8 protocol, S32 device_code );
@@ -67,6 +69,7 @@ S32 Legacy_VisionEvent( struct USB2_Register *reg, const struct LegacyTarget *ta
 S32 Legacy_Vision( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_OBMF( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
+S32 Legacy_AMP( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_IrDA( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
