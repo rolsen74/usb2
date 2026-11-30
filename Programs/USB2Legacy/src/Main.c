@@ -43,9 +43,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	struct USB2_Register *reg;
 
 	static const char *const names[] = { NULL, "ActiveSync", "Palm Sync", "Wireless USB Wire Adapter",
-		"Wireless USB Cable Association" };
+		"Wireless USB Cable Association", "Content Security" };
 
 	const char *name;
+	U8 base_class;
 	U8 subclass;
 	U8 protocol;
 	U32 index;
@@ -55,6 +56,15 @@ Run( enum LegacyMode mode, int argc, char **argv )
 
 	subclass = mode == LEGACY_CBAF ? 3 : ( mode == LEGACY_WAMP ? 2 : 1 );
 	protocol = ( mode == LEGACY_WAMP || mode == LEGACY_PALM ) ? 2 : 1;
+	base_class = USBCLASS_Miscellaneous;
+
+	if ( mode == LEGACY_CONTENT_SECURITY )
+	{
+		base_class = USBCLASS_Content_Security;
+		subclass = 0;
+		protocol = 0;
+	}
+
 	name = names[mode];
 	wanted = 0;
 	count = 0;
@@ -73,7 +83,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			break;
 		}
 
-		if ( ( ! Legacy_Match( &target, subclass, protocol, mode != LEGACY_CBAF ) ) ||
+		if ( ( ! Legacy_Match( &target, base_class, subclass, protocol, mode <= LEGACY_WAMP ) ) ||
 			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) )
 		{
 			continue;
@@ -92,6 +102,11 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				return ( Legacy_WAMP( NULL, &target, 0, NULL ) );
 			}
 
+			if ( ( mode == LEGACY_CONTENT_SECURITY ) && ( argc == 3 ) )
+			{
+				return ( Legacy_ContentSecurity( NULL, &target, 0, NULL ) );
+			}
+
 			reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &target.Interface.IFC_ID,
 				USB2Tag_Reg_Title, name, TAG_END );
 
@@ -107,6 +122,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_CBAF )
 			{
 				result = Legacy_CBAF( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_CONTENT_SECURITY )
+			{
+				result = Legacy_ContentSecurity( reg, &target, argc - 3, argv + 3 );
 			}
 			else
 			{
@@ -144,6 +163,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_CBAF );
 	}
 
+	if ( ( ! strcmp( argv[1], "content" ) ) && ( argc <= 6 ) )
+	{
+		return ( LEGACY_CONTENT_SECURITY );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -177,7 +201,8 @@ main( int argc, char **argv )
 	if ( ! mode )
 	{
 		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE]]"
-			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]" );
+			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]"
+			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify]]" );
 
 		return ( RETURN_WARN );
 	}

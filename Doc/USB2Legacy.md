@@ -58,3 +58,27 @@ its association request table. Use the advertised data index for
 sends an Association Models Supplement response from a file. The calling
 application supplies host information and the connection context and
 manages the Wireless USB radio session.
+
+## USB Content Security (0D 00 00)
+
+```text
+USB2Legacy content
+USB2Legacy content INDEX
+USB2Legacy content INDEX get CHANNEL
+USB2Legacy content INDEX set CHANNEL METHOD
+USB2Legacy content INDEX notify
+```
+
+The first command lists available Content Security interfaces. Selecting
+an index displays the interface version, channels, and supported method
+IDs. USB2 Analyzer also decodes the Content Security descriptors.
+
+`get` reads a channel's active method. `set` selects a method advertised
+for that channel. Method ID `0` deactivates the selected method.
+`notify` reads one event from the optional interrupt endpoint.
+
+These commands implement the common USB class operations. Authentication,
+key exchange, and protected playback require a separate implementation of
+the specific content protection method. Physical device testing is pending.
+
+[USB-IF Content Security specification](https://www.usb.org/sites/default/files/ContentSecurity_v2.0.pdf)

@@ -56,7 +56,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x09` | `0x00` | `0x03` | Supported | SuperSpeed hub on xHCI. [Hub driver](Doc/HUB.md) |
 | `0x0A` | `--` | `--` | Partial | CDC Data interfaces paired with supported CDC control drivers. [USB2CDC](Doc/USB2CDC.md), [CDC Ethernet](Doc/CDC_ECM.md) |
 | `0x0B` | `--` | `--` | Partial | Smart card class. CCID `0x00/0x00` is implemented. [Smart cards](Doc/SmartCard.md) |
-| `0x0D` | `0x00` | `0x00` | Not implemented | USB Content Security. |
+| `0x0D` | `0x00` | `0x00` | Partial | USB Content Security. Descriptor decoding, channel settings, and notifications. Content protection methods are pending. [USB2Legacy](Doc/USB2Legacy.md#usb-content-security-0d-00-00) |
 | `0x0E` | `--` | `--` | Partial | USB Video Class (UVC). MJPEG and YUY2 camera capture. [Video](Doc/Video.md) |
 | `0x0F` | `--` | `--` | Not implemented | Personal Healthcare Device Class. |
 | `0x10` | `0x01` | `0x00` | Not implemented | AVControl with the undefined protocol value shown in the USB-IF summary. |

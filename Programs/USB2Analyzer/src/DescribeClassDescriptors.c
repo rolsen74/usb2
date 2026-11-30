@@ -80,6 +80,87 @@ static const struct ClassDescriptor CDCUnion =
 // --
 
 static U32
+CS_Channel_Methods( struct DescriptorOutput *out, const U8 *data, U32 length, U32 offset )
+{
+	while ( length - offset >= 2 )
+	{
+		offset = Descriptor_Fields( out, data, length, offset,
+			DESC_FIELDS( DESC_BYTE(bMethod), DESC_BITS(bReserved, 1) ) );
+	}
+
+	return ( offset );
+}
+
+static const struct ClassDescriptor CSGeneral =
+{
+	"Content Security general descriptor", DESC_FIELDS( DESC_VERSION(bcdVersion) ), NULL
+};
+
+static const struct ClassDescriptor CSMethod =
+{
+	"Content Security method descriptor",
+	DESC_FIELDS( DESC_BYTE(bMethodID), DESC_BYTE(iCSMDescriptor), DESC_VERSION(bcdVersion) ), NULL
+};
+
+static const struct ClassDescriptor CSChannel =
+{
+	"Content Security channel", DESC_FIELDS( DESC_BYTE(bChannelID), DESC_BITS(bResourceType, 1) ), NULL
+};
+
+static const struct ClassDescriptor CSInterfaceChannel =
+{
+	"Content Security interface channel",
+	DESC_FIELDS( DESC_BYTE(bChannelID), DESC_BITS(bResourceType, 1), DESC_BYTE(bInterfaceNumber),
+		DESC_BYTE(bAlternateSetting), DESC_BYTE(bLogicalUnit) ), CS_Channel_Methods
+};
+
+static const struct ClassDescriptor CSEndpointChannel =
+{
+	"Content Security endpoint channel",
+	DESC_FIELDS( DESC_BYTE(bChannelID), DESC_BITS(bResourceType, 1), DESC_BITS(bEndpointAddress, 1),
+		DESC_BITS(bReserved1, 1), DESC_BITS(bReserved2, 1) ), CS_Channel_Methods
+};
+
+static const struct ClassDescriptor CSAVDataChannel =
+{
+	"Content Security AVData channel",
+	DESC_FIELDS( DESC_BYTE(bChannelID), DESC_BITS(bResourceType, 1), DESC_BYTE(bInterfaceNumber),
+		DESC_BYTE(bAlternateSetting), DESC_WORD(wEntityID), DESC_BYTE(bAVDataAltSetting) ), CS_Channel_Methods
+};
+
+// --
+
+static const struct ClassDescriptor *
+CS_Descriptor( const U8 *data, U32 length )
+{
+	switch ( data[1] )
+	{
+		case 0x21:
+			return ( &CSGeneral );
+
+		case 0x22:
+			if ( length >= 4 )
+			{
+				switch ( data[3] )
+				{
+					case 0x01: return ( &CSInterfaceChannel );
+					case 0x02: return ( &CSEndpointChannel );
+					case 0x80: return ( &CSAVDataChannel );
+				}
+			}
+
+			return ( &CSChannel );
+
+		case 0x23:
+			return ( &CSMethod );
+	}
+
+	return ( NULL );
+}
+
+// --
+
+static U32
 BDP_Stream_Sink_Map( struct DescriptorOutput *out, const U8 *data, U32 length, U32 offset )
 {
 	// One primary channel per sink, plus the shared secondary channel.
@@ -149,6 +230,13 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] == 0 ) )
 			{
 				return ( & CCIDDescriptor );
+			}
+			break;
+
+		case USBCLASS_Content_Security:
+			if ( ( ! interface[6] ) && ( ! interface[7] ) )
+			{
+				return ( CS_Descriptor( data, length ) );
 			}
 			break;
 

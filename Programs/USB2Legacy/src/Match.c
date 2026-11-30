@@ -38,7 +38,7 @@ Legacy_Config( const USB2_ID *id, U32 *size )
 // --
 
 static S32
-MatchInterface( const U8 *desc, U8 subclass, U8 protocol, S32 device_code )
+MatchInterface( const U8 *desc, U8 base_class, U8 subclass, U8 protocol, S32 device_code )
 {
 	if ( subclass == 2 )
 	{
@@ -47,13 +47,13 @@ MatchInterface( const U8 *desc, U8 subclass, U8 protocol, S32 device_code )
 	}
 
 	return ( ( ( device_code ) && ( ( ! desc[5] ) || ( desc[5] == USBCLASS_Vendor_Specific ) ) ) ||
-		( ( desc[5] == USBCLASS_Miscellaneous ) && ( desc[6] == subclass ) && ( desc[7] == protocol ) ) );
+		( ( desc[5] == base_class ) && ( desc[6] == subclass ) && ( desc[7] == protocol ) ) );
 }
 
 // --
 
 S32
-Legacy_Match( struct LegacyTarget *target, U8 subclass, U8 protocol, S32 device_code )
+Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, U8 protocol, S32 device_code )
 {
 	const struct USB2_Device_Desc *device;
 
@@ -74,7 +74,7 @@ Legacy_Match( struct LegacyTarget *target, U8 subclass, U8 protocol, S32 device_
 		return ( FALSE );
 	}
 
-	device_code = ( device_code ) && ( device->DeviceClass == USBCLASS_Miscellaneous ) &&
+	device_code = ( device_code ) && ( device->DeviceClass == base_class ) &&
 		( device->DeviceSubClass == subclass ) && ( device->DeviceProtocol == protocol );
 
 	config = Legacy_Config( &target->Interface.FKT_ID, &size );
@@ -100,7 +100,7 @@ Legacy_Match( struct LegacyTarget *target, U8 subclass, U8 protocol, S32 device_
 		if ( desc[1] == DSCTYPE_Interface )
 		{
 			selected = ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] ) &&
-				( MatchInterface( desc, subclass, protocol, device_code ) );
+				( MatchInterface( desc, base_class, subclass, protocol, device_code ) );
 			matched |= selected;
 		}
 		else if ( ( selected ) && ( subclass == 2 ) &&
