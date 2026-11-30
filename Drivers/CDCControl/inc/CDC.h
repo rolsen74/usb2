@@ -29,6 +29,9 @@ struct CDCInterface
 	struct USB2IFace *USB;
 	struct USB2_Register *Registration;
 	struct MsgPort *Commands;
+	U8 *Config;
+	U32 ConfigSize;
+	U16 MaxCommand;
 	S32 Stopped;
 };
 
@@ -58,6 +61,8 @@ S32 CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 	const struct USB2_CDCCommand *command, U8 *data, U32 length, U32 *actual );
 S32 CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, struct CDCRequest *request );
 S32 CDC_CheckStop( struct CDCInterface *cdc );
+void CDC_LoadConfig( struct CDCInterface *cdc );
+S32 CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request );
 S32 CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request );
 const char *CDC_Title( U8 subclass );
 const struct CDCControlRule *CDC_Rule( U8 subclass, const struct USB2_CDCCommand *command, U32 length );

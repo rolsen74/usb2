@@ -15,26 +15,19 @@
 static S32
 GetDescriptors( struct CDCInterface *cdc, struct CDCRequest *request )
 {
-	U32 size;
+	request->Actual = cdc->ConfigSize;
 
-	if ( cdc->USB->USB2_Attr_Get( cdc->Info.FunctionID, USB2Tag_Attr_ConfigSize, &size, sizeof( size ) ) != sizeof( size ) )
+	if ( ! cdc->Config )
 	{
 		return ( USB2_CDC_IO_ERROR );
 	}
 
-	request->Actual = size;
-
-	if ( request->Length < size )
+	if ( request->Length < cdc->ConfigSize )
 	{
 		return ( USB2_CDC_SHORT_BUFFER );
 	}
 
-	if ( cdc->USB->USB2_Attr_Get( cdc->Info.FunctionID, USB2Tag_Attr_ConfigDesc, request->Data, size ) != size )
-	{
-		request->Actual = 0;
-
-		return ( USB2_CDC_IO_ERROR );
-	}
+	IExec->CopyMem( cdc->Config, request->Data, cdc->ConfigSize );
 
 	return ( USB2_CDC_OK );
 }
@@ -60,7 +53,20 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( GetDescriptors( cdc, request ) );
 	}
 
+	if ( command->Operation == USB2_CDC_NOTIFY )
+	{
+		return ( CDC_Notify( cdc, request ) );
+	}
+
 	rule = CDC_Rule( cdc->Info.SubClass, command, request->Length );
+
+	if ( ( cdc->Info.SubClass == 0x03 ) &&
+		( ( ( command->Request <= 1 ) != ( cdc->MaxCommand != 0 ) ) ||
+		( ( ! command->Request ) && ( request->Length > cdc->MaxCommand ) ) ||
+		( ( command->Request == 0x34 ) && ( request->Length != ( command->Value == 4 ) ) ) ) )
+	{
+		return ( USB2_CDC_UNSUPPORTED );
+	}
 
 	if ( ! rule )
 	{

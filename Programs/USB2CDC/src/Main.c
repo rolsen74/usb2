@@ -61,7 +61,8 @@ Usage( void )
 	puts( "USB2CDC list\n"
 		"USB2CDC descriptors DEVICE FILE\n"
 		"USB2CDC read DEVICE REQUEST VALUE LENGTH FILE\n"
-		"USB2CDC write DEVICE REQUEST VALUE [FILE]" );
+		"USB2CDC write DEVICE REQUEST VALUE [FILE]\n"
+		"USB2CDC notify DEVICE FILE" );
 }
 
 // --
@@ -248,6 +249,15 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		command.Operation = USB2_CDC_DESCRIPTORS;
 
 		result = Transfer( cdc, &interfaces[index], &command, argv[3], USB2_CDC_MAX_TRANSFER );
+
+		return ( result ? RETURN_FAIL : RETURN_OK );
+	}
+
+	if ( ( argc == 4 ) && ( ! strcmp( argv[1], "notify" ) ) )
+	{
+		command.Operation = USB2_CDC_NOTIFY;
+
+		result = Transfer( cdc, &interfaces[index], &command, argv[3], 256 );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}

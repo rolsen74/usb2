@@ -26,3 +26,15 @@ setup, pulse dialing, pulse timing, and auxiliary ringing. All send a
 value and no payload. For example, `USB2CDC write 0 0x11 0` puts interface
 0 on hook. Auxiliary line and pulse operations require the corresponding
 device capabilities. This exposes the PSTN control requests to applications.
+
+## Telephone Control (02 03)
+
+PSTN devices use `30`/`31` for ringer configuration, `32`/`33` for
+operation mode, `34`/`35` for line state, and `36` for digits. Request
+`35` returns the line status, including the active call index. Use
+`USB2CDC notify DEVICE FILE` to capture one CDC notification, including
+its header, from a Direct Line or Telephone Control interface equipped
+with a notification endpoint. Audio is carried on separate interfaces.
+Wireless Mobile CDC Telephone Control exposes encapsulated requests
+`00` and `01` when its Telephone Control Model descriptor is present.
+The driver checks writes against the device's advertised command size.

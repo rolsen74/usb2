@@ -15,6 +15,7 @@
 static const char *const Titles[] =
 {
 	[0x01] = "CDC Direct Line Control",
+	[0x03] = "CDC Telephone Control",
 };
 
 static const struct CDCControlRule Rules[] =
@@ -26,6 +27,20 @@ static const struct CDCControlRule Rules[] =
 	{ 0x01, USB2_CDC_WRITE, 0x13, 0, 0, 65535 },
 	{ 0x01, USB2_CDC_WRITE, 0x14, 0, 0, 65535 },
 	{ 0x01, USB2_CDC_WRITE, 0x15, 0, 0, 65535 },
+
+	// CDC Telephone Control
+	{ 0x03, USB2_CDC_WRITE, 0x00, 1, 65535, 0 },
+	{ 0x03, USB2_CDC_READ, 0x01, 0, 65535, 0 },
+	{ 0x03, USB2_CDC_WRITE, 0x02, 2, 2, 65535 },
+	{ 0x03, USB2_CDC_READ, 0x03, 2, 2, 65535 },
+	{ 0x03, USB2_CDC_WRITE, 0x04, 0, 0, 65535 },
+	{ 0x03, USB2_CDC_WRITE, 0x30, 4, 4, 0 },
+	{ 0x03, USB2_CDC_READ, 0x31, 4, 4, 0 },
+	{ 0x03, USB2_CDC_WRITE, 0x32, 0, 0, 2 },
+	{ 0x03, USB2_CDC_READ, 0x33, 2, 2, 0 },
+	{ 0x03, USB2_CDC_WRITE, 0x34, 0, 1, 4 },
+	{ 0x03, USB2_CDC_READ, 0x35, 10, 65535, 0 },
+	{ 0x03, USB2_CDC_WRITE, 0x36, 1, 65535, 0 },
 };
 
 // --

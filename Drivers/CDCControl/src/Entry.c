@@ -94,6 +94,9 @@ CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	}
 
 	cdc.Info.FunctionID = cdc.Registration->FKT_ID;
+
+	CDC_LoadConfig( &cdc );
+
 	mask = cdc.Registration->Stack_MsgPortBit | ( 1UL << cdc.Commands->mp_SigBit ) | SIGBREAKF_CTRL_C;
 
 	IExec->ObtainSemaphore( &base->Lock );
@@ -135,6 +138,11 @@ CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	}
 
 	cdc.USB->USB2_Reg_Unregister( cdc.Registration );
+
+	if ( cdc.Config )
+	{
+		IExec->FreeVec( cdc.Config );
+	}
 
 	IExec->FreeSysObject( ASOT_PORT, cdc.Commands );
 
