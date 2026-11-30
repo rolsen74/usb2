@@ -466,16 +466,21 @@ USB2Legacy ipp
 USB2Legacy ipp 0 info
 USB2Legacy ipp 0 print WORK:document.pdf
 USB2Legacy ipp 0 print WORK:document.pwg image/pwg-raster
+USB2Legacy ipp 0 status JOB-ID
 ```
 
 Select a printer interface by index. A printer may list more than one
 interface. Use `info` to see its state and supported document formats.
 The `print` command submits one file in a format the printer accepts,
-defaulting to `application/pdf`. It reports when the printer accepts the
-job. The printer handles document rendering.
+defaulting to `application/pdf`. It confirms acceptance and reports the job ID
+when the printer returns it. Pass that ID to `status` on the same printer to
+query the current state and available reasons. A completed job can become
+unavailable after the printer removes it from its history. The printer
+handles document rendering.
 
 The Shell tool uses IPP 1.1 on a USB printer interface with protocol 04.
 It supports printers that accept requests without authentication and works
 independently of the AmigaOS print spooler. Physical printer testing is
 pending. [USB-IF IPP specification](https://www.usb.org/sites/default/files/IPP.zip)
 [IPP encoding and transport](https://www.rfc-editor.org/rfc/rfc8010.html)
+[IPP operations and job states](https://www.rfc-editor.org/rfc/rfc8011.html)

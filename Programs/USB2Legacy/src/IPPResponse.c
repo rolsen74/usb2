@@ -210,11 +210,9 @@ ReadChunks( struct IPPReader *reader, U8 *body, U32 capacity )
 
 // --
 
-S32
-IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity )
+static S32
+ReadMessage( struct IPPReader *reader, U8 *body, U32 capacity )
 {
-	struct IPPReader reader;
-
 	char line[1024];
 	char *value;
 	char *end;
@@ -226,14 +224,11 @@ IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity )
 	S32 has_size;
 	S32 chunked;
 	S32 is_ipp;
-
-	reader.Endpoint = in;
-	reader.Start = 0;
-	reader.End = 0;
+	S32 body_size;
 
 	for ( attempt = 0; attempt < 8; attempt++ )
 	{
-		length = Line( &reader, line, sizeof( line ) );
+		length = Line( reader, line, sizeof( line ) );
 
 		if ( ( length < 12 ) || ( strncmp( line, "HTTP/1.1 ", 9 ) ) ||
 			( ! Number( line + 9, &end, 10, 599, &status ) ) ||
@@ -249,7 +244,7 @@ IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity )
 
 		for ( idx = 0; idx < 128; idx++ )
 		{
-			length = Line( &reader, line, sizeof( line ) );
+			length = Line( reader, line, sizeof( line ) );
 
 			if ( length <= 0 )
 			{
@@ -312,6 +307,21 @@ IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity )
 			continue;
 		}
 
+		body_size = -1;
+
+		// Consume a framed response even if its status or media type is unexpected.
+		if ( has_size != chunked )
+		{
+			if ( chunked )
+			{
+				body_size = ReadChunks( reader, body, capacity );
+			}
+			else if ( ReadBody( reader, body, size ) )
+			{
+				body_size = size;
+			}
+		}
+
 		if ( status != 200 )
 		{
 			fprintf( stderr, "Printer returned HTTP status %u.\n", (unsigned) status );
@@ -319,18 +329,45 @@ IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity )
 			return ( -1 );
 		}
 
-		if ( ( ! is_ipp ) || ( has_size == chunked ) )
+		return ( is_ipp ? body_size : -1 );
+	}
+
+	return ( -1 );
+}
+
+// --
+
+S32
+IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity, U32 request_id )
+{
+	struct IPPReader reader;
+
+	U32 attempt;
+	U32 id;
+	S32 size;
+
+	reader.Endpoint = in;
+	reader.Start = 0;
+	reader.End = 0;
+
+	for ( attempt = 0; attempt < 4; attempt++ )
+	{
+		size = ReadMessage( &reader, body, capacity );
+
+		if ( ( size < 9 ) || ( ( body[0] != 1 ) && ( body[0] != 2 ) ) )
 		{
 			return ( -1 );
 		}
 
-		if ( chunked )
-		{
-			return ( ReadChunks( &reader, body, capacity ) );
-		}
+		id = ( (U32) body[4] << 24 ) | ( (U32) body[5] << 16 ) | ( (U32) body[6] << 8 ) | body[7];
 
-		return ( ReadBody( &reader, body, size ) ? (S32) size : -1 );
+		if ( id == request_id )
+		{
+			return ( size );
+		}
 	}
+
+	fputs( "Printer did not return a matching IPP response.\n", stderr );
 
 	return ( -1 );
 }

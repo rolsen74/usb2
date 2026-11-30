@@ -1,0 +1,528 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include "IPP.h"
+
+// --
+
+#define IPP_OPERATION_GROUP 0x01
+#define IPP_JOB_GROUP 0x02
+#define IPP_END_ATTRIBUTES 0x03
+#define IPP_PRINTER_GROUP 0x04
+#define IPP_TAG_UNKNOWN 0x12
+#define IPP_TAG_INTEGER 0x21
+#define IPP_TAG_BOOLEAN 0x22
+#define IPP_TAG_ENUM 0x23
+#define IPP_TAG_BEGIN_COLLECTION 0x34
+#define IPP_TAG_END_COLLECTION 0x37
+#define IPP_TAG_KEYWORD 0x44
+#define IPP_TAG_EXTENSION 0x7f
+#define IPP_STATUS_NOT_FOUND 0x0406
+#define IPP_STATUS_GONE 0x0407
+#define IPP_VALUE_UNKNOWN ( ~0U )
+
+struct IPPAttribute
+{
+	const U8 *Name;
+	const U8 *Value;
+	U32 NameLength;
+	U32 ValueLength;
+	U8 Tag;
+};
+
+struct IPPJob
+{
+	const U8 *Reasons;
+	const U8 *ReasonsEnd;
+	U32 ID;
+	U32 State;
+};
+
+// --
+
+static U32
+Integer( const U8 *data )
+{
+	return ( ( (U32) data[0] << 24 ) | ( (U32) data[1] << 16 ) | ( (U32) data[2] << 8 ) | data[3] );
+}
+
+// --
+
+static const U8 *
+Attribute( const U8 *data, const U8 *limit, struct IPPAttribute *attribute )
+{
+	attribute->Tag = *data++;
+
+	if ( limit - data < 4 )
+	{
+		return ( NULL );
+	}
+
+	attribute->NameLength = ( (U32) data[0] << 8 ) | data[1];
+	data += 2;
+
+	if ( attribute->NameLength > (U32) ( limit - data - 2 ) )
+	{
+		return ( NULL );
+	}
+
+	attribute->Name = data;
+	data += attribute->NameLength;
+	attribute->ValueLength = ( (U32) data[0] << 8 ) | data[1];
+	data += 2;
+
+	if ( ( attribute->ValueLength > (U32) ( limit - data ) ) ||
+		( ( attribute->Tag == IPP_TAG_EXTENSION ) && ( attribute->ValueLength < 4 ) ) )
+	{
+		return ( NULL );
+	}
+
+	attribute->Value = data;
+
+	return ( data + attribute->ValueLength );
+}
+
+// --
+
+static void
+PrintText( const U8 *text, U32 length )
+{
+	U32 idx;
+
+	for ( idx = 0; idx < length; idx++ )
+	{
+		putchar( ( text[idx] >= 32 ) && ( text[idx] != 127 ) ? text[idx] : '?' );
+	}
+}
+
+// --
+
+static S32
+Named( const U8 *name, U32 length, const char *expected )
+{
+	return ( ( length == strlen( expected ) ) && ( ! memcmp( name, expected, length ) ) );
+}
+
+// --
+
+static S32
+Keyword( const U8 *text, U32 length )
+{
+	U32 idx;
+	U8 byte;
+
+	if ( ( ! length ) || ( length > 255 ) || ( text[0] < 'a' ) || ( text[0] > 'z' ) )
+	{
+		return ( FALSE );
+	}
+
+	for ( idx = 1; idx < length; idx++ )
+	{
+		byte = text[idx];
+
+		if ( ! ( ( ( byte >= 'a' ) && ( byte <= 'z' ) ) || ( ( byte >= '0' ) && ( byte <= '9' ) ) ||
+			( byte == '-' ) || ( byte == '.' ) || ( byte == '_' ) ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+RecordJob( struct IPPJob *job, const struct IPPAttribute *attribute, const U8 *name,
+	U32 name_length, const U8 *start, const U8 *end )
+{
+	U32 value;
+	S32 unknown;
+
+	unknown = ( attribute->Tag == IPP_TAG_UNKNOWN ) && ( ! attribute->ValueLength );
+
+	if ( Named( name, name_length, "job-id" ) )
+	{
+		if ( ( ! attribute->NameLength ) || ( job->ID ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( unknown )
+		{
+			job->ID = IPP_VALUE_UNKNOWN;
+
+			return ( TRUE );
+		}
+
+		if ( ( attribute->Tag != IPP_TAG_INTEGER ) || ( attribute->ValueLength != 4 ) )
+		{
+			return ( FALSE );
+		}
+
+		value = Integer( attribute->Value );
+
+		if ( ( ! value ) || ( value > IPP_JOB_ID_MAX ) )
+		{
+			return ( FALSE );
+		}
+
+		job->ID = value;
+	}
+	else if ( Named( name, name_length, "job-state" ) )
+	{
+		if ( ( ! attribute->NameLength ) || ( job->State ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( unknown )
+		{
+			job->State = IPP_VALUE_UNKNOWN;
+
+			return ( TRUE );
+		}
+
+		if ( ( attribute->Tag != IPP_TAG_ENUM ) || ( attribute->ValueLength != 4 ) )
+		{
+			return ( FALSE );
+		}
+
+		value = Integer( attribute->Value );
+
+		if ( ( value < 3 ) || ( value > IPP_JOB_ID_MAX ) )
+		{
+			return ( FALSE );
+		}
+
+		job->State = value;
+	}
+	else if ( Named( name, name_length, "job-state-reasons" ) )
+	{
+		if ( attribute->NameLength )
+		{
+			if ( job->Reasons )
+			{
+				return ( FALSE );
+			}
+		}
+		else if ( ( ! job->Reasons ) || ( job->ReasonsEnd != start ) || ( *job->Reasons == IPP_TAG_UNKNOWN ) || ( unknown ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( ! unknown ) &&
+			( ( attribute->Tag != IPP_TAG_KEYWORD ) || ( ! Keyword( attribute->Value, attribute->ValueLength ) ) ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( attribute->NameLength )
+		{
+			job->Reasons = start;
+		}
+
+		job->ReasonsEnd = end;
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+ShowJob( const struct IPPJob *job )
+{
+	struct IPPAttribute attribute;
+
+	static const char *const states[] =
+	{
+		"pending", "pending-held", "processing", "processing-stopped",
+		"canceled", "aborted", "completed"
+	};
+
+	const U8 *cursor;
+
+	if ( ( job->State >= 3 ) && ( job->State <= 9 ) )
+	{
+		printf( "job-state %s\n", states[job->State - 3] );
+	}
+	else if ( job->State == IPP_VALUE_UNKNOWN )
+	{
+		puts( "job-state unknown" );
+	}
+	else if ( job->State )
+	{
+		printf( "job-state %u\n", (unsigned) job->State );
+	}
+
+	cursor = job->Reasons;
+
+	while ( ( cursor ) && ( cursor != job->ReasonsEnd ) )
+	{
+		cursor = Attribute( cursor, job->ReasonsEnd, &attribute );
+
+		if ( cursor )
+		{
+			if ( attribute.Tag == IPP_TAG_UNKNOWN )
+			{
+				puts( "job-state-reasons unknown" );
+
+				break;
+			}
+
+			fputs( "job-state-reasons ", stdout );
+
+			PrintText( attribute.Value, attribute.ValueLength );
+
+			putchar( '\n' );
+		}
+	}
+}
+
+// --
+
+static void
+ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length )
+{
+	if ( ( ( attribute->Tag == IPP_TAG_INTEGER ) || ( attribute->Tag == IPP_TAG_ENUM ) ) &&
+		( attribute->ValueLength == 4 ) )
+	{
+		PrintText( name, length );
+
+		printf( " %u\n", (unsigned) Integer( attribute->Value ) );
+	}
+	else if ( ( attribute->Tag == IPP_TAG_BOOLEAN ) && ( attribute->ValueLength == 1 ) )
+	{
+		PrintText( name, length );
+
+		puts( attribute->Value[0] ? " yes" : " no" );
+	}
+	else if ( ( attribute->Tag >= 0x41 ) && ( attribute->Tag <= 0x49 ) )
+	{
+		PrintText( name, length );
+
+		putchar( ' ' );
+
+		PrintText( attribute->Value, attribute->ValueLength );
+
+		putchar( '\n' );
+	}
+}
+
+// --
+
+static enum IPPReply
+Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
+{
+	S32 has_id;
+
+	has_id = ( job->ID ) && ( job->ID != IPP_VALUE_UNKNOWN );
+
+	if ( status >= 0x100 )
+	{
+		if ( ( request->Operation == IPP_GET_JOB_ATTRIBUTES ) &&
+			( ( status == IPP_STATUS_NOT_FOUND ) || ( status == IPP_STATUS_GONE ) ) )
+		{
+			fprintf( stderr, "Job %u is unknown or no longer available (IPP status 0x%04X).\n",
+				(unsigned) request->JobID, (unsigned) status );
+		}
+		else
+		{
+			fprintf( stderr, "Printer returned IPP status 0x%04X.\n", (unsigned) status );
+		}
+
+		return ( ( status >= 0x0400 && status < 0x0600 ) ? IPP_REPLY_REJECTED : IPP_REPLY_INVALID );
+	}
+
+	if ( request->Operation == IPP_PRINT_JOB )
+	{
+		if ( ( ! job->ID ) && ( ! job->State ) && ( ! job->Reasons ) )
+		{
+			return ( IPP_REPLY_INVALID );
+		}
+
+		if ( has_id )
+		{
+			printf( "Print job %u accepted (IPP status 0x%04X).\n", (unsigned) job->ID, (unsigned) status );
+		}
+		else
+		{
+			printf( "Print job accepted (IPP status 0x%04X). Job ID unavailable.\n", (unsigned) status );
+		}
+
+		ShowJob( job );
+	}
+	else if ( request->Operation == IPP_GET_JOB_ATTRIBUTES )
+	{
+		if ( ( has_id ) && ( job->ID != request->JobID ) )
+		{
+			fputs( "Printer returned a different job ID.\n", stderr );
+
+			return ( IPP_REPLY_INVALID );
+		}
+
+		printf( "%s %u\n", has_id ? "job-id" : "requested-job-id", (unsigned) request->JobID );
+
+		if ( ! job->State )
+		{
+			puts( "job-state unavailable" );
+		}
+
+		ShowJob( job );
+	}
+
+	return ( IPP_REPLY_OK );
+}
+
+// --
+
+enum IPPReply
+IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
+{
+	struct IPPAttribute attribute;
+	struct IPPJob job;
+
+	const U8 *limit;
+	const U8 *name;
+	const U8 *start;
+	U32 name_length;
+	U32 depth;
+	U32 status;
+	U8 group;
+	U8 tag;
+	S32 job_group;
+
+	if ( ( size < 10 ) || ( ( data[0] != 1 ) && ( data[0] != 2 ) ) ||
+		( Integer( data + 4 ) != request->RequestID ) || ( data[8] != IPP_OPERATION_GROUP ) )
+	{
+		return ( IPP_REPLY_INVALID );
+	}
+
+	memset( &job, 0, sizeof( job ) );
+
+	status = ( (U32) data[2] << 8 ) | data[3];
+	limit = data + size;
+	data += 9;
+
+	if ( data == limit )
+	{
+		return ( IPP_REPLY_INVALID );
+	}
+
+	data = Attribute( data, limit, &attribute );
+
+	if ( ( ! data ) || ( data == limit ) || ( attribute.Tag != 0x47 ) || ( ! attribute.ValueLength ) ||
+		( ! Named( attribute.Name, attribute.NameLength, "attributes-charset" ) ) )
+	{
+		return ( IPP_REPLY_INVALID );
+	}
+
+	data = Attribute( data, limit, &attribute );
+
+	if ( ( ! data ) || ( attribute.Tag != 0x48 ) || ( ! attribute.ValueLength ) ||
+		( ! Named( attribute.Name, attribute.NameLength, "attributes-natural-language" ) ) )
+	{
+		return ( IPP_REPLY_INVALID );
+	}
+
+	group = IPP_OPERATION_GROUP;
+	name = attribute.Name;
+	name_length = attribute.NameLength;
+	depth = 0;
+	job_group = FALSE;
+
+	while ( data < limit )
+	{
+		start = data;
+		tag = *data;
+
+		if ( tag == IPP_END_ATTRIBUTES )
+		{
+			if ( ( depth ) || ( data + 1 != limit ) )
+			{
+				return ( IPP_REPLY_INVALID );
+			}
+
+			return ( Result( request, &job, status ) );
+		}
+
+		if ( tag < 0x10 )
+		{
+			if ( ( depth ) || ( ( tag == IPP_JOB_GROUP ) && ( job_group ) && ( request->Operation != IPP_GET_PRINTER_ATTRIBUTES ) ) )
+			{
+				return ( IPP_REPLY_INVALID );
+			}
+
+			group = tag;
+			job_group |= group == IPP_JOB_GROUP;
+			name = NULL;
+			data++;
+
+			continue;
+		}
+
+		data = Attribute( data, limit, &attribute );
+
+		if ( ( ! data ) || ( ! group ) || ( ( depth ) && ( attribute.NameLength ) ) )
+		{
+			return ( IPP_REPLY_INVALID );
+		}
+
+		if ( attribute.NameLength )
+		{
+			name = attribute.Name;
+			name_length = attribute.NameLength;
+		}
+
+		if ( ! name )
+		{
+			return ( IPP_REPLY_INVALID );
+		}
+
+		if ( tag == IPP_TAG_END_COLLECTION )
+		{
+			if ( ( ! depth ) || ( attribute.ValueLength ) )
+			{
+				return ( IPP_REPLY_INVALID );
+			}
+
+			depth--;
+			continue;
+		}
+
+		if ( ( ! depth ) && ( status < 0x100 ) )
+		{
+			if ( ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES ) &&
+				( ( group == IPP_PRINTER_GROUP ) || ( group == IPP_JOB_GROUP ) ) )
+			{
+				ShowPrinter( &attribute, name, name_length );
+			}
+			else if ( ( group == IPP_JOB_GROUP ) && ( ! RecordJob( &job, &attribute, name, name_length, start, data ) ) )
+			{
+				return ( IPP_REPLY_INVALID );
+			}
+		}
+
+		if ( tag == IPP_TAG_BEGIN_COLLECTION )
+		{
+			if ( attribute.ValueLength )
+			{
+				return ( IPP_REPLY_INVALID );
+			}
+
+			depth++;
+		}
+	}
+
+	return ( IPP_REPLY_INVALID );
+}
+
+// --

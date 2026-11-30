@@ -10,10 +10,9 @@
 
 #include "IPP.h"
 
-// --
+#include <time.h>
 
-#define IPP_PRINT_JOB 0x02
-#define IPP_GET_PRINTER_ATTRIBUTES 0x0b
+// --
 
 static const char *const PrinterAttributes[] =
 {
@@ -29,7 +28,7 @@ static const char *const PrinterAttributes[] =
 // --
 
 static U8 *
-Attribute( U8 *data, U8 format, const char *name, const char *value )
+Attribute( U8 *data, U8 format, const char *name, const void *value, U32 size )
 {
 	U32 length;
 
@@ -44,51 +43,73 @@ Attribute( U8 *data, U8 format, const char *name, const char *value )
 
 	data += length;
 
-	length = strlen( value );
+	*data++ = size >> 8;
+	*data++ = size;
 
-	*data++ = length >> 8;
-	*data++ = length;
+	memcpy( data, value, size );
 
-	memcpy( data, value, length );
+	return ( data + size );
+}
 
-	return ( data + length );
+// --
+
+static U8 *
+TextAttribute( U8 *data, U8 format, const char *name, const char *value )
+{
+	return ( Attribute( data, format, name, value, strlen( value ) ) );
 }
 
 // --
 
 static U32
-EncodeRequest( U8 *body, const char *format )
+EncodeRequest( U8 *body, const struct IPPRequest *request )
 {
 	U8 *data;
+	U8 number[4];
 	U32 idx;
 
 	body[0] = 1;
 	body[1] = 1;
 	body[2] = 0;
-	body[3] = format ? IPP_PRINT_JOB : IPP_GET_PRINTER_ATTRIBUTES;
-	body[4] = 0;
-	body[5] = 0;
-	body[6] = 0;
-	body[7] = IPP_REQUEST_ID;
+	body[3] = request->Operation;
+	body[4] = request->RequestID >> 24;
+	body[5] = request->RequestID >> 16;
+	body[6] = request->RequestID >> 8;
+	body[7] = request->RequestID;
 	body[8] = 1;
 
-	data = Attribute( body + 9, 0x47, "attributes-charset", "utf-8" );
+	data = TextAttribute( body + 9, 0x47, "attributes-charset", "utf-8" );
 
-	data = Attribute( data, 0x48, "attributes-natural-language", "en" );
+	data = TextAttribute( data, 0x48, "attributes-natural-language", "en" );
 
-	data = Attribute( data, 0x45, "printer-uri", "ipp://localhost" IPP_PATH );
+	data = TextAttribute( data, 0x45, "printer-uri", "ipp://localhost" IPP_PATH );
 
-	if ( format )
+	if ( request->Operation == IPP_PRINT_JOB )
 	{
-		data = Attribute( data, 0x42, "job-name", "USB2 print job" );
+		data = TextAttribute( data, 0x42, "job-name", "USB2 print job" );
 
-		data = Attribute( data, 0x49, "document-format", format );
+		data = TextAttribute( data, 0x49, "document-format", request->Format );
+	}
+	else if ( request->Operation == IPP_GET_JOB_ATTRIBUTES )
+	{
+		number[0] = request->JobID >> 24;
+		number[1] = request->JobID >> 16;
+		number[2] = request->JobID >> 8;
+		number[3] = request->JobID;
+
+		data = Attribute( data, 0x21, "job-id", number, sizeof( number ) );
+
+		data = TextAttribute( data, 0x44, "requested-attributes", "job-id" );
+
+		data = TextAttribute( data, 0x44, "", "job-state" );
+
+		data = TextAttribute( data, 0x44, "", "job-state-reasons" );
 	}
 	else
 	{
 		for ( idx = 0; idx < sizeof( PrinterAttributes ) / sizeof( *PrinterAttributes ); idx++ )
 		{
-			data = Attribute( data, 0x44, idx ? "" : "requested-attributes", PrinterAttributes[idx] );
+			data = TextAttribute( data, 0x44, idx ? "" : "requested-attributes", PrinterAttributes[idx] );
 		}
 	}
 
@@ -100,17 +121,20 @@ EncodeRequest( U8 *body, const char *format )
 // --
 
 static S32
-Send( struct USB2_EPResource *out, FILE *file, U32 file_size, const char *format )
+Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
 	U8 body[512];
 	U8 header[768];
 	U8 *chunk;
+	U32 file_size;
 	U32 ipp_size;
 	U32 amount;
 	S32 header_size;
 	S32 result;
 
-	ipp_size = EncodeRequest( body, format );
+	file_size = request->FileSize;
+
+	ipp_size = EncodeRequest( body, request );
 
 	header_size = snprintf( (char *) header, sizeof( header ),
 		"POST " IPP_PATH " HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/ipp\r\n"
@@ -141,7 +165,7 @@ Send( struct USB2_EPResource *out, FILE *file, U32 file_size, const char *format
 		amount = file_size < 16384 ? file_size : 16384;
 		out->IORequests[0]->io_AddZeroPackets = amount == file_size;
 
-		result = ( fread( chunk, 1, amount, file ) == amount ) &&
+		result = ( fread( chunk, 1, amount, request->File ) == amount ) &&
 			( Legacy_BulkTransferTimeout( out, chunk, amount, FALSE, IPP_TIMEOUT ) == (S32) amount );
 
 		file_size -= amount;
@@ -154,148 +178,13 @@ Send( struct USB2_EPResource *out, FILE *file, U32 file_size, const char *format
 
 // --
 
-static void
-PrintText( const U8 *text, U32 length )
-{
-	U32 idx;
-
-	for ( idx = 0; idx < length; idx++ )
-	{
-		putchar( ( text[idx] >= 32 ) && ( text[idx] != 127 ) ? text[idx] : '?' );
-	}
-}
-
-// --
-
 static S32
-Describe( const U8 *data, U32 size, S32 print )
+Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, const struct IPPRequest *request )
 {
-	const U8 *limit;
-	const U8 *name;
+	enum IPPReply result;
 
-	U32 name_length;
-	U32 length;
-	U32 status;
-	U8 group;
-	U8 type;
-
-	if ( ( size < 9 ) || ( ( data[0] != 1 ) && ( data[0] != 2 ) ) ||
-		( data[4] ) || ( data[5] ) || ( data[6] ) || ( data[7] != IPP_REQUEST_ID ) )
-	{
-		return ( FALSE );
-	}
-
-	status = ( (U32) data[2] << 8 ) | data[3];
-
-	if ( status >= 0x100 )
-	{
-		fprintf( stderr, "Printer returned IPP status 0x%04X.\n", (unsigned) status );
-
-		return ( FALSE );
-	}
-
-	limit = data + size;
-	data += 8;
-	group = 0;
-	name = NULL;
-	name_length = 0;
-
-	while ( data < limit )
-	{
-		type = *data++;
-
-		if ( type == 3 )
-		{
-			if ( ( data != limit ) || ( ! group ) )
-			{
-				return ( FALSE );
-			}
-
-			if ( print )
-			{
-				printf( "Print job accepted (IPP status 0x%04X).\n", (unsigned) status );
-			}
-
-			return ( TRUE );
-		}
-
-		if ( type < 0x10 )
-		{
-			group = type;
-			name = NULL;
-
-			continue;
-		}
-
-		if ( ( ! group ) || ( limit - data < 4 ) )
-		{
-			return ( FALSE );
-		}
-
-		length = ( (U32) data[0] << 8 ) | data[1];
-		data += 2;
-
-		if ( length > (U32) ( limit - data - 2 ) )
-		{
-			return ( FALSE );
-		}
-
-		if ( length )
-		{
-			name = data;
-			name_length = length;
-			data += length;
-		}
-
-		length = ( (U32) data[0] << 8 ) | data[1];
-		data += 2;
-
-		if ( ( ! name ) || ( length > (U32) ( limit - data ) ) )
-		{
-			return ( FALSE );
-		}
-
-		if ( ( group == 4 ) || ( group == 2 ) )
-		{
-			if ( ( ( type == 0x21 ) || ( type == 0x23 ) ) && ( length == 4 ) )
-			{
-				PrintText( name, name_length );
-
-				printf( " %u\n", (unsigned) ( ( (U32) data[0] << 24 ) | ( (U32) data[1] << 16 ) |
-					( (U32) data[2] << 8 ) | data[3] ) );
-			}
-			else if ( ( type == 0x22 ) && ( length == 1 ) )
-			{
-				PrintText( name, name_length );
-
-				puts( data[0] ? " yes" : " no" );
-			}
-			else if ( ( type >= 0x41 ) && ( type <= 0x49 ) )
-			{
-				PrintText( name, name_length );
-
-				putchar( ' ' );
-
-				PrintText( data, length );
-
-				putchar( '\n' );
-			}
-		}
-
-		data += length;
-	}
-
-	return ( FALSE );
-}
-
-// --
-
-static S32
-Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, FILE *file, U32 file_size, const char *format )
-{
 	U8 *reply;
 	S32 size;
-	S32 result;
 
 	reply = malloc( IPP_RESPONSE_MAX );
 
@@ -304,30 +193,34 @@ Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, FILE *file, U
 		return ( FALSE );
 	}
 
-	result = FALSE;
+	result = IPP_REPLY_INVALID;
 
-	if ( Send( out, file, file_size, format ) )
+	if ( Send( out, request ) )
 	{
-		size = IPP_ReadResponse( in, reply, IPP_RESPONSE_MAX );
+		size = IPP_ReadResponse( in, reply, IPP_RESPONSE_MAX, request->RequestID );
 
-		result = ( size > 0 ) && ( Describe( reply, size, file != NULL ) );
+		if ( size > 0 )
+		{
+			result = IPP_Describe( reply, size, request );
+		}
 	}
 
-	if ( ( file ) && ( ! result ) )
+	if ( ( request->File ) && ( result == IPP_REPLY_INVALID ) )
 	{
 		fputs( "Print job acceptance was not confirmed. Check the printer queue before retrying.\n", stderr );
 	}
 
 	free( reply );
 
-	return ( result );
+	return ( result == IPP_REPLY_OK );
 }
 
 // --
 
 static S32
-RunIPP( struct USB2_Register *reg, struct LegacyTarget *target, FILE *file, U32 file_size, const char *format )
+RunIPP( struct USB2_Register *reg, struct LegacyTarget *target, struct IPPRequest *request )
 {
+	struct timespec time;
 	struct USB2_EPResource *in;
 	struct USB2_EPResource *out;
 
@@ -335,6 +228,14 @@ RunIPP( struct USB2_Register *reg, struct LegacyTarget *target, FILE *file, U32 
 	U8 previous;
 	S32 result;
 
+	if ( clock_gettime( CLOCK_MONOTONIC, &time ) )
+	{
+		fputs( "Could not generate an IPP request ID.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	request->RequestID = ( (U64) time.tv_sec * 1000000 + time.tv_nsec / 1000 ) % IPP_JOB_ID_MAX + 1;
 	number = target->Interface.IFC_Num;
 
 	if ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface,
@@ -358,7 +259,7 @@ RunIPP( struct USB2_Register *reg, struct LegacyTarget *target, FILE *file, U32 
 
 		if ( out )
 		{
-			result = Exchange( in, out, file, file_size, format );
+			result = Exchange( in, out, request );
 
 			USB2_EPRes_Release( out );
 		}
@@ -379,15 +280,35 @@ RunIPP( struct USB2_Register *reg, struct LegacyTarget *target, FILE *file, U32 
 S32
 Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
 {
+	struct IPPRequest request;
+
 	FILE *file;
 
 	const char *format;
 	long size;
 	S32 result;
 
+	memset( &request, 0, sizeof( request ) );
+
 	if ( ( ! argc ) || ( ( argc == 1 ) && ( ! strcmp( argv[0], "info" ) ) ) )
 	{
-		return ( RunIPP( reg, target, NULL, 0, NULL ) );
+		request.Operation = IPP_GET_PRINTER_ATTRIBUTES;
+
+		return ( RunIPP( reg, target, &request ) );
+	}
+
+	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "status" ) ) )
+	{
+		if ( ( ! Legacy_Number( argv[1], IPP_JOB_ID_MAX, &request.JobID ) ) || ( ! request.JobID ) )
+		{
+			fputs( "IPP job ID must be an integer from 1 to 2147483647.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		request.Operation = IPP_GET_JOB_ATTRIBUTES;
+
+		return ( RunIPP( reg, target, &request ) );
 	}
 
 	if ( ( argc < 2 ) || ( argc > 3 ) || ( strcmp( argv[0], "print" ) ) )
@@ -417,7 +338,12 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 
 		if ( ( size > 0 ) && ( ! fseek( file, 0, SEEK_SET ) ) )
 		{
-			result = RunIPP( reg, target, file, size, format );
+			request.Operation = IPP_PRINT_JOB;
+			request.File = file;
+			request.FileSize = size;
+			request.Format = format;
+
+			result = RunIPP( reg, target, &request );
 		}
 	}
 

@@ -13,8 +13,33 @@
 #define IPP_PATH "/ipp/print"
 #define IPP_TIMEOUT 30000000U
 #define IPP_RESPONSE_MAX ( 256U * 1024 )
-#define IPP_REQUEST_ID 1
+#define IPP_JOB_ID_MAX 0x7fffffffU
 
-S32 IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity );
+enum IPPOperation
+{
+	IPP_PRINT_JOB = 0x02,
+	IPP_GET_JOB_ATTRIBUTES = 0x09,
+	IPP_GET_PRINTER_ATTRIBUTES = 0x0b
+};
+
+enum IPPReply
+{
+	IPP_REPLY_INVALID,
+	IPP_REPLY_OK,
+	IPP_REPLY_REJECTED
+};
+
+struct IPPRequest
+{
+	enum IPPOperation Operation;
+	U32 RequestID;
+	U32 JobID;
+	FILE *File;
+	U32 FileSize;
+	const char *Format;
+};
+
+S32 IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity, U32 request_id );
+enum IPPReply IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request );
 
 #endif

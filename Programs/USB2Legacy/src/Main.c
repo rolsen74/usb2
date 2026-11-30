@@ -458,7 +458,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
 			"\nUSB2Legacy rndis [INDEX]"
-			"\nUSB2Legacy ipp [INDEX [info | print FILE [MIME-TYPE]]]" );
+			"\nUSB2Legacy ipp [INDEX [info | print FILE [MIME-TYPE] | status JOB-ID]]" );
 
 		return ( RETURN_WARN );
 	}
