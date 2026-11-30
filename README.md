@@ -129,7 +129,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x07` | `0x01` | Partial (Untested) | DVB Common Interface command interface with session-message transport. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x07` | `0x02` | Partial (Untested) | DVB Common Interface media interface with MPEG transport-stream fragment I/O. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x08` | `0x01` | Partial (Untested) | OCP Secure Firmware Recovery capability, identity, and status queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x09` | `0x01` | Partial (Untested) | OCP OBMF-ICP capability inspection and bulk message transport. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x09` | `0x01` | Supported (Untested) | OCP OBMF-ICP USB message transport over bulk and advertised interrupt endpoints. Applications manage OBMF channels. [USB2Legacy](Doc/USB2Legacy.md#ocp-obmf-icp) |
 | `0xFE` | `0x01` | `0x01` | Partial (Untested) | DFU runtime discovery and detach for devices that re-enumerate on their own. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x01` | `0x02` | Supported (Untested) | DFU mode. Standard firmware upload and download. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x02` | `0x00` | Supported (Untested) | USB IrDA bridge class controls and bidirectional IrLAP frame transport. [USB2Legacy](Doc/USB2Legacy.md#usb-irda-bridge) |

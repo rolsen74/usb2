@@ -219,15 +219,27 @@ tool. [OCP Secure Firmware Recovery 1.1](https://www.opencompute.org/documents/o
 
 ```text
 USB2Legacy obmf
-USB2Legacy obmf 0
-USB2Legacy obmf 0 exchange REQUEST RESPONSE
+USB2Legacy obmf INDEX
+USB2Legacy obmf INDEX exchange REQUEST RESPONSE
+USB2Legacy obmf INDEX send FILE
+USB2Legacy obmf INDEX receive FILE
+USB2Legacy obmf INDEX interrupt-send FILE
+USB2Legacy obmf INDEX interrupt-receive FILE
 ```
 
-Select an interface to inspect its advertised transfer limits, or exchange
-one encoded OBMF-ICP message over the bulk endpoints. The request and
-response files hold the OBMF-ICP message bytes. The caller handles channel
-negotiation and message encoding. Optional interrupt channels are outside
-the tool. [OCP OBMF-ICP USB binding](https://www.opencompute.org/documents/obmf-icp-over-usb-1-0-pdf)
+Select an interface to inspect its advertised limits. Each file holds one
+encoded OBMF-ICP message, including the four-byte header. The tool checks
+the header's payload length and the limit for the chosen endpoint.
+`exchange` sends a request and checks that the next bulk message is a
+response on the same channel. It consumes an unexpected message, reports
+failure, and leaves the response file untouched. Use separate `send` and
+`receive` operations when the device can initiate messages independently.
+
+Each interrupt command requires its corresponding advertised endpoint.
+Use interrupt commands only for channels that allow interrupt notifications.
+Channel zero uses bulk. The calling application handles channel discovery,
+configuration, and ongoing polling. Physical device testing is pending.
+[OCP OBMF-ICP USB binding](https://www.opencompute.org/documents/obmf-icp-over-usb-1-0-pdf)
 
 ## USB3 Vision Control
 
