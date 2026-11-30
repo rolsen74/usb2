@@ -1,0 +1,38 @@
+# USB Audio/Video class
+
+Install `cls_AVControl.Driver` and `cls_AVControl.Class` in `LIBS:USB2/`
+and reboot to load the matching rule. `Tools/USB2AV` works with class
+`10 01 10` (AVControl protocol 1.0). The two associated streaming
+interfaces are `10 02 10` for video and `10 03 10` for audio.
+[USB-IF Audio/Video Device Class 1.0 specification](https://usb.org/document-library/audiovideo-device-class-v10-spec-and-adopters-agreement)
+
+```text
+USB2AV list
+USB2AV description 0 RAM:av-description.xml
+USB2AV get 0 ENTITY SELECTOR RAM:reply.bin
+USB2AV set 0 ENTITY SELECTOR RAM:request.bin
+USB2AV capture 0 INTERFACE ALTERNATE 1024 RAM:packets.bin
+```
+
+`list` shows device numbers and the matching AVControl interface.
+`description` saves the device's AV Description Document (AVDD).
+Use the document to find entity IDs, controls, and stream configurations.
+Numbers can be written in decimal or with a `0x` hexadecimal prefix.
+
+`get` and `set` operate on the current property at pin and channel zero.
+`get` can also take an optional request payload file after the output path.
+Payloads use the binary layout for the chosen control. That includes the
+payloads of Video over Bulk framebuffer controls on devices that expose them.
+The SDK interface also accepts explicit pin and channel numbers and the
+next property.
+
+For isochronous capture, select the stream configuration through the
+device's Stream Selector control if needed. Pass the associated USB
+interface number and an active alternate setting with an input endpoint.
+The output contains one little-endian 16-bit length per service interval,
+followed by that interval's payload. Length `0xffff` records an interval
+error with no payload. Length zero records an empty interval.
+
+Capture covers raw full-speed and high-speed input. This implementation
+does not provide AV media decoding, playback, or automatic mode selection.
+Hardware validation is pending.
