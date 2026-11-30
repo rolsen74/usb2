@@ -47,8 +47,13 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x02` | `0x0E` | `0x00` | Partial | Mobile Broadband Interface Model (MBIM). Single IPv4 data session using an APN. [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x03` | `--` | `--` | Partial | HID keyboards, mice, tablets, touchscreen pointer input, consumer controls, and selected gamepads. [HID](Doc/HID.md) |
 | `0x05` | `--` | `--` | Partial | Physical Interface Device class. USB2 discovers HID PID reports, reads feature reports, and sends output or feature reports. Applications manage force-feedback effects. [HID and PID](Doc/HID.md#physical-interface-devices) |
-| `0x06` | `0x01` | `0x01` | Supported | Still Image Capture using PTP. [PTP](Doc/PTP.md) |
-| `0x07` | `--` | `--` | Partial | USB Printer Class. Unidirectional, bidirectional, and selected IEEE 1284.4 (Dot4) devices. [Printer](Doc/Printer.md) |
+| `0x06` | `0x01` | `0x01` | Supported | Still Image Capture using PTP. The driver also recognizes MTP through the DeviceInfo vendor extension ID. [PTP and MTP](Doc/PTP.md) |
+| `0x07` | `0x01` | `0x00` |  | Reserved printer protocol. |
+| `0x07` | `0x01` | `0x01` | Supported | Unidirectional USB printing through `usb2printer.device`. [Printer](Doc/Printer.md) |
+| `0x07` | `0x01` | `0x02` | Supported | Printing on bidirectional USB printer interfaces through `usb2printer.device`. [Printer](Doc/Printer.md) |
+| `0x07` | `0x01` | `0x03` | Partial | IEEE 1284.4 (DOT4) printing through the `PRINT` channel. Physical printer testing is pending. [Printer](Doc/Printer.md) |
+| `0x07` | `0x01` | `0x04` | Not implemented | Internet Printing Protocol over USB (IPP-over-USB). [IPP interface codes](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/usbprint/ni-usbprint-ioctl_usbprint_get_interface_type) |
+| `0x07` | `0x01` | `0xFF` | Device-specific | Vendor-specific printer protocol. [USB Printer Class specification](https://www.usb.org/sites/default/files/usbprint11a021811.pdf) |
 | `0x08` | `--` | `--` | Partial | Mass storage using Bulk-Only Transport and experimental UAS. [Mass storage](Doc/MSD.md) |
 | `0x09` | `0x00` | `0x00` | Supported | Full-speed USB hub. [Hub driver](Doc/HUB.md) |
 | `0x09` | `0x00` | `0x01` | Supported | High-speed hub with one transaction translator. [Hub driver](Doc/HUB.md) |
@@ -121,7 +126,9 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xFE` | `0x02` | `0x00` | Partial | USB IrDA bridge capabilities, receive status, and raw infrared frame transfers. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xFE` | `0x03` | `0x00` | Partial | USB Test and Measurement Class (USBTMC). Bulk instrument commands and queries. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFE` | `0x03` | `0x01` | Partial | USBTMC USB488. Common bulk instrument transfers are available. USB488-specific operations are unavailable. [USB2TMC](Doc/USB2TMC.md) |
-| `0xFF` | `--` | `--` | Device-specific | Vendor-defined interfaces. Support depends on the device or driver rule, for example [FTDI and PL2303 serial](Doc/PL2303.md) or [MTP](Doc/PTP.md). |
+| `0xFF` | `0x00` | `0x00` | Device-specific | Vendor-specific device or interface. USB-IF assigns no standard protocol to this combination. Binding depends on additional identifiers such as VID:PID and a matching driver rule. |
+| `0xFF` | `0xFF` | `0x00` | Device-specific | Android-style MTP is supported when the USB interface string is exactly `MTP`. Other interfaces with these values can use vendor-defined protocols. [PTP and MTP](Doc/PTP.md) |
+| `0xFF` | `--` | `--` | Device-specific | Other vendor-specific device and interface codes. See the device's driver rules for support. [FTDI and PL2303 serial](Doc/PL2303.md), [USB-IF class codes](https://www.usb.org/defined-class-codes) |
 
 </details>
 
