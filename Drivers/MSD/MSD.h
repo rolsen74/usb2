@@ -43,10 +43,10 @@
 #define MSD_Protocol_Bulk			  0x50
 #define MSD_Protocol_UAS			  0x62
 
-#define MSD_QUIRK_PREFER_BOT   ( 1U << 0 )
-#define MSD_QUIRK_SINGLE_LUN   ( 1U << 1 )
-#define MSD_QUIRK_FIX_CAPACITY ( 1U << 2 )
-#define MSD_QUIRK_READ_RESIDUE ( 1U << 3 )
+#define MSD_QUIRK_PREFER_BOT   USB2_MSD_QUIRK_PREFER_BOT
+#define MSD_QUIRK_SINGLE_LUN   USB2_MSD_QUIRK_SINGLE_LUN
+#define MSD_QUIRK_FIX_CAPACITY USB2_MSD_QUIRK_FIX_CAPACITY
+#define MSD_QUIRK_READ_RESIDUE USB2_MSD_QUIRK_READ_RESIDUE
 
 #define REQCODE_MassStorage_GetMaxLUN 254
 #define REQCODE_MassStorage_Reset	  255
@@ -439,7 +439,7 @@ SEC_CODE S32 MSD_Disk_CommandError( struct USBBase *usbbase, struct MSDDisk *msd
 SEC_CODE S32 MSD_Disk_TransferBlocks( struct USBBase *usbbase, struct MSDDevice *msddev, struct IOStdReq *ioreq, U64 offset, S32 write );
 SEC_CODE void MSD_Disk_CancelWrites( struct USBBase *usbbase, struct MSDDisk *msddisk );
 S32 MSD_Disk_MediaCheck ( struct USBBase * usbbase, struct MSDDisk * msddisk );
-SEC_CODE U16 MSD_GetQuirks( U16 vendor, U16 product, U16 version );
+SEC_CODE U16 MSD_GetQuirks( struct USBBase *usbbase, U16 vendor, U16 product, U16 version );
 SEC_CODE void MSD_Disk_Announce( struct USBBase *usbbase, struct MSDDisk *msddisk );
 void MSD_Disk_NotifyChange ( struct USBBase * usbbase, struct MSDDisk * msddisk );
 

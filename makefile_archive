@@ -52,7 +52,6 @@ build_stack: | build_dir_tree
 	$(MAKE) -f makefile && \
 	$(MAKE) -f makefile strip && \
 	cp bin/usb2.kmod $(BINDIR)/usb2/Kickstart
-	cp Drivers/MSD/MSD_Quirks_FreeBSD.LICENSE $(BINDIR)/usb2
 	@echo "Stack done"
 
 ###########################################################################

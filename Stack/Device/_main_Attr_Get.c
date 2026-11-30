@@ -122,6 +122,13 @@ PTR mem;
 
 	switch( tag )
 	{
+#ifdef DRV_MSD
+		case USB2Tag_Attr_MSDQuirks:
+		{
+			return ( id ? 0 : MSD_QuirkSnapshot( usbbase, buffer, buffersize ) );
+		}
+#endif
+
 		case USB2Tag_Attr_DevicePrefs:
 		{
 			if ( ( id ) || ( ! buffer ) || ( buffersize < sizeof( struct USB2_DevicePrefs ) ) )

@@ -203,6 +203,8 @@ SEC_CODE S32 Memory_Snapshot( struct USBBase *usbbase, struct USB2_MemoryUsage *
 SEC_CODE U32 Memory_Pool_Snapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );
 #ifdef DRV_MSD
 SEC_CODE S32 MSD_CreateDevice( struct USBBase *usbbase );
+SEC_CODE U32 MSD_QuirkSnapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );
+SEC_CODE U32 MSD_SetQuirkOverrides( struct USBBase *usbbase, const struct USB2_MSDQuirkOverride *edits, U32 bytes );
 #endif
 
 #define USB2_CREATEFUNC(ret_type, name, ...)	ret_type __##name(__VA_ARGS__)

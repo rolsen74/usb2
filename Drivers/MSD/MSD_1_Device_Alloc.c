@@ -128,7 +128,7 @@ S32 avoid_uas;
 
 	USB2_GetDevicePolicy( usbbase, &identity, &policy, &msddev->msddev_Defaults );
 
-	msddev->msddev_Quirks = MSD_GetQuirks( msg->VendorID, msg->DeviceID,
+	msddev->msddev_Quirks = MSD_GetQuirks( usbbase, msg->VendorID, msg->DeviceID,
 		LE_SWAP16( reg->reg_Function->fkt_DeviceDescriptor->DeviceVers ) );
 
 	msddev->msddev_MountPolicy = policy.Mount;

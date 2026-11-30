@@ -904,6 +904,33 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_MemoryUsage ( USB2Tag_Dummy + 276 ) // [G.] struct USB2_MemoryUsage, ID 0
 // Stack-wide snapshot (ID 0). Returns required bytes and copies only whole records.
 #define USB2Tag_Attr_MemoryPools ( USB2Tag_Dummy + 277 ) // [G.] struct USB2_MemoryPoolStats[]
+#define USB2Tag_Attr_MSDQuirks ( USB2Tag_Dummy + 280 ) // [GS] ID 0, Get rules, Set session overrides
+#define USB2_MSD_QUIRK_PREFER_BOT   ( 1U << 0 )
+#define USB2_MSD_QUIRK_SINGLE_LUN   ( 1U << 1 )
+#define USB2_MSD_QUIRK_FIX_CAPACITY ( 1U << 2 )
+#define USB2_MSD_QUIRK_READ_RESIDUE ( 1U << 3 )
+#define USB2_MSD_QUIRK_MASK ( USB2_MSD_QUIRK_PREFER_BOT | USB2_MSD_QUIRK_SINGLE_LUN | USB2_MSD_QUIRK_FIX_CAPACITY | USB2_MSD_QUIRK_READ_RESIDUE )
+
+// Set an array of model overrides. Mask selects forced bits; Flags turns them on.
+// Zero Mask restores built-in behavior for that model. Changes last until reboot.
+struct USB2_MSDQuirkOverride
+{
+	U16 VendorID;
+	U16 ProductID;
+	U16 Mask;
+	U16 Flags;
+};
+
+// Get returns required bytes and copies only whole records.
+struct USB2_MSDQuirkRule
+{
+	struct USB2_MSDQuirkOverride Override;
+	U16 FirstVersion;
+	U16 LastVersion;
+	U16 BuiltIn;
+	U16 Reserved;
+};
+
 #define USB2_KEYLOCK_NUM  ( 1U << 0 )
 #define USB2_KEYLOCK_CAPS ( 1U << 1 )
 

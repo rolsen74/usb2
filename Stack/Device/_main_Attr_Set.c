@@ -23,6 +23,13 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id UNUSED, U32 tag, PTR buffer, 
 
 	usbbase = (PTR) Self->Data.LibBase;
 
+#ifdef DRV_MSD
+	if ( ( tag == USB2Tag_Attr_MSDQuirks ) && ( ! id ) && ( buffer ) )
+	{
+		return ( MSD_SetQuirkOverrides( usbbase, buffer, buffersize ) );
+	}
+#endif
+
 	if ( ( tag == USB2Tag_Attr_DevicePrefs ) && ( ! id ) && ( buffer ) &&
 		( buffersize == sizeof( struct USB2_DevicePrefs ) ) && ( USB2_SetDevicePrefs( usbbase, buffer ) ) )
 	{

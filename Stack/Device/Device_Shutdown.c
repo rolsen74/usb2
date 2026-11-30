@@ -43,6 +43,11 @@ ROMExit ( struct USBBase * usbbase, STR file UNUSED )
 		MEM_FREEVEC( usbbase->usb_DevicePrefs );
 	}
 
+	if ( usbbase->usb_MSDQuirkOverrides )
+	{
+		MEM_FREEVEC( usbbase->usb_MSDQuirkOverrides );
+	}
+
 	if ( usbbase->usb_Master_Intern )
 	{
 		MEM_FREEVEC ( usbbase->usb_Master_Intern );
