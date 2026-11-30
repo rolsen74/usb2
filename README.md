@@ -115,7 +115,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x07` | `0x01` | Not implemented | DVB Common Interface command interface in an Interface Descriptor. |
 | `0xEF` | `0x07` | `0x02` | Not implemented | DVB Common Interface media interface. |
 | `0xEF` | `0x08` | `0x01` | Partial | OCP Secure Firmware Recovery capability, identity, and status queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x09` | `0x01` | Not implemented | OCP Open Boot and Management Framework Interface Consolidation Protocol. |
+| `0xEF` | `0x09` | `0x01` | Partial | OCP OBMF-ICP capability inspection and bulk message transport. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xFE` | `0x01` | `0x01` | Partial | DFU runtime discovery and detach for devices that re-enumerate on their own. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x01` | `0x02` | Supported | DFU mode. Standard firmware upload and download. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x02` | `0x00` | Partial | USB IrDA bridge capabilities, receive status, and raw infrared frame transfers. [USB2Legacy](Doc/USB2Legacy.md) |

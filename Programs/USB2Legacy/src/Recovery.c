@@ -26,56 +26,6 @@ Read16( const U8 *data )
 
 // --
 
-static U16
-ReadLimit( const struct LegacyTarget *target )
-{
-	U8 *config;
-	const U8 *desc;
-	U32 size;
-	U32 offset;
-	U32 length;
-	U16 limit;
-	S32 selected;
-
-	config = Legacy_Config( &target->Interface.FKT_ID, &size );
-
-	if ( ! config )
-	{
-		return ( 0 );
-	}
-
-	limit = 0;
-	selected = FALSE;
-
-	for ( offset = 0; offset + 2 <= size; offset += length )
-	{
-		desc = config + offset;
-		length = desc[0];
-
-		if ( ( length < 2 ) || ( length > size - offset ) )
-		{
-			break;
-		}
-
-		if ( desc[1] == DSCTYPE_Interface )
-		{
-			selected = ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] );
-		}
-		else if ( ( selected ) && ( length >= 10 ) && ( desc[1] == 0x24 ) && ( desc[2] == 1 ) )
-		{
-			limit = Read16( desc + 6 );
-
-			break;
-		}
-	}
-
-	free( config );
-
-	return ( limit );
-}
-
-// --
-
 static S32
 Describe( U16 command, const U8 *data, U32 size )
 {
@@ -126,6 +76,7 @@ Describe( U16 command, const U8 *data, U32 size )
 S32
 Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
 {
+	U8 desc[10];
 	U8 *data;
 	U16 command;
 	U16 limit;
@@ -154,7 +105,12 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 		return ( FALSE );
 	}
 
-	limit = ReadLimit( target );
+	if ( ! Legacy_FunctionDescriptor( target, desc, sizeof( desc ) ) )
+	{
+		return ( FALSE );
+	}
+
+	limit = Read16( desc + 6 );
 
 	if ( limit < 24 )
 	{

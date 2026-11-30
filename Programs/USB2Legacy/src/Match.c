@@ -133,3 +133,54 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, U8 protoc
 }
 
 // --
+S32
+Legacy_FunctionDescriptor( const struct LegacyTarget *target, U8 *buffer, U32 minimum )
+{
+	U8 *config;
+	const U8 *desc;
+	U32 size;
+	U32 offset;
+	U32 length;
+	S32 found;
+	S32 selected;
+
+	config = Legacy_Config( &target->Interface.FKT_ID, &size );
+
+	if ( ! config )
+	{
+		return ( 0 );
+	}
+
+	found = FALSE;
+	selected = FALSE;
+
+	for ( offset = 0; offset + 2 <= size; offset += length )
+	{
+		desc = config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > size - offset ) )
+		{
+			break;
+		}
+
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			selected = ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] );
+		}
+		else if ( ( selected ) && ( length >= minimum ) && ( length >= 3 ) && ( desc[1] == 0x24 ) && ( desc[2] == 1 ) )
+		{
+			memcpy( buffer, desc, minimum );
+
+			found = TRUE;
+
+			break;
+		}
+	}
+
+	free( config );
+
+	return ( found );
+}
+
+// --

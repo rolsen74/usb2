@@ -194,3 +194,17 @@ and recovery status through endpoint zero. It uses the interface's
 advertised read limit. Reading status clears the device's protocol error
 field. Firmware upload, activation, and recovery resets are outside the
 tool. [OCP Secure Firmware Recovery 1.1](https://www.opencompute.org/documents/ocp-recovery-document-1p1-final-pdf)
+
+## OCP OBMF-ICP
+
+```text
+USB2Legacy obmf
+USB2Legacy obmf 0
+USB2Legacy obmf 0 exchange REQUEST RESPONSE
+```
+
+Select an interface to inspect its advertised transfer limits, or exchange
+one encoded OBMF-ICP message over the bulk endpoints. The request and
+response files hold the OBMF-ICP message bytes. The caller handles channel
+negotiation and message encoding. Optional interrupt channels are outside
+the tool. [OCP OBMF-ICP USB binding](https://www.opencompute.org/documents/obmf-icp-over-usb-1-0-pdf)

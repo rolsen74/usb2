@@ -60,7 +60,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_MCTP] = { "MCTP over USB", 0x14, 0, 1 },
 		[LEGACY_I3C] = { "I3C Device", 0x3c, 0, 0 },
 		[LEGACY_IRDA] = { "USB IrDA Bridge", USBCLASS_Application_Specific, 2, 0 },
-		[LEGACY_RECOVERY] = { "OCP Secure Firmware Recovery", USBCLASS_Miscellaneous, 8, 1 }
+		[LEGACY_RECOVERY] = { "OCP Secure Firmware Recovery", USBCLASS_Miscellaneous, 8, 1 },
+		[LEGACY_OBMF] = { "OCP OBMF-ICP", USBCLASS_Miscellaneous, 9, 1 }
 	};
 
 	const char *name;
@@ -106,7 +107,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 
 		if ( ( ! matched ) ||
 			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) ||
-			( ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_IRDA ) ) &&
+			( ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_IRDA ) || ( mode == LEGACY_OBMF ) ) &&
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) )
 		{
 			continue;
@@ -166,6 +167,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_MCTP )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_OBMF )
+			{
+				result = Legacy_OBMF( reg, &target, argc - 3, argv + 3 );
 			}
 			else if ( mode == LEGACY_RECOVERY )
 			{
@@ -252,6 +257,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_RECOVERY );
 	}
 
+	if ( ( ! strcmp( argv[1], "obmf" ) ) && ( ( argc <= 3 ) || ( argc == 6 ) ) )
+	{
+		return ( LEGACY_OBMF );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -292,7 +302,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp [INDEX send|receive FILE]"
 			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets FILE | init | notify | exchange INPUT OUTPUT LIMIT]]"
 			"\nUSB2Legacy irda [INDEX [receiving | receive FILE | send FILE [SPEED [BOFS]]]]"
-			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status]]" );
+			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status]]"
+			"\nUSB2Legacy obmf [INDEX [exchange REQUEST RESPONSE]]" );
 
 		return ( RETURN_WARN );
 	}
