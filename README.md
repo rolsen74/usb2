@@ -104,6 +104,7 @@ usb2/
     ├── USB2TypeC
     ├── USB2U2F
     ├── USB2VideoTest
+    ├── USB2Weather
     └── USB2WirelessManager
 ```
 
@@ -125,6 +126,8 @@ Power Delivery role swaps and DisplayPort Alt Mode on supported controllers.
 
 See [Baum braille displays](Doc/USB2Braille.md) and [FIDO U2F security keys](Doc/USB2U2F.md)
 for the Shell tools and QEMU setup.
+
+See [Fine Offset weather stations](Doc/USB2Weather.md) for the USB weather reader.
 
 ## License
 
