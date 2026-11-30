@@ -8,7 +8,7 @@
 
 // --
 
-#include <dos/var.h>
+#include <devices/usb2env.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include "SDRWindow.h"
@@ -16,7 +16,7 @@
 
 // --
 
-#define PRESETS_VAR "USB2SDR-Stations"
+#define PRESETS_VAR USB2_ENV( "USB2SDR-Stations" )
 #define PRESET_STORE_SIZE ( PRESET_LIMIT * 10 + 1 )
 
 // --
@@ -68,7 +68,7 @@ SDR_LoadPresets( struct SDRWindow *app )
 	app->PresetLabels[0] = "Choose a preset";
 	app->PresetLabels[1] = NULL;
 
-	length = GetVar( PRESETS_VAR, text, sizeof( text ), GVF_GLOBAL_ONLY );
+	length = USB2_GetEnv( IDOS, PRESETS_VAR, text, sizeof( text ), GVF_GLOBAL_ONLY );
 
 	if ( ( length <= 0 ) || ( (U32) length >= sizeof( text ) ) )
 	{
@@ -129,7 +129,7 @@ SDR_SavePreset( struct SDRWindow *app, U32 frequency )
 
 	length += snprintf( text + length, sizeof( text ) - length, "%lu", (unsigned long) frequency );
 
-	if ( ! SetVar( PRESETS_VAR, text, length, GVF_GLOBAL_ONLY | GVF_SAVE_VAR ) )
+	if ( ! USB2_SetEnv( IDOS, PRESETS_VAR, text, length, GVF_GLOBAL_ONLY | GVF_SAVE_VAR ) )
 	{
 		return ( "Could not save the station presets." );
 	}

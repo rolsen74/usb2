@@ -9,6 +9,7 @@
 // --
 
 #include "All.h"
+#include <devices/usb2env.h>
 #include <stdio.h>
 
 // --
@@ -23,6 +24,7 @@ __myProcess_1_Get_Config( struct PrinterUnit *unit )
 	struct ConfigOptions options;
 
 	char filename[64];
+	char oldName[64];
 	STR buffer;
 	S32 length;
 
@@ -40,9 +42,11 @@ __myProcess_1_Get_Config( struct PrinterUnit *unit )
 		return;
 	}
 
-	snprintf( filename, sizeof( filename ), "usb2_printer.device/unit%lu", unit->unit_UnitNr );
+	snprintf( filename, sizeof( filename ), USB2_ENV( "USB2-Printer-Unit-%lu" ), unit->unit_UnitNr );
 
-	length = GetVar( filename, buffer, CFGBUF_SIZE - 2, 0 );
+	snprintf( oldName, sizeof( oldName ), USB2_ENV( "usb2_printer.device/unit%lu" ), unit->unit_UnitNr );
+
+	length = USB2_GetRenamedEnv( IDOS, filename, oldName, buffer, CFGBUF_SIZE - 2, 0 );
 
 	if ( ( length <= 0 ) || ( length >= CFGBUF_SIZE - 2 ) )
 	{
@@ -78,7 +82,7 @@ __myProcess_1_Get_Config( struct PrinterUnit *unit )
 	}
 	else
 	{
-		DebugPrintF( "USB2 printer: invalid settings in %s\n", filename );
+		DebugPrintF( "USB2 printer: invalid settings for unit %lu\n", unit->unit_UnitNr );
 	}
 
 	FreeDosObject( DOS_RDARGS, source );

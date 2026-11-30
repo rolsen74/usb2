@@ -11,6 +11,8 @@
 #include "All.h"
 #include "MBIM.h"
 
+#include <devices/usb2env.h>
+
 // --
 
 static const U8 InternetContext[16] =
@@ -32,7 +34,8 @@ MBIM_Prepare( struct devUnit *unit )
 		return ( FALSE );
 	}
 
-	length = IDOS->GetVar( MBIM_APN_VAR, unit->unit_MBIMAPN, sizeof( unit->unit_MBIMAPN ), GVF_GLOBAL_ONLY );
+	length = USB2_GetRenamedEnv( IDOS, USB2_ENV( MBIM_APN_VAR ), USB2_ENV( MBIM_APN_OLD_VAR ),
+		unit->unit_MBIMAPN, sizeof( unit->unit_MBIMAPN ), GVF_GLOBAL_ONLY );
 
 	if ( ( length <= 0 ) || ( (U32) length >= sizeof( unit->unit_MBIMAPN ) ) )
 	{

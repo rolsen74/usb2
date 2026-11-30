@@ -9,8 +9,7 @@
 #define DEVICES_USB2DEFAULTS_H
 
 #include <devices/usb2.h>
-#include <dos/var.h>
-#include <interfaces/dos.h>
+#include <devices/usb2env.h>
 #include <interfaces/exec.h>
 #include <interfaces/usb2units.h>
 
@@ -46,38 +45,16 @@ struct USB2Prefs
 	char Ethernet[USB2_PREF_SELECTOR_SIZE];
 };
 
-#pragma push_macro("GetVar")
-#undef GetVar
-#pragma push_macro("Open")
-#undef Open
-#pragma push_macro("Read")
-#undef Read
-#pragma push_macro("Close")
-#undef Close
 #pragma push_macro("CopyMem")
 #undef CopyMem
 
 static inline U32
-USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, U32 modes )
+USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, const char *legacyArchive, U32 modes )
 {
 	char text[4];
-	BPTR file;
 	S32 count;
 
-	count = dos->GetVar( name, text, sizeof( text ), GVF_GLOBAL_ONLY );
-
-	if ( count < 0 )
-	{
-		// Full boot may run before the saved variables have been restored to ENV:.
-		file = dos->Open( archive, MODE_OLDFILE );
-
-		if ( file )
-		{
-			count = dos->Read( file, text, sizeof( text ) );
-
-			dos->Close( file );
-		}
-	}
+	count = USB2_GetBootEnv( dos, name, archive, legacyArchive, text, sizeof( text ), GVF_GLOBAL_ONLY );
 
 	if ( ( count == 1 ) && ( text[0] >= '0' ) && ( (U32) ( text[0] - '0' ) < modes ) )
 	{
@@ -90,22 +67,19 @@ USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, 
 static inline U32
 USB2_ReadNumLock( struct DOSIFace *dos )
 {
-	return ( USB2_ReadLockMode( dos, USB2_NUMLOCK_VAR,
-		"SYS:Prefs/Env-Archive/" USB2_NUMLOCK_VAR, USB2_NUMLOCK_COUNT ) );
+	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_NUMLOCK_VAR ), USB2_NUMLOCK_COUNT ) );
 }
 
 static inline U32
 USB2_ReadCapsLock( struct DOSIFace *dos )
 {
-	return ( USB2_ReadLockMode( dos, USB2_CAPSLOCK_VAR,
-		"SYS:Prefs/Env-Archive/" USB2_CAPSLOCK_VAR, USB2_CAPSLOCK_COUNT ) );
+	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_CAPSLOCK_VAR ), USB2_CAPSLOCK_COUNT ) );
 }
 
 static inline U32
 USB2_ReadNotifications( struct DOSIFace *dos )
 {
-	return ( USB2_ReadLockMode( dos, USB2_NOTIFICATIONS_VAR,
-		"SYS:Prefs/Env-Archive/" USB2_NOTIFICATIONS_VAR, USB2_NOTIFY_MASK + 1 ) );
+	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_NOTIFICATIONS_VAR ), USB2_NOTIFY_MASK + 1 ) );
 }
 
 static inline S32
@@ -136,24 +110,11 @@ USB2_ReadNotificationPrefs( struct DOSIFace *dos, struct ExecIFace *exec, struct
 		U8 Extra;
 	} data;
 
-	BPTR file;
 	S32 count;
 	U32 mode;
 
-	count = dos->GetVar( USB2_NOTIFICATION_PREFS_VAR, (PTR) &data, sizeof( data ),
+	count = USB2_GetBootEnv( dos, USB2_BOOT_ENV( USB2_NOTIFICATION_PREFS_VAR ), (PTR) &data, sizeof( data ),
 		GVF_GLOBAL_ONLY | GVF_BINARY_VAR | GVF_DONT_NULL_TERM );
-
-	if ( count < 0 )
-	{
-		file = dos->Open( "SYS:Prefs/Env-Archive/" USB2_NOTIFICATION_PREFS_VAR, MODE_OLDFILE );
-
-		if ( file )
-		{
-			count = dos->Read( file, &data, sizeof( data ) );
-
-			dos->Close( file );
-		}
-	}
 
 	if ( ( count == sizeof( data.Prefs ) ) && ( USB2_ValidNotificationPrefs( &data.Prefs ) ) )
 	{
@@ -171,9 +132,6 @@ USB2_ReadNotificationPrefs( struct DOSIFace *dos, struct ExecIFace *exec, struct
 }
 
 #pragma pop_macro("CopyMem")
-#pragma pop_macro("Close")
-#pragma pop_macro("Read")
-#pragma pop_macro("Open")
 
 static inline S32
 USB2_ReadPrefs( struct DOSIFace *dos, struct USB2Prefs *prefs )
@@ -201,13 +159,13 @@ USB2_ReadPrefs( struct DOSIFace *dos, struct USB2Prefs *prefs )
 		return ( FALSE );
 	}
 
-	count = dos->GetVar( USB2_PREFS_VAR, text, sizeof( text ), GVF_GLOBAL_ONLY );
+	count = USB2_GetEnv( dos, USB2_ENV( USB2_PREFS_VAR ), text, sizeof( text ), GVF_GLOBAL_ONLY );
 
 	current = ( count >= 0 );
 
 	if ( ! current )
 	{
-		count = dos->GetVar( USB2_DEFAULTS_VAR, text, sizeof( text ), GVF_GLOBAL_ONLY );
+		count = USB2_GetEnv( dos, USB2_ENV( USB2_DEFAULTS_VAR ), text, sizeof( text ), GVF_GLOBAL_ONLY );
 	}
 
 	if ( ( count <= 0 ) || ( (U32) count >= sizeof( text ) ) )
@@ -287,7 +245,5 @@ USB2_ReadPrefs( struct DOSIFace *dos, struct USB2Prefs *prefs )
 
 	return ( current );
 }
-
-#pragma pop_macro("GetVar")
 
 #endif

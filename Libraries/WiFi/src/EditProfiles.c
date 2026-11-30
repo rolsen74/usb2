@@ -458,7 +458,7 @@ SaveEditor( struct USB2WiFiPanel *panel, struct Window *window, S32 permanent )
 		default:
 		{
 			SetWindowTitles( window, permanent ? "Wi-Fi Profiles - could not save profiles" :
-				"Wi-Fi Profiles - could not apply profiles to ENV:", (CONST_STRPTR)-1 );
+				"Wi-Fi Profiles - could not write ENV:USB2/USB2-WiFi", (CONST_STRPTR)-1 );
 
 			break;
 		}
@@ -541,7 +541,7 @@ AllocPanel( U32 gadgetBase )
 
 	if ( WiFi_LoadProfileEdit( &editor->Database, &panel->Original, &panel->OriginalLength ) == USB2WIFI_ERROR )
 	{
-		FPrintf( ErrorOutput(), "Could not read ENV:usb2wifi. Check the SSID and ETH records.\n" );
+		FPrintf( ErrorOutput(), "Could not read ENV:USB2/USB2-WiFi. Check the SSID and ETH records.\n" );
 
 		goto failed;
 	}

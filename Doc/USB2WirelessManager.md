@@ -137,8 +137,8 @@ Open **Ethernet** in [USB2Prefs](USB2Prefs.md) to edit Wi-Fi profiles.
 Use the **SSIDs** and **Devices** tabs to add, remove, or edit entries.
 Double-clicking an entry opens its editor. To remove an SSID referenced
 by a device, change or remove that device's entry first.
-**Use** writes the edits to `ENV:usb2wifi` for this boot. **Save** writes
-them to both `ENV:usb2wifi` and `ENVARC:usb2wifi` so they survive a reboot.
+**Use** writes the edits to `ENV:USB2/USB2-WiFi` for this boot. **Save** writes
+them to both `ENV:USB2/USB2-WiFi` and `ENVARC:USB2/USB2-WiFi` so they survive a reboot.
 **Cancel** and the window close button discard unsaved changes. To open the
 connection picker explicitly, end any active connection on that adapter
 and use `SETUP`.
@@ -166,7 +166,7 @@ reuses a saved password that fits the connection or opens a password
 prompt when one is needed.
 
 A successful profile connection records the network, channel and any newly
-entered password in `ENV:usb2wifi` for the current boot. The file is ASCII
+entered password in `ENV:USB2/USB2-WiFi` for the current boot. The file is ASCII
 and stores network credentials separately from each adapter's last connection.
 
 ```text

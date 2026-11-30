@@ -414,7 +414,7 @@ LoadDefaults( struct Manager *manager )
 
 	if ( ! USB2_ReadPrefs( IDOS, & prefs ) )
 	{
-		length = GetVar( AUDIO_DEFAULT_VAR, legacy, sizeof( legacy ), GVF_GLOBAL_ONLY );
+		length = USB2_GetEnv( IDOS, USB2_ENV( AUDIO_DEFAULT_VAR ), legacy, sizeof( legacy ), GVF_GLOBAL_ONLY );
 
 		if ( ( length > 0 ) && ( length < AUDIO_ENDPOINT_ID_SIZE ) )
 		{
@@ -782,7 +782,7 @@ StoreLockMode( struct Manager *manager, const char *name, U32 tag, U32 mode, U32
 
 	value = '0' + mode;
 
-	if ( ! SetVar( name, & value, 1, GVF_GLOBAL_ONLY | ( save ? GVF_SAVE_VAR : 0 ) ) )
+	if ( ! USB2_SetEnv( IDOS, name, & value, 1, GVF_GLOBAL_ONLY | ( save ? GVF_SAVE_VAR : 0 ) ) )
 	{
 		ShowError( manager, "Could not store the keyboard preferences." );
 
@@ -824,8 +824,8 @@ ApplyKeyboardPrefs( struct Manager *manager, S32 save )
 
 	pending = FALSE;
 
-	if ( ( ! StoreLockMode( manager, USB2_NUMLOCK_VAR, USB2Tag_Attr_NumLockMode, numLock, manager->NumLock, save, & pending ) ) ||
-		( ! StoreLockMode( manager, USB2_CAPSLOCK_VAR, USB2Tag_Attr_CapsLockMode, capsLock, manager->CapsLock, save, & pending ) ) )
+	if ( ( ! StoreLockMode( manager, USB2_ENV( USB2_NUMLOCK_VAR ), USB2Tag_Attr_NumLockMode, numLock, manager->NumLock, save, & pending ) ) ||
+		( ! StoreLockMode( manager, USB2_ENV( USB2_CAPSLOCK_VAR ), USB2Tag_Attr_CapsLockMode, capsLock, manager->CapsLock, save, & pending ) ) )
 	{
 		return ( FALSE );
 	}
@@ -856,7 +856,7 @@ ApplyDevicePolicies( struct Manager *manager, S32 save )
 
 	length = USB2_DevicePrefsSize( prefs->Count );
 
-	if ( ! SetVar( USB2_DEVICE_PREFS_VAR, (PTR) prefs, length, GVF_GLOBAL_ONLY | GVF_BINARY_VAR |
+	if ( ! USB2_SetEnv( IDOS, USB2_ENV( USB2_DEVICE_PREFS_VAR ), (PTR) prefs, length, GVF_GLOBAL_ONLY | GVF_BINARY_VAR |
 		( save ? GVF_SAVE_VAR : 0 ) ) )
 	{
 		ShowError( manager, "Could not store the USB2 per-device settings." );
@@ -949,7 +949,7 @@ ApplyNotifications( struct Manager *manager, S32 save )
 		return ( TRUE );
 	}
 
-	if ( ! SetVar( USB2_NOTIFICATION_PREFS_VAR, (PTR) &settings, sizeof( settings ),
+	if ( ! USB2_SetEnv( IDOS, USB2_ENV( USB2_NOTIFICATION_PREFS_VAR ), (PTR) &settings, sizeof( settings ),
 		GVF_GLOBAL_ONLY | GVF_BINARY_VAR | ( save ? GVF_SAVE_VAR : 0 ) ) )
 	{
 		ShowError( manager, "Could not store the USB2 notification preferences." );
@@ -1055,7 +1055,7 @@ ApplyDefaults( struct Manager *manager, S32 save )
 		}
 	}
 
-	if ( ! SetVar( USB2_PREFS_VAR, text, length, GVF_GLOBAL_ONLY | ( save ? GVF_SAVE_VAR : 0 ) ) )
+	if ( ! USB2_SetEnv( IDOS, USB2_ENV( USB2_PREFS_VAR ), text, length, GVF_GLOBAL_ONLY | ( save ? GVF_SAVE_VAR : 0 ) ) )
 	{
 		ShowError( manager, ( wifi == USB2WIFI_OK ) ?
 			"Wi-Fi profiles were stored, but the USB device defaults could not be written." :

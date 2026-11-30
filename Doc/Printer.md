@@ -17,7 +17,7 @@ that the driver accepted the data. If a pending write is aborted,
 `io_Actual` reports bytes already accepted, which can still print.
 
 For protocols 1 and 2, the driver reads `BUFFERSIZE` in KiB from
-`ENV:usb2_printer.device/unitN`. The default is 16 KiB per buffer. Set
+`ENV:USB2/USB2-Printer-Unit-N`. The default is 16 KiB per buffer. Set
 `BUFFERSIZE=0` for direct writes. DOT4 always uses direct writes. On close,
 the driver appends a form feed to a successful protocol 1 or 2 job that
 sent data and did not already end in a form feed. `cls_Printer.Class`

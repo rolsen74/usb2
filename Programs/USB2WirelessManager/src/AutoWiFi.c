@@ -76,7 +76,7 @@ WiFi_Connected( struct Wireless *wireless, U32 channel )
 
 	if ( result == USB2WIFI_ERROR )
 	{
-		fprintf( stderr, "Connected, but could not update ENV:usb2wifi.\n" );
+		fprintf( stderr, "Connected, but could not update ENV:USB2/USB2-WiFi.\n" );
 	}
 	else if ( ( result == USB2WIFI_MISSING ) && ( wifi->SavePassword ) )
 	{
@@ -240,7 +240,7 @@ WiFi_Run( const char *device, U32 unit, S32 setup, ULONG expected, ULONG registr
 
 	if ( status == USB2WIFI_ERROR )
 	{
-		fprintf( stderr, "Could not read ENV:usb2wifi.\n" );
+		fprintf( stderr, "Could not read ENV:USB2/USB2-WiFi.\n" );
 
 		goto done;
 	}
@@ -300,7 +300,7 @@ WiFi_Run( const char *device, U32 unit, S32 setup, ULONG expected, ULONG registr
 
 		if ( status != USB2WIFI_OK )
 		{
-			fprintf( stderr, "Could not save ENV:usb2wifi.\n" );
+			fprintf( stderr, "Could not save ENV:USB2/USB2-WiFi.\n" );
 		}
 	}
 

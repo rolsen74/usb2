@@ -9,10 +9,11 @@ and combined NCM/MBIM modems. Enable the radio, unlock the SIM, and make
 sure mobile service is available.
 
 Before plugging in the modem, set the global APN to the one supplied by
-your carrier. For example, if your carrier uses `internet`:
+your carrier. Create `ENV:USB2` with `MakeDir ENV:USB2` if the drawer is
+missing. For example, if your carrier uses `internet`:
 
 ```text
-SetEnv USB2MBIM_APN internet
+SetEnv USB2/USB2-MBIM-APN internet
 ```
 
 For a combined NCM/MBIM modem, a valid APN selects control alternate 1
@@ -22,10 +23,11 @@ protocol of `00` can still bind in NCM mode.
 The driver opens the MBIM control channel, attaches to packet service,
 and activates IPv4 session 0. It registers a unit on
 `usb2ethernet.device` and writes its assigned IPv4 address and prefix,
-gateway, DNS servers, and MTU into `ENV:USB2MBIM.<unit>`. For unit 0:
+gateway, DNS servers, and MTU into `ENV:USB2/USB2-MBIM-Unit-<unit>`.
+For unit 0:
 
 ```text
-Type ENV:USB2MBIM.0
+Type ENV:USB2/USB2-MBIM-Unit-0
 ```
 
 Use these values for static IPv4 configuration in your TCP/IP stack.
@@ -43,8 +45,9 @@ this implementation. Physical modem and carrier testing are pending.
 ## Modem capability probe
 
 With the modem unclaimed, run `Tools/USB2MBIM`. To leave it available for
-the probe, clear the global APN with `UnsetEnv USB2MBIM_APN` and reconnect
-the modem. The tool opens the first available native MBIM control interface,
-queries Basic Connect Device Capabilities, and closes it. It reports
-the cellular class, supported data classes, and maximum sessions from a
-single-fragment response.
+the probe, clear the global APN with `UnsetEnv USB2/USB2-MBIM-APN` and
+reconnect the modem. If you still have an APN from an older installation,
+clear `USB2/USB2MBIM_APN` and `USB2MBIM_APN` as well. The tool opens the
+first available native MBIM control interface, queries Basic Connect Device
+Capabilities, and closes it. It reports the cellular class, supported data
+classes, and maximum sessions from a single-fragment response.

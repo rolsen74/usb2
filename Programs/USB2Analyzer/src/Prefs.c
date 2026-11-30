@@ -10,9 +10,11 @@
 
 #include "inc/All.h"
 
+#include <devices/usb2env.h>
+
 // --
 
-#define SCREEN_PREFS_VAR "USB2Analyzer.Screen"
+#define SCREEN_PREFS_VAR USB2_ENV( "USB2Analyzer-Screen" )
 
 enum
 {
@@ -242,7 +244,7 @@ Apply_Prefs( S32 save )
 	length = snprintf( text, sizeof( text ), "%u %08X %u %u\n",
 		(unsigned) Draft.Type, (unsigned) Draft.Mode, (unsigned) Draft.Width, (unsigned) Draft.Height );
 
-	if ( ! SetVar( SCREEN_PREFS_VAR, text, length, GVF_GLOBAL_ONLY | ( save ? GVF_SAVE_VAR : 0 ) ) )
+	if ( ! USB2_SetEnv( IDOS, SCREEN_PREFS_VAR, text, length, GVF_GLOBAL_ONLY | ( save ? GVF_SAVE_VAR : 0 ) ) )
 	{
 		Prefs_Error( Prefs_Window, "Could not store the screen preferences." );
 

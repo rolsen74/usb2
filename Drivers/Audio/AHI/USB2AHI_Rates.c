@@ -102,7 +102,7 @@ AHI_OutputPreference( struct DOSIFace *dos, char *id )
 	}
 	else
 	{
-		length = dos->GetVar( AUDIO_DEFAULT_VAR, id, AUDIO_ENDPOINT_ID_SIZE, GVF_GLOBAL_ONLY );
+		length = USB2_GetEnv( dos, USB2_ENV( AUDIO_DEFAULT_VAR ), id, AUDIO_ENDPOINT_ID_SIZE, GVF_GLOBAL_ONLY );
 
 		if ( length < 0 )
 		{

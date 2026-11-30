@@ -13,6 +13,7 @@
 
 // --
 
+#include <devices/usb2env.h>
 #include <stdio.h>
 
 // --
@@ -102,7 +103,7 @@ MBIM_ReadIPv4( struct devUnit *unit )
 static void
 ConfigName( struct devUnit *unit, char *name, U32 size )
 {
-	snprintf( name, size, "USB2MBIM.%lu", (unsigned long) unit->unit_UnitNumber );
+	snprintf( name, size, USB2_ENV( "USB2-MBIM-Unit-%lu" ), (unsigned long) unit->unit_UnitNumber );
 }
 
 // --
@@ -131,7 +132,7 @@ MBIM_Publish( struct devUnit *unit )
 		unit->unit_MBIMDNS[1][0], unit->unit_MBIMDNS[1][1], unit->unit_MBIMDNS[1][2], unit->unit_MBIMDNS[1][3],
 		unit->unit_MBIMMTU );
 
-	unit->unit_MBIMPublished = IDOS->SetVar( name, info, strlen( info ), GVF_GLOBAL_ONLY ) != 0;
+	unit->unit_MBIMPublished = USB2_SetEnv( IDOS, name, info, strlen( info ), GVF_GLOBAL_ONLY ) != 0;
 
 	IExec->DebugPrintF( "USB2 MBIM: %s", info );
 }

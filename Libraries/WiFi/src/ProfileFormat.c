@@ -11,11 +11,13 @@
 #include "All.h"
 #include "ProfileFormat.h"
 
+#include <devices/usb2env.h>
 #include <stdio.h>
 
 // --
 
-#define PROFILE_VARIABLE "usb2wifi"
+#define PROFILE_VARIABLE USB2_ENV( "USB2-WiFi" )
+#define PROFILE_OLD_VARIABLE USB2_ENV( "usb2wifi" )
 #define PROFILE_FLAGS ( GVF_GLOBAL_ONLY | GVF_BINARY_VAR | GVF_DONT_NULL_TERM )
 #define PROFILE_FILE_LIMIT ( 1024 * 1024 )
 #define LEGACY_ADAPTERS 2
@@ -914,7 +916,7 @@ ReadProfileFile( char **text, U32 *length )
 			return ( USB2WIFI_ERROR );
 		}
 
-		bytes = GetVar( PROFILE_VARIABLE, buffer, capacity + 1, PROFILE_FLAGS );
+		bytes = USB2_GetRenamedEnv( IDOS, PROFILE_VARIABLE, PROFILE_OLD_VARIABLE, buffer, capacity + 1, PROFILE_FLAGS );
 
 		if ( ( bytes >= 0 ) && ( bytes <= (S32)capacity ) )
 		{
@@ -1105,7 +1107,7 @@ WiFi_WriteProfiles( const struct ProfileDatabase *db )
 
 	length = strlen( text );
 
-	result = SetVar( PROFILE_VARIABLE, text, length, PROFILE_FLAGS ) ? USB2WIFI_OK : USB2WIFI_ERROR;
+	result = USB2_SetEnv( IDOS, PROFILE_VARIABLE, text, length, PROFILE_FLAGS ) ? USB2WIFI_OK : USB2WIFI_ERROR;
 
 	WiFi_FreeProfileText( text, length );
 
@@ -1204,7 +1206,7 @@ SaveProfileEdit( const char *original, U32 originalLength, char *edited, S32 per
 		{
 			result = PROFILE_EDIT_CHANGED;
 		}
-		else if ( SetVar( PROFILE_VARIABLE, edited, length, PROFILE_FLAGS | ( permanent ? GVF_SAVE_VAR : 0 ) ) )
+		else if ( USB2_SetEnv( IDOS, PROFILE_VARIABLE, edited, length, PROFILE_FLAGS | ( permanent ? GVF_SAVE_VAR : 0 ) ) )
 		{
 			result = PROFILE_EDIT_SAVED;
 		}

@@ -15,7 +15,9 @@ page's default group, such as **Default Audio**, to select a setting.
 
 **Use** applies the choices for this session, **Save** also keeps them
 across reboots, and **Cancel** discards edits. Device defaults apply on the
-next open.
+next open. **Use** writes to `ENV:USB2/`, and **Save** also writes to
+`ENVARC:USB2/`. USB2 reads settings from their old locations until you save
+them in the new folder.
 
 ## Keyboard
 

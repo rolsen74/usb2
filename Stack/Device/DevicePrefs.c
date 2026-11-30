@@ -10,7 +10,7 @@
 
 #include "usb2_all.h"
 
-#include <dos/var.h>
+#include <devices/usb2env.h>
 
 // --
 
@@ -197,7 +197,6 @@ USB2_LoadDevicePrefs( struct USBBase *usbbase )
 	struct USB2_DevicePrefs *prefs;
 	struct DOSIFace *dos;
 
-	BPTR file;
 	S32 length;
 
 	dos = usbbase->usb_IDOS;
@@ -209,20 +208,8 @@ USB2_LoadDevicePrefs( struct USBBase *usbbase )
 		return;
 	}
 
-	length = dos->GetVar( USB2_DEVICE_PREFS_VAR, (PTR) prefs, sizeof( *prefs ),
+	length = USB2_GetBootEnv( dos, USB2_BOOT_ENV( USB2_DEVICE_PREFS_VAR ), (PTR) prefs, sizeof( *prefs ),
 		GVF_GLOBAL_ONLY | GVF_BINARY_VAR | GVF_DONT_NULL_TERM );
-
-	if ( length < 0 )
-	{
-		file = dos->Open( "SYS:Prefs/Env-Archive/" USB2_DEVICE_PREFS_VAR, MODE_OLDFILE );
-
-		if ( file )
-		{
-			length = dos->Read( file, prefs, sizeof( *prefs ) );
-
-			dos->Close( file );
-		}
-	}
 
 	length = MigrateDevicePrefs( usbbase, prefs, length );
 
