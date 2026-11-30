@@ -59,11 +59,11 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x0D` | `0x00` | `0x00` | Partial | USB Content Security. Descriptor decoding, channel settings, and notifications. Content protection methods are pending. [USB2Legacy](Doc/USB2Legacy.md#usb-content-security-0d-00-00) |
 | `0x0E` | `--` | `--` | Partial | USB Video Class (UVC). MJPEG and YUY2 camera capture. [Video](Doc/Video.md) |
 | `0x0F` | `--` | `--` | Not implemented | Personal Healthcare Device Class. |
-| `0x10` | `0x01` | `0x00` | Not implemented | AVControl with the undefined protocol value shown in the USB-IF summary. |
+| `0x10` | `0x01` | `0x00` |  | AVControl (undefined protocol). |
 | `0x10` | `0x01` | `0x10` | Partial | AVControl 1.0. Reads AV descriptions and exchanges control properties. [USB2AV](Doc/USB2AV.md) |
-| `0x10` | `0x02` | `0x00` | Not implemented | AVData video streaming with the undefined protocol value. |
+| `0x10` | `0x02` | `0x00` |  | AVData video streaming (undefined protocol). |
 | `0x10` | `0x02` | `0x10` | Partial | AVData video streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
-| `0x10` | `0x03` | `0x00` | Not implemented | AVData audio streaming with the undefined protocol value. |
+| `0x10` | `0x03` | `0x00` |  | AVData audio streaming (undefined protocol). |
 | `0x10` | `0x03` | `0x10` | Partial | AVData audio streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
 | `0x11` | `0x00` | `0x00` | Supported | Billboard. The stack reads capabilities and Analyzer displays alternate-mode status. [USB2Analyzer](Doc/USB2Analyzer.md) |
 | `0x12` | `0x00` | `0x00` | Not implemented | USB Type-C Bridge class. The [USB2TypeC tool](Doc/USB2TypeC.md) uses UCSI over I²C. |
@@ -76,17 +76,17 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xDC` | `0x01` | `0x01` | Not implemented | USB 2.0 compliance test device. |
 | `0xDC` | `0x02` | `0x00` | Not implemented | Vendor-defined debug target. |
 | `0xDC` | `0x02` | `0x01` | Not implemented | GNU remote debugging command set. |
-| `0xDC` | `0x03` | `0x00` | Undefined | USB-IF lists no protocol for this combination. |
+| `0xDC` | `0x03` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x03` | `0x01` | Not implemented | Vendor-defined trace over an xHCI Debug Capability (DbC). |
-| `0xDC` | `0x04` | `0x00` | Undefined | USB-IF lists no protocol for this combination. |
+| `0xDC` | `0x04` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x04` | `0x01` | Not implemented | Vendor-defined design-for-debug or test protocol over DbC. |
 | `0xDC` | `0x05` | `0x00` | Not implemented | Vendor-defined trace over a general-purpose Debug Device Capability (DvC) endpoint. |
 | `0xDC` | `0x05` | `0x01` | Not implemented | GNU debugging protocol over a general-purpose DvC endpoint. |
-| `0xDC` | `0x06` | `0x00` | Undefined | USB-IF lists no protocol for this combination. |
+| `0xDC` | `0x06` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x06` | `0x01` | Not implemented | Vendor-defined design-for-debug or test protocol over DvC. |
-| `0xDC` | `0x07` | `0x00` | Undefined | USB-IF lists no protocol for this combination. |
+| `0xDC` | `0x07` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x07` | `0x01` | Not implemented | Vendor-defined trace over DvC. |
-| `0xDC` | `0x08` | `0x00` | Undefined | USB-IF lists no protocol for this combination. |
+| `0xDC` | `0x08` | `0x00` |  | Undefined protocol. |
 | `0xE0` | `0x01` | `0x01` | Supported | USB Bluetooth HCI transport. Requires the companion Bluetooth stack. [Bluetooth](Doc/USB2BluetoothTest.md) |
 | `0xE0` | `0x01` | `0x02` | Partial | UWB Radio Control Interface. Raw command and event access. [USB2UWB](Doc/USB2UWB.md) |
 | `0xE0` | `0x01` | `0x03` | Supported | Remote NDIS over Ethernet. [RNDIS](Doc/CDC_ECM.md) |
