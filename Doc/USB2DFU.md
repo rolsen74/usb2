@@ -1,6 +1,18 @@
 # USB2DFU
 
-Put the device in its firmware-upgrade mode using its documented procedure.
+For devices already in update mode, use the commands below. To list
+runtime DFU interfaces and switch a self-detaching device into update mode,
+use these commands.
+
+```text
+USB2DFU RUNTIME
+USB2DFU DETACH DEVICE 0
+```
+
+After re-enumeration, list the update-mode interfaces before selecting an
+index for upload or download. If the runtime interface needs a host port
+reset, use the device's documented procedure to enter update mode.
+
 Run `USB2DFU` from the archive's `Tools/` directory to list DFU-mode
 interfaces that offer the requested alternate setting. `ALT` selects the
 firmware target within the interface and defaults to 0. For `UPLOAD` or
@@ -27,7 +39,7 @@ the device for the result. If the device reports that it is waiting for
 a reset, follow its documented reset procedure. Check the installed
 firmware after the device restarts.
 
-This implementation uses standard DFU-mode requests. Runtime detach,
-USB reset, and vendor-specific flashing protocols such as DfuSe are
-outside the tool. Physical validation is pending.
+The tool uses standard DFU requests. A host port reset and vendor-specific
+flashing protocols such as DfuSe are outside the tool. Physical validation
+is pending.
 [USB DFU 1.1 specification](https://www.usb.org/sites/default/files/DFU_1.1.pdf)

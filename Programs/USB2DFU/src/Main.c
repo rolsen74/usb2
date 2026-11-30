@@ -15,7 +15,7 @@
 
 struct USB2IFace *IUSB2;
 
-static const char Version[] __attribute__((used)) = "$VER: USB2DFU 1.0 (29.11.2026)";
+static const char Version[] __attribute__((used)) = "$VER: USB2DFU 1.1 (30.11.2026)";
 
 enum
 {
@@ -23,28 +23,37 @@ enum
 	ARG_UPLOAD,
 	ARG_DEVICE,
 	ARG_ALT,
+	ARG_RUNTIME,
+	ARG_DETACH,
 	ARG_COUNT
 };
 
 // --
 
 static S32
-ListTargets( U8 alternate )
+ListTargets( U8 alternate, U8 protocol )
 {
 	struct DFUTarget target;
 
 	U32 index;
 
-	for( index = 0; DFU_Find( index, alternate, & target ); index++ )
+	for( index = 0; DFU_Find( index, alternate, protocol, & target ); index++ )
 	{
 		Printf( "%lu  %04lx:%04lx  interface %lu  alt %lu  transfer %lu  attributes $%02lx\n", index,
 			(U32) LE_SWAP16( target.Device.VendorID ), (U32) LE_SWAP16( target.Device.DeviceID ),
 			target.Interface.IFC_Num, (U32) alternate, (U32) target.TransferSize, (U32) target.Attributes );
+
+		if ( protocol == DFU_RUNTIME )
+		{
+			Printf( "    Detach timeout %lu ms, device detach %s\n", (U32) target.DetachTimeout,
+				( target.Attributes & DFU_WILL_DETACH ) ? "yes" : "no" );
+		}
 	}
 
 	if ( ! index )
 	{
-		Printf( "No interfaces in DFU mode with alternate setting %lu.\n", (U32) alternate );
+		Printf( "No interfaces in DFU %s mode with alternate setting %lu.\n",
+			protocol == DFU_RUNTIME ? "runtime" : "update", (U32) alternate );
 	}
 
 	return ( RETURN_OK );
@@ -53,14 +62,14 @@ ListTargets( U8 alternate )
 // --
 
 static S32
-RunTarget( U32 index, U8 alternate, const char *path, BOOL upload )
+RunTarget( U32 index, U8 alternate, const char *path, BOOL upload, BOOL detach )
 {
 	struct DFUTarget target;
 	struct Message *message;
 
 	S32 result;
 
-	if ( ! DFU_Find( index, alternate, & target ) )
+	if ( ! DFU_Find( index, alternate, detach ? DFU_RUNTIME : DFU_MODE, & target ) )
 	{
 		FPrintf( ErrorOutput(), "No DFU target at index %lu.\n", index );
 
@@ -79,7 +88,11 @@ RunTarget( U32 index, U8 alternate, const char *path, BOOL upload )
 
 	result = RETURN_FAIL;
 
-	if ( ! USB2_Ifc_SetAlt( target.Reg, & target.Interface, alternate ) )
+	if ( detach )
+	{
+		result = DFU_Detach( &target ) ? RETURN_OK : RETURN_FAIL;
+	}
+	else if ( ! USB2_Ifc_SetAlt( target.Reg, & target.Interface, alternate ) )
 	{
 		FPrintf( ErrorOutput(), "Could not select the DFU alternate setting.\n" );
 	}
@@ -122,7 +135,7 @@ main( void )
 
 	memset( options, 0, sizeof( options ) );
 
-	args = ReadArgs( "DOWNLOAD/K,UPLOAD/K,DEVICE/K/N,ALT/K/N", options, NULL );
+	args = ReadArgs( "DOWNLOAD/K,UPLOAD/K,DEVICE/K/N,ALT/K/N,RUNTIME/S,DETACH/S", options, NULL );
 
 	if ( ! args )
 	{
@@ -144,9 +157,12 @@ main( void )
 	}
 
 	if ( ( ( options[ARG_DOWNLOAD] ) && ( options[ARG_UPLOAD] ) ) ||
-		( device < 0 ) || ( alt < 0 ) || ( alt > 255 ) || ( ( options[ARG_DEVICE] ) && ( ! text ) ) )
+		( ( options[ARG_RUNTIME] ) && ( ( text ) || ( options[ARG_DETACH] ) ) ) ||
+		( ( options[ARG_DETACH] ) && ( ( text ) || ( alt ) ) ) ||
+		( device < 0 ) || ( alt < 0 ) || ( alt > 255 ) ||
+		( ( options[ARG_DEVICE] ) && ( ! text ) && ( ! options[ARG_DETACH] ) ) )
 	{
-		FPrintf( ErrorOutput(), "Use DOWNLOAD or UPLOAD with a nonnegative DEVICE index and ALT from 0 to 255.\n" );
+		FPrintf( ErrorOutput(), "Use DOWNLOAD, UPLOAD, RUNTIME, or DETACH with a valid DEVICE index and alternate setting.\n" );
 
 		goto bailout;
 	}
@@ -178,7 +194,14 @@ main( void )
 
 	if ( IUSB2 )
 	{
-		result = text ? RunTarget( device, alt, text, options[ARG_UPLOAD] != 0 ) : ListTargets( alt );
+		if ( ( text ) || ( options[ARG_DETACH] ) )
+		{
+			result = RunTarget( device, alt, text, options[ARG_UPLOAD] != 0, options[ARG_DETACH] != 0 );
+		}
+		else
+		{
+			result = ListTargets( alt, options[ARG_RUNTIME] ? DFU_RUNTIME : DFU_MODE );
+		}
 
 		DropInterface( (PTR) IUSB2 );
 	}

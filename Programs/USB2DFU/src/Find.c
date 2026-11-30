@@ -13,7 +13,7 @@
 // --
 
 static BOOL
-DFU_Descriptor( struct DFUTarget *target, const U8 *config, U32 size )
+DFU_Descriptor( struct DFUTarget *target, const U8 *config, U32 size, U8 protocol )
 {
 	U32 length;
 	BOOL active;
@@ -34,7 +34,7 @@ DFU_Descriptor( struct DFUTarget *target, const U8 *config, U32 size )
 			active = ( ( length >= sizeof( struct USB2_Interface_Desc ) ) &&
 				( config[2] == target->Interface.IFC_Num ) && ( config[3] == target->Alternate ) &&
 				( config[5] == USBCLASS_Application_Specific ) && ( config[6] == DFU_SUBCLASS ) &&
-				( config[7] == DFU_MODE ) );
+				( config[7] == protocol ) );
 		}
 		else if ( ( active ) && ( config[1] == 0x21 ) && ( length >= 9 ) )
 		{
@@ -44,9 +44,10 @@ DFU_Descriptor( struct DFUTarget *target, const U8 *config, U32 size )
 			}
 
 			target->Attributes = config[2];
+			target->DetachTimeout = (U16) config[3] | ( (U16) config[4] << 8 );
 			target->TransferSize = (U16) config[5] | ( (U16) config[6] << 8 );
 
-			return ( target->TransferSize != 0 );
+			return ( ( protocol == DFU_RUNTIME ) || ( target->TransferSize ) );
 		}
 
 		config += length;
@@ -59,7 +60,7 @@ DFU_Descriptor( struct DFUTarget *target, const U8 *config, U32 size )
 // --
 
 static BOOL
-DFU_Target( struct DFUTarget *target )
+DFU_Target( struct DFUTarget *target, U8 protocol )
 {
 	U8 *config;
 	U32 size;
@@ -79,7 +80,7 @@ DFU_Target( struct DFUTarget *target )
 	}
 
 	found = ( ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_ConfigDesc, config, size ) == size ) &&
-		( DFU_Descriptor( target, config, size ) ) &&
+		( DFU_Descriptor( target, config, size, protocol ) ) &&
 		( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, & target->Device,
 			sizeof( target->Device ) ) == sizeof( target->Device ) ) );
 
@@ -91,7 +92,7 @@ DFU_Target( struct DFUTarget *target )
 // --
 
 BOOL
-DFU_Find( U32 index, U8 alternate, struct DFUTarget *target )
+DFU_Find( U32 index, U8 alternate, U8 protocol, struct DFUTarget *target )
 {
 	U32 candidate;
 
@@ -106,7 +107,7 @@ DFU_Find( U32 index, U8 alternate, struct DFUTarget *target )
 			return ( FALSE );
 		}
 
-		if ( DFU_Target( target ) )
+		if ( DFU_Target( target, protocol ) )
 		{
 			if ( ! index )
 			{

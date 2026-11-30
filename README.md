@@ -116,7 +116,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x07` | `0x02` | Not implemented | DVB Common Interface media interface. |
 | `0xEF` | `0x08` | `0x01` | Not implemented | OCP Secure Firmware Recovery. |
 | `0xEF` | `0x09` | `0x01` | Not implemented | OCP Open Boot and Management Framework Interface Consolidation Protocol. |
-| `0xFE` | `0x01` | `0x01` | Not implemented | DFU runtime interface. Enter DFU mode using the device's own procedure. [USB2DFU](Doc/USB2DFU.md) |
+| `0xFE` | `0x01` | `0x01` | Partial | DFU runtime discovery and detach for devices that re-enumerate on their own. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x01` | `0x02` | Supported | DFU mode. Standard firmware upload and download. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x02` | `0x00` | Not implemented | USB IrDA bridge. |
 | `0xFE` | `0x03` | `0x00` | Partial | USB Test and Measurement Class (USBTMC). Bulk instrument commands and queries. [USB2TMC](Doc/USB2TMC.md) |
