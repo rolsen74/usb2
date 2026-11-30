@@ -79,3 +79,11 @@ Use one `send` per ATM segment. The driver terminates segments with a
 short packet, including a zero-length packet when needed. The application
 handles ATM cell framing and AAL on the host when required by the selected
 data format. This interface exposes raw ATM segments.
+
+## Wireless Handset Control (02 08 00)
+
+`USB2CDC members DEVICE` lists the logical handset's subordinate
+interfaces and their alternate settings. The WHCM function has no
+endpoints or control requests of its own. Each subordinate function
+can be used through the driver for its class. The `members` command
+also shows paired interfaces for the other CDC subclasses.

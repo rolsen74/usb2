@@ -19,6 +19,7 @@ static const char *const Titles[] =
 	[0x04] = "CDC Multi-Channel Control (ISDN)",
 	[0x05] = "CDC CAPI Control",
 	[0x07] = "CDC ATM Networking Control",
+	[0x08] = "CDC Wireless Handset Control",
 };
 
 static const struct CDCControlRule Rules[] =

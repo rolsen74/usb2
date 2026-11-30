@@ -76,6 +76,7 @@ S32 CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request );
 void CDC_Idle( struct CDCInterface *cdc );
 S32 CDC_HasMember( const struct CDCInterface *cdc, U8 number );
 void CDC_LoadConfig( struct CDCInterface *cdc );
+const U8 *CDC_FindFunctional( const struct CDCInterface *cdc, U8 subtype, U8 minimum );
 S32 CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request );
 S32 CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request );
 const char *CDC_Title( U8 subclass );

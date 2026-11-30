@@ -1,0 +1,6 @@
+TYPE Interface
+TITLE "CDC Wireless Handset Control"
+DRIVER "cls_CDCControl.Driver"
+CLASS 0x02
+SUBCLASS 0x08
+PROTOCOL 0x00

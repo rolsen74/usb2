@@ -60,6 +60,7 @@ Usage( void )
 {
 	puts( "USB2CDC list\n"
 		"USB2CDC descriptors DEVICE FILE\n"
+		"USB2CDC members DEVICE\n"
 		"USB2CDC read DEVICE REQUEST VALUE LENGTH FILE\n"
 		"USB2CDC write DEVICE REQUEST VALUE [FILE]\n"
 		"USB2CDC notify DEVICE FILE\n"
@@ -205,6 +206,108 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 // --
 
 static S32
+ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
+{
+	struct USB2_CDCCommand command;
+
+	const U8 *desc;
+	U8 *data;
+	U8 members[256];
+	U32 size;
+	U32 offset;
+	U32 length;
+	U32 member;
+	S32 selected;
+	S32 found;
+	S32 result;
+
+	data = malloc( USB2_CDC_MAX_TRANSFER );
+
+	if ( ! data )
+	{
+		return ( Report( USB2_CDC_NO_MEMORY ) );
+	}
+
+	command = (struct USB2_CDCCommand) { .Operation = USB2_CDC_DESCRIPTORS };
+
+	result = cdc->Control( target, &command, data, USB2_CDC_MAX_TRANSFER, &size );
+
+	if ( result )
+	{
+		free( data );
+
+		return ( Report( result ) );
+	}
+
+	memset( members, 0, sizeof( members ) );
+
+	selected = FALSE;
+	found = FALSE;
+
+	for ( offset = 0; offset + 2 <= size; offset += length )
+	{
+		desc = data + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > size - offset ) )
+		{
+			break;
+		}
+
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			selected = ( length >= 9 ) && ( desc[2] == target->InterfaceNumber ) && ( ! desc[3] );
+		}
+		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length >= 5 ) )
+		{
+			if ( ( desc[2] == 0x06 ) && ( desc[3] == target->InterfaceNumber ) )
+			{
+				for ( member = 4; member < length; member++ )
+				{
+					members[desc[member]] = TRUE;
+				}
+			}
+			else if ( ( target->SubClass == 0x08 ) && ( desc[2] == 0x11 ) )
+			{
+				printf( "Handset specification %X.%02X\n", (unsigned) desc[4], (unsigned) desc[3] );
+			}
+		}
+	}
+
+	for ( offset = 0; offset + 2 <= size; offset += length )
+	{
+		desc = data + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > size - offset ) )
+		{
+			break;
+		}
+
+		if ( ( desc[1] == DSCTYPE_Interface ) && ( length >= 9 ) &&
+			( members[desc[2]] ) && ( desc[2] != target->InterfaceNumber ) )
+		{
+			printf( "Interface %u, alternate %u, class %02X %02X %02X, endpoints %u\n",
+				(unsigned) desc[2], (unsigned) desc[3], (unsigned) desc[5],
+				(unsigned) desc[6], (unsigned) desc[7], (unsigned) desc[4] );
+
+			found = TRUE;
+		}
+	}
+
+	free( data );
+
+	if ( ! found )
+	{
+		puts( "No subordinate interfaces listed in the CDC Union descriptor." );
+	}
+
+	return ( USB2_CDC_OK );
+}
+
+// --
+
+static S32
 Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 {
 	struct USB2_CDCInfo interfaces[CDC_LIST_CAPACITY];
@@ -253,6 +356,13 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		command.Operation = USB2_CDC_DESCRIPTORS;
 
 		result = Transfer( cdc, &interfaces[index], &command, argv[3], USB2_CDC_MAX_TRANSFER );
+
+		return ( result ? RETURN_FAIL : RETURN_OK );
+	}
+
+	if ( ( argc == 3 ) && ( ! strcmp( argv[1], "members" ) ) )
+	{
+		result = ShowMembers( cdc, &interfaces[index] );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}

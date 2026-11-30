@@ -97,6 +97,21 @@ CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 
 	CDC_LoadConfig( &cdc );
 
+	if ( cdc.Info.SubClass == 0x08 )
+	{
+		if ( ( ! CDC_FindFunctional( &cdc, 0x11, 5 ) ) ||
+			( ! CDC_FindFunctional( &cdc, 0x06, 5 ) ) )
+		{
+			cdc.USB->USB2_Reg_Unregister( cdc.Registration );
+
+			IExec->FreeVec( cdc.Config );
+
+			IExec->FreeSysObject( ASOT_PORT, cdc.Commands );
+
+			return ( FALSE );
+		}
+	}
+
 	mask = cdc.Registration->Stack_MsgPortBit | ( 1UL << cdc.Commands->mp_SigBit ) | SIGBREAKF_CTRL_C;
 
 	IExec->ObtainSemaphore( &base->Lock );

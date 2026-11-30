@@ -12,8 +12,8 @@
 
 // --
 
-static U16
-FindMaxCommand( const struct CDCInterface *cdc, U8 subtype )
+const U8 *
+CDC_FindFunctional( const struct CDCInterface *cdc, U8 subtype, U8 minimum )
 {
 	const U8 *desc;
 	U32 offset;
@@ -36,13 +36,13 @@ FindMaxCommand( const struct CDCInterface *cdc, U8 subtype )
 		{
 			selected = ( length >= 9 ) && ( desc[2] == cdc->Info.InterfaceNumber ) && ( ! desc[3] );
 		}
-		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length == 7 ) && ( desc[2] == subtype ) )
+		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length >= minimum ) && ( desc[2] == subtype ) )
 		{
-			return ( desc[5] | ( (U16) desc[6] << 8 ) );
+			return ( desc );
 		}
 	}
 
-	return ( 0 );
+	return ( NULL );
 }
 
 // --
@@ -50,6 +50,7 @@ FindMaxCommand( const struct CDCInterface *cdc, U8 subtype )
 void
 CDC_LoadConfig( struct CDCInterface *cdc )
 {
+	const U8 *functional;
 	U8 *config;
 	U32 length;
 
@@ -78,7 +79,12 @@ CDC_LoadConfig( struct CDCInterface *cdc )
 
 	if ( cdc->Info.SubClass == 0x03 )
 	{
-		cdc->MaxCommand = FindMaxCommand( cdc, 0x18 );
+		functional = CDC_FindFunctional( cdc, 0x18, 7 );
+
+		if ( functional )
+		{
+			cdc->MaxCommand = functional[5] | ( (U16) functional[6] << 8 );
+		}
 	}
 }
 
