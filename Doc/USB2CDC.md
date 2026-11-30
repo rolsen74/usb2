@@ -122,9 +122,13 @@ implements the model's specific commands and data formats.
 ## OBEX (02 0B 00)
 
 Use `members` to find the paired data interface and `activate` with
-its nonzero alternate setting. `send` accepts one complete OBEX packet.
+a nonzero alternate that has one bulk IN and one bulk OUT endpoint.
+`send` accepts one complete OBEX packet.
 `receive` reads one complete packet using the length in the OBEX header.
 If the output buffer is too small, retry with a larger buffer.
-`idle` returns the data interface to alternate setting zero and ends
-the transport session. The application supplies the OBEX requests and
-object headers for its session.
+`idle` ends the transport session by returning the data interface to
+alternate setting zero. If it reports a USB I/O error, retry `idle`.
+After a malformed packet or USB transfer error, including a timeout,
+confirm the reset with `idle`, then run `activate` and start a fresh OBEX
+session. The application supplies the OBEX requests and object headers
+for its session. Physical device testing is pending.
