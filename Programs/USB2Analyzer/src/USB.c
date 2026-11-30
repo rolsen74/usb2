@@ -1105,6 +1105,10 @@ STR name;
 			{
 				name = "Composite Device (Interface Associations)";
 			}
+			else if ( ( subclass == 0x02 ) && ( protocol == 0x02 ) )
+			{
+				name = "Wireless USB Wire Adapter";
+			}
 
 			break;
 		}

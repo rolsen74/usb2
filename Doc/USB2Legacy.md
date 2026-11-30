@@ -31,3 +31,14 @@ HotSync endpoints when available. Supply PAIR to use a descriptor-order
 endpoint pair instead. The tool
 sends the Palm close notification after the exchange. The calling
 application supplies the Palm HotSync protocol.
+
+## Wireless USB Wire Adapter (EF 02 02)
+
+`USB2Legacy wamp` lists wire adapter interfaces on devices with the
+Wire Adapter Multifunction Peripheral device code.
+`USB2Legacy wamp INDEX` shows the wire adapter descriptor.
+`USB2Legacy wamp INDEX RPIPE` reads a remote-pipe descriptor from the
+adapter. RPIPE is zero-based.
+
+Adapter inspection is available over wired USB. Downstream Wireless USB
+enumeration and transfers require a Wireless USB host controller driver.

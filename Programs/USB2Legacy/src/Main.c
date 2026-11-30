@@ -37,18 +37,22 @@ Legacy_Number( const char *text, U32 limit, U32 *number )
 // --
 
 static S32
-Run( U8 protocol, int argc, char **argv )
+Run( enum LegacyMode mode, int argc, char **argv )
 {
 	struct LegacyTarget target;
 	struct USB2_Register *reg;
 
 	const char *name;
+	U8 subclass;
+	U8 protocol;
 	U32 index;
 	U32 count;
 	U32 wanted;
 	S32 result;
 
-	name = protocol == 2 ? "Palm Sync" : "ActiveSync";
+	subclass = mode == LEGACY_WAMP ? 2 : 1;
+	protocol = mode == LEGACY_ACTIVESYNC ? 1 : 2;
+	name = mode == LEGACY_WAMP ? "Wireless USB Wire Adapter" : ( mode == LEGACY_PALM ? "Palm Sync" : "ActiveSync" );
 	wanted = 0;
 	count = 0;
 
@@ -66,7 +70,8 @@ Run( U8 protocol, int argc, char **argv )
 			break;
 		}
 
-		if ( ( ! Legacy_Match( &target, 1, protocol, TRUE ) ) || ( ! target.InputCount ) || ( ! target.OutputCount ) )
+		if ( ( ! Legacy_Match( &target, subclass, protocol, TRUE ) ) ||
+			( ( mode != LEGACY_WAMP ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) )
 		{
 			continue;
 		}
@@ -79,6 +84,11 @@ Run( U8 protocol, int argc, char **argv )
 		}
 		else if ( count == wanted )
 		{
+			if ( ( mode == LEGACY_WAMP ) && ( argc == 3 ) )
+			{
+				return ( Legacy_WAMP( NULL, &target, 0, NULL ) );
+			}
+
 			reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &target.Interface.IFC_ID,
 				USB2Tag_Reg_Title, name, TAG_END );
 
@@ -87,7 +97,14 @@ Run( U8 protocol, int argc, char **argv )
 				return ( FALSE );
 			}
 
-			result = Legacy_Sync( reg, &target, argc - 3, argv + 3 );
+			if ( mode == LEGACY_WAMP )
+			{
+				result = Legacy_WAMP( reg, &target, argc - 3, argv + 3 );
+			}
+			else
+			{
+				result = Legacy_Sync( reg, &target, argc - 3, argv + 3 );
+			}
 
 			Legacy_Unregister( reg );
 
@@ -102,18 +119,52 @@ Run( U8 protocol, int argc, char **argv )
 
 // --
 
+static enum LegacyMode
+Mode( int argc, char **argv )
+{
+	if ( argc < 2 )
+	{
+		return ( 0 );
+	}
+
+	if ( ( ! strcmp( argv[1], "wamp" ) ) && ( argc <= 4 ) )
+	{
+		return ( LEGACY_WAMP );
+	}
+
+	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
+	{
+		return ( 0 );
+	}
+
+	if ( ! strcmp( argv[1], "activesync" ) )
+	{
+		return ( LEGACY_ACTIVESYNC );
+	}
+
+	if ( ! strcmp( argv[1], "palm" ) )
+	{
+		return ( LEGACY_PALM );
+	}
+
+	return ( 0 );
+}
+
+// --
+
 int
 main( int argc, char **argv )
 {
 	struct IORequest *request;
+	enum LegacyMode mode;
 
-	U8 protocol;
 	S32 result;
 
-	if ( ( argc < 2 ) || ( ( strcmp( argv[1], "activesync" ) ) && ( strcmp( argv[1], "palm" ) ) ) ||
-		( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) ) )
+	mode = Mode( argc, argv );
+
+	if ( ! mode )
 	{
-		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]" );
+		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE]]" );
 
 		return ( RETURN_WARN );
 	}
@@ -125,7 +176,6 @@ main( int argc, char **argv )
 		return ( RETURN_FAIL );
 	}
 
-	protocol = ! strcmp( argv[1], "palm" ) ? 2 : 1;
 	result = FALSE;
 
 	if ( ! OpenDevice( "usb2.device", 0, request, 0 ) )
@@ -134,7 +184,7 @@ main( int argc, char **argv )
 
 		if ( IUSB2 )
 		{
-			result = Run( protocol, argc, argv );
+			result = Run( mode, argc, argv );
 
 			DropInterface( (PTR) IUSB2 );
 		}

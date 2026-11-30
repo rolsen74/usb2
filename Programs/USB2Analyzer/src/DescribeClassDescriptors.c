@@ -46,6 +46,15 @@ static const struct ClassDescriptor CCIDDescriptor =
 	NULL
 };
 
+static const struct ClassDescriptor WireAdapterDescriptor =
+{
+	"Wireless USB wire adapter descriptor",
+	DESC_FIELDS( DESC_VERSION(bcdWAVersion), DESC_BYTE(bNumPorts), DESC_BITS(bmAttributes, 1),
+		DESC_WORD(wNumRPipes), DESC_WORD(wRPipeMaxBlock), DESC_BYTE(bRPipeBlockSize),
+		DESC_BYTE(bPwrOn2PwrGood), DESC_BYTE(bNumMMCIEs) ),
+	NULL
+};
+
 static const struct ClassDescriptor DFUDescriptor =
 {
 	"DFU functional descriptor",
@@ -140,6 +149,14 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] == 0 ) )
 			{
 				return ( & CCIDDescriptor );
+			}
+			break;
+
+		case USBCLASS_Wireless_Controller:
+			if ( ( data[1] == 0x21 ) && ( interface[6] == 2 ) &&
+				( ( interface[7] == 1 ) || ( interface[7] == 2 ) ) )
+			{
+				return ( & WireAdapterDescriptor );
 			}
 			break;
 

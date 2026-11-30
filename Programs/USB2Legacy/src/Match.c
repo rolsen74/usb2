@@ -37,6 +37,21 @@ Legacy_Config( const USB2_ID *id, U32 *size )
 
 // --
 
+static S32
+MatchInterface( const U8 *desc, U8 subclass, U8 protocol, S32 device_code )
+{
+	if ( subclass == 2 )
+	{
+		return ( ( device_code ) && ( desc[5] == USBCLASS_Wireless_Controller ) && ( desc[6] == 2 ) &&
+			( ( desc[7] == 1 ) || ( desc[7] == 2 ) ) );
+	}
+
+	return ( ( ( device_code ) && ( ( ! desc[5] ) || ( desc[5] == USBCLASS_Vendor_Specific ) ) ) ||
+		( ( desc[5] == USBCLASS_Miscellaneous ) && ( desc[6] == subclass ) && ( desc[7] == protocol ) ) );
+}
+
+// --
+
 S32
 Legacy_Match( struct LegacyTarget *target, U8 subclass, U8 protocol, S32 device_code )
 {
@@ -85,10 +100,13 @@ Legacy_Match( struct LegacyTarget *target, U8 subclass, U8 protocol, S32 device_
 		if ( desc[1] == DSCTYPE_Interface )
 		{
 			selected = ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] ) &&
-				( ( ( device_code ) && ( ( ! desc[5] ) || ( desc[5] == USBCLASS_Vendor_Specific ) ) ) ||
-					( ( desc[5] == USBCLASS_Miscellaneous ) &&
-					( desc[6] == subclass ) && ( desc[7] == protocol ) ) );
+				( MatchInterface( desc, subclass, protocol, device_code ) );
 			matched |= selected;
+		}
+		else if ( ( selected ) && ( subclass == 2 ) &&
+			( desc[1] == LEGACY_WIRE_ADAPTER_DESC ) && ( length >= sizeof( target->Adapter ) ) )
+		{
+			memcpy( target->Adapter, desc, sizeof( target->Adapter ) );
 		}
 		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) && ( length >= 7 ) &&
 			( ( desc[3] & EPATT_Type_Mask ) == EPATT_Type_Bulk ) )
@@ -109,7 +127,7 @@ Legacy_Match( struct LegacyTarget *target, U8 subclass, U8 protocol, S32 device_
 
 	free( config );
 
-	return ( ( offset == size ) && ( matched ) );
+	return ( ( offset == size ) && ( matched ) && ( ( subclass != 2 ) || ( target->Adapter[0] ) ) );
 }
 
 // --
