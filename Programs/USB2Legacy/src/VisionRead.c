@@ -9,182 +9,41 @@
 // --
 
 #include "Legacy.h"
-
-#include <errno.h>
-
-// --
-
-#define VISION_HEADER_SIZE 12
-#define VISION_MAX_ACK 512
-#define VISION_MAX_READ ( VISION_MAX_ACK - VISION_HEADER_SIZE )
-#define VISION_READ_COMMAND 0x0800
-#define VISION_READ_ACK 0x0801
-#define VISION_PENDING_ACK 0x0805
-#define VISION_ACK_REQUIRED 0x4000
-
-// --
-
-U64
-Legacy_VisionLE( const U8 *bytes, U32 count )
-{
-	U64 value;
-	U32 idx;
-
-	value = 0;
-
-	for ( idx = 0; idx < count; idx++ )
-	{
-		value |= (U64) bytes[idx] << ( idx * 8 );
-	}
-
-	return ( value );
-}
-
-// --
-
-static void
-WriteLE( U8 *bytes, U32 count, U64 value )
-{
-	U32 idx;
-
-	for ( idx = 0; idx < count; idx++ )
-	{
-		bytes[idx] = value;
-		value >>= 8;
-	}
-}
+#include "Vision.h"
 
 // --
 
 S32
-Legacy_VisionRead( struct USB2_EPResource *in, struct USB2_EPResource *out, U16 id, U64 address, U16 length, U8 *data )
+Legacy_VisionRead( struct VisionControl *control, U64 address, U16 length, U8 *data )
 {
-	U8 request[24];
-	U8 reply[VISION_MAX_ACK];
-	U32 payload;
-	U32 capacity;
-	U32 tries;
-	U16 code;
+	U8 request[VISION_HEADER_SIZE + VISION_VECTOR_SIZE];
 	U16 status;
 	S32 actual;
 
-	memset( request, 0, sizeof( request ) );
-
-	memcpy( request, "U3VC", 4 );
-
-	WriteLE( request + 4, 2, VISION_ACK_REQUIRED );
-
-	WriteLE( request + 6, 2, VISION_READ_COMMAND );
-
-	WriteLE( request + 8, 2, sizeof( request ) - VISION_HEADER_SIZE );
-
-	WriteLE( request + 10, 2, id );
-
-	WriteLE( request + 12, 8, address );
-
-	WriteLE( request + 22, 2, length );
-
-	if ( Legacy_BulkTransfer( out, request, sizeof( request ), FALSE ) != sizeof( request ) )
+	if ( ( ! length ) || ( address > (U64) -1 - ( length - 1 ) ) )
 	{
 		return ( FALSE );
 	}
 
-	capacity = VISION_HEADER_SIZE + ( length < 4 ? 4 : length );
+	Legacy_VisionPutLE( request + VISION_HEADER_SIZE, 8, address );
 
-	for ( tries = 0; tries < 4; tries++ )
-	{
-		actual = Legacy_BulkTransfer( in, reply, capacity, TRUE );
+	Legacy_VisionPutLE( request + VISION_HEADER_SIZE + 8, 2, 0 );
 
-		if ( ( actual < VISION_HEADER_SIZE ) || ( memcmp( reply, "U3VC", 4 ) ) )
-		{
-			return ( FALSE );
-		}
+	Legacy_VisionPutLE( request + VISION_HEADER_SIZE + 10, 2, length );
 
-		payload = Legacy_VisionLE( reply + 8, 2 );
+	actual = Legacy_VisionExchange( control, VISION_READ_COMMAND, request, sizeof( request ), data, length, &status );
 
-		if ( payload != (U32) actual - VISION_HEADER_SIZE )
-		{
-			return ( FALSE );
-		}
-
-		if ( Legacy_VisionLE( reply + 10, 2 ) != id )
-		{
-			continue;
-		}
-
-		status = Legacy_VisionLE( reply + 4, 2 );
-
-		code = Legacy_VisionLE( reply + 6, 2 );
-
-		if ( status )
-		{
-			fprintf( stderr, "GenCP status 0x%04X\n", (unsigned) status );
-
-			return ( FALSE );
-		}
-
-		if ( ( code == VISION_PENDING_ACK ) && ( payload == 4 ) )
-		{
-			continue;
-		}
-
-		if ( ( code != VISION_READ_ACK ) || ( payload != length ) )
-		{
-			return ( FALSE );
-		}
-
-		memcpy( data, reply + VISION_HEADER_SIZE, length );
-
-		return ( TRUE );
-	}
-
-	return ( FALSE );
+	return ( ( Legacy_VisionStatus( "read", status ) ) && ( actual == length ) );
 }
 
 // --
 
 static S32
-Read( struct USB2_EPResource *in, struct USB2_EPResource *out, U64 address, U32 length, const char *path )
+Save( const char *path, const U8 *data, U32 size )
 {
 	FILE *file;
 
-	U8 data[VISION_MAX_READ];
-	U64 bootstrap;
-	U32 limit;
 	U32 written;
-
-	if ( ! path )
-	{
-		if ( ! Legacy_VisionRead( in, out, 1, 0, 4, data ) )
-		{
-			return ( FALSE );
-		}
-
-		printf( "GenCP version %u.%u\n", (unsigned) Legacy_VisionLE( data + 2, 2 ), (unsigned) Legacy_VisionLE( data, 2 ) );
-
-		return ( TRUE );
-	}
-
-	if ( ! Legacy_VisionRead( in, out, 1, 0x01d8, 8, data ) )
-	{
-		return ( FALSE );
-	}
-
-	bootstrap = Legacy_VisionLE( data, 8 );
-
-	if ( ( ! bootstrap ) || ( bootstrap > (U64) -1 - 0x18 ) ||
-		( ! Legacy_VisionRead( in, out, 2, bootstrap + 0x18, 4, data ) ) )
-	{
-		return ( FALSE );
-	}
-
-	limit = Legacy_VisionLE( data, 4 );
-
-	if ( ( VISION_HEADER_SIZE + length > limit ) ||
-		( ! Legacy_VisionRead( in, out, 3, address, length, data ) ) )
-	{
-		return ( FALSE );
-	}
 
 	file = fopen( path, "wb" );
 
@@ -193,75 +52,110 @@ Read( struct USB2_EPResource *in, struct USB2_EPResource *out, U64 address, U32 
 		return ( FALSE );
 	}
 
-	written = fwrite( data, 1, length, file );
+	written = fwrite( data, 1, size, file );
 
-	return ( ( fclose( file ) == 0 ) && ( written == length ) );
+	return ( ( fclose( file ) == 0 ) && ( written == size ) );
 }
 
 // --
 
 S32
-Legacy_Vision( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
+Legacy_VisionReadFile( struct VisionControl *control, char **args )
 {
-	struct USB2_EPResource *in;
-	struct USB2_EPResource *out;
-
-	const char *path;
-	char *end;
+	U8 *data;
 	U64 address;
 	U32 length;
-	U32 number;
 	S32 result;
 
-	path = NULL;
-	address = 0;
-	length = 0;
-	number = target->Interface.IFC_Num;
-	result = FALSE;
-
-	if ( argc )
-	{
-		if ( ( argc != 4 ) || ( strcmp( argv[0], "read" ) ) ||
-			( ! Legacy_Number( argv[2], VISION_MAX_READ, &length ) ) || ( ! length ) )
-		{
-			return ( FALSE );
-		}
-
-		if ( ( argv[1][0] < '0' ) || ( argv[1][0] > '9' ) )
-		{
-			return ( FALSE );
-		}
-
-		errno = 0;
-
-		address = strtoull( argv[1], &end, ( argv[1][0] == '0' &&
-			( argv[1][1] == 'x' || argv[1][1] == 'X' ) ) ? 16 : 10 );
-
-		if ( ( errno ) || ( *end ) || ( address > (U64) -1 - ( length - 1 ) ) )
-		{
-			return ( FALSE );
-		}
-
-		path = argv[3];
-	}
-
-	out = Legacy_BulkEndpoint( reg, number, target->Outputs[0] );
-
-	if ( ! out )
+	if ( ( ! Legacy_VisionAddress( args[0], &address ) ) || ( ! Legacy_Number( args[1], control->AckMax - VISION_HEADER_SIZE, &length ) ) ||
+		( ! length ) )
 	{
 		return ( FALSE );
 	}
 
-	in = Legacy_BulkEndpoint( reg, number, target->Inputs[0] );
+	data = malloc( length );
 
-	if ( in )
+	if ( ! data )
 	{
-		result = Read( in, out, address, length, path );
-
-		USB2_EPRes_Release( in );
+		return ( FALSE );
 	}
 
-	USB2_EPRes_Release( out );
+	result = Legacy_VisionRead( control, address, length, data ) && Save( args[2], data, length );
+
+	free( data );
+
+	return ( result );
+}
+
+// --
+
+S32
+Legacy_VisionReadStack( struct VisionControl *control, U32 count, const char *path, char **args )
+{
+	U8 *request;
+	U8 *data;
+	U8 *entry;
+	U64 address;
+	U32 length;
+	U32 size;
+	U32 idx;
+	U32 total;
+	U16 status;
+	S32 actual;
+	S32 result;
+
+	if ( count > ( control->CommandMax - VISION_HEADER_SIZE ) / VISION_VECTOR_SIZE )
+	{
+		return ( FALSE );
+	}
+
+	size = VISION_HEADER_SIZE + count * VISION_VECTOR_SIZE;
+
+	request = malloc( size );
+
+	if ( ! request )
+	{
+		return ( FALSE );
+	}
+
+	total = 0;
+	result = FALSE;
+
+	for ( idx = 0; idx < count; idx++ )
+	{
+		if ( ( ! Legacy_VisionAddress( args[idx * 2], &address ) ) ||
+			( ! Legacy_Number( args[idx * 2 + 1], control->AckMax - VISION_HEADER_SIZE - total, &length ) ) ||
+			( ! length ) || ( address > (U64) -1 - ( length - 1 ) ) )
+		{
+			goto bailout;
+		}
+
+		entry = request + VISION_HEADER_SIZE + idx * VISION_VECTOR_SIZE;
+		total += length;
+
+		Legacy_VisionPutLE( entry, 8, address );
+
+		Legacy_VisionPutLE( entry + 8, 2, 0 );
+
+		Legacy_VisionPutLE( entry + 10, 2, length );
+	}
+
+	data = malloc( total );
+
+	if ( data )
+	{
+		actual = Legacy_VisionExchange( control, VISION_READ_STACKED, request, size, data, total, &status );
+
+		if ( ( Legacy_VisionStatus( "stacked read", status ) ) && ( actual == (S32) total ) )
+		{
+			result = Save( path, data, total );
+		}
+
+		free( data );
+	}
+
+bailout:
+	free( request );
 
 	return ( result );
 }

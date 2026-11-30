@@ -9,6 +9,7 @@
 // --
 
 #include "Legacy.h"
+#include "Vision.h"
 
 // --
 
@@ -54,21 +55,19 @@ FindControl( USB2_ID function, struct LegacyTarget *control )
 static S32
 ReadLayout( struct USB2_EPResource *in, struct USB2_EPResource *out, struct VisionStream *layout )
 {
+	struct VisionControl control;
+
 	U8 data[8];
-	U64 bootstrap;
 	U64 stream;
 	U32 idx;
 	U32 values[6];
 
-	if ( ! Legacy_VisionRead( in, out, 1, 0x01d8, 8, data ) )
-	{
-		return ( FALSE );
-	}
+	Legacy_VisionInit( &control, in, out );
 
-	bootstrap = Legacy_VisionLE( data, 8 );
+	control.RequestID = 1;
 
-	if ( ( ! bootstrap ) || ( bootstrap > (U64) -1 - 0x27 ) ||
-		( ! Legacy_VisionRead( in, out, 2, bootstrap + 0x20, 8, data ) ) )
+	if ( ( ! Legacy_VisionBootstrap( &control ) ) || ( control.Bootstrap > (U64) -1 - 0x27 ) ||
+		( ! Legacy_VisionRead( &control, control.Bootstrap + 0x20, 8, data ) ) )
 	{
 		return ( FALSE );
 	}
@@ -76,14 +75,14 @@ ReadLayout( struct USB2_EPResource *in, struct USB2_EPResource *out, struct Visi
 	stream = Legacy_VisionLE( data, 8 );
 
 	if ( ( ! stream ) || ( stream > (U64) -1 - 0x2f ) ||
-		( ! Legacy_VisionRead( in, out, 3, stream + 4, 4, data ) ) || ( ! ( data[0] & 1 ) ) )
+		( ! Legacy_VisionRead( &control, stream + 4, 4, data ) ) || ( ! ( data[0] & 1 ) ) )
 	{
 		return ( FALSE );
 	}
 
 	for ( idx = 0; idx < 6; idx++ )
 	{
-		if ( ! Legacy_VisionRead( in, out, idx + 4, stream + 0x18 + idx * 4, 4, data ) )
+		if ( ! Legacy_VisionRead( &control, stream + 0x18 + idx * 4, 4, data ) )
 		{
 			return ( FALSE );
 		}

@@ -301,13 +301,31 @@ configuration, and ongoing polling. Physical device testing is pending.
 USB2Legacy vision
 USB2Legacy vision 0
 USB2Legacy vision 0 read 0x0004 32 MANUFACTURER
+USB2Legacy vision INDEX write ADDRESS FILE
+USB2Legacy vision INDEX read-stack OUTPUT ADDRESS LENGTH ADDRESS LENGTH [ADDRESS LENGTH ...]
+USB2Legacy vision INDEX write-stack ADDRESS FILE ADDRESS FILE [ADDRESS FILE ...]
 ```
 
-Select a control interface to read its GenCP version. Use `read` with a
-decimal or hexadecimal register address to save up to 500 bytes, subject
-to the camera's advertised acknowledgement limit. The file contains raw
-register data. [EMVA GenCP specification](https://www.emva.org/wp-content/uploads/GenICam_GenCP_1.3.1.pdf)
-[Aravis USB3 Vision transport](https://github.com/AravisProject/aravis/blob/main/src/arvuvcpprivate.h)
+Select a control interface to read its GenCP version. Supply decimal or
+hexadecimal register addresses. `read` saves raw register bytes and `write`
+sends a nonempty file to a documented writable register. Read lengths
+are positive byte counts. The camera's advertised command and
+acknowledgement limits apply to the entire packet, with up to 65,535 bytes
+of GenCP payload.
+
+On cameras that advertise stacked commands, `read-stack` saves the blocks
+in the order requested in one output file without separators. `write-stack` sends the file
+contents in order in one command and checks the written byte count of each
+block. A successful write can take effect before a later block fails or
+an acknowledgement is lost. Check the camera state before repeating a failed
+write. USB2Legacy sends each command once, uses the advertised device
+response time and Pending ACKs, and limits each reply to two minutes.
+If an interrupted multi-packet reply prevents the next command from
+opening the control channel, reconnect the camera. Physical camera
+testing is pending.
+
+[EMVA GenCP specification](https://www.emva.org/wp-content/uploads/GenICam_GenCP_1.3.1.pdf)
+[A3 USB3 Vision standard](https://www.automate.org/vision/vision-standards/usb3-vision-standard)
 
 ## USB3 Vision Events
 

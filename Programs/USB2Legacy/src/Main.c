@@ -348,7 +348,7 @@ Mode( int argc, char **argv )
 		return ( LEGACY_OBMF );
 	}
 
-	if ( ( ! strcmp( argv[1], "vision" ) ) && ( ( argc <= 3 ) || ( argc == 7 ) ) )
+	if ( ! strcmp( argv[1], "vision" ) )
 	{
 		return ( LEGACY_VISION );
 	}
@@ -445,7 +445,9 @@ main( int argc, char **argv )
 			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status]]"
 			"\nUSB2Legacy obmf [INDEX [exchange REQUEST RESPONSE]]"
 			"\nUSB2Legacy obmf INDEX send|receive|interrupt-send|interrupt-receive FILE"
-			"\nUSB2Legacy vision [INDEX [read ADDRESS LENGTH FILE]]"
+			"\nUSB2Legacy vision [INDEX [read ADDRESS LENGTH FILE | write ADDRESS FILE]]"
+			"\nUSB2Legacy vision INDEX read-stack OUTPUT ADDRESS LENGTH ADDRESS LENGTH [ADDRESS LENGTH ...]"
+			"\nUSB2Legacy vision INDEX write-stack ADDRESS FILE ADDRESS FILE [ADDRESS FILE ...]"
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy amp [INDEX]"
