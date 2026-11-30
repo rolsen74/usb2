@@ -135,3 +135,24 @@ The calling application handles endpoint IDs, fragmentation,
 discovery, and higher-level messages. Physical validation is pending.
 
 [DMTF DSP0283 1.0.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.0.1.pdf)
+
+## USB I3C (3C 00 00)
+
+```text
+USB2Legacy i3c
+USB2Legacy i3c INDEX capabilities FILE
+USB2Legacy i3c INDEX targets FILE
+USB2Legacy i3c INDEX init
+USB2Legacy i3c INDEX notify
+USB2Legacy i3c INDEX exchange INPUT OUTPUT LIMIT
+```
+
+The table commands save the raw USB I3C capability or target table.
+`init` starts dynamic address assignment on an uninitialized primary
+controller that already knows its targets and waits for its result.
+`notify` reads an interrupt notification. `exchange` sends and receives
+caller-supplied I3C command blocks once the bus is initialized.
+Applications prepare command blocks and manage target configuration
+and bus ownership. Physical controller testing is pending.
+
+[USB-IF I3C Device Class 1.1](https://www.usb.org/sites/default/files/USB%20I3C%20Device%20Class%20Revision%201.1.pdf)

@@ -43,7 +43,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	struct USB2_Register *reg;
 
 	static const char *const names[] = { NULL, "ActiveSync", "Palm Sync", "Wireless USB Wire Adapter",
-		"Wireless USB Cable Association", "Content Security", "Personal Healthcare", "USB Type-C Bridge", "MCTP over USB" };
+		"Wireless USB Cable Association", "Content Security", "Personal Healthcare", "USB Type-C Bridge", "MCTP over USB", "I3C Device" };
 
 	const char *name;
 	U8 base_class;
@@ -62,7 +62,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	if ( mode >= LEGACY_CONTENT_SECURITY )
 	{
 		base_class = mode == LEGACY_CONTENT_SECURITY ? USBCLASS_Content_Security :
-			( mode == LEGACY_HEALTHCARE ? USBCLASS_Personal_Healthcase : ( mode == LEGACY_BRIDGE ? 0x12 : 0x14 ) );
+			( mode == LEGACY_HEALTHCARE ? USBCLASS_Personal_Healthcase : ( mode == LEGACY_BRIDGE ? 0x12 :
+				( mode == LEGACY_MCTP ? 0x14 : 0x3c ) ) );
 		subclass = 0;
 		protocol = mode == LEGACY_MCTP ? 1 : 0;
 	}
@@ -157,6 +158,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
 			}
+			else if ( mode == LEGACY_I3C )
+			{
+				result = Legacy_I3C( reg, &target, argc - 3, argv + 3 );
+			}
 			else
 			{
 				result = Legacy_Sync( reg, &target, argc - 3, argv + 3 );
@@ -214,6 +219,12 @@ Mode( int argc, char **argv )
 		return ( LEGACY_MCTP );
 	}
 
+	if ( ( ! strcmp( argv[1], "i3c" ) ) &&
+		( ( argc == 2 ) || ( argc == 4 ) || ( argc == 5 ) || ( argc == 7 ) ) )
+	{
+		return ( LEGACY_I3C );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -251,7 +262,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify]]"
 			"\nUSB2Legacy phdc [INDEX [exchange INPUT OUTPUT LIMIT [PAIR]]]"
 			"\nUSB2Legacy bridge [INDEX [capabilities|status CONNECTOR]]"
-			"\nUSB2Legacy mctp [INDEX send|receive FILE]" );
+			"\nUSB2Legacy mctp [INDEX send|receive FILE]"
+			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets FILE | init | notify | exchange INPUT OUTPUT LIMIT]]" );
 
 		return ( RETURN_WARN );
 	}

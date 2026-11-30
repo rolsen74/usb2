@@ -1,0 +1,198 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include "Legacy.h"
+
+// --
+
+#define I3C_GET_CAPABILITY 0x04
+#define I3C_INITIALIZE_BUS 0x05
+#define I3C_GET_TARGETS 0x06
+#define I3C_CLASS_IN ( REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface )
+#define I3C_CLASS_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
+#define I3C_CONTROLLER 1
+#define I3C_BUS_INITIALIZATION_STATUS 1
+
+// --
+
+static U32
+Word( const U8 *data )
+{
+	return ( data[0] | ( (U32) data[1] << 8 ) );
+}
+
+// --
+
+static S32
+ReadTable( struct USB2_Register *reg, U16 number, U8 request, const char *path )
+{
+	FILE *file;
+
+	U8 header[4];
+	U8 *data;
+	U32 length;
+	U32 written;
+	S32 result;
+
+	if ( Legacy_Control( reg, I3C_CLASS_IN, request, 0, number, header, sizeof( header ) ) != sizeof( header ) )
+	{
+		return ( FALSE );
+	}
+
+	length = Word( header );
+
+	if ( ( length < sizeof( header ) ) || ( length & 3 ) )
+	{
+		return ( FALSE );
+	}
+
+	data = malloc( length );
+
+	if ( ! data )
+	{
+		return ( FALSE );
+	}
+
+	result = FALSE;
+
+	if ( ( Legacy_Control( reg, I3C_CLASS_IN, request, 0, number, data, length ) == (S32) length ) &&
+		( Word( data ) == length ) )
+	{
+		file = fopen( path, "wb" );
+
+		if ( file )
+		{
+			written = fwrite( data, 1, length, file );
+
+			result = ( fclose( file ) == 0 ) && ( written == length );
+		}
+	}
+
+	free( data );
+
+	return ( result );
+}
+
+// --
+
+static S32
+Notify( struct USB2_Register *reg, U16 number, S32 initialize )
+{
+	struct USB2_EPResource *resource;
+	struct USB2_IORequest *io;
+
+	U8 capability[4];
+	U8 event[64];
+	U32 attempt;
+	S32 result;
+	S32 error;
+
+	if ( initialize )
+	{
+		if ( ( Legacy_Control( reg, I3C_CLASS_IN, I3C_GET_CAPABILITY, 0, number, capability, sizeof( capability ) ) !=
+			sizeof( capability ) ) || ( capability[3] ) || ( ( capability[2] & 3 ) != I3C_CONTROLLER ) ||
+			( ( capability[2] & 12 ) != 4 && ( capability[2] & 12 ) != 12 ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	resource = USB2_EPRes_ObtainTags( reg, USB2Tag_EPRes_InterfaceNr, number, USB2Tag_EPRes_EPType, EPATT_Type_Interrupt,
+		USB2Tag_EPRes_EPDirection, EPADR_Dir_In, TAG_END );
+
+	if ( ! resource )
+	{
+		return ( FALSE );
+	}
+
+	result = FALSE;
+
+	if ( ( ! initialize ) || ( Legacy_Control( reg, I3C_CLASS_OUT, I3C_INITIALIZE_BUS, 1, number, NULL, 0 ) == 0 ) )
+	{
+		io = resource->IORequests[0];
+
+		for ( attempt = 0; attempt < 8; attempt++ )
+		{
+			io->io_Command = CMD_READ;
+			io->io_Data = event;
+			io->io_Length = resource->EndPointMax < sizeof( event ) ? resource->EndPointMax : sizeof( event );
+			io->io_TimeOut = LEGACY_TIMEOUT;
+			io->io_AllowShortPackets = TRUE;
+
+			error = DoIO( (PTR) io );
+
+			if ( error == USB2Err_Host_Stall )
+			{
+				USB2_EPRes_Destall( resource );
+			}
+
+			if ( ( error ) || ( io->io_Actual < 4 ) || ( io->io_Actual > io->io_Length ) )
+			{
+				break;
+			}
+
+			printf( "I3C notification %02X code %04X\n", event[0], (unsigned) Word( event + 1 ) );
+
+			if ( ( ! initialize ) || ( event[0] == I3C_BUS_INITIALIZATION_STATUS ) )
+			{
+				result = ( ! initialize ) || ( ( ! event[1] ) && ( ! event[2] ) );
+
+				break;
+			}
+		}
+	}
+
+	USB2_EPRes_Release( resource );
+
+	return ( result );
+}
+
+// --
+
+S32
+Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
+{
+	U16 number;
+
+	number = target->Interface.IFC_Num;
+
+	if ( argc == 1 )
+	{
+		if ( ! strcmp( argv[0], "init" ) )
+		{
+			return ( Notify( reg, number, TRUE ) );
+		}
+
+		if ( ! strcmp( argv[0], "notify" ) )
+		{
+			return ( Notify( reg, number, FALSE ) );
+		}
+	}
+	else if ( argc == 2 )
+	{
+		if ( ! strcmp( argv[0], "capabilities" ) )
+		{
+			return ( ReadTable( reg, number, I3C_GET_CAPABILITY, argv[1] ) );
+		}
+
+		if ( ! strcmp( argv[0], "targets" ) )
+		{
+			return ( ReadTable( reg, number, I3C_GET_TARGETS, argv[1] ) );
+		}
+	}
+	else if ( ( argc == 4 ) && ( ! strcmp( argv[0], "exchange" ) ) )
+	{
+		return ( Legacy_ExchangeFiles( reg, target, argc - 1, argv + 1, 0 ) );
+	}
+
+	return ( FALSE );
+}
+
+// --
