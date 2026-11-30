@@ -8,100 +8,226 @@
 
 // --
 
-#include "Legacy.h"
+#include "Healthcare.h"
 
 // --
 
-#define PHDC_CLASS_FUNCTION 0x20
-#define PHDC_GET_STATUS 0
+#define PHDC_METADATA_FEATURE 1
 
 // --
 
 static S32
-FunctionDescriptor( const struct LegacyTarget *target, U8 *code, U8 *capabilities )
+DataStatus( struct USB2_Register *reg, U16 number )
 {
-	U8 *config;
-	const U8 *desc;
-	U32 size;
-	U32 offset;
-	U32 length;
-	S32 selected;
-	S32 found;
+	U8 status[2];
 
-	config = Legacy_Config( &target->Interface.FKT_ID, &size );
+	if ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface, REQCODE_Get_Status,
+		0, number, status, sizeof( status ) ) != sizeof( status ) )
+	{
+		return ( -1 );
+	}
 
-	if ( ! config )
+	return ( status[0] | ( (U16) status[1] << 8 ) );
+}
+
+// --
+
+static S32
+MetadataMode( struct USB2_Register *reg, const struct LegacyTarget *target,
+	const struct PHDCInterface *interface, const char *mode )
+{
+	U16 number;
+	U16 value;
+	S32 status;
+	S32 enable;
+
+	enable = ! strcmp( mode, "on" );
+
+	if ( ( ! enable ) && ( strcmp( mode, "off" ) ) )
 	{
 		return ( FALSE );
 	}
 
-	selected = FALSE;
-	found = FALSE;
+	number = target->Interface.IFC_Num;
 
-	for ( offset = 0; offset + 2 <= size; offset += length )
+	status = DataStatus( reg, number );
+
+	if ( status < 0 )
 	{
-		desc = config + offset;
-		length = desc[0];
-
-		if ( ( length < 2 ) || ( length > size - offset ) )
-		{
-			break;
-		}
-
-		if ( desc[1] == DSCTYPE_Interface )
-		{
-			selected = ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] ) &&
-				( desc[5] == USBCLASS_Personal_Healthcase ) && ( ! desc[6] ) && ( ! desc[7] );
-		}
-		else if ( ( selected ) && ( desc[1] == PHDC_CLASS_FUNCTION ) && ( length >= 4 ) )
-		{
-			*code = desc[2];
-			*capabilities = desc[3];
-			found = TRUE;
-
-			break;
-		}
+		return ( FALSE );
 	}
 
-	free( config );
+	if ( status & interface->StatusMask )
+	{
+		fputs( "PHDC: endpoint data pending. Drain it using the current mode before changing metadata mode.\n", stderr );
 
-	return ( found );
+		return ( FALSE );
+	}
+
+	value = PHDC_METADATA_FEATURE | ( enable ? PHDC_QOS_VERSION << 8 : 0 );
+
+	return ( Legacy_Control( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+		enable ? REQCODE_Set_Feature : REQCODE_Clear_Feature, value, number, NULL, 0 ) == 0 );
 }
 
 // --
 
 S32
-Legacy_Healthcare( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
+Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
 {
-	U8 status[2];
-	U8 code;
-	U8 capabilities;
+	struct PHDCInterface interface;
+	const struct PHDCEndpoint *pipe;
 
-	if ( ! FunctionDescriptor( target, &code, &capabilities ) )
+	U32 address;
+	U32 index;
+	U32 limit;
+	U8 alternate;
+	S32 status;
+
+	if ( ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface, REQCODE_Get_Interface,
+		0, target->Interface.IFC_Num, &alternate, sizeof( alternate ) ) != sizeof( alternate ) ) ||
+		( ! PHDC_LoadDescriptors( target, alternate, &interface ) ) )
 	{
 		return ( FALSE );
 	}
 
 	if ( ! argc )
 	{
-		if ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface, PHDC_GET_STATUS, 0,
-			target->Interface.IFC_Num, status, sizeof( status ) ) != sizeof( status ) )
+		status = DataStatus( reg, target->Interface.IFC_Num );
+
+		if ( status < 0 )
 		{
 			return ( FALSE );
 		}
 
-		printf( "PHDC data format %02X, capabilities %02X, pending endpoint bits %04X\n",
-			code, capabilities, status[0] | ( (unsigned) status[1] << 8 ) );
+		printf( "PHDC alternate %u, data format %02X, capabilities %02X, pending endpoint bits %04X\n",
+			(unsigned) alternate, (unsigned) interface.Format, (unsigned) interface.Capabilities, (unsigned) status );
+
+		for ( index = 0; index < interface.Count; index++ )
+		{
+			pipe = &interface.Endpoints[index];
+
+			printf( "Endpoint 0x%02X  %s %s  QoS version %02X",
+				(unsigned) pipe->Address, pipe->Type == EPATT_Type_Bulk ? "Bulk" : "Interrupt",
+				pipe->Address & EPADR_Dir_In ? "IN" : "OUT", (unsigned) pipe->QoSVersion );
+
+			if ( pipe->QoSVersion == PHDC_QOS_VERSION )
+			{
+				printf( "  bins 0x%02X", (unsigned) pipe->QoS );
+			}
+
+			putchar( '\n' );
+		}
 
 		return ( TRUE );
 	}
 
-	if ( strcmp( argv[0], "exchange" ) )
+	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "alternate" ) ) )
+	{
+		if ( ! Legacy_Number( argv[1], 255, &address ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( address == alternate )
+		{
+			return ( TRUE );
+		}
+
+		status = DataStatus( reg, target->Interface.IFC_Num );
+
+		return ( ( status >= 0 ) && ( ! ( status & interface.StatusMask ) ) &&
+			( PHDC_LoadDescriptors( target, address, &interface ) ) &&
+			( USB2_Ifc_SetAlt( reg, &target->Interface, address ) ) );
+	}
+
+	if ( ! strcmp( argv[0], "exchange" ) )
+	{
+		// Keep the legacy pair numbering in descriptor order for this alternate.
+		target->InputCount = 0;
+		target->OutputCount = 0;
+
+		for ( index = 0; index < interface.Count; index++ )
+		{
+			pipe = &interface.Endpoints[index];
+
+			if ( pipe->Type == EPATT_Type_Bulk )
+			{
+				if ( pipe->Address & EPADR_Dir_In )
+				{
+					target->Inputs[target->InputCount++] = pipe->Address;
+				}
+				else
+				{
+					target->Outputs[target->OutputCount++] = pipe->Address;
+				}
+			}
+		}
+
+		return ( Legacy_ExchangeFiles( reg, target, argc - 1, argv + 1, 0 ) );
+	}
+
+	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "metadata" ) ) && ( interface.Capabilities & PHDC_METADATA_CAPABILITY ) )
+	{
+		return ( MetadataMode( reg, target, &interface, argv[1] ) );
+	}
+
+	if ( ( argc < 3 ) || ( ! Legacy_Number( argv[1], 0x8f, &address ) ) )
 	{
 		return ( FALSE );
 	}
 
-	return ( Legacy_ExchangeFiles( reg, target, argc - 1, argv + 1, 0 ) );
+	for ( index = 0; index < interface.Count; index++ )
+	{
+		pipe = &interface.Endpoints[index];
+
+		if ( pipe->Address != address )
+		{
+			continue;
+		}
+
+		if ( ( argc == 4 ) && ( pipe->Type == EPATT_Type_Interrupt ) && ( ! strcmp( argv[0], "interrupt" ) ) )
+		{
+			return ( ( Legacy_Number( argv[2], LEGACY_LIMIT, &limit ) ) && ( limit ) &&
+				( PHDC_ReadInterrupt( reg, target, pipe, limit, argv[3] ) ) );
+		}
+
+		if ( pipe->Type != EPATT_Type_Bulk )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( argc == 3 ) && ( ! ( pipe->Address & EPADR_Dir_In ) ) && ( ! strcmp( argv[0], "raw-send" ) ) )
+		{
+			return ( PHDC_RawBulk( reg, target, pipe, LEGACY_LIMIT, argv[2], FALSE ) );
+		}
+
+		if ( ( argc == 4 ) && ( pipe->Address & EPADR_Dir_In ) && ( ! strcmp( argv[0], "raw-receive" ) ) )
+		{
+			return ( ( Legacy_Number( argv[2], LEGACY_LIMIT, &limit ) ) && ( limit ) &&
+				( PHDC_RawBulk( reg, target, pipe, limit, argv[3], TRUE ) ) );
+		}
+
+		if ( ! ( interface.Capabilities & PHDC_METADATA_CAPABILITY ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( argc >= 4 ) && ( pipe->Address & EPADR_Dir_In ) && ( ! strcmp( argv[0], "receive" ) ) )
+		{
+			return ( ( Legacy_Number( argv[2], LEGACY_LIMIT, &limit ) ) && ( limit ) &&
+				( PHDC_ReceiveGroup( reg, target, pipe, limit, argv[3], argc - 4, argv + 4 ) ) );
+		}
+
+		if ( ( argc >= 5 ) && ( ! ( pipe->Address & EPADR_Dir_In ) ) && ( ! strcmp( argv[0], "send" ) ) )
+		{
+			return ( PHDC_SendGroup( reg, target, pipe, argc - 2, argv + 2 ) );
+		}
+
+		break;
+	}
+
+	return ( FALSE );
 }
 
 // --

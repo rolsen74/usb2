@@ -89,18 +89,50 @@ the specific content protection method. Physical device testing is pending.
 USB2Legacy phdc
 USB2Legacy phdc INDEX
 USB2Legacy phdc INDEX exchange INPUT OUTPUT LIMIT [PAIR]
+USB2Legacy phdc INDEX alternate NUMBER
+USB2Legacy phdc INDEX raw-send ENDPOINT INPUT
+USB2Legacy phdc INDEX raw-receive ENDPOINT LIMIT OUTPUT
+USB2Legacy phdc INDEX metadata on|off
+USB2Legacy phdc INDEX send ENDPOINT QOS METADATA INPUT [INPUT ...]
+USB2Legacy phdc INDEX receive ENDPOINT LIMIT PREFIX [LENGTH ...]
+USB2Legacy phdc INDEX interrupt ENDPOINT LIMIT OUTPUT
 ```
 
-List interfaces first, then select one to show its message format,
-capabilities, and pending-endpoint bitmap. Analyzer decodes the PHDC
-function and quality-of-service descriptors. `exchange` moves one raw
+List interfaces first, then select one to show its active alternate
+setting, message format, capabilities, pending-endpoint bitmap, and
+advertised version 1 QoS bins. Capability bit `0x01` indicates metadata
+support. `exchange` moves one raw
 request and response over bulk pipes. Use `-` for INPUT to skip writing
 or `0` for LIMIT to skip reading. PAIR starts at zero and defaults to
-the first bulk pair.
+the first bulk pair. Use `raw-send` or `raw-receive` to address one bulk
+endpoint directly. Use these commands with metadata off, the default.
 
-The calling application supplies the healthcare message format, such as
-IEEE 11073-20601. This transport uses the interface's default mode with
-the metadata preamble disabled. Physical device testing is pending.
+On a device that advertises metadata support, use `metadata on` before
+`send` or `receive`. The mode stays set on the interface across commands.
+Drain pending bulk and interrupt data in the current mode before switching
+modes. Use `metadata off` before returning to raw exchange or selecting a
+different alternate setting.
+
+Use the listed endpoint address, such as `0x02` for Bulk OUT or `0x81`
+for Bulk IN. Select one advertised QoS bit, such as `0x08`, for `send`.
+Pass an opaque metadata file or `-` for no metadata. Metadata can occupy
+up to 255 bytes or the endpoint's maximum packet size minus 21 bytes,
+whichever is smaller. Each input file must contain 1 to 65,535 bytes.
+Up to 255 input files can share a preamble.
+`receive` waits for one group, prints its QoS, and saves the opaque data
+to `PREFIX.metadata` and transfers to `PREFIX.001`, `PREFIX.002`, and so on.
+`LIMIT` sets the largest accepted data transfer in bytes, from 1 to
+65,535. By default, the tool reads each transfer through its short or
+zero-length packet. For a peer that sends known lengths without those
+terminators, supply one `LENGTH` per transfer in the group. Each USB read
+can wait up to two seconds. Use a fresh output prefix for each receive.
+A failed group can leave files already written.
+`interrupt` reads one packet from the selected Interrupt IN endpoint in
+either mode and saves it to `OUTPUT`.
+
+The application supplies the healthcare message format, such as IEEE
+11073-20601. Physical device testing is pending.
+[USB-IF Personal Healthcare 1.0 and errata](https://www.usb.org/document-library/personal-healthcare-rev-10)
 
 ## USB Type-C Bridge (12 00 00)
 

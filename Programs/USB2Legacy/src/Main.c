@@ -106,7 +106,9 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			break;
 		}
 
-		matched = Legacy_Match( &target, base_class, subclass, protocol, mode <= LEGACY_WAMP, mode == LEGACY_IPP ? -1 : 0 );
+		matched = Legacy_Match( &target, base_class, subclass, protocol,
+			( mode <= LEGACY_WAMP ) || ( mode == LEGACY_HEALTHCARE ),
+			( mode == LEGACY_IPP ) || ( mode == LEGACY_HEALTHCARE ) ? -1 : 0 );
 
 		if ( ( ! matched ) && ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_GDB ) ) )
 		{
@@ -303,8 +305,7 @@ Mode( int argc, char **argv )
 		return ( LEGACY_CONTENT_SECURITY );
 	}
 
-	if ( ( ! strcmp( argv[1], "phdc" ) ) &&
-		( ( argc == 2 ) || ( argc == 3 ) || ( argc == 7 ) || ( argc == 8 ) ) )
+	if ( ! strcmp( argv[1], "phdc" ) )
 	{
 		return ( LEGACY_HEALTHCARE );
 	}
@@ -421,6 +422,13 @@ main( int argc, char **argv )
 			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]"
 			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify]]"
 			"\nUSB2Legacy phdc [INDEX [exchange INPUT OUTPUT LIMIT [PAIR]]]"
+			"\nUSB2Legacy phdc INDEX alternate NUMBER"
+			"\nUSB2Legacy phdc INDEX raw-send ENDPOINT INPUT"
+			"\nUSB2Legacy phdc INDEX raw-receive ENDPOINT LIMIT OUTPUT"
+			"\nUSB2Legacy phdc INDEX metadata on|off"
+			"\nUSB2Legacy phdc INDEX send ENDPOINT QOS METADATA INPUT [INPUT ...]"
+			"\nUSB2Legacy phdc INDEX receive ENDPOINT LIMIT PREFIX [LENGTH ...]"
+			"\nUSB2Legacy phdc INDEX interrupt ENDPOINT LIMIT OUTPUT"
 			"\nUSB2Legacy bridge [INDEX [capabilities|status CONNECTOR]]"
 			"\nUSB2Legacy mctp [INDEX send|receive FILE]"
 			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets FILE | init | notify | exchange INPUT OUTPUT LIMIT]]"

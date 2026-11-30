@@ -22,7 +22,7 @@ Legacy_BulkEndpoint( struct USB2_Register *reg, U32 number, U8 endpoint )
 // --
 
 S32
-Legacy_BulkTransferTimeout( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read, U32 timeout )
+Legacy_BulkTransferIO( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read, U32 timeout )
 {
 	struct USB2_IORequest *io;
 
@@ -41,12 +41,24 @@ Legacy_BulkTransferTimeout( struct USB2_EPResource *resource, U8 *buffer, U32 si
 	actual = ( ( ! error ) && ( io->io_Actual <= size ) &&
 		( ( read ) || ( io->io_Actual == size ) ) ) ? (S32) io->io_Actual : -1;
 
-	if ( error == USB2Err_Host_Stall )
+	io->io_Data = NULL;
+
+	return ( actual );
+}
+
+// --
+
+S32
+Legacy_BulkTransferTimeout( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read, U32 timeout )
+{
+	S32 actual;
+
+	actual = Legacy_BulkTransferIO( resource, buffer, size, read, timeout );
+
+	if ( resource->IORequests[0]->io_Error == USB2Err_Host_Stall )
 	{
 		USB2_EPRes_Destall( resource );
 	}
-
-	io->io_Data = NULL;
 
 	return ( actual );
 }

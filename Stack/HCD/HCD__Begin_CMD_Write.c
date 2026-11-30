@@ -42,8 +42,9 @@ myBegin_CMD_Write ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struct R
 		goto bailout;
 	}
 
-	// We need a buffer
-	if ( ( ! ioreq->req_Public.io_Data ) || ( ! ioreq->req_Public.io_Length ) )
+	// A zero-length bulk write emits one OUT packet with no data buffer.
+	if ( ( ( ! ioreq->req_Public.io_Data ) || ( ! ioreq->req_Public.io_Length ) ) &&
+		 ( ( ep->ep_Type != EPATT_Type_Bulk ) || ( ioreq->req_Public.io_Length ) ) )
 	{
 		// Control can have a Setup buffer instead
 		if ( ( ep->ep_Type != EPATT_Type_Control ) || ( ! ioreq->req_Public.io_SetupLength )

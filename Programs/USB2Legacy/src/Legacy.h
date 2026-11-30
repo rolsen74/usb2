@@ -84,6 +84,7 @@ S32 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int arg
 S32 Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 struct USB2_EPResource *Legacy_BulkEndpoint( struct USB2_Register *reg, U32 number, U8 endpoint );
 S32 Legacy_BulkTransferTimeout( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read, U32 timeout );
+S32 Legacy_BulkTransferIO( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read, U32 timeout );
 S32 Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_BulkTransfer( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read );
 U64 Legacy_VisionLE( const U8 *bytes, U32 count );
@@ -106,7 +107,7 @@ S32 Legacy_IrDA( struct USB2_Register *reg, const struct LegacyTarget *target, i
 S32 Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
-S32 Legacy_Healthcare( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
+S32 Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_ExchangeFiles( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv, U32 pair );
 S32 Legacy_CBAF( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_WAMP( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
