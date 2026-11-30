@@ -49,7 +49,8 @@ struct USB2Prefs
 #undef CopyMem
 
 static inline U32
-USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, const char *legacyArchive, U32 modes )
+USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, const char *legacyArchive,
+	U32 modes, U32 defaultMode )
 {
 	char text[4];
 	S32 count;
@@ -61,25 +62,25 @@ USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, 
 		return ( text[0] - '0' );
 	}
 
-	return ( 0 );
+	return ( defaultMode );
 }
 
 static inline U32
 USB2_ReadNumLock( struct DOSIFace *dos )
 {
-	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_NUMLOCK_VAR ), USB2_NUMLOCK_COUNT ) );
+	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_NUMLOCK_VAR ), USB2_NUMLOCK_COUNT, 0 ) );
 }
 
 static inline U32
 USB2_ReadCapsLock( struct DOSIFace *dos )
 {
-	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_CAPSLOCK_VAR ), USB2_CAPSLOCK_COUNT ) );
+	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_CAPSLOCK_VAR ), USB2_CAPSLOCK_COUNT, 0 ) );
 }
 
 static inline U32
 USB2_ReadNotifications( struct DOSIFace *dos )
 {
-	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_NOTIFICATIONS_VAR ), USB2_NOTIFY_MASK + 1 ) );
+	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_NOTIFICATIONS_VAR ), USB2_NOTIFY_MASK + 1, USB2_NOTIFY_DESKTOP ) );
 }
 
 static inline S32
