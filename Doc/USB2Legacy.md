@@ -156,6 +156,7 @@ Physical bridge testing is pending.
 USB2Legacy mctp
 USB2Legacy mctp INDEX get-eid OWNER
 USB2Legacy mctp INDEX discover OWNER EID
+USB2Legacy mctp owner OWNER FIRST LAST
 USB2Legacy mctp INDEX send PACKET
 USB2Legacy mctp INDEX send-frames FRAMES
 USB2Legacy mctp INDEX receive FRAMES
@@ -184,9 +185,26 @@ current index before assigning its EID. Each invocation opens and releases
 its own USB resources. After a response timeout, allow six seconds before
 repeating the command so the peer's old transaction can expire.
 
-Automatic bus-wide discovery, hot-plug monitoring, bridge routing and
-downstream EID pools remain outside the command's scope. Applications handle
-message fragmentation and higher-level protocols. Physical validation is pending.
+`owner` runs in the foreground until Ctrl-C. It discovers directly attached
+interfaces of both subclasses, answers Discovery Notify requests, and uses the
+inclusive `FIRST` to `LAST` pool for new assignments. Use EIDs from 8 through
+254. `OWNER` is the local bus owner's EID. It is excluded from the pool, which
+must contain at least one other EID. Assignments are kept in memory while
+the command runs. A reconnect can recover a reserved EID when the USB port,
+VID:PID, interface number, and nonzero endpoint UUID match and the EID is
+available to that endpoint. Static EIDs are never returned to the pool.
+For detached dynamic endpoints, the owner waits at least five seconds and
+requires three USB presence checks at least 2.5 seconds apart before
+reclaiming the EID. Unused IDs take precedence over reclaimed IDs.
+
+The owner reads the attached endpoints' current EIDs before allocating new
+ones. A claimed or unresponsive interface can hold up new allocations.
+Each registered interface also uses two of the process's Exec signals.
+New allocations pause if the process cannot register all matching interfaces.
+Reconnect an interface that stops after a USB transfer error. Run the
+owner where the Amiga controls the MCTP network's EID pool. Bridge routing,
+downstream EID pools, and higher-level MCTP protocols remain outside this
+command's scope. Physical validation is pending.
 
 [DMTF DSP0283 1.0.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.0.1.pdf) · [DMTF DSP0236 1.3.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.1.pdf)
 

@@ -48,13 +48,14 @@ MatchInterface( const U8 *desc, U8 base_class, U8 subclass, S32 protocol, S32 de
 	}
 
 	return ( ( ( device_code ) && ( ( ! desc[5] ) || ( desc[5] == USBCLASS_Vendor_Specific ) ) ) ||
-		( ( desc[5] == base_class ) && ( desc[6] == subclass ) && ( ( protocol < 0 ) || ( desc[7] == protocol ) ) ) );
+		( ( desc[5] == base_class ) && ( ( ( base_class == 0x14 ) && ( subclass == 0xff ) ) ?
+			( desc[6] <= 1 ) : ( desc[6] == subclass ) ) && ( ( protocol < 0 ) || ( desc[7] == protocol ) ) ) );
 }
 
 // --
 
-S32
-Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S32 device_code, S32 alternate )
+static S32
+Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S32 device_code, S32 alternate )
 {
 	const struct USB2_Device_Desc *device;
 
@@ -77,7 +78,7 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, &target->Device, sizeof( target->Device ) ) !=
 		sizeof( target->Device ) )
 	{
-		return ( FALSE );
+		return ( -1 );
 	}
 
 	device_code = ( device_code ) && ( device->DeviceClass == base_class ) &&
@@ -87,7 +88,7 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 
 	if ( ! config )
 	{
-		return ( FALSE );
+		return ( -1 );
 	}
 
 	matched = FALSE;
@@ -175,6 +176,43 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 }
 
 // --
+S32
+Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S32 device_code, S32 alternate )
+{
+	return ( Match( target, base_class, subclass, protocol, device_code, alternate ) > 0 );
+}
+
+// --
+
+// A negative return means the USB descriptors could not be read.
+S32
+Legacy_MCTPMatch( struct LegacyTarget *target )
+{
+	U32 speed;
+	S32 matched;
+
+	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_Speed, &speed, sizeof( speed ) ) != sizeof( speed ) )
+	{
+		return ( -1 );
+	}
+
+	if ( speed != USBSPEED_High )
+	{
+		return ( FALSE );
+	}
+
+	matched = Match( target, 0x14, 0xff, 1, FALSE, 0 );
+
+	if ( matched < 0 )
+	{
+		return ( matched );
+	}
+
+	return ( ( matched ) && ( target->InputCount == 1 ) && ( target->OutputCount == 1 ) );
+}
+
+// --
+
 S32
 Legacy_FunctionDescriptor( const struct LegacyTarget *target, U8 *buffer, U32 minimum )
 {

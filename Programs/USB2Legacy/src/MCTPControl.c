@@ -16,24 +16,7 @@
 
 // --
 
-#define MCTP_MT2 300000U // Microseconds
-#define MCTP_MT3 100000U
-#define MCTP_RETRIES 2
-#define MCTP_PREPARE 0x0b
-#define MCTP_DISCOVER 0x0c
-#define MCTP_NOTIFY 0x0d
-#define MCTP_SET_EID 0x01
-#define MCTP_GET_EID 0x02
-#define MCTP_BROADCAST 0xff
-#define MCTP_SINGLE 0xc0
-#define MCTP_TAG_OWNER 0x08
-#define MCTP_REQUEST 0x80
-#define MCTP_DATAGRAM 0x40
-#define MCTP_INSTANCE_MASK 0x1f
-#define MCTP_TAG_MASK 0x07
-#define MCTP_ASSIGNMENT_STATUS 0x30
 #define MCTP_POOL_STATUS 0x03
-#define MCTP_CONTROL_HEADER 11U
 
 struct MCTPControl
 {
@@ -47,8 +30,8 @@ struct MCTPControl
 
 // --
 
-static U64
-Now( void )
+U64
+Legacy_MCTPNow( void )
 {
 	struct timespec time;
 
@@ -62,23 +45,73 @@ Now( void )
 
 // --
 
-static S32
-AcknowledgeNotify( const struct MCTPControl *control, const U8 *packet, U32 timeout )
+S32
+Legacy_MCTPIsNotify( const U8 *packet, U8 owner )
 {
-	U8 reply[MCTP_CONTROL_HEADER + 1];
+	return ( ( packet[3] == MCTP_CONTROL_HEADER ) &&
+		( ( ! packet[5] ) || ( packet[5] == owner ) ) &&
+		( packet[6] != MCTP_BROADCAST ) &&
+		( ( ! packet[6] ) || ( packet[6] >= MCTP_EID_MIN ) ) &&
+		( ( packet[7] & ( MCTP_SINGLE | MCTP_TAG_OWNER ) ) == ( MCTP_SINGLE | MCTP_TAG_OWNER ) ) &&
+		( ! packet[8] ) && ( ( packet[9] & ( MCTP_REQUEST | MCTP_DATAGRAM ) ) == MCTP_REQUEST ) &&
+		( packet[10] == MCTP_NOTIFY ) );
+}
 
-	Legacy_MCTPFrameHeader( reply, sizeof( reply ) );
+// --
+
+void
+Legacy_MCTPNotifyReply( U8 *reply, const U8 *packet, U8 owner )
+{
+	Legacy_MCTPFrameHeader( reply, MCTP_CONTROL_HEADER + 1 );
 
 	reply[4] = 1;
 	reply[5] = packet[6];
-	reply[6] = control->Owner;
+	reply[6] = owner;
 	reply[7] = MCTP_SINGLE | ( packet[7] & MCTP_TAG_MASK );
 	reply[8] = 0;
 	reply[9] = packet[9] & MCTP_INSTANCE_MASK;
 	reply[10] = MCTP_NOTIFY;
 	reply[11] = 0;
+}
+
+// --
+
+static S32
+AcknowledgeNotify( const struct MCTPControl *control, const U8 *packet, U32 timeout )
+{
+	U8 reply[MCTP_CONTROL_HEADER + 1];
+
+	Legacy_MCTPNotifyReply( reply, packet, control->Owner );
 
 	return ( Legacy_BulkTransferIO( control->Out, reply, sizeof( reply ), FALSE, timeout ) == sizeof( reply ) );
+}
+
+// --
+
+U8
+Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endpoint, U8 instance, U8 tag )
+{
+	U8 size;
+
+	size = MCTP_CONTROL_HEADER + ( command == MCTP_SET_EID ? 2 : 0 );
+
+	Legacy_MCTPFrameHeader( packet, size );
+
+	packet[4] = 1;
+	packet[5] = destination;
+	packet[6] = owner;
+	packet[7] = MCTP_SINGLE | MCTP_TAG_OWNER | tag;
+	packet[8] = 0;
+	packet[9] = MCTP_REQUEST | instance;
+	packet[10] = command;
+
+	if ( command == MCTP_SET_EID )
+	{
+		packet[11] = 0; // Set EID without forcing assignment
+		packet[12] = endpoint;
+	}
+
+	return ( size );
 }
 
 // --
@@ -99,7 +132,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 
 	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
 	{
-		now = Now();
+		now = Legacy_MCTPNow();
 
 		if ( ! now )
 		{
@@ -143,12 +176,9 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 				continue;
 			}
 
-			if ( ( command != MCTP_GET_EID ) && ( size == MCTP_CONTROL_HEADER ) &&
-				( ( ! packet[5] ) || ( packet[5] == control->Owner ) ) &&
-				( packet[7] & MCTP_TAG_OWNER ) &&
-				( ( packet[9] & ( MCTP_REQUEST | MCTP_DATAGRAM ) ) == MCTP_REQUEST ) && ( packet[10] == MCTP_NOTIFY ) )
+			if ( ( command != MCTP_GET_EID ) && ( Legacy_MCTPIsNotify( packet, control->Owner ) ) )
 			{
-				now = Now();
+				now = Legacy_MCTPNow();
 
 				if ( ! now )
 				{
@@ -220,27 +250,16 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 static S32
 Request( struct MCTPControl *control, U8 command, U8 destination, U8 endpoint, U8 length, U32 retries )
 {
-	U8 packet[MCTP_CONTROL_HEADER + 2];
+	U8 packet[MCTP_REQUEST_MAX];
 	U8 size;
 	U64 now;
 	U32 attempt;
 	S32 result;
 
-	size = MCTP_CONTROL_HEADER + ( command == MCTP_SET_EID ? 2 : 0 );
 	control->Instance = ( control->Instance + 1 ) & MCTP_INSTANCE_MASK;
 	control->Tag = ( control->Tag + 1 ) & MCTP_TAG_MASK;
 
-	Legacy_MCTPFrameHeader( packet, size );
-
-	packet[4] = 1;
-	packet[5] = destination;
-	packet[6] = control->Owner;
-	packet[7] = MCTP_SINGLE | MCTP_TAG_OWNER | control->Tag;
-	packet[8] = 0;
-	packet[9] = MCTP_REQUEST | control->Instance;
-	packet[10] = command;
-	packet[11] = 0; // Set EID without forcing assignment
-	packet[12] = endpoint;
+	size = Legacy_MCTPRequest( packet, control->Owner, command, destination, endpoint, control->Instance, control->Tag );
 
 	for ( attempt = 0; attempt <= retries; attempt++ )
 	{
@@ -250,7 +269,7 @@ Request( struct MCTPControl *control, U8 command, U8 destination, U8 endpoint, U
 			return ( -1 );
 		}
 
-		now = Now();
+		now = Legacy_MCTPNow();
 
 		if ( ! now )
 		{
@@ -297,7 +316,7 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 	U8 pool;
 	U8 pool_size;
 
-	seed = Now();
+	seed = Legacy_MCTPNow();
 
 	if ( ! seed )
 	{

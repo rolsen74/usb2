@@ -12,9 +12,34 @@
 #define MCTP_USB_PACKET 512
 #define MCTP_EID_MIN 8
 #define MCTP_EID_MAX 254
+#define MCTP_UUID_SIZE 16
+#define MCTP_MT2 300000U
+#define MCTP_MT3 100000U
+#define MCTP_RETRIES 2
+#define MCTP_CONTROL_HEADER 11U
+#define MCTP_REQUEST_MAX ( MCTP_CONTROL_HEADER + 2 )
+#define MCTP_PREPARE 0x0b
+#define MCTP_DISCOVER 0x0c
+#define MCTP_NOTIFY 0x0d
+#define MCTP_SET_EID 0x01
+#define MCTP_GET_EID 0x02
+#define MCTP_GET_UUID 0x03
+#define MCTP_BROADCAST 0xff
+#define MCTP_SINGLE 0xc0
+#define MCTP_TAG_OWNER 0x08
+#define MCTP_REQUEST 0x80
+#define MCTP_DATAGRAM 0x40
+#define MCTP_INSTANCE_MASK 0x1f
+#define MCTP_TAG_MASK 0x07
+#define MCTP_ASSIGNMENT_STATUS 0x30
 
 S32 Legacy_MCTPValidFrames( const U8 *data, U32 size );
 void Legacy_MCTPFrameHeader( U8 *data, U8 size );
+U64 Legacy_MCTPNow( void );
+U8 Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endpoint, U8 instance, U8 tag );
+S32 Legacy_MCTPIsNotify( const U8 *packet, U8 owner );
+void Legacy_MCTPNotifyReply( U8 *reply, const U8 *packet, U8 owner );
+S32 Legacy_MCTPMatch( struct LegacyTarget *target );
 S32 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint );
 
 #endif

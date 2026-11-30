@@ -9,6 +9,7 @@
 // --
 
 #include "Legacy.h"
+#include "MCTP.h"
 
 // --
 
@@ -82,7 +83,6 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	U32 count;
 	U32 wanted;
 	U32 number;
-	U32 speed;
 	S32 result;
 	S32 matched;
 
@@ -92,6 +92,11 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	name = classes[mode].Name;
 	wanted = 0;
 	count = 0;
+
+	if ( ( mode == LEGACY_MCTP ) && ( argc == 6 ) && ( ! strcmp( argv[2], "owner" ) ) )
+	{
+		return ( Legacy_MCTPOwner( argv[3], argv[4], argv[5] ) );
+	}
 
 	if ( ( argc > 2 ) && ( ! Legacy_Number( argv[2], LEGACY_LIMIT, &wanted ) ) )
 	{
@@ -107,27 +112,22 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			break;
 		}
 
-		matched = Legacy_Match( &target, base_class, subclass, protocol,
+		matched = ( mode == LEGACY_MCTP ) ? ( Legacy_MCTPMatch( &target ) > 0 ) :
+			Legacy_Match( &target, base_class, subclass, protocol,
 			( mode <= LEGACY_WAMP ) || ( mode == LEGACY_HEALTHCARE ),
 			( mode == LEGACY_IPP ) || ( mode == LEGACY_HEALTHCARE ) ? -1 : 0 );
 
-		if ( ( ! matched ) && ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_GDB ) ) )
+		if ( ( ! matched ) && ( mode == LEGACY_GDB ) )
 		{
 			target.InputCount = 0;
 			target.OutputCount = 0;
 
-			matched = Legacy_Match( &target, base_class, mode == LEGACY_MCTP ? 1 : 5, protocol, FALSE, 0 );
-		}
-
-		if ( ( matched ) && ( mode == LEGACY_MCTP ) )
-		{
-			matched = ( USB2_Attr_Get( target.Interface.FKT_ID, USB2Tag_Attr_Speed, &speed, sizeof( speed ) ) == sizeof( speed ) ) &&
-				( speed == USBSPEED_High );
+			matched = Legacy_Match( &target, base_class, 5, protocol, FALSE, 0 );
 		}
 
 		if ( ( ! matched ) ||
 			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) ||
-			( ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_IRDA ) ||
+			( ( ( mode == LEGACY_IRDA ) ||
 				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) || ( mode == LEGACY_GDB ) || ( mode == LEGACY_IPP ) ) &&
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) ||
 			( ( ( mode == LEGACY_VISION_EVENT ) || ( mode == LEGACY_VISION_STREAM ) ) && ( target.InputCount != 1 ) ) ||
@@ -440,6 +440,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
 			"\nUSB2Legacy mctp INDEX discover OWNER EID"
+			"\nUSB2Legacy mctp owner OWNER FIRST LAST"
 			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets [FILE] | init | notify | exchange INPUT OUTPUT LIMIT]]"
 			"\nUSB2Legacy i3c INDEX read ADDRESS LENGTH OUTPUT"
 			"\nUSB2Legacy i3c INDEX write ADDRESS INPUT"
