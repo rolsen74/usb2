@@ -949,6 +949,12 @@ STR name;
 
 				case 0x04:
 				{
+					name = "IPP over USB Printer";
+					break;
+				}
+
+				case 0xff:
+				{
 					name = "Vendor Specific Printer";
 					break;
 				}

@@ -52,7 +52,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x07` | `0x01` | `0x01` | Supported | Unidirectional USB printing through `usb2printer.device`. [Printer](Doc/Printer.md) |
 | `0x07` | `0x01` | `0x02` | Supported | Printing on bidirectional USB printer interfaces through `usb2printer.device`. [Printer](Doc/Printer.md) |
 | `0x07` | `0x01` | `0x03` | Partial | IEEE 1284.4 (DOT4) printing through the `PRINT` channel. Physical printer testing is pending. [Printer](Doc/Printer.md) |
-| `0x07` | `0x01` | `0x04` | Not implemented | Internet Printing Protocol over USB (IPP-over-USB). [IPP interface codes](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/usbprint/ni-usbprint-ioctl_usbprint_get_interface_type) |
+| `0x07` | `0x01` | `0x04` | Partial | IPP-over-USB printer attributes and print job submission from Shell. [USB2Legacy](Doc/USB2Legacy.md#ipp-over-usb) |
 | `0x07` | `0x01` | `0xFF` | Device-specific | Vendor-specific printer protocol. [USB Printer Class specification](https://www.usb.org/sites/default/files/usbprint11a021811.pdf) |
 | `0x08` | `--` | `--` | Partial | Mass storage using Bulk-Only Transport and experimental UAS. [Mass storage](Doc/MSD.md) |
 | `0x09` | `0x00` | `0x00` | Supported | Full-speed USB hub. [Hub driver](Doc/HUB.md) |

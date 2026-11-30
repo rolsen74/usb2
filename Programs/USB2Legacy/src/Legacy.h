@@ -41,7 +41,8 @@ enum LegacyMode
 	LEGACY_DVBCI,
 	LEGACY_DVBMEDIA,
 	LEGACY_GDB,
-	LEGACY_RNDIS
+	LEGACY_RNDIS,
+	LEGACY_IPP
 };
 
 struct LegacyTarget
@@ -49,6 +50,7 @@ struct LegacyTarget
 	struct USB2_Interface Interface;
 	struct USB2_Device_Desc Device;
 	U8 Protocol;
+	U8 Alternate;
 	U8 Adapter[13];
 	U8 Inputs[16];
 	U8 Outputs[16];
@@ -57,7 +59,7 @@ struct LegacyTarget
 	U8 InterruptIn;
 };
 
-S32 Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S32 device_code );
+S32 Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S32 device_code, S32 alternate );
 S32 Legacy_FunctionDescriptor( const struct LegacyTarget *target, U8 *buffer, U32 minimum );
 U8 *Legacy_Config( const USB2_ID *id, U32 *size );
 S32 Legacy_Number( const char *text, U32 limit, U32 *number );
@@ -65,6 +67,8 @@ S32 Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 
 S32 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 struct USB2_EPResource *Legacy_BulkEndpoint( struct USB2_Register *reg, U32 number, U8 endpoint );
+S32 Legacy_BulkTransferTimeout( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read, U32 timeout );
+S32 Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_BulkTransfer( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read );
 U64 Legacy_VisionLE( const U8 *bytes, U32 count );
 S32 Legacy_VisionRead( struct USB2_EPResource *in, struct USB2_EPResource *out, U16 id, U64 address, U16 length, U8 *data );

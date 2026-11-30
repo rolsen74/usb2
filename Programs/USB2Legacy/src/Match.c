@@ -53,7 +53,7 @@ MatchInterface( const U8 *desc, U8 base_class, U8 subclass, S32 protocol, S32 de
 // --
 
 S32
-Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S32 device_code )
+Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S32 device_code, S32 alternate )
 {
 	const struct USB2_Device_Desc *device;
 
@@ -65,6 +65,7 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 	S32 matched;
 	S32 selected;
 	S32 wire_adapter;
+	S32 complete;
 
 	device = &target->Device;
 	target->Protocol = protocol < 0 ? 0 : protocol;
@@ -88,6 +89,7 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 
 	matched = FALSE;
 	selected = FALSE;
+	complete = FALSE;
 
 	for ( offset = 0; offset + 2 <= size; offset += length )
 	{
@@ -101,9 +103,24 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 
 		if ( desc[1] == DSCTYPE_Interface )
 		{
-			selected = ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] ) &&
+			if ( ( alternate < 0 ) && ( selected ) &&
+				( target->InputCount == 1 ) && ( target->OutputCount == 1 ) )
+			{
+				// Keep the first complete endpoint pair across alternate settings.
+				complete = TRUE;
+			}
+
+			selected = ( ! complete ) && ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) &&
+				( ( alternate < 0 ) || ( desc[3] == alternate ) ) &&
 				( MatchInterface( desc, base_class, subclass, protocol, device_code ) );
 			matched |= selected;
+
+			if ( ( selected ) && ( alternate < 0 ) )
+			{
+				target->Alternate = desc[3];
+				target->InputCount = 0;
+				target->OutputCount = 0;
+			}
 
 			if ( ( selected ) && ( protocol < 0 ) )
 			{

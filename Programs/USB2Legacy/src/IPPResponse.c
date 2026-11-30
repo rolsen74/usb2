@@ -1,0 +1,338 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include "IPP.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <strings.h>
+
+// --
+
+struct IPPReader
+{
+	struct USB2_EPResource *Endpoint;
+	U8 Data[4096];
+	U32 Start;
+	U32 End;
+};
+
+// --
+
+static S32
+Fill( struct IPPReader *reader )
+{
+	U32 attempt;
+	S32 length;
+
+	if ( reader->Start < reader->End )
+	{
+		return ( TRUE );
+	}
+
+	for ( attempt = 0; attempt < 4; attempt++ )
+	{
+		length = Legacy_BulkTransferTimeout( reader->Endpoint, reader->Data, sizeof( reader->Data ), TRUE, IPP_TIMEOUT );
+
+		if ( length < 0 )
+		{
+			return ( FALSE );
+		}
+
+		if ( length )
+		{
+			reader->Start = 0;
+			reader->End = length;
+
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+static S32
+Line( struct IPPReader *reader, char *line, U32 capacity )
+{
+	U32 length;
+	U8 byte;
+
+	for ( length = 0; length < capacity; length++ )
+	{
+		if ( ! Fill( reader ) )
+		{
+			return ( -1 );
+		}
+
+		byte = reader->Data[reader->Start++];
+
+		if ( byte == '\n' )
+		{
+			if ( ( ! length ) || ( line[length - 1] != '\r' ) )
+			{
+				return ( -1 );
+			}
+
+			line[length - 1] = 0;
+
+			return ( length - 1 );
+		}
+
+		if ( ( ! byte ) || ( ( length ) && ( line[length - 1] == '\r' ) ) )
+		{
+			return ( -1 );
+		}
+
+		line[length] = byte;
+	}
+
+	return ( -1 );
+}
+
+// --
+
+static S32
+ReadBody( struct IPPReader *reader, U8 *body, U32 size )
+{
+	U32 amount;
+
+	while ( size )
+	{
+		if ( ! Fill( reader ) )
+		{
+			return ( FALSE );
+		}
+
+		amount = reader->End - reader->Start;
+
+		if ( amount > size )
+		{
+			amount = size;
+		}
+
+		memcpy( body, reader->Data + reader->Start, amount );
+
+		reader->Start += amount;
+		body += amount;
+		size -= amount;
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+Number( const char *text, char **end, U32 base, U32 capacity, U32 *number )
+{
+	unsigned long parsed;
+
+	if ( ( base == 16 ) ? ! isxdigit( (U8) *text ) : ! isdigit( (U8) *text ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( base == 16 ) && ( text[0] == '0' ) && ( ( text[1] == 'x' ) || ( text[1] == 'X' ) ) )
+	{
+		return ( FALSE );
+	}
+
+	errno = 0;
+
+	parsed = strtoul( text, end, base );
+
+	if ( ( errno ) || ( parsed > capacity ) )
+	{
+		return ( FALSE );
+	}
+
+	*number = parsed;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ReadChunks( struct IPPReader *reader, U8 *body, U32 capacity )
+{
+	char line[1024];
+	char *end;
+	U32 total;
+	U32 amount;
+	U32 idx;
+	S32 length;
+
+	total = 0;
+
+	for ( ; ; )
+	{
+		length = Line( reader, line, sizeof( line ) );
+
+		if ( ( length < 1 ) || ( ! Number( line, &end, 16, capacity - total, &amount ) ) ||
+			( ( *end ) && ( *end != ';' ) ) )
+		{
+			return ( -1 );
+		}
+
+		if ( ! amount )
+		{
+			for ( idx = 0; idx < 64; idx++ )
+			{
+				length = Line( reader, line, sizeof( line ) );
+
+				if ( length <= 0 )
+				{
+					return ( length == 0 ? (S32) total : -1 );
+				}
+			}
+
+			return ( -1 );
+		}
+
+		if ( ( ! ReadBody( reader, body + total, amount ) ) || ( Line( reader, line, sizeof( line ) ) != 0 ) )
+		{
+			return ( -1 );
+		}
+
+		total += amount;
+	}
+}
+
+// --
+
+S32
+IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity )
+{
+	struct IPPReader reader;
+
+	char line[1024];
+	char *value;
+	char *end;
+	U32 status;
+	U32 attempt;
+	U32 size;
+	U32 idx;
+	S32 length;
+	S32 has_size;
+	S32 chunked;
+	S32 is_ipp;
+
+	reader.Endpoint = in;
+	reader.Start = 0;
+	reader.End = 0;
+
+	for ( attempt = 0; attempt < 8; attempt++ )
+	{
+		length = Line( &reader, line, sizeof( line ) );
+
+		if ( ( length < 12 ) || ( strncmp( line, "HTTP/1.1 ", 9 ) ) ||
+			( ! Number( line + 9, &end, 10, 599, &status ) ) ||
+			( end != line + 12 ) || ( ( *end ) && ( *end != ' ' ) ) )
+		{
+			return ( -1 );
+		}
+
+		has_size = FALSE;
+		chunked = FALSE;
+		is_ipp = FALSE;
+		size = 0;
+
+		for ( idx = 0; idx < 128; idx++ )
+		{
+			length = Line( &reader, line, sizeof( line ) );
+
+			if ( length <= 0 )
+			{
+				break;
+			}
+
+			value = strchr( line, ':' );
+
+			if ( ! value )
+			{
+				return ( -1 );
+			}
+
+			*value++ = 0;
+
+			while ( ( *value == ' ' ) || ( *value == '\t' ) )
+			{
+				value++;
+			}
+
+			end = line + length;
+
+			while ( ( end > value ) && ( ( end[-1] == ' ' ) || ( end[-1] == '\t' ) ) )
+			{
+				*--end = 0;
+			}
+
+			if ( ! strcasecmp( line, "Content-Length" ) )
+			{
+				if ( ( has_size ) || ( ! Number( value, &end, 10, capacity, &size ) ) || ( *end ) )
+				{
+					return ( -1 );
+				}
+
+				has_size = TRUE;
+			}
+			else if ( ! strcasecmp( line, "Transfer-Encoding" ) )
+			{
+				if ( ( chunked ) || ( strcasecmp( value, "chunked" ) ) )
+				{
+					return ( -1 );
+				}
+
+				chunked = TRUE;
+			}
+			else if ( ! strcasecmp( line, "Content-Type" ) )
+			{
+				is_ipp = ( ! strncasecmp( value, "application/ipp", 15 ) ) &&
+					( ( ! value[15] ) || ( value[15] == ';' ) );
+			}
+		}
+
+		if ( length != 0 )
+		{
+			return ( -1 );
+		}
+
+		if ( ( status >= 100 ) && ( status < 200 ) && ( status != 101 ) )
+		{
+			continue;
+		}
+
+		if ( status != 200 )
+		{
+			fprintf( stderr, "Printer returned HTTP status %u.\n", (unsigned) status );
+
+			return ( -1 );
+		}
+
+		if ( ( ! is_ipp ) || ( has_size == chunked ) )
+		{
+			return ( -1 );
+		}
+
+		if ( chunked )
+		{
+			return ( ReadChunks( &reader, body, capacity ) );
+		}
+
+		return ( ReadBody( &reader, body, size ) ? (S32) size : -1 );
+	}
+
+	return ( -1 );
+}
+
+// --

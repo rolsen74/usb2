@@ -41,7 +41,7 @@ FindControl( USB2_ID function, struct LegacyTarget *control )
 		}
 
 		if ( ( control->Interface.FKT_ID == function ) &&
-			( Legacy_Match( control, USBCLASS_Miscellaneous, 5, 0, FALSE ) ) &&
+			( Legacy_Match( control, USBCLASS_Miscellaneous, 5, 0, FALSE, 0 ) ) &&
 			( control->InputCount == 1 ) && ( control->OutputCount == 1 ) )
 		{
 			return ( TRUE );

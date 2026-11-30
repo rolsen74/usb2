@@ -69,7 +69,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_DVBCI] = { "DVB Common Interface Command", USBCLASS_Miscellaneous, 7, 1 },
 		[LEGACY_DVBMEDIA] = { "DVB Common Interface Media", USBCLASS_Miscellaneous, 7, 2 },
 		[LEGACY_GDB] = { "USB GNU Remote Debug", 0xdc, 2, 1 },
-		[LEGACY_RNDIS] = { "RNDIS Control", USBCLASS_Miscellaneous, 4, -1 }
+		[LEGACY_RNDIS] = { "RNDIS Control", USBCLASS_Miscellaneous, 4, -1 },
+		[LEGACY_IPP] = { "IPP over USB", USBCLASS_Printer, 1, 4 }
 	};
 
 	const char *name;
@@ -103,20 +104,20 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			break;
 		}
 
-		matched = Legacy_Match( &target, base_class, subclass, protocol, mode <= LEGACY_WAMP );
+		matched = Legacy_Match( &target, base_class, subclass, protocol, mode <= LEGACY_WAMP, mode == LEGACY_IPP ? -1 : 0 );
 
 		if ( ( ! matched ) && ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_GDB ) ) )
 		{
 			target.InputCount = 0;
 			target.OutputCount = 0;
 
-			matched = Legacy_Match( &target, base_class, mode == LEGACY_MCTP ? 1 : 5, protocol, FALSE );
+			matched = Legacy_Match( &target, base_class, mode == LEGACY_MCTP ? 1 : 5, protocol, FALSE, 0 );
 		}
 
 		if ( ( ! matched ) ||
 			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) ||
 			( ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_IRDA ) ||
-				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) || ( mode == LEGACY_GDB ) ) &&
+				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) || ( mode == LEGACY_GDB ) || ( mode == LEGACY_IPP ) ) &&
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) ||
 			( ( ( mode == LEGACY_VISION_EVENT ) || ( mode == LEGACY_VISION_STREAM ) ) && ( target.InputCount != 1 ) ) ||
 			( ( mode == LEGACY_AMP ) && ( ! target.InterruptIn ) ) ||
@@ -183,6 +184,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_MCTP )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_IPP )
+			{
+				result = Legacy_IPP( reg, &target, argc - 3, argv + 3 );
 			}
 			else if ( mode == LEGACY_RNDIS )
 			{
@@ -350,6 +355,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_RNDIS );
 	}
 
+	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 6 ) )
+	{
+		return ( LEGACY_IPP );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -399,7 +409,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbci [INDEX send|receive FILE]"
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
-			"\nUSB2Legacy rndis [INDEX]" );
+			"\nUSB2Legacy rndis [INDEX]"
+			"\nUSB2Legacy ipp [INDEX [info | print FILE [MIME-TYPE]]]" );
 
 		return ( RETURN_WARN );
 	}
