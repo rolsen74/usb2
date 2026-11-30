@@ -16,35 +16,17 @@ static S32
 Transfer( struct USB2_Register *reg, U32 number, U8 endpoint, U8 *buffer, U32 size, S32 read )
 {
 	struct USB2_EPResource *resource;
-	struct USB2_IORequest *io;
 
-	S32 error;
 	S32 actual;
 
-	resource = USB2_EPRes_ObtainTags( reg, USB2Tag_EPRes_InterfaceNr, number,
-		USB2Tag_EPRes_EndPointNr, endpoint, USB2Tag_EPRes_EPType, EPATT_Type_Bulk, TAG_END );
+	resource = Legacy_BulkEndpoint( reg, number, endpoint );
 
 	if ( ! resource )
 	{
 		return ( -1 );
 	}
 
-	io = resource->IORequests[0];
-	io->io_Command = read ? CMD_READ : CMD_WRITE;
-	io->io_Length = size;
-	io->io_Data = buffer;
-	io->io_AllowShortPackets = read;
-	io->io_TimeOut = LEGACY_TIMEOUT;
-
-	error = DoIO( (PTR) io );
-
-	actual = ( ( ! error ) && ( io->io_Actual <= size ) &&
-		( ( read ) || ( io->io_Actual == size ) ) ) ? (S32) io->io_Actual : -1;
-
-	if ( error == USB2Err_Host_Stall )
-	{
-		USB2_EPRes_Destall( resource );
-	}
+	actual = Legacy_BulkTransfer( resource, buffer, size, read );
 
 	USB2_EPRes_Release( resource );
 

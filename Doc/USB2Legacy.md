@@ -117,3 +117,21 @@ report its capabilities or a connector's attachment and power status.
 Run these queries when USB2 is the bridge's policy manager. Authentication,
 firmware update, and ongoing policy management are outside this tool.
 Physical bridge testing is pending.
+
+## MCTP over USB (14 00 01 and 14 01 01)
+
+```text
+USB2Legacy mctp
+USB2Legacy mctp INDEX send PACKET
+USB2Legacy mctp INDEX receive FRAMES
+```
+
+The tool handles the DSP0283 1.0.1 non-spanning MCTP 1.x binding on
+high-speed endpoints. `send` reads one binary MCTP packet including
+its four-byte MCTP transport header and adds the USB binding header.
+`receive` saves one USB bulk packet with its validated binding headers
+intact, including each packet if several are packed together.
+The calling application handles endpoint IDs, fragmentation,
+discovery, and higher-level messages. Physical validation is pending.
+
+[DMTF DSP0283 1.0.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.0.1.pdf)

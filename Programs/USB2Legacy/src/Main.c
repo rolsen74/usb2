@@ -43,7 +43,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	struct USB2_Register *reg;
 
 	static const char *const names[] = { NULL, "ActiveSync", "Palm Sync", "Wireless USB Wire Adapter",
-		"Wireless USB Cable Association", "Content Security", "Personal Healthcare", "USB Type-C Bridge" };
+		"Wireless USB Cable Association", "Content Security", "Personal Healthcare", "USB Type-C Bridge", "MCTP over USB" };
 
 	const char *name;
 	U8 base_class;
@@ -53,6 +53,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	U32 count;
 	U32 wanted;
 	S32 result;
+	S32 matched;
 
 	subclass = mode == LEGACY_CBAF ? 3 : ( mode == LEGACY_WAMP ? 2 : 1 );
 	protocol = ( mode == LEGACY_WAMP || mode == LEGACY_PALM ) ? 2 : 1;
@@ -61,9 +62,9 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	if ( mode >= LEGACY_CONTENT_SECURITY )
 	{
 		base_class = mode == LEGACY_CONTENT_SECURITY ? USBCLASS_Content_Security :
-			( mode == LEGACY_HEALTHCARE ? USBCLASS_Personal_Healthcase : 0x12 );
+			( mode == LEGACY_HEALTHCARE ? USBCLASS_Personal_Healthcase : ( mode == LEGACY_BRIDGE ? 0x12 : 0x14 ) );
 		subclass = 0;
-		protocol = 0;
+		protocol = mode == LEGACY_MCTP ? 1 : 0;
 	}
 
 	name = names[mode];
@@ -84,8 +85,19 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			break;
 		}
 
-		if ( ( ! Legacy_Match( &target, base_class, subclass, protocol, mode <= LEGACY_WAMP ) ) ||
-			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) )
+		matched = Legacy_Match( &target, base_class, subclass, protocol, mode <= LEGACY_WAMP );
+
+		if ( ( ! matched ) && ( mode == LEGACY_MCTP ) )
+		{
+			target.InputCount = 0;
+			target.OutputCount = 0;
+
+			matched = Legacy_Match( &target, base_class, 1, protocol, FALSE );
+		}
+
+		if ( ( ! matched ) ||
+			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) ||
+			( ( mode == LEGACY_MCTP ) && ( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) )
 		{
 			continue;
 		}
@@ -141,6 +153,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			{
 				result = Legacy_Bridge( reg, &target, argc - 3, argv + 3 );
 			}
+			else if ( mode == LEGACY_MCTP )
+			{
+				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
+			}
 			else
 			{
 				result = Legacy_Sync( reg, &target, argc - 3, argv + 3 );
@@ -193,6 +209,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_BRIDGE );
 	}
 
+	if ( ( ! strcmp( argv[1], "mctp" ) ) && ( ( argc == 2 ) || ( argc == 5 ) ) )
+	{
+		return ( LEGACY_MCTP );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -229,7 +250,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]"
 			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify]]"
 			"\nUSB2Legacy phdc [INDEX [exchange INPUT OUTPUT LIMIT [PAIR]]]"
-			"\nUSB2Legacy bridge [INDEX [capabilities|status CONNECTOR]]" );
+			"\nUSB2Legacy bridge [INDEX [capabilities|status CONNECTOR]]"
+			"\nUSB2Legacy mctp [INDEX send|receive FILE]" );
 
 		return ( RETURN_WARN );
 	}
