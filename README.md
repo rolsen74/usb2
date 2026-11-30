@@ -123,6 +123,8 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 
 </details>
 
+---
+
 <details>
 <summary>Archive layout</summary>
 
@@ -215,6 +217,8 @@ usb2/
 ```
 
 </details>
+
+---
 
 ## Build
 
