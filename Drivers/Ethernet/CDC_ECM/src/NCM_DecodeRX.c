@@ -12,107 +12,186 @@
 
 // --
 
+static S32
+NCM_ReserveRX( U32 *used, U32 offset, U32 length )
+{
+	U32 first;
+	U32 last;
+	U32 index;
+	U32 mask;
+
+	first = offset / 32;
+	last = ( offset + length - 1 ) / 32;
+
+	for( index = first; index <= last; index++ )
+	{
+		mask = ~0U;
+
+		if ( index == first )
+		{
+			mask <<= offset % 32;
+		}
+
+		if ( index == last )
+		{
+			mask &= ~0U >> ( 31 - ( offset + length - 1 ) % 32 );
+		}
+
+		if ( used[index] & mask )
+		{
+			return ( FALSE );
+		}
+
+		used[index] |= mask;
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+NCM_DatagramsRX( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *used )
+{
+	U32 nth_size;
+	U32 ndp_header;
+	U32 width;
+	U32 end;
+	U32 entry;
+	U32 frame;
+	U32 bytes;
+	S32 format32;
+	S32 mbim;
+
+	format32 = unit->unit_NCMFormat32;
+	mbim = unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM;
+	nth_size = format32 ? NCM_NTH32_SIZE : NCM_NTH16_SIZE;
+	ndp_header = format32 ? NCM_NDP32_HEADER : NCM_NDP16_HEADER;
+	width = format32 ? 4 : 2;
+
+	while( ndp )
+	{
+		end = ndp + CDC_Get16( buffer + ndp + 4 );
+
+		for( entry = ndp + ndp_header; entry < end; entry += 2 * width )
+		{
+			frame = format32 ? CDC_Get32( buffer + entry ) : CDC_Get16( buffer + entry );
+
+			bytes = format32 ? CDC_Get32( buffer + entry + width ) : CDC_Get16( buffer + entry + width );
+
+			if ( ( ! frame ) || ( ! bytes ) )
+			{
+				break;
+			}
+
+			if ( used )
+			{
+				// Some devices align the Ethernet header instead of the payload.
+				if ( ( frame < nth_size ) || ( frame > block ) || ( bytes > block - frame ) ||
+					( ( ! mbim ) && ( ( bytes < 14 ) || ( bytes > ETHERNET_MTU ) ) ) ||
+					( ! NCM_ReserveRX( used, frame, bytes ) ) )
+				{
+					return ( FALSE );
+				}
+			}
+			else if ( ! mbim )
+			{
+				ReadPacket( unit, buffer + frame, bytes );
+			}
+			else if ( ! memcmp( buffer + ndp, "IPS\0", 4 ) )
+			{
+				MBIM_Receive( unit, buffer + frame, bytes );
+			}
+		}
+
+		if ( entry == end )
+		{
+			return ( FALSE );
+		}
+
+		ndp = format32 ? CDC_Get32( buffer + ndp + 8 ) : CDC_Get16( buffer + ndp + 6 );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
 S32
 NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 {
-	U16 visited[64];
+	U32 used[NCM_RECEIVE_MAX / 32];
+	U32 nth_size;
+	U32 ndp_min;
+	U32 width;
 	U32 block;
+	U32 first;
 	U32 next;
 	U32 length;
-	U32 frame;
-	U32 bytes;
-	U32 entry;
-	U32 index;
-	U32 count;
+	S32 format32;
 	S32 mbim;
-	S32 deliver;
 
 	if ( ! size )
 	{
 		return ( TRUE );
 	}
 
-	if ( ( size < 12 ) || ( memcmp( buffer, "NCMH", 4 ) ) || ( CDC_Get16( buffer + 4 ) != 12 ) )
+	format32 = unit->unit_NCMFormat32;
+	mbim = unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM;
+	nth_size = format32 ? NCM_NTH32_SIZE : NCM_NTH16_SIZE;
+	ndp_min = format32 ? NCM_NDP32_SIZE : NCM_NDP16_SIZE;
+	width = format32 ? 4 : 2;
+
+	if ( ( size < nth_size ) || ( size > unit->unit_CDCReceiveSize ) || ( size > NCM_RECEIVE_MAX ) ||
+		( memcmp( buffer, format32 ? "ncmh" : "NCMH", 4 ) ) || ( CDC_Get16( buffer + 4 ) != nth_size ) )
 	{
 		return ( FALSE );
 	}
 
-	block = CDC_Get16( buffer + 8 );
-	next = CDC_Get16( buffer + 10 );
-	count = 0;
-	mbim = unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM;
+	block = format32 ? CDC_Get32( buffer + 8 ) : CDC_Get16( buffer + 8 );
 
-	if ( ! block )
+	first = format32 ? CDC_Get32( buffer + 12 ) : CDC_Get16( buffer + 10 );
+
+	if ( ( ! block ) && ( size < unit->unit_CDCReceiveSize ) )
 	{
 		block = size;
 	}
 
-	if ( ( block < 12 ) || ( block > size ) )
+	if ( ( block < nth_size ) || ( block > size ) || ( ( ! first ) && ( ! mbim ) ) )
 	{
 		return ( FALSE );
 	}
 
-	while( next )
+	memset( used, 0, ( ( block + 31 ) / 32 ) * sizeof( used[0] ) );
+
+	// Reserve every table before checking datagram offsets.
+	for( next = first; next; )
 	{
-		if ( ( next < 12 ) || ( next > block ) || ( block - next < 16 ) ||
-			( next & 3 ) || ( count == sizeof( visited ) / sizeof( visited[0] ) ) )
+		if ( ( next < nth_size ) || ( next > block ) || ( block - next < ndp_min ) ||
+			( next & ( unit->unit_NCMRxAlignment - 1 ) ) )
 		{
 			return ( FALSE );
 		}
-
-		for( index = 0; index < count; index++ )
-		{
-			if ( visited[index] == next )
-			{
-				return ( FALSE );
-			}
-		}
-
-		visited[count++] = next;
 
 		length = CDC_Get16( buffer + next + 4 );
 
-		if ( ( length < 16 ) || ( length > block - next ) || ( length & 3 ) ||
-			( ( ! mbim ) && ( memcmp( buffer + next, "NCM0", 4 ) ) ) ||
-			( CDC_Get32( buffer + next + length - 4 ) ) )
+		if ( ( length < ndp_min ) || ( length > block - next ) || ( length % ( 2 * width ) ) ||
+			( ( ! mbim ) && ( memcmp( buffer + next, format32 ? "ncm0" : "NCM0", 4 ) ) ) ||
+			( ! NCM_ReserveRX( used, next, length ) ) )
 		{
 			return ( FALSE );
 		}
 
-		deliver = ( ! mbim ) || ( ! memcmp( buffer + next, "IPS\0", 4 ) );
-
-		for( entry = next + 8; entry < next + length - 4; entry += 4 )
-		{
-			frame = CDC_Get16( buffer + entry );
-
-			bytes = CDC_Get16( buffer + entry + 2 );
-
-			if ( ( ! frame ) && ( ! bytes ) )
-			{
-				break;
-			}
-
-			if ( ( frame < 12 ) || ( frame > block ) || ( bytes > block - frame ) ||
-				( ! bytes ) || ( ( ! mbim ) && ( ( bytes < 14 ) || ( bytes > ETHERNET_MTU ) ) ) ||
-				( ( frame < next + length ) && ( frame + bytes > next ) ) )
-			{
-				return ( FALSE );
-			}
-
-			if ( ! mbim )
-			{
-				ReadPacket( unit, buffer + frame, bytes );
-			}
-			else if ( deliver )
-			{
-				MBIM_Receive( unit, buffer + frame, bytes );
-			}
-		}
-
-		next = CDC_Get16( buffer + next + 6 );
+		next = format32 ? CDC_Get32( buffer + next + 8 ) : CDC_Get16( buffer + next + 6 );
 	}
 
-	return ( TRUE );
+	// Validate the full block before delivering any packets.
+	if ( ! NCM_DatagramsRX( unit, buffer, block, first, used ) )
+	{
+		return ( FALSE );
+	}
+
+	return ( NCM_DatagramsRX( unit, buffer, block, first, NULL ) );
 }
 
 // --

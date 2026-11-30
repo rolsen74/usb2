@@ -18,10 +18,14 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 	U8 *ndp;
 	U32 frame;
 	U32 header;
+	U32 ndp_offset;
+	U32 block;
+	U32 align_mask;
 
 	frame = unit->unit_NCMFrame;
-	ndp = buffer + unit->unit_NCMNDP;
 	header = ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ? 14 : 0;
+	ndp_offset = unit->unit_NCMNDP;
+	align_mask = unit->unit_NCMTxAlignment - 1;
 	length -= header;
 
 	if ( header )
@@ -33,25 +37,58 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 
 	memset( buffer, 0, frame );
 
-	memcpy( buffer, "NCMH", 4 );
+	block = frame + length;
 
-	CDC_Put16( buffer + 4, 12 );
+	if ( ! ndp_offset )
+	{
+		ndp_offset = ( block + align_mask ) & ~align_mask;
+		block = ndp_offset + ( unit->unit_NCMFormat32 ? NCM_NDP32_SIZE : NCM_NDP16_SIZE );
+
+		memset( buffer + frame + length, 0, block - frame - length );
+	}
+
+	ndp = buffer + ndp_offset;
 
 	CDC_Put16( buffer + 6, unit->unit_NCMSequence++ );
 
-	CDC_Put16( buffer + 8, frame + length );
+	if ( unit->unit_NCMFormat32 )
+	{
+		memcpy( buffer, "ncmh", 4 );
 
-	CDC_Put16( buffer + 10, unit->unit_NCMNDP );
+		CDC_Put16( buffer + 4, NCM_NTH32_SIZE );
 
-	memcpy( ndp, header ? "IPS\0" : "NCM0", 4 );
+		CDC_Put32( buffer + 8, block );
 
-	CDC_Put16( ndp + 4, 16 );
+		CDC_Put32( buffer + 12, ndp_offset );
 
-	CDC_Put16( ndp + 8, frame );
+		memcpy( ndp, "ncm0", 4 );
 
-	CDC_Put16( ndp + 10, length );
+		CDC_Put16( ndp + 4, NCM_NDP32_SIZE );
 
-	return ( frame + length );
+		CDC_Put32( ndp + 16, frame );
+
+		CDC_Put32( ndp + 20, length );
+	}
+	else
+	{
+		memcpy( buffer, "NCMH", 4 );
+
+		CDC_Put16( buffer + 4, NCM_NTH16_SIZE );
+
+		CDC_Put16( buffer + 8, block );
+
+		CDC_Put16( buffer + 10, ndp_offset );
+
+		memcpy( ndp, header ? "IPS\0" : "NCM0", 4 );
+
+		CDC_Put16( ndp + 4, NCM_NDP16_SIZE );
+
+		CDC_Put16( ndp + 8, frame );
+
+		CDC_Put16( ndp + 10, length );
+	}
+
+	return ( block );
 }
 
 // --

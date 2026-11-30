@@ -14,31 +14,91 @@
 
 #define NCM_CONTROL_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
 #define NCM_CONTROL_IN ( REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface )
-#define NCM_RECEIVE_MAX 16384U
+#define NCM_FORMAT_16 0
+#define NCM_FORMAT_32 1
+#define NCM_HAS_NTB32 0x02
+#define NCM_HAS_DATAGRAM_SIZE 0x08
+#define NCM_HAS_CRC_MODE 0x10
+
+// --
+
+struct NCMLayout
+{
+	U32 Divisor;
+	U32 Remainder;
+	U32 Alignment;
+	U32 NDP;
+	U32 Frame;
+};
+
+// --
+
+static U32
+NCM_FitLayout( struct NCMLayout *layout, U16 format, U32 header, U32 mtu, U32 limit )
+{
+	U32 nth_size;
+	U32 ndp_size;
+	U32 ndp;
+	U32 frame;
+	U32 block;
+	U32 align_mask;
+
+	nth_size = format ? NCM_NTH32_SIZE : NCM_NTH16_SIZE;
+	ndp_size = format ? NCM_NDP32_SIZE : NCM_NDP16_SIZE;
+	align_mask = layout->Alignment - 1;
+	ndp = ( nth_size + align_mask ) & ~align_mask;
+	frame = ndp + ndp_size;
+	frame += ( layout->Remainder + layout->Divisor - ( ( frame + header ) % layout->Divisor ) ) %
+		layout->Divisor;
+	block = frame + mtu;
+
+	if ( block > limit )
+	{
+		// Put the table after the datagram if the first layout does not fit.
+		ndp = 0;
+		frame = nth_size;
+		frame += ( layout->Remainder + layout->Divisor - ( ( frame + header ) % layout->Divisor ) ) %
+			layout->Divisor;
+		block = ( ( frame + mtu + align_mask ) & ~align_mask ) + ndp_size;
+
+		if ( block > limit )
+		{
+			return ( 0 );
+		}
+	}
+
+	layout->NDP = ndp;
+	layout->Frame = frame;
+
+	return ( block );
+}
 
 // --
 
 S32
 NCM_Configure( struct devUnit *unit )
 {
+	struct NCMLayout in;
+	struct NCMLayout out;
+
 	U8 parameters[28];
 	U8 input_size[4];
 	U8 datagram_size[2];
-	U32 divisor;
-	U32 remainder;
-	U32 alignment;
-	U32 frame;
 	U32 header;
 	U32 mtu;
-	U32 ndp;
 	U32 rx;
 	U32 tx;
+	U32 tx_size;
 	U16 interface;
 	U16 formats;
+	U16 format;
+	U8 capabilities;
+	S32 error;
 	S32 mbim;
 
 	interface = unit->unit_USBInterface->IFC_Num;
 	mbim = unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM;
+	capabilities = mbim ? unit->unit_MBIMCapabilities : unit->unit_NCMCapabilities;
 	header = mbim ? 0 : 14;
 	mtu = header ? ETHERNET_MTU : unit->unit_MBIMMTU;
 
@@ -53,43 +113,89 @@ NCM_Configure( struct devUnit *unit )
 	}
 
 	formats = CDC_Get16( parameters + 2 );
+
 	rx = CDC_Get32( parameters + 4 );
+
 	tx = CDC_Get32( parameters + 16 );
-	divisor = CDC_Get16( parameters + 20 );
-	remainder = CDC_Get16( parameters + 22 );
-	alignment = CDC_Get16( parameters + 24 );
 
-	if ( ( CDC_Get16( parameters ) < sizeof( parameters ) ) || ( ! ( formats & 1 ) ) ||
-		( rx < 2048 ) || ( ! divisor ) || ( remainder >= divisor ) ||
-		( alignment < 4 ) || ( alignment & ( alignment - 1 ) ) )
+	in.Divisor = CDC_Get16( parameters + 8 );
+
+	in.Remainder = CDC_Get16( parameters + 10 );
+
+	in.Alignment = CDC_Get16( parameters + 12 );
+
+	out.Divisor = CDC_Get16( parameters + 20 );
+
+	out.Remainder = CDC_Get16( parameters + 22 );
+
+	out.Alignment = CDC_Get16( parameters + 24 );
+
+	rx = MIN( rx, NCM_RECEIVE_MAX );
+
+	if ( ( CDC_Get16( parameters ) != sizeof( parameters ) ) || ( ! ( formats & 1 ) ) ||
+		( rx < 2048 ) || ( ! out.Divisor ) || ( out.Remainder >= out.Divisor ) ||
+		( out.Alignment < 4 ) || ( out.Alignment & ( out.Alignment - 1 ) ) )
 	{
 		return ( FALSE );
 	}
 
-	ndp = ( 12 + alignment - 1 ) & ~( alignment - 1 );
-	frame = ndp + 16;
-	frame += ( remainder + divisor - ( ( frame + header ) % divisor ) ) % divisor;
-
-	if ( ( frame + mtu > tx ) || ( frame + mtu > NCM_RECEIVE_MAX ) )
+	if ( mbim )
+	{
+		// Keep the existing MBIM receive alignment requirements.
+		in.Divisor = 1;
+		in.Remainder = 0;
+		in.Alignment = 4;
+	}
+	else if ( ( ! in.Divisor ) || ( in.Remainder >= in.Divisor ) ||
+		( in.Alignment < 4 ) || ( in.Alignment & ( in.Alignment - 1 ) ) )
 	{
 		return ( FALSE );
 	}
 
-	rx = ( rx > NCM_RECEIVE_MAX ) ? NCM_RECEIVE_MAX : rx;
+	format = ( ( ! mbim ) && ( formats & NCM_HAS_NTB32 ) ) ? NCM_FORMAT_32 : NCM_FORMAT_16;
 
-	CDC_Put16( input_size, rx );
+	for( ;; )
+	{
+		tx_size = NCM_FitLayout( & out, format, header, mtu, MIN( tx, NCM_SEND_MAX ) );
 
-	CDC_Put16( input_size + 2, 0 );
+		if ( ( tx_size ) && ( NCM_FitLayout( & in, format, header, mtu, rx ) ) )
+		{
+			if ( ! ( formats & NCM_HAS_NTB32 ) )
+			{
+				break;
+			}
 
-	if ( ( ( formats & 2 ) && ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x84, 0, interface, NULL, 0 ) ) ) ||
-		( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x86, 0, interface, input_size, sizeof( input_size ) ) ) ||
-		( ( ! mbim ) && ( unit->unit_NCMCapabilities & 0x10 ) &&
+			error = Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x84, format, interface, NULL, 0 );
+
+			if ( ! error )
+			{
+				break;
+			}
+
+			if ( error != USB2Err_Host_Stall )
+			{
+				return ( FALSE );
+			}
+		}
+
+		if ( format == NCM_FORMAT_16 )
+		{
+			return ( FALSE );
+		}
+
+		format = NCM_FORMAT_16;
+	}
+
+	CDC_Put32( input_size, rx );
+
+	if ( ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x86, 0, interface, input_size, sizeof( input_size ) ) ) ||
+		( ( ! mbim ) && ( capabilities & NCM_HAS_CRC_MODE ) &&
 		( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x8a, 0, interface, NULL, 0 ) ) ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( ( mbim ) && ( unit->unit_MBIMCapabilities & 8 ) )
+	if ( capabilities & NCM_HAS_DATAGRAM_SIZE )
 	{
 		CDC_Put16( datagram_size, mtu );
 
@@ -100,9 +206,14 @@ NCM_Configure( struct devUnit *unit )
 	}
 
 	unit->unit_CDCReceiveSize = rx;
-	unit->unit_CDCSendSize = MAX( ETHERNET_MTU, frame + mtu );
-	unit->unit_NCMNDP = ndp;
-	unit->unit_NCMFrame = frame;
+	unit->unit_CDCSendSize = MAX( ETHERNET_MTU, tx_size );
+	unit->unit_NCMOutMax = tx;
+	unit->unit_NCMFormat32 = format == NCM_FORMAT_32;
+	unit->unit_NCMSequence = 0;
+	unit->unit_NCMNDP = out.NDP;
+	unit->unit_NCMFrame = out.Frame;
+	unit->unit_NCMTxAlignment = out.Alignment;
+	unit->unit_NCMRxAlignment = in.Alignment;
 
 	return ( TRUE );
 }

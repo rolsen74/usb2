@@ -24,10 +24,14 @@ the interface. Physical validation is pending.
 Install the matching class files beside the same `eth_CDC_ECM.Driver`.
 Each class registers an Ethernet unit on `usb2ethernet.device`.
 
-- `eth_CDC_NCM.Class` uses the NCM 1.0 transport with 16-bit transfer blocks
-  and no datagram CRC. It sends one Ethernet frame per USB transfer and reads
-  bundles up to 16 KiB. It requires an Ethernet functional descriptor, a
-  valid MAC address string, and the associated CDC Data interface.
+- `eth_CDC_NCM.Class` uses the NCM 1.0 transport with NTB16 or NTB32 and no
+  datagram CRC. It selects NTB32 when the adapter advertises and accepts it
+  and a full Ethernet frame fits within both the adapter's transfer limits
+  and the driver's 16 KiB block limit. It sends one Ethernet frame per USB
+  transfer and receives bundles with chained datagram tables. It requires an
+  Ethernet functional descriptor, a valid MAC address string, and the
+  associated CDC Data interface. NCM 1.1 adapters can use the NCM 1.0
+  transport in legacy mode.
 - `eth_CDC_EEM.Class` uses EEM packet framing on the interface's bulk pipes.
   It checks CRCs, reads packet bundles, responds to echo commands, and assigns
   a locally administered MAC address based on the USB port path when available.
@@ -43,7 +47,7 @@ and RNDIS. AmigaOS 4.1 in QEMU initialized an RNDIS adapter and registered
 its SANA-II unit. An end-to-end packet exchange in the guest and physical
 adapter testing are pending.
 
-The same driver ships an MBIM rule for native `02 0E 00` modems. See
-[MBIM mobile broadband](USB2MBIM.md) for IPv4 setup and the separate
+The same driver ships an MBIM rule for native `02 0E 00` modems. MBIM uses
+NTB16. See [MBIM mobile broadband](USB2MBIM.md) for IPv4 setup and the separate
 modem capability probe.
 [USB-IF CDC class specifications](https://www.usb.org/documents?search=CDC)

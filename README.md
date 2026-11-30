@@ -51,7 +51,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x02` | `0x0A` | `--` | Partial (Untested) | Mobile Direct Line. Identifies the model GUID and provides raw management and bulk transfers. [USB2CDC](Doc/USB2CDC.md) |
 | `0x02` | `0x0B` | `0x00` | Supported (Untested) | OBEX packet transport. Applications provide the object-exchange session. [USB2CDC](Doc/USB2CDC.md#obex-02-0b-00) |
 | `0x02` | `0x0C` | `0x07` | Supported (Untested) | Ethernet Emulation Model (EEM) through `usb2ethernet.device`. [CDC Ethernet](Doc/CDC_ECM.md) |
-| `0x02` | `0x0D` | `0x00` | Partial (Untested) | Network Control Model (NCM). NTB16 Ethernet and MBIM mode on compatible dual-mode modems. [CDC Ethernet](Doc/CDC_ECM.md), [USB2MBIM](Doc/USB2MBIM.md) |
+| `0x02` | `0x0D` | `0x00` | Supported (Untested) | Network Control Model (NCM) 1.0 Ethernet with NTB16 and NTB32. Compatible dual-mode modems can use MBIM over NTB16. NCM 1.1 extended mode is unimplemented. [CDC Ethernet](Doc/CDC_ECM.md), [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x02` | `0x0D` | `0xFE` | Partial (Untested) | NCM with an external command set. USB2 uses the MBIM alternate setting on compatible dual-mode modems. [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x02` | `0x0E` | `0x00` | Partial (Untested) | Mobile Broadband Interface Model (MBIM). Single IPv4 data session using an APN. [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x03` | `--` | `--` | Partial | HID keyboards, mice, tablets, touchscreen pointer input, consumer controls, and selected gamepads. [HID](Doc/HID.md) |

@@ -73,7 +73,12 @@ SendPacket( struct devUnit *unit, struct IONode *node )
 	usbio = node->USBRequest;
 	usbio->io_Command = CMD_WRITE;
 	usbio->io_Data = node->Buffer;
+
 	usbio->io_Length = Wired_FrameTX( unit, node->Buffer, length );
+
+#ifdef WIRED_TX_ALLOW_ZLP
+	usbio->io_AddZeroPackets = WIRED_TX_ALLOW_ZLP( unit, usbio->io_Length );
+#endif
 	node->Active = TRUE;
 
 	IExec->SendIO( (PTR) usbio );

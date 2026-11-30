@@ -18,9 +18,13 @@
 	U8 unit_ECMMAC; \
 	U8 unit_CDCSubclass; \
 	U8 unit_NCMCapabilities; \
+	U8 unit_NCMFormat32; \
 	U16 unit_NCMSequence; \
 	U16 unit_NCMNDP; \
 	U16 unit_NCMFrame; \
+	U16 unit_NCMTxAlignment; \
+	U16 unit_NCMRxAlignment; \
+	U32 unit_NCMOutMax; \
 	U32 unit_CDCReceiveSize; \
 	U32 unit_CDCSendSize; \
 	U32 unit_RNDISRequest; \
@@ -50,6 +54,8 @@
 #define WIRED_TX_HEADER_SIZE 0
 #define WIRED_TX_BUFFER_SIZE ( unit->unit_CDCSendSize )
 #define WIRED_TX_ZLP
+// A full-size NTB does not need a USB transfer terminator.
+#define WIRED_TX_ALLOW_ZLP(unit, length) ( ( length ) != ( unit )->unit_NCMOutMax )
 #define WIRED_RESET_RX(unit) ( (void) (unit) )
 #define WIRED_PREPARE_USB ECM_Prepare
 #define WIRED_FREE_USB ECM_Free
@@ -66,6 +72,14 @@
 #define CDC_SUBCLASS_RNDIS 0xff
 #define RNDIS_HEADER 44
 #define RNDIS_RECEIVE_MAX 16384
+#define NCM_RECEIVE_MAX 16384U
+#define NCM_SEND_MAX 16384U
+#define NCM_NTH16_SIZE 12U
+#define NCM_NTH32_SIZE 16U
+#define NCM_NDP16_HEADER 8U
+#define NCM_NDP32_HEADER 16U
+#define NCM_NDP16_SIZE 16U
+#define NCM_NDP32_SIZE 32U
 
 struct devUnit;
 
