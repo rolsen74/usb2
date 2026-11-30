@@ -23,7 +23,10 @@
 // 5 : Get Config Descriptor
 #include "Init__Get_Config_Desc.c"
 
-// 6 : Get Lang/Strings
+// 6 : Get Billboard capabilities
+#include "Init__Get_BOS.c"
+
+// 7 : Get Lang/Strings
 #include "Init__Get_Strings.c"
 
 // --
@@ -223,6 +226,11 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 	*/
 
 	//	usbbase->usb_IExec->DebugPrintF( "\n##\n## YAY9 -- Get Strings\n##\n\n" );
+
+	if ( fn->fkt_Class == USBCLASS_Billboard_Device )
+	{
+		__Get_BOS( fn, ioreq, sd, usbbase );
+	}
 
 	if ( ! __Get_Strings ( fn, ioreq, sd, usbbase ) )
 	{

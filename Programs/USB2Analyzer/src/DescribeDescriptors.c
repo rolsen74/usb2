@@ -817,6 +817,294 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 // --
 
+static const char *
+Billboard_String( const U8 *strings, U32 size, U8 index, char *text )
+{
+	U32 length;
+	U32 offset;
+	U32 used;
+	U32 code;
+
+	if ( ! index )
+	{
+		return ( "No string" );
+	}
+
+	while ( size >= 3 )
+	{
+		length = strings[1];
+
+		if ( ( length < 2 ) || ( length & 1 ) || ( length >= size ) || ( strings[2] != DSCTYPE_String ) )
+		{
+			break;
+		}
+
+		if ( strings[0] == index )
+		{
+			used = 0;
+
+			for ( offset = 3; offset <= length; offset += 2 )
+			{
+				code = Read_Word( strings + offset );
+
+				text[used++] = ( ( code >= 32 && code < 127 ) || ( code >= 160 && code <= 255 ) ) ? code : '?';
+			}
+
+			text[used] = 0;
+
+			return ( text );
+		}
+
+		strings += length + 1;
+		size -= length + 1;
+	}
+
+	return ( "String unavailable" );
+}
+
+// --
+
+static U32
+Billboard_Status( const U8 *desc, U32 mode )
+{
+	return ( ( desc[8 + mode / 4] >> ( ( mode % 4 ) * 2 ) ) & 3 );
+}
+
+// --
+
+static void
+Describe_Billboard( struct DescriptorOutput *out, const U8 *desc, U32 length,
+	const U8 *strings, U32 string_size )
+{
+	static const char *const status[] = { "Unspecified error", "Not attempted or exited", "Attempted unsuccessfully", "Configured successfully" };
+	static const char *const power[] = { "1 W", "1.5 W", "2 W", "3 W", "4 W", "5 W", "6 W", "Reserved" };
+
+	const U8 *entry;
+	const char *detail;
+	U32 version;
+	U32 count;
+	U32 preferred;
+	U32 vconn;
+	U32 svid;
+	U32 index;
+	char title[40];
+	char text[128];
+
+	Section( out, 1, "Billboard capability" );
+
+	Header( out, desc, "Device capability" );
+
+	if ( ( length < USB2_BILLBOARD_HEADER_SIZE ) || ( desc[4] > ( length - USB2_BILLBOARD_HEADER_SIZE ) / 4 ) )
+	{
+		Note( out, "Billboard capability", "Invalid mode table length" );
+
+		return;
+	}
+
+	count = desc[4];
+	preferred = desc[5];
+	vconn = Read_Word( desc + 6 );
+	version = Read_Word( desc + 40 );
+
+	Field( out, "bcdVersion", 2, version, version ? "Billboard specification revision" : "Billboard specification 1.0" );
+
+	Decimal( out, "iAdditionalInfoURL", 1, desc[3], Billboard_String( strings, string_size, desc[3], text ) );
+
+	Decimal( out, "Mode count", 1, count, "Alternate and USB4 modes" );
+
+	if ( preferred == 255 )
+	{
+		Field( out, "Preferred mode index", 1, preferred, "No preference" );
+	}
+	else
+	{
+		Decimal( out, "Preferred mode index", 1, preferred, preferred < count ? "" : "Outside mode table" );
+	}
+
+	Field( out, "VCONN power", 2, vconn, ( vconn & 0x8000 ) ? "Not required" : power[vconn & 7] );
+
+	if ( ( version >= 0x0110 ) && ( preferred < count ) && ( Billboard_Status( desc, preferred ) != 3 ) )
+	{
+		switch ( desc[42] & 3 )
+		{
+			case 1: detail = "Insufficient power"; break;
+			case 2: detail = "No USB Power Delivery communication"; break;
+			case 3: detail = "Insufficient power and no USB Power Delivery communication"; break;
+			default: detail = "No additional failure information"; break;
+		}
+
+		Field( out, "bAdditionalFailureInfo", 1, desc[42], detail );
+	}
+
+	for ( index = 0; index < count; index++ )
+	{
+		snprintf( title, sizeof( title ), "Mode %u%s", (unsigned) index, index == preferred ? " (preferred)" : "" );
+
+		Section( out, 2, title );
+
+		entry = desc + USB2_BILLBOARD_HEADER_SIZE + index * 4;
+
+		svid = Read_Word( entry );
+
+		detail = "";
+
+		if ( svid == 0xff01 )
+		{
+			detail = "DisplayPort";
+		}
+		else if ( ( svid == 0xff00 ) && ( version >= 0x0122 ) && ( ! index ) && ( ! entry[2] ) )
+		{
+			detail = "USB4";
+		}
+
+		Field( out, "SVID", 2, svid, detail );
+
+		Decimal( out, "Mode identifier", 1, entry[2], "" );
+
+		Note( out, "Configuration status", status[Billboard_Status( desc, index )] );
+
+		if ( entry[3] )
+		{
+			Decimal( out, "Mode string", 1, entry[3], Billboard_String( strings, string_size, entry[3], text ) );
+		}
+	}
+}
+
+// --
+
+static U8 *
+Read_Cached_Descriptor( USB2_ID id, U32 tag, U32 *size )
+{
+	U8 *data;
+	U32 length;
+
+	*size = 0;
+
+	length = USB2_Attr_Get( id, tag, NULL, 0 );
+
+	if ( ! length )
+	{
+		return ( NULL );
+	}
+
+	data = AllocVecTags( length, TAG_END );
+
+	if ( ! data )
+	{
+		return ( NULL );
+	}
+
+	*size = USB2_Attr_Get( id, tag, data, length );
+
+	if ( *size != length )
+	{
+		FreeVec( data );
+
+		*size = 0;
+
+		return ( NULL );
+	}
+
+	return ( data );
+}
+
+// --
+
+static void
+Describe_BOS( struct DescriptorOutput *out, USB2_ID id )
+{
+	const U8 *desc;
+	U8 *bos;
+	U8 *strings;
+	U32 size;
+	U32 string_size;
+	U32 length;
+	U32 offset;
+	U32 capability;
+	U32 vdo;
+
+	bos = Read_Cached_Descriptor( id, USB2Tag_Attr_BOSDesc, &size );
+
+	if ( ! bos )
+	{
+		out->Level = 0;
+
+		Note( out, "Billboard capabilities", "Unavailable" );
+
+		return;
+	}
+
+	if ( ( size < 5 ) || ( bos[0] != 5 ) || ( bos[1] != DSCTYPE_BOS ) || ( Read_Word( bos + 2 ) != size ) )
+	{
+		out->Level = 0;
+
+		Note( out, "Billboard capabilities", "Invalid BOS header" );
+
+		FreeVec( bos );
+
+		return;
+	}
+
+	strings = Read_Cached_Descriptor( id, USB2Tag_Attr_BillboardStrings, &string_size );
+
+	Section( out, 0, "Binary Object Store" );
+
+	Header( out, bos, "BOS descriptor" );
+
+	Decimal( out, "wTotalLength", 2, size, "Descriptor set length" );
+
+	Decimal( out, "bNumDeviceCaps", 1, bos[4], "Device capability count" );
+
+	for ( offset = bos[0]; offset < size; offset += length )
+	{
+		desc = bos + offset;
+		length = desc[0];
+
+		if ( ( length < 3 ) || ( length > size - offset ) || ( desc[1] != DSCTYPE_Device_Capability ) )
+		{
+			out->Level = 1;
+
+			Note( out, "BOS descriptor", "Invalid capability length or type" );
+
+			break;
+		}
+
+		capability = desc[2];
+
+		if ( capability == USB2_CAP_BILLBOARD )
+		{
+			Describe_Billboard( out, desc, length, strings, string_size );
+		}
+		else if ( ( capability == USB2_CAP_BILLBOARD_MODE ) && ( length >= 8 ) )
+		{
+			Section( out, 1, "Billboard mode capability" );
+
+			Decimal( out, "Mode index", 1, desc[3], "Index in the Billboard mode table" );
+
+			vdo = Read_Word( desc + 4 ) | ( Read_Word( desc + 6 ) << 16 );
+
+			Field( out, "Mode VDO", 4, vdo, "Mode-specific USB Power Delivery value" );
+		}
+		else
+		{
+			Section( out, 1, "Device capability" );
+
+			Field( out, "bDevCapabilityType", 1, capability, capability == 4 ? "Container ID" : "" );
+
+			Raw_Bytes( out, desc, 3, length );
+		}
+	}
+
+	if ( strings )
+	{
+		FreeVec( strings );
+	}
+
+	FreeVec( bos );
+}
+
+// --
+
 void
 Describe_Descriptors ( const struct USB2_FktNode * node, DescriptorRow emit, PTR target )
 {
@@ -839,6 +1127,11 @@ Describe_Descriptors ( const struct USB2_FktNode * node, DescriptorRow emit, PTR
 
 		case TYPE_FUNCTION:
 			Describe_Device ( &out, node );
+
+			if ( node->DevDsc.DeviceClass == USBCLASS_Billboard_Device )
+			{
+				Describe_BOS( &out, node->ID );
+			}
 
 			if ( ( node->CfgDesc ) && ( node->CfgSize > 0 ) )
 			{

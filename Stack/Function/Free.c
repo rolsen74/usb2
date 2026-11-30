@@ -378,6 +378,16 @@ __Function_Free ( struct USBBase * usbbase, struct RealFunctionNode * fn )
 		fn->fkt_DeviceDescriptor = NULL;
 	}
 
+	if ( fn->fkt_BOSDescriptor )
+	{
+		MEM_FREEIOBUFFER( fn->fkt_BOSDescriptor );
+	}
+
+	if ( fn->fkt_BillboardStrings )
+	{
+		MEM_FREEVEC( fn->fkt_BillboardStrings );
+	}
+
 	if ( fn->fkt_ManufacturerStr )
 	{
 		MEM_FREEVEC ( fn->fkt_ManufacturerStr );

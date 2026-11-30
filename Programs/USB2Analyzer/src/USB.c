@@ -1028,6 +1028,12 @@ STR name;
 			break;
 		}
 
+		case USBCLASS_Billboard_Device:
+		{
+			name = "Billboard Device";
+			break;
+		}
+
 		case USBCLASS_Bulk_Display:
 		{
 			name = "USB Bulk Display";

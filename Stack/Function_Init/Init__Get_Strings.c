@@ -189,6 +189,117 @@ CacheInitString( struct USBBase *usbbase, struct InitStringReads *reads, U32 id,
 
 // --
 
+SEC_CODE static void
+CacheBillboardStrings( struct USBBase *usbbase, struct InitStringReads *reads )
+{
+	struct RealFunctionNode *fn;
+
+	const U8 *desc;
+	U8 *data;
+	U8 wanted[USB_INIT_STRING_MAX + 1];
+	U8 *strings;
+	U32 remaining;
+	U32 length;
+	U32 index;
+	U32 total;
+	U32 used;
+
+	fn = reads->Function;
+
+	if ( ! fn->fkt_BOSDescriptor )
+	{
+		return;
+	}
+
+	MEM_SET( wanted, 0, sizeof( wanted ) );
+
+	desc = fn->fkt_BOSDescriptor + 5;
+	remaining = fn->fkt_BOSSize - 5;
+
+	while ( remaining >= 3 )
+	{
+		length = desc[0];
+
+		if ( ( length < 3 ) || ( length > remaining ) )
+		{
+			break;
+		}
+
+		if ( ( desc[1] == DSCTYPE_Device_Capability ) && ( desc[2] == USB2_CAP_BILLBOARD ) &&
+			( length >= USB2_BILLBOARD_HEADER_SIZE ) &&
+			( desc[4] <= ( length - USB2_BILLBOARD_HEADER_SIZE ) / 4 ) )
+		{
+			wanted[desc[3]] = TRUE;
+
+			for ( index = 0; index < desc[4]; index++ )
+			{
+				wanted[desc[USB2_BILLBOARD_HEADER_SIZE + index * 4 + 3]] = TRUE;
+			}
+		}
+
+		desc += length;
+		remaining -= length;
+	}
+
+	total = 0;
+
+	for ( index = 1; index <= USB_INIT_STRING_MAX; index++ )
+	{
+		total += wanted[index];
+	}
+
+	if ( ! total )
+	{
+		return;
+	}
+
+	strings = MEM_ALLOCVEC( total * ( USB_INIT_STRING_MAX + 1 ), FALSE );
+
+	if ( ! strings )
+	{
+		return;
+	}
+
+	used = 0;
+
+	for ( index = 1; ( index <= USB_INIT_STRING_MAX ) && ( ! reads->Cancelled ); index++ )
+	{
+		if ( ! wanted[index] )
+		{
+			continue;
+		}
+
+		data = (PTR) reads->Cache[index];
+
+		if ( ( ! data ) && ( ! reads->Tried[index] ) && ( ReadInitString( usbbase, reads, index ) ) )
+		{
+			data = reads->Buffer;
+		}
+
+		if ( data )
+		{
+			strings[used++] = index;
+			length = data[0];
+
+			MEM_COPY( data, strings + used, length );
+
+			used += length;
+		}
+	}
+
+	if ( used )
+	{
+		fn->fkt_BillboardStrings = strings;
+		fn->fkt_BillboardStringsSize = used;
+	}
+	else
+	{
+		MEM_FREEVEC( strings );
+	}
+}
+
+// --
+
 SEC_CODE static S32
 InitHasStrings( struct RealFunctionNode *fn )
 {
@@ -197,7 +308,7 @@ InitHasStrings( struct RealFunctionNode *fn )
 	struct USB2_InterfaceHeader *ih;
 	struct USB2_InterfaceNode *in;
 
-	if ( ( fn->fkt_DeviceDescriptor->ManufacturerStrNr ) || ( fn->fkt_DeviceDescriptor->DeviceStrNr ) ||
+	if ( ( fn->fkt_BOSDescriptor ) || ( fn->fkt_DeviceDescriptor->ManufacturerStrNr ) || ( fn->fkt_DeviceDescriptor->DeviceStrNr ) ||
 		( fn->fkt_DeviceDescriptor->SerialStrNr ) )
 	{
 		return ( TRUE );
@@ -279,6 +390,8 @@ __Get_Strings( struct RealFunctionNode *fn, struct USB2_IORequest *ioreq, struct
 
 		CacheInitString( usbbase, & reads, fn->fkt_DeviceDescriptor->SerialStrNr,
 			& fn->fkt_SerialStr, & fn->fkt_SerialStrLen );
+
+		CacheBillboardStrings( usbbase, & reads );
 
 		for ( cn = fn->fkt_Configs.uh_Head ; ( cn ) && ( ! reads.Cancelled ) ; cn = Node_Next( cn ) )
 		{

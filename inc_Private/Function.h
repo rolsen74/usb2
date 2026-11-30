@@ -86,6 +86,10 @@ struct RealFunctionNode
 	struct USB2_Descriptor * fkt_Config_Desc_Buf;
 
 	struct USB2_Device_Desc * fkt_DeviceDescriptor;
+	U8 *fkt_BOSDescriptor;
+	U8 *fkt_BillboardStrings;
+	U32 fkt_BOSSize;
+	U32 fkt_BillboardStringsSize;
 	struct USB2_HUB_Desc *	  fkt_HUBDescriptor; // Only valid when HUB Device
 
 	struct USB2_HCDNode *	   fkt_HCD;

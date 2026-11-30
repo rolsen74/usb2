@@ -5,6 +5,10 @@ AmigaOS 4. It shows host controllers, hubs, devices, and interfaces in a tree.
 Select a device or interface to inspect its descriptors in the Field, Size,
 Value, and Description columns. Expand or collapse descriptor groups in
 the properties pane.
+For USB-C Billboard devices (`11 00 00`), expand **Binary Object Store**
+in the device properties. It shows the preferred mode, the status of each
+Alternate or USB4 mode, available help strings, and power or USB Power
+Delivery failure details reported by the device.
 The tree updates when the USB stack reports connection changes.
 The Device Tree, Classes, Memory, and Active IORequests views each load a
 snapshot when the analyzer opens.

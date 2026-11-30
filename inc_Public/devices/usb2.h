@@ -175,7 +175,13 @@ enum
 	DSCTYPE_OTG,
 	DSCTYPE_Debug,
 	DSCTYPE_Interface_Association,
+	DSCTYPE_BOS = 0x0f,
+	DSCTYPE_Device_Capability,
 };
+
+#define USB2_CAP_BILLBOARD 0x0d
+#define USB2_CAP_BILLBOARD_MODE 0x0f
+#define USB2_BILLBOARD_HEADER_SIZE 44
 
 /***************************************************************************/
 
@@ -907,6 +913,9 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_Notifications ( USB2Tag_Dummy + 278 ) // [GS] U32 flags, ID 0
 #define USB2Tag_Attr_NotificationPrefs ( USB2Tag_Dummy + 279 ) // [GS] struct USB2_NotificationPrefs, ID 0
 #define USB2Tag_Attr_MSDQuirks ( USB2Tag_Dummy + 280 ) // [GS] ID 0, Get rules, Set session overrides
+// Billboard snapshots. A NULL buffer queries the available byte count.
+#define USB2Tag_Attr_BOSDesc ( USB2Tag_Dummy + 281 ) // [G.] Raw BOS descriptor set
+#define USB2Tag_Attr_BillboardStrings ( USB2Tag_Dummy + 282 ) // [G.] String index byte, then raw string descriptor, repeated
 #define USB2_MSD_QUIRK_PREFER_BOT   ( 1U << 0 )
 #define USB2_MSD_QUIRK_SINGLE_LUN   ( 1U << 1 )
 #define USB2_MSD_QUIRK_FIX_CAPACITY ( 1U << 2 )

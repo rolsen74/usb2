@@ -369,6 +369,27 @@ PTR mem;
 			break;
 		}
 
+		case USB2Tag_Attr_BOSDesc:
+		case USB2Tag_Attr_BillboardStrings:
+		{
+			fn = Find_Function( usbbase, id );
+
+			if ( fn )
+			{
+				if ( tag == USB2Tag_Attr_BOSDesc )
+				{
+					len = fn->fkt_BOSSize;
+					mem = fn->fkt_BOSDescriptor;
+				}
+				else
+				{
+					len = fn->fkt_BillboardStringsSize;
+					mem = fn->fkt_BillboardStrings;
+				}
+			}
+			break;
+		}
+
 		case USB2Tag_Attr_ManufacturerStr:
 		case USB2Tag_Attr_ProductStr:
 		case USB2Tag_Attr_SerialStr:
@@ -411,7 +432,7 @@ PTR mem;
 			MEM_COPY( mem, buffer, len );
 		}
 	}
-	else
+	else if ( ( ! mem ) || ( ( tag != USB2Tag_Attr_BOSDesc ) && ( tag != USB2Tag_Attr_BillboardStrings ) ) )
 	{
 		len = 0;
 	}
