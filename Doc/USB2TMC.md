@@ -37,10 +37,39 @@ clear when necessary. The failed command still returns failure. Use
 `CLEAR` to discard pending instrument input and output before retrying.
 If clear fails, the instrument may need a reconnect.
 
-USB2TMC uses a per-interface tag file in `ENV:USB2/` to keep transfer tags
-in sequence across Shell invocations for the current boot.
+USB2TMC uses per-interface files in `ENV:USB2/` to keep bulk and USB488
+status tags in sequence across Shell invocations for the current boot.
+It also remembers when an interrupted vendor notification still has
+packets to discard. Reconnect the instrument before retrying if USB2TMC
+reports that it could not store this notification state.
 
-The base USBTMC commands and recovery apply to interfaces `FE/03/00` and
-`FE/03/01`. USB488 adds its own service requests and triggers. Physical
-instrument validation is pending.
+## USB488
+
+The base USBTMC commands and recovery apply to `FE/03/00` and `FE/03/01`.
+USB488 instruments use `FE/03/01`. On those instruments, `CAPABILITIES`
+also reports the USB488 version and capability bytes.
+
+```text
+USB2TMC STATUS DEVICE 0
+USB2TMC WAITSRQ DEVICE 0
+USB2TMC TRIGGER DEVICE 0
+USB2TMC REN 1 DEVICE 0
+USB2TMC LOCKOUT DEVICE 0
+USB2TMC LOCAL DEVICE 0
+USB2TMC REN 0 DEVICE 0
+```
+
+`STATUS` prints the IEEE 488 status byte as `$XX`. It uses the
+interrupt response when the interface has an Interrupt-IN endpoint.
+`WAITSRQ` waits for a service request while the tool owns the interface,
+then prints the accompanying status byte. Both commands have a five-second
+deadline. Ctrl-C cancels a pending interrupt wait. Service requests
+received during `STATUS` are reported on the Shell error stream.
+
+`TRIGGER` sends an IEEE 488 Group Execute Trigger. `REN 1` asserts Remote
+Enable and `REN 0` de-asserts it. `LOCAL` requests a return to local control
+and `LOCKOUT` requests local lockout. These operations and `WAITSRQ` require
+the corresponding advertised capabilities. Physical instrument validation
+is pending.
+
 [USB-IF Test & Measurement Class Specification](https://www.usb.org/document-library/test-measurement-class-specification)

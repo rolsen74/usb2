@@ -10,6 +10,8 @@
 
 #include "TMC.h"
 
+#define TMC488_MSG_TRIGGER 128
+
 // --
 
 S32
@@ -56,6 +58,37 @@ TMC_Send( struct TMCDevice *device, U32 size, U8 tag )
 	}
 
 	return ( TRUE );
+}
+
+// --
+
+BOOL
+TMC488_Trigger( struct TMCDevice *device )
+{
+	U8 tag;
+
+	if ( ! ( device->USB488InterfaceCaps & TMC488_CAN_TRIGGER ) )
+	{
+		FPrintf( ErrorOutput(), "The instrument does not advertise USB488 trigger support.\n" );
+
+		return ( FALSE );
+	}
+
+	if ( CheckSignal( SIGBREAKF_CTRL_C ) )
+	{
+		return ( FALSE );
+	}
+
+	tag = TMC_NextTag( device );
+
+	if ( ! tag )
+	{
+		return ( FALSE );
+	}
+
+	TMC_Header( device->Out->Buffers[0], TMC488_MSG_TRIGGER, tag, 0, 0 );
+
+	return ( TMC_Send( device, TMC_HEADER, tag ) );
 }
 
 // --

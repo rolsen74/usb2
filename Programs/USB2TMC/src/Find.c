@@ -42,6 +42,7 @@ TMC_Describe( struct TMCTarget *target )
 	offset = 0;
 	target->InAddress = 0;
 	target->OutAddress = 0;
+	target->InterruptAddress = 0;
 
 	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_ConfigDesc, config, remaining ) == remaining )
 	{
@@ -66,7 +67,7 @@ TMC_Describe( struct TMCTarget *target )
 				active = ( length >= sizeof( *interface ) ) &&
 					( interface->InterfaceNumber == target->Interface.IFC_Num ) && ( ! interface->AlternateSetting ) &&
 					( interface->InterfaceClass == USBCLASS_Application_Specific ) &&
-					( interface->InterfaceSubClass == TMC_SUBCLASS ) && ( interface->InterfaceProtocol <= 1 );
+					( interface->InterfaceSubClass == TMC_SUBCLASS ) && ( interface->InterfaceProtocol <= TMC_USB488_PROTOCOL );
 
 				if ( active )
 				{
@@ -87,6 +88,11 @@ TMC_Describe( struct TMCTarget *target )
 					{
 						target->OutAddress = endpoint->EndPointAddress;
 					}
+				}
+				else if ( ( ( endpoint->Attributes & EPATT_Type_Mask ) == EPATT_Type_Interrupt ) &&
+					( endpoint->EndPointAddress & EPADR_Dir_In ) )
+				{
+					target->InterruptAddress = endpoint->EndPointAddress;
 				}
 			}
 

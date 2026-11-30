@@ -12,6 +12,9 @@
 
 #define TMC_INTERFACE_CAPS_OFFSET 4
 #define TMC_DEVICE_CAPS_OFFSET 5
+#define TMC488_VERSION_OFFSET 12
+#define TMC488_INTERFACE_CAPS_OFFSET 14
+#define TMC488_DEVICE_CAPS_OFFSET 15
 
 // --
 
@@ -34,6 +37,14 @@ TMC_GetCapabilities( struct TMCDevice *device )
 	device->InterfaceCaps = capabilities[TMC_INTERFACE_CAPS_OFFSET];
 	device->DeviceCaps = capabilities[TMC_DEVICE_CAPS_OFFSET];
 
+	if ( device->Protocol == TMC_USB488_PROTOCOL )
+	{
+		device->USB488Version = capabilities[TMC488_VERSION_OFFSET] |
+			( (U16) capabilities[TMC488_VERSION_OFFSET + 1] << 8 );
+		device->USB488InterfaceCaps = capabilities[TMC488_INTERFACE_CAPS_OFFSET];
+		device->USB488DeviceCaps = capabilities[TMC488_DEVICE_CAPS_OFFSET];
+	}
+
 	return ( TRUE );
 }
 
@@ -45,7 +56,8 @@ TMC_Open( struct TMCDevice *device, struct TMCTarget *target )
 	device->Interface = target->Interface.IFC_Num;
 	device->InAddress = target->InAddress;
 	device->OutAddress = target->OutAddress;
-
+	device->InterruptAddress = target->InterruptAddress;
+	device->Protocol = target->Protocol;
 	device->InterfaceID = target->Interface.IFC_ID;
 
 	device->Reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &target->Interface.IFC_ID,
@@ -99,6 +111,11 @@ TMC_Close( struct TMCDevice *device )
 	if ( device->Out )
 	{
 		USB2_EPRes_Release( device->Out );
+	}
+
+	if ( device->Interrupt )
+	{
+		USB2_EPRes_Release( device->Interrupt );
 	}
 
 	if ( device->Reg )

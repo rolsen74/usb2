@@ -134,7 +134,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xFE` | `0x01` | `0x02` | Supported (Untested) | DFU mode. Standard firmware upload and download. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x02` | `0x00` | Partial (Untested) | USB IrDA bridge capabilities, receive status, and raw infrared frame transfers. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xFE` | `0x03` | `0x00` | Supported (Untested) | USB Test and Measurement Class (USBTMC). Bulk instrument commands, queries, and abort and clear recovery. [USB2TMC](Doc/USB2TMC.md) |
-| `0xFE` | `0x03` | `0x01` | Partial (Untested) | USBTMC USB488. Common bulk instrument transfers are available. USB488-specific operations are unavailable. [USB2TMC](Doc/USB2TMC.md) |
+| `0xFE` | `0x03` | `0x01` | Supported (Untested) | USBTMC USB488. Status bytes, service requests, triggers, and remote and local controls. [USB2TMC](Doc/USB2TMC.md#usb488) |
 | `0xFF` | `0x00` | `0x00` | Device-specific | Vendor-specific device or interface. USB-IF assigns no standard protocol to this combination. Binding depends on additional identifiers such as VID:PID and a matching driver rule. |
 | `0xFF` | `0xFF` | `0x00` | Device-specific (Untested) | Android-style MTP is supported when the USB interface string is exactly `MTP`. Other interfaces with these values can use vendor-defined protocols. [PTP and MTP](Doc/PTP.md) |
 | `0xFF` | `--` | `--` | Device-specific | Other vendor-specific device and interface codes. See the device's driver rules for support. [FTDI and PL2303 serial](Doc/PL2303.md), [USB-IF class codes](https://www.usb.org/defined-class-codes) |

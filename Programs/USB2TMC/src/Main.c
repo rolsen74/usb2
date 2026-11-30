@@ -14,7 +14,7 @@
 
 struct USB2IFace *IUSB2;
 
-static const char Version[] __attribute__((used)) = "$VER: USB2TMC 1.1 (30.11.2026)";
+static const char Version[] __attribute__((used)) = "$VER: USB2TMC 1.2 (30.11.2026)";
 
 enum
 {
@@ -24,6 +24,12 @@ enum
 	ARG_CLEAR,
 	ARG_IDENTIFY,
 	ARG_CAPABILITIES,
+	ARG_STATUS,
+	ARG_WAITSRQ,
+	ARG_TRIGGER,
+	ARG_REN,
+	ARG_LOCAL,
+	ARG_LOCKOUT,
 	ARG_OPERATION_COUNT,
 	ARG_DEVICE = ARG_OPERATION_COUNT,
 	ARG_TERMCHAR,
@@ -92,24 +98,80 @@ SendCommand( struct TMCDevice *device, const char *text )
 // --
 
 static BOOL
-RunOperation( struct TMCDevice *device, U32 operation, const char *text, S32 termchar )
+RunUSB488( struct TMCDevice *device, U32 operation, U16 remoteEnable )
 {
-	if ( operation == ARG_CLEAR )
+	U8 statusByte;
+	BOOL success;
+
+	if ( device->Protocol != TMC_USB488_PROTOCOL )
 	{
-		return ( TMC_Clear( device ) );
+		FPrintf( ErrorOutput(), "This operation requires a USB488 instrument.\n" );
+
+		return ( FALSE );
 	}
 
-	if ( operation == ARG_IDENTIFY )
+	switch ( operation )
 	{
-		return ( TMC_Identify( device ) );
+		case ARG_TRIGGER:
+			return ( TMC488_Trigger( device ) );
+
+		case ARG_REN:
+			return ( TMC488_Panel( device, TMC488_REN_CONTROL, remoteEnable ) );
+
+		case ARG_LOCAL:
+			return ( TMC488_Panel( device, TMC488_GO_TO_LOCAL, 0 ) );
+
+		case ARG_LOCKOUT:
+			return ( TMC488_Panel( device, TMC488_LOCAL_LOCKOUT, 0 ) );
+
+		case ARG_STATUS:
+		case ARG_WAITSRQ:
+			success = ( operation == ARG_STATUS ) ? TMC488_ReadStatus( device, &statusByte ) :
+				TMC488_WaitSRQ( device, &statusByte );
+
+			if ( success )
+			{
+				Printf( "$%02lx\n", (U32) statusByte );
+			}
+
+			return ( success );
 	}
 
-	if ( operation == ARG_CAPABILITIES )
-	{
-		Printf( "USBTMC interface capabilities $%02lx, device capabilities $%02lx\n",
-			(U32) device->InterfaceCaps, (U32) device->DeviceCaps );
+	return ( FALSE );
+}
 
-		return ( TRUE );
+// --
+
+static BOOL
+RunOperation( struct TMCDevice *device, U32 operation, const char *command, S32 termchar, U16 remoteEnable )
+{
+	switch ( operation )
+	{
+		case ARG_STATUS:
+		case ARG_WAITSRQ:
+		case ARG_TRIGGER:
+		case ARG_REN:
+		case ARG_LOCAL:
+		case ARG_LOCKOUT:
+			return ( RunUSB488( device, operation, remoteEnable ) );
+
+		case ARG_CLEAR:
+			return ( TMC_Clear( device ) );
+
+		case ARG_IDENTIFY:
+			return ( TMC_Identify( device ) );
+
+		case ARG_CAPABILITIES:
+			Printf( "USBTMC interface capabilities $%02lx, device capabilities $%02lx\n",
+				(U32) device->InterfaceCaps, (U32) device->DeviceCaps );
+
+			if ( device->Protocol == TMC_USB488_PROTOCOL )
+			{
+				Printf( "USB488 BCD version $%04lx, interface capabilities $%02lx, device capabilities $%02lx\n",
+					(U32) device->USB488Version, (U32) device->USB488InterfaceCaps, (U32) device->USB488DeviceCaps );
+			}
+
+			return ( TRUE );
 	}
 
 	if ( ( operation != ARG_READ ) && ( device->InterfaceCaps & TMC_TALK_ONLY ) )
@@ -133,7 +195,7 @@ RunOperation( struct TMCDevice *device, U32 operation, const char *text, S32 ter
 		return ( FALSE );
 	}
 
-	if ( ( operation != ARG_READ ) && ( ! SendCommand( device, text ) ) )
+	if ( ( operation != ARG_READ ) && ( ! SendCommand( device, command ) ) )
 	{
 		return ( FALSE );
 	}
@@ -144,7 +206,7 @@ RunOperation( struct TMCDevice *device, U32 operation, const char *text, S32 ter
 // --
 
 static S32
-RunInstrument( U32 index, U32 operation, const char *text, S32 termchar )
+RunInstrument( U32 index, U32 operation, const char *command, S32 termchar, U16 remoteEnable )
 {
 	struct TMCTarget target;
 	struct TMCDevice device;
@@ -162,7 +224,7 @@ RunInstrument( U32 index, U32 operation, const char *text, S32 termchar )
 
 	result = RETURN_FAIL;
 
-	if ( ( TMC_Open( &device, &target ) ) && ( RunOperation( &device, operation, text, termchar ) ) )
+	if ( ( TMC_Open( &device, &target ) ) && ( RunOperation( &device, operation, command, termchar, remoteEnable ) ) )
 	{
 		result = RETURN_OK;
 	}
@@ -182,6 +244,8 @@ main( void )
 	struct IORequest *request;
 
 	LONG options[ARG_COUNT];
+	const char *command;
+	S32 remoteEnable;
 	U32 option;
 	U32 operation;
 	S32 termchar;
@@ -192,13 +256,15 @@ main( void )
 	port = NULL;
 	request = NULL;
 	device = 0;
+	command = NULL;
+	remoteEnable = 0;
 	operation = ARG_OPERATION_COUNT;
 	termchar = TMC_NO_TERMCHAR;
 	result = RETURN_FAIL;
 
 	memset( options, 0, sizeof( options ) );
 
-	args = ReadArgs( "WRITE/K,QUERY/K,READ/S,CLEAR/S,IDENTIFY/S,CAPABILITIES/S,DEVICE/K/N,TERMCHAR/K/N", options, NULL );
+	args = ReadArgs( "WRITE/K,QUERY/K,READ/S,CLEAR/S,IDENTIFY/S,CAPABILITIES/S,STATUS/S,WAITSRQ/S,TRIGGER/S,REN/K/N,LOCAL/S,LOCKOUT/S,DEVICE/K/N,TERMCHAR/K/N", options, NULL );
 
 	if ( ! args )
 	{
@@ -248,6 +314,23 @@ main( void )
 		}
 	}
 
+	if ( operation == ARG_REN )
+	{
+		remoteEnable = *(const LONG *) options[ARG_REN];
+
+		if ( ( remoteEnable != 0 ) && ( remoteEnable != 1 ) )
+		{
+			FPrintf( ErrorOutput(), "REN needs 0 (de-assert) or 1 (assert).\n" );
+
+			goto bailout;
+		}
+	}
+
+	if ( ( operation == ARG_WRITE ) || ( operation == ARG_QUERY ) )
+	{
+		command = (const char *) options[operation];
+	}
+
 	port = AllocSysObjectTags( ASOT_PORT, TAG_END );
 
 	if ( ! port )
@@ -281,7 +364,7 @@ main( void )
 		}
 		else
 		{
-			result = RunInstrument( device, operation, (const char *) options[operation], termchar );
+			result = RunInstrument( device, operation, command, termchar, remoteEnable );
 		}
 
 		DropInterface( (PTR) IUSB2 );
