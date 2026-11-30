@@ -75,13 +75,13 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x3C` | `0x00` | `0x00` | Partial | I3C Device Class over USB. Capability and target queries, bus initialization, notifications, and raw bulk exchange. [USB2Legacy](Doc/USB2Legacy.md#usb-i3c-3c-00-00) |
 | `0xDC` | `0x01` | `0x01` | Not implemented | USB 2.0 compliance test device. |
 | `0xDC` | `0x02` | `0x00` | Not implemented | Vendor-defined debug target. |
-| `0xDC` | `0x02` | `0x01` | Not implemented | GNU remote debugging command set. |
+| `0xDC` | `0x02` | `0x01` | Partial | GNU remote debugging capability query over DbC. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xDC` | `0x03` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x03` | `0x01` | Not implemented | Vendor-defined trace over an xHCI Debug Capability (DbC). |
 | `0xDC` | `0x04` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x04` | `0x01` | Not implemented | Vendor-defined design-for-debug or test protocol over DbC. |
 | `0xDC` | `0x05` | `0x00` | Not implemented | Vendor-defined trace over a general-purpose Debug Device Capability (DvC) endpoint. |
-| `0xDC` | `0x05` | `0x01` | Not implemented | GNU debugging protocol over a general-purpose DvC endpoint. |
+| `0xDC` | `0x05` | `0x01` | Partial | GNU remote debugging capability query over DvC. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xDC` | `0x06` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x06` | `0x01` | Not implemented | Vendor-defined design-for-debug or test protocol over DvC. |
 | `0xDC` | `0x07` | `0x00` |  | Undefined protocol. |

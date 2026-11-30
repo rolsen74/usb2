@@ -292,3 +292,18 @@ The command handles USB fragment headers without descriptors and files
 of complete 188-byte MPEG transport packets. It leaves stream negotiation
 and media processing to the caller.
 [ETSI TS 103 605](https://www.etsi.org/deliver/etsi_ts/103600_103699/103605/01.01.01_60/ts_103605v010101p.pdf)
+
+## USB GNU Remote Debug
+
+```text
+USB2Legacy gdb
+USB2Legacy gdb 0
+```
+
+The tool lists protocol-01 DbC and DvC general-purpose interfaces that
+expose a bulk endpoint pair in their default alternate setting. Select
+one to send the GDB Remote Serial Protocol capability query and display
+the reply. This verifies the USB debug transport and the target stub's
+response. An interactive debugging session needs a GDB transport client.
+[USB Debug Class specification](https://www.usb.org/sites/default/files/documents/usb_debug_class_rev_1_0_final_0.pdf)
+[GDB Remote Serial Protocol](https://sourceware.org/gdb/current/onlinedocs/gdb.html/Remote-Protocol.html)

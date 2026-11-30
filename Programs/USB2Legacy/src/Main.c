@@ -67,7 +67,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_VISION_STREAM] = { "USB3 Vision Stream", USBCLASS_Miscellaneous, 5, 2 },
 		[LEGACY_AMP] = { "Bluetooth AMP Controller", USBCLASS_Wireless_Controller, 1, 4 },
 		[LEGACY_DVBCI] = { "DVB Common Interface Command", USBCLASS_Miscellaneous, 7, 1 },
-		[LEGACY_DVBMEDIA] = { "DVB Common Interface Media", USBCLASS_Miscellaneous, 7, 2 }
+		[LEGACY_DVBMEDIA] = { "DVB Common Interface Media", USBCLASS_Miscellaneous, 7, 2 },
+		[LEGACY_GDB] = { "USB GNU Remote Debug", 0xdc, 2, 1 }
 	};
 
 	const char *name;
@@ -103,18 +104,18 @@ Run( enum LegacyMode mode, int argc, char **argv )
 
 		matched = Legacy_Match( &target, base_class, subclass, protocol, mode <= LEGACY_WAMP );
 
-		if ( ( ! matched ) && ( mode == LEGACY_MCTP ) )
+		if ( ( ! matched ) && ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_GDB ) ) )
 		{
 			target.InputCount = 0;
 			target.OutputCount = 0;
 
-			matched = Legacy_Match( &target, base_class, 1, protocol, FALSE );
+			matched = Legacy_Match( &target, base_class, mode == LEGACY_MCTP ? 1 : 5, protocol, FALSE );
 		}
 
 		if ( ( ! matched ) ||
 			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) ||
 			( ( ( mode == LEGACY_MCTP ) || ( mode == LEGACY_IRDA ) ||
-				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) ) &&
+				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) || ( mode == LEGACY_GDB ) ) &&
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) ||
 			( ( ( mode == LEGACY_VISION_EVENT ) || ( mode == LEGACY_VISION_STREAM ) ) && ( target.InputCount != 1 ) ) ||
 			( ( mode == LEGACY_AMP ) && ( ! target.InterruptIn ) ) ||
@@ -179,6 +180,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_MCTP )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_GDB )
+			{
+				result = Legacy_GDB( reg, &target );
 			}
 			else if ( mode == LEGACY_DVBMEDIA )
 			{
@@ -328,6 +333,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_DVBMEDIA );
 	}
 
+	if ( ( ! strcmp( argv[1], "gdb" ) ) && ( argc <= 3 ) )
+	{
+		return ( LEGACY_GDB );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -375,7 +385,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy amp [INDEX]"
 			"\nUSB2Legacy dvbci [INDEX send|receive FILE]"
-			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]" );
+			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
+			"\nUSB2Legacy gdb [INDEX]" );
 
 		return ( RETURN_WARN );
 	}
