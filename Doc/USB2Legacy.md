@@ -42,3 +42,19 @@ adapter. RPIPE is zero-based.
 
 Adapter inspection is available over wired USB. Downstream Wireless USB
 enumeration and transfers require a Wireless USB host controller driver.
+
+## Wireless USB Cable-Based Association (EF 03 01)
+
+```text
+USB2Legacy cbaf
+USB2Legacy cbaf INDEX
+USB2Legacy cbaf INDEX get DATAINDEX FILE
+USB2Legacy cbaf INDEX send DATAINDEX FILE
+```
+
+The first command lists association interfaces. Selecting one displays
+its association request table. Use the advertised data index for
+`get` or `send`. The tool reads an association request into a file or
+sends an Association Models Supplement response from a file. The calling
+application supplies host information and the connection context and
+manages the Wireless USB radio session.

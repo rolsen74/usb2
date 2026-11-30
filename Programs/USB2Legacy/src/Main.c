@@ -24,7 +24,7 @@ Legacy_Number( const char *text, U32 limit, U32 *number )
 
 	parsed = strtoul( text, &end, ( text[0] == '0' && ( text[1] == 'x' || text[1] == 'X' ) ) ? 16 : 10 );
 
-	if ( ( text == end ) || ( *end ) || ( *text == '-' ) || ( parsed > limit ) )
+	if ( ( text == end ) || ( *end ) || ( ( *text < '0' ) || ( *text > '9' ) ) || ( parsed > limit ) )
 	{
 		return ( FALSE );
 	}
@@ -42,6 +42,9 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	struct LegacyTarget target;
 	struct USB2_Register *reg;
 
+	static const char *const names[] = { NULL, "ActiveSync", "Palm Sync", "Wireless USB Wire Adapter",
+		"Wireless USB Cable Association" };
+
 	const char *name;
 	U8 subclass;
 	U8 protocol;
@@ -50,9 +53,9 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	U32 wanted;
 	S32 result;
 
-	subclass = mode == LEGACY_WAMP ? 2 : 1;
-	protocol = mode == LEGACY_ACTIVESYNC ? 1 : 2;
-	name = mode == LEGACY_WAMP ? "Wireless USB Wire Adapter" : ( mode == LEGACY_PALM ? "Palm Sync" : "ActiveSync" );
+	subclass = mode == LEGACY_CBAF ? 3 : ( mode == LEGACY_WAMP ? 2 : 1 );
+	protocol = ( mode == LEGACY_WAMP || mode == LEGACY_PALM ) ? 2 : 1;
+	name = names[mode];
 	wanted = 0;
 	count = 0;
 
@@ -70,8 +73,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			break;
 		}
 
-		if ( ( ! Legacy_Match( &target, subclass, protocol, TRUE ) ) ||
-			( ( mode != LEGACY_WAMP ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) )
+		if ( ( ! Legacy_Match( &target, subclass, protocol, mode != LEGACY_CBAF ) ) ||
+			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) )
 		{
 			continue;
 		}
@@ -100,6 +103,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			if ( mode == LEGACY_WAMP )
 			{
 				result = Legacy_WAMP( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_CBAF )
+			{
+				result = Legacy_CBAF( reg, &target, argc - 3, argv + 3 );
 			}
 			else
 			{
@@ -130,6 +137,11 @@ Mode( int argc, char **argv )
 	if ( ( ! strcmp( argv[1], "wamp" ) ) && ( argc <= 4 ) )
 	{
 		return ( LEGACY_WAMP );
+	}
+
+	if ( ( ! strcmp( argv[1], "cbaf" ) ) && ( ( argc <= 3 ) || ( argc == 6 ) ) )
+	{
+		return ( LEGACY_CBAF );
 	}
 
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
@@ -164,7 +176,8 @@ main( int argc, char **argv )
 
 	if ( ! mode )
 	{
-		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE]]" );
+		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE]]"
+			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]" );
 
 		return ( RETURN_WARN );
 	}

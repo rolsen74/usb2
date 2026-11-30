@@ -1109,6 +1109,10 @@ STR name;
 			{
 				name = "Wireless USB Wire Adapter";
 			}
+			else if ( ( subclass == 0x03 ) && ( protocol == 0x01 ) )
+			{
+				name = "Wireless USB Cable Association";
+			}
 
 			break;
 		}
