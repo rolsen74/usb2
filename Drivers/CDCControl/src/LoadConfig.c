@@ -13,7 +13,7 @@
 // --
 
 const U8 *
-CDC_FindFunctional( const struct CDCInterface *cdc, U8 subtype, U8 minimum )
+CDC_FindInterfaceFunctional( const struct CDCInterface *cdc, U8 number, U8 subtype, U8 minimum )
 {
 	const U8 *desc;
 	U32 offset;
@@ -34,7 +34,7 @@ CDC_FindFunctional( const struct CDCInterface *cdc, U8 subtype, U8 minimum )
 
 		if ( desc[1] == DSCTYPE_Interface )
 		{
-			selected = ( length >= 9 ) && ( desc[2] == cdc->Info.InterfaceNumber ) && ( ! desc[3] );
+			selected = ( length >= 9 ) && ( desc[2] == number ) && ( ! desc[3] );
 		}
 		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length >= minimum ) && ( desc[2] == subtype ) )
 		{
@@ -47,12 +47,19 @@ CDC_FindFunctional( const struct CDCInterface *cdc, U8 subtype, U8 minimum )
 
 // --
 
+const U8 *
+CDC_FindFunctional( const struct CDCInterface *cdc, U8 subtype, U8 minimum )
+{
+	return ( CDC_FindInterfaceFunctional( cdc, cdc->Info.InterfaceNumber, subtype, minimum ) );
+}
+
+// --
+
 void
 CDC_LoadConfig( struct CDCInterface *cdc )
 {
 	const U8 *functional;
 	U8 *config;
-	U8 subtype;
 	U32 length;
 
 	if ( ( cdc->USB->USB2_Attr_Get( cdc->Info.FunctionID, USB2Tag_Attr_ConfigSize, &length, sizeof( length ) ) != sizeof( length ) ) ||
@@ -87,11 +94,13 @@ CDC_LoadConfig( struct CDCInterface *cdc )
 			cdc->DirectLineCapabilities = functional[3];
 		}
 	}
-	else if ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x09 ) )
+	else if ( cdc->Info.SubClass == 0x03 )
 	{
-		subtype = cdc->Info.SubClass == 0x03 ? 0x18 : 0x14;
-
-		functional = CDC_FindFunctional( cdc, subtype, 7 );
+		CDC_LoadTelephone( cdc );
+	}
+	else if ( cdc->Info.SubClass == 0x09 )
+	{
+		functional = CDC_FindFunctional( cdc, 0x14, 7 );
 
 		if ( functional )
 		{

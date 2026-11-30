@@ -27,7 +27,7 @@ enum USB2_CDCOperation
 	USB2_CDC_SEND,
 	USB2_CDC_IDLE,
 	USB2_CDC_ACTIVATE,
-	USB2_CDC_NOTIFY_ENDPOINT // Direct Line only. Value is the IN endpoint address.
+	USB2_CDC_NOTIFY_ENDPOINT // Direct Line and Telephone Control. Value is the IN endpoint address.
 };
 
 enum USB2_CDCResult

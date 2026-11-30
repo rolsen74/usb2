@@ -45,6 +45,11 @@ ValidConfig( const struct CDCInterface *cdc )
 
 	switch ( cdc->Info.SubClass )
 	{
+		case 0x03:
+		{
+			return ( CDC_TelephoneConfig( cdc ) );
+		}
+
 		case 0x05:
 		{
 			return ( CDC_CAPIConfig( cdc ) );
@@ -98,6 +103,7 @@ CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 
 	const char *title;
 	U32 mask;
+	U32 endpoint;
 
 	if ( ( ! msg ) || ( ! msg->IUSB2 ) || ( ! msg->Interface ) || ( ! msg->InterfaceDescriptor ) )
 	{
@@ -203,6 +209,14 @@ CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	if ( cdc.Config )
 	{
 		IExec->FreeVec( cdc.Config );
+	}
+
+	for ( endpoint = 1; endpoint < CDC_TELEPHONE_ENDPOINTS; endpoint++ )
+	{
+		if ( cdc.TelephoneNotices[endpoint].Data )
+		{
+			IExec->FreeVec( cdc.TelephoneNotices[endpoint].Data );
+		}
 	}
 
 	IExec->FreeSysObject( ASOT_PORT, cdc.Commands );

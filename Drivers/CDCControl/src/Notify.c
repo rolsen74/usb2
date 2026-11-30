@@ -15,8 +15,8 @@
 #define CDC_NOTICE_HEADER_SIZE 8
 #define CDC_NOTICE_BUFFER_SIZE 256
 
-static S32
-DirectLineNoticeType( const struct CDCInterface *cdc, U16 *endpoint )
+S32
+CDC_NoticeEndpoint( const struct CDCInterface *cdc, U16 *endpoint, S32 interrupt_only, S32 unique )
 {
 	const U8 *desc;
 	U32 offset;
@@ -55,13 +55,26 @@ DirectLineNoticeType( const struct CDCInterface *cdc, U16 *endpoint )
 		{
 			type = desc[3] & EPATT_Type_Mask;
 
-			if ( ( type != EPATT_Type_Interrupt ) && ( type != EPATT_Type_Bulk ) )
+			if ( ( type != EPATT_Type_Interrupt ) && ( ( interrupt_only ) || ( type != EPATT_Type_Bulk ) ) )
+			{
+				continue;
+			}
+
+			if ( ( cdc->Info.SubClass == 0x03 ) && ( ( desc[2] < 0x81 ) || ( desc[2] > 0x8f ) ||
+				( ! ( desc[4] | ( desc[5] & 7 ) ) ) ) )
 			{
 				continue;
 			}
 
 			if ( *endpoint == desc[2] )
 			{
+				return ( type );
+			}
+
+			if ( ( ! *endpoint ) && ( ! unique ) )
+			{
+				*endpoint = desc[2];
+
 				return ( type );
 			}
 
@@ -102,7 +115,7 @@ ValidNotice( const struct CDCInterface *cdc, const U8 *data, U32 length )
 		return ( ( data[1] == 0x08 ) && ( data[2] <= 1 ) && ( cdc->DirectLineCapabilities & CDC_DIRECT_LINE_AUX ) );
 	}
 
-	if ( cdc->Info.SubClass == 0x09 )
+	if ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x09 ) )
 	{
 		return ( ( data[1] == 0x01 ) && ( ! data[2] ) && ( ! data[3] ) && ( length == CDC_NOTICE_HEADER_SIZE ) );
 	}
@@ -130,6 +143,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	S32 type;
 	S32 error;
 	S32 result;
+	S32 telephone;
 
 	if ( ( cdc->Info.SubClass != 0x01 ) && ( cdc->Info.SubClass != 0x03 ) &&
 		( cdc->Info.SubClass != 0x04 ) &&
@@ -140,7 +154,8 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	}
 
 	// Request only the header so a single eight-byte packet completes the read.
-	size = ( ( cdc->Info.SubClass == 0x01 ) || ( cdc->Info.SubClass == 0x09 ) ) ?
+	telephone = cdc->Info.SubClass == 0x03;
+	size = ( ( cdc->Info.SubClass == 0x01 ) || ( telephone ) || ( cdc->Info.SubClass == 0x09 ) ) ?
 		CDC_NOTICE_HEADER_SIZE : CDC_NOTICE_BUFFER_SIZE;
 
 	type = EPATT_Type_Interrupt;
@@ -148,7 +163,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	if ( request->Command.Operation == USB2_CDC_NOTIFY_ENDPOINT )
 	{
-		if ( cdc->Info.SubClass != 0x01 )
+		if ( ( cdc->Info.SubClass != 0x01 ) && ( ! telephone ) )
 		{
 			return ( USB2_CDC_UNSUPPORTED );
 		}
@@ -161,13 +176,18 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 		}
 	}
 
-	if ( cdc->Info.SubClass == 0x01 )
+	if ( ( cdc->Info.SubClass == 0x01 ) || ( telephone ) )
 	{
-		type = DirectLineNoticeType( cdc, &endpoint );
+		type = CDC_NoticeEndpoint( cdc, &endpoint, ( telephone ) && ( cdc->MaxCommand ), TRUE );
 
 		if ( type < 0 )
 		{
 			return ( USB2_CDC_UNSUPPORTED );
+		}
+
+		if ( ( telephone ) && ( ! cdc->MaxCommand ) )
+		{
+			return ( CDC_PSTNTelephoneNotice( cdc, request, endpoint, type ) );
 		}
 
 		if ( request->Length < size )
@@ -198,7 +218,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	error = IExec->DoIO( (PTR) io );
 
-	if ( ( error == USB2Err_Host_Stall ) && ( cdc->Info.SubClass == 0x01 ) )
+	if ( ( error == USB2Err_Host_Stall ) && ( ( cdc->Info.SubClass == 0x01 ) || ( telephone ) ) )
 	{
 		cdc->USB->USB2_EPRes_Destall( resource );
 	}

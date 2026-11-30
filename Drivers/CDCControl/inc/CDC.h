@@ -18,6 +18,7 @@
 #define CDC_CAPI_PREFIX_SIZE 18
 #define CDC_DIRECT_LINE_PULSE 0x01
 #define CDC_DIRECT_LINE_AUX 0x02
+#define CDC_TELEPHONE_ENDPOINTS 16
 
 struct CDCDriver
 {
@@ -43,6 +44,13 @@ struct CDCChannel
 	U8 Alternate;
 };
 
+struct CDCTelephoneNotice
+{
+	U8 *Data;
+	U32 Size;
+	U32 Received;
+};
+
 struct CDCInterface
 {
 	struct Node Node;
@@ -51,9 +59,13 @@ struct CDCInterface
 	struct USB2_Register *Registration;
 	struct MsgPort *Commands;
 	struct CDCChannel *Channels;
+	struct CDCTelephoneNotice TelephoneNotices[ CDC_TELEPHONE_ENDPOINTS ];
 	U8 *Config;
 	U32 ConfigSize;
 	U16 MaxCommand;
+	U8 TelephoneModes;
+	U8 TelephoneStates;
+	U8 TelephoneRingers;
 	U8 DirectLineCapabilities;
 	S32 CAPIOutOfSync;
 	S32 CAPIReadPending;
@@ -99,6 +111,12 @@ S32 CDC_CAPIConfig( const struct CDCInterface *cdc );
 S32 CDC_OBEXMember( const struct CDCInterface *cdc, U8 number, U8 alternate );
 void CDC_LoadConfig( struct CDCInterface *cdc );
 const U8 *CDC_FindFunctional( const struct CDCInterface *cdc, U8 subtype, U8 minimum );
+const U8 *CDC_FindInterfaceFunctional( const struct CDCInterface *cdc, U8 number, U8 subtype, U8 minimum );
+void CDC_LoadTelephone( struct CDCInterface *cdc );
+S32 CDC_TelephoneConfig( const struct CDCInterface *cdc );
+S32 CDC_TelephoneRequest( const struct CDCInterface *cdc, const struct CDCRequest *request );
+S32 CDC_PSTNTelephoneNotice( struct CDCInterface *cdc, struct CDCRequest *request, U16 endpoint, S32 type );
+S32 CDC_NoticeEndpoint( const struct CDCInterface *cdc, U16 *endpoint, S32 interrupt_only, S32 unique );
 S32 CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request );
 S32 CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request );
 const char *CDC_Title( U8 subclass );

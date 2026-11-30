@@ -66,14 +66,6 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	rule = CDC_Rule( cdc->Info.SubClass, command, request->Length );
 
-	if ( ( cdc->Info.SubClass == 0x03 ) &&
-		( ( ( command->Request <= 1 ) != ( cdc->MaxCommand != 0 ) ) ||
-		( ( ! command->Request ) && ( request->Length > cdc->MaxCommand ) ) ||
-		( ( command->Request == 0x34 ) && ( request->Length != ( command->Value == 4 ) ) ) ) )
-	{
-		return ( USB2_CDC_UNSUPPORTED );
-	}
-
 	if ( ( cdc->Info.SubClass == 0x07 ) && ( ! command->Value ) &&
 		( ( command->Request == 0x50 ) || ( command->Request == 0x51 ) || ( command->Request == 0x53 ) ) )
 	{
@@ -88,6 +80,11 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 	}
 
 	if ( ! rule )
+	{
+		return ( USB2_CDC_UNSUPPORTED );
+	}
+
+	if ( ( cdc->Info.SubClass == 0x03 ) && ( ! CDC_TelephoneRequest( cdc, request ) ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -151,6 +148,16 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 	}
 
 	request->Actual = io->io_Actual;
+
+	// PSTN line status has a ten-byte header and four bytes per call.
+	if ( ( cdc->Info.SubClass == 0x03 ) && ( command->Request == 0x35 ) &&
+		( ( request->Actual != ( request->Data[0] | ( (U32) request->Data[1] << 8 ) ) ) ||
+		( ( request->Actual - 10 ) % 4 ) ) )
+	{
+		request->Actual = 0;
+
+		return ( USB2_CDC_IO_ERROR );
+	}
 
 	return ( USB2_CDC_OK );
 }

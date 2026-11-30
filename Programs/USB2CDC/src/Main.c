@@ -311,6 +311,10 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 			{
 				printf( "CAPI model %s\n", ( desc[3] & 1 ) ? "intelligent" : "simple" );
 			}
+			else if ( ( target->SubClass == 0x03 ) && ( desc[2] == 0x18 ) && ( length == 7 ) )
+			{
+				printf( "Telephone encapsulated command limit %u bytes\n", (unsigned) ( desc[5] | ( desc[6] << 8 ) ) );
+			}
 			else if ( ( target->SubClass == 0x0a ) && ( desc[2] == 0x12 ) && ( length >= 21 ) )
 			{
 				PrintGUID( desc + 5 );
@@ -418,7 +422,7 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 
 		if ( argc == 5 )
 		{
-			if ( ( interfaces[index].SubClass != 0x01 ) ||
+			if ( ( ( interfaces[index].SubClass != 0x01 ) && ( interfaces[index].SubClass != 0x03 ) ) ||
 				( ! Number( argv[4], 0x8f, &value ) ) || ( value < 0x81 ) )
 			{
 				Report( USB2_CDC_BAD_ARGUMENT );
@@ -430,7 +434,8 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 			command.Value = value;
 		}
 
-		result = Transfer( cdc, &interfaces[index], &command, argv[3], 256 );
+		result = Transfer( cdc, &interfaces[index], &command, argv[3],
+			interfaces[index].SubClass == 0x03 ? USB2_CDC_MAX_TRANSFER : 256 );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}

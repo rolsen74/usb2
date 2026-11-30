@@ -39,7 +39,7 @@ If the descriptor requires extra pulse release, finish with
 The driver selects a Bulk IN or Interrupt IN endpoint automatically when
 the interface has exactly one candidate. If the interface has several,
 specify the notification endpoint's address, such as `0x82`. The endpoint
-argument applies to Direct Line Control.
+argument applies to Direct Line and Telephone Control.
 
 Byte 1 is the notification code and bytes 2–3 contain its little-endian
 value. Ring Detect (`0x09`) has value zero. Auxiliary Jack Hook State
@@ -50,15 +50,33 @@ with `Actual` set to eight before USB I/O. Physical device testing is pending.
 
 ## Telephone Control (02 03)
 
-PSTN devices use `30`/`31` for ringer configuration, `32`/`33` for
-operation mode, `34`/`35` for line state, and `36` for digits. Request
-`35` returns the line status, including the active call index. Use
-`USB2CDC notify DEVICE FILE` to capture one CDC notification, including
-its header, from a Telephone Control interface equipped with a
-notification endpoint. Audio is carried on separate interfaces.
-Wireless Mobile CDC Telephone Control exposes encapsulated requests
-`00` and `01` when its Telephone Control Model descriptor is present.
-The driver checks writes against the device's advertised command size.
+PSTN devices use `0x30`/`0x31` for ringer configuration, `0x32`/`0x33`
+for operation mode, `0x34`/`0x35` for line state, and `0x36` for digits.
+Request `0x35` returns line status, including the active call index.
+The driver checks optional settings against the selected interface's
+descriptors. On a multiline phone, select the Union master for shared
+ringer and operation mode settings.
+
+`USB2CDC notify DEVICE FILE [ENDPOINT]` saves one complete Call State Change
+(`0x28`) or advertised Line State Change (`0x23`) notification, including
+its eight-byte header and any payload such as caller ID. The driver selects
+a single eligible Bulk IN or Interrupt IN endpoint automatically. If
+several endpoints qualify, pass the notification endpoint's address as
+`ENDPOINT`. When an SDK call returns `USB2_CDC_SHORT_BUFFER`, `Actual`
+reports the required size. Retry on the same endpoint with a larger
+buffer to retrieve the saved PSTN notification.
+
+Wireless Mobile Telephone Control uses an Interrupt IN endpoint for
+eight-byte Response Available (`0x01`) notifications. Send AT commands
+with request `0x00` and value zero, up to the limit shown by
+`USB2CDC members DEVICE`. Read with request `0x01` as often as needed to
+collect the full response before sending another command. The device may
+return zero bytes when it has no response waiting. For external protocol
+`0xFE`, use the command set identified by the device's Command Set
+functional descriptor over the same requests. For Wireless Mobile
+notifications, the SDK checks for an eight-byte buffer before reading.
+
+Audio uses separate interfaces. Physical device testing is pending.
 
 ## Multi-Channel Control (02 04)
 
