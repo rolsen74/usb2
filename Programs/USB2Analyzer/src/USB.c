@@ -915,7 +915,7 @@ STR name;
 
 		case USBCLASS_Physical:
 		{
-			name = "Physical";
+			name = "Physical Interface Device (PID)";
 			break;
 		}
 

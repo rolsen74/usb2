@@ -70,6 +70,7 @@ struct USBBase
 	struct USB2_Semaphore usb_DevicePrefsLock;
 	struct USB2_DevicePrefs *usb_DevicePrefs;
 	U16 *usb_MSDQuirkOverrides;
+	struct USB2_Header usb_HID_PID;
 	struct USB2_Header usb_HID_Gamepads;
 	struct USB2_Header usb_HID_Keyboards;
 	U32					  usb_HID_Held[128 + 5];

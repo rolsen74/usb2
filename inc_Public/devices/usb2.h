@@ -917,6 +917,31 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_BOSDesc ( USB2Tag_Dummy + 281 ) // [G.] Raw BOS descriptor set
 #define USB2Tag_Attr_BillboardStrings ( USB2Tag_Dummy + 282 ) // [G.] String index byte, then raw string descriptor, repeated
 #define USB2Tag_Attr_HIDGamepadCaps ( USB2Tag_Dummy + 283 ) // [G.] struct USB2_GamepadCaps[], ID 0 or interface ID
+// [G.] struct USB2_PIDReport[], ID 0 or interface ID. Copies whole records.
+#define USB2Tag_Attr_PIDReports ( USB2Tag_Dummy + 284 )
+// [S.] Synchronous struct USB2_PIDTransfer, by interface ID. Reads update Data in place.
+#define USB2Tag_Attr_PIDTransfer ( USB2Tag_Dummy + 285 )
+
+#define USB2_PID_OUTPUT  2
+#define USB2_PID_FEATURE 3
+
+struct USB2_PIDReport
+{
+	USB2_ID InterfaceID;
+	U16 Length;
+	U8 ReportID;
+	U8 ReportType;
+};
+
+struct USB2_PIDTransfer
+{
+	U8 ReportID;
+	U8 ReportType;
+	U8 Read;
+	U8 Reserved;
+	U8 Data[];
+};
+
 #define USB2_MSD_QUIRK_PREFER_BOT   ( 1U << 0 )
 #define USB2_MSD_QUIRK_SINGLE_LUN   ( 1U << 1 )
 #define USB2_MSD_QUIRK_FIX_CAPACITY ( 1U << 2 )

@@ -111,6 +111,7 @@ struct HID_ReportLayout
 	U8 Keys[32];
 	U8 Media;
 	U8 HasMedia;
+	U8 PIDTypes;
 };
 
 struct HID_TouchContact
@@ -238,6 +239,7 @@ struct pintern
 	U32 bType;
 	U32 level;
 	U32 finger_depth;
+	U32 pid_depth;
 	U32 finger_count;
 	U32 bTag;
 	U32 size;
@@ -262,6 +264,8 @@ struct HIDTransferState
 	U8 Forwarded[HID_IOReqCount];
 };
 
+struct HID_PIDCommand;
+
 struct HIDData
 {
 	#ifdef DO_DEBUG
@@ -275,6 +279,9 @@ struct HIDData
 	struct TimeRequest				Timer_IOReq;
 	struct USB2_MsgPort				Timer_MsgPort;
 	struct USB2_MsgPort				Return_MsgPort;
+	struct USB2_MsgPort				PID_MsgPort;
+	struct USB2_Node				PID_Node;
+	USB2_ID							PID_Interface;
 	U32								Timer_Added;
 	struct HIDTransferState			Transfer;
 
@@ -295,6 +302,12 @@ struct HIDData
 	U8 *							ReportBuffer;
 	struct Task *					TaskAdr;
 };
+
+SEC_CODE void HID_PID_Publish( struct USBBase *usbbase, struct HIDData *hd );
+SEC_CODE void HID_PID_Unpublish( struct USBBase *usbbase, struct HIDData *hd );
+SEC_CODE void HID_PID_Process( struct USBBase *usbbase, struct HIDData *hd );
+SEC_CODE U32 HID_PID_Transfer( struct USBBase *usbbase, struct HIDData *hd, struct HID_PIDCommand *request );
+SEC_CODE U32 HID_PID_Length( const struct HIDData *hd, U8 id, U8 type );
 
 SEC_CODE void HID_Gamepad_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
 SEC_CODE void HID_Gamepad_Register( struct USBBase *usbbase, struct HID_ReportNode *rn );

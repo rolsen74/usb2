@@ -46,7 +46,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x02` | `0x0D` | `0xFE` | Partial | NCM with an external command set. USB2 uses the MBIM alternate setting on compatible dual-mode modems. [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x02` | `0x0E` | `0x00` | Partial | Mobile Broadband Interface Model (MBIM). Single IPv4 data session using an APN. [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x03` | `--` | `--` | Partial | HID keyboards, mice, tablets, touchscreen pointer input, consumer controls, and selected gamepads. [HID](Doc/HID.md) |
-| `0x05` | `--` | `--` | Not implemented | Physical Interface Device class. |
+| `0x05` | `--` | `--` | Partial | Physical Interface Device class. USB2 discovers HID PID reports, reads feature reports, and sends output or feature reports. Applications manage force-feedback effects. [HID and PID](Doc/HID.md#physical-interface-devices) |
 | `0x06` | `0x01` | `0x01` | Supported | Still Image Capture using PTP. [PTP](Doc/PTP.md) |
 | `0x07` | `--` | `--` | Partial | USB Printer Class. Unidirectional, bidirectional, and selected IEEE 1284.4 (Dot4) devices. [Printer](Doc/Printer.md) |
 | `0x08` | `--` | `--` | Partial | Mass storage using Bulk-Only Transport and experimental UAS. [Mass storage](Doc/MSD.md) |

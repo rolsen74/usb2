@@ -102,6 +102,8 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 	U32 boot_keyboard;
 	U32 report_only;
 	U32 parsed;
+	U32 physical;
+	U32 unhandled;
 	U32 count;
 
 	hd->TaskAdr = TASK_FIND ();
@@ -119,7 +121,11 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 
 	hd->Timer_IOReq.Request.io_Message.mn_ReplyPort = &hd->Timer_MsgPort.ump_MsgPort;
 
-	hd->Register = REGISTER_REGISTERTAGS ( USB2Tag_Reg_DriverMessage, hd->StartMsg, USB2Tag_Reg_Title, "HID", TAG_END );
+	ifcdsc = hd->StartMsg->InterfaceDescriptor;
+	physical = ifcdsc->InterfaceClass == USBCLASS_Physical;
+
+	hd->Register = REGISTER_REGISTERTAGS ( USB2Tag_Reg_DriverMessage, hd->StartMsg, USB2Tag_Reg_Title,
+		physical ? "Physical Interface Device" : "HID", TAG_END );
 
 	if ( ! hd->Register )
 	{
@@ -127,8 +133,7 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 	}
 
 	hd->Res_Control = hd->Register->reg_Public.Res_Control;
-	ifcdsc			= hd->StartMsg->InterfaceDescriptor;
-	boot			= ( ifcdsc->InterfaceSubClass == USBHID_SUBCLASS_BOOT )
+	boot			= ( ! physical ) && ( ifcdsc->InterfaceSubClass == USBHID_SUBCLASS_BOOT )
 					  && ( ( ifcdsc->InterfaceProtocol == USBHID_PROTOCOL_KEYBOARD )
 						   || ( ifcdsc->InterfaceProtocol == USBHID_PROTOCOL_MOUSE ) );
 	boot_keyboard	= ( boot ) && ( ifcdsc->InterfaceProtocol == USBHID_PROTOCOL_KEYBOARD );
@@ -147,7 +152,7 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 		hd->Driver_Mode		= HID_DMode_Boot;
 		hd->InputBufferSize = sizeof ( struct USB2_BootKeyboard );
 	}
-	else if ( ( ifcdsc->InterfaceSubClass != USBHID_SUBCLASS_BOOT ) || ( SetProtocol ( usbbase, hd, 1 ) ) )
+	else if ( ( physical ) || ( ifcdsc->InterfaceSubClass != USBHID_SUBCLASS_BOOT ) || ( SetProtocol ( usbbase, hd, 1 ) ) )
 	{
 		for ( count = 0; ( count < 5 ) && ( ! hd->AllocationFailed ); count++ )
 		{
@@ -159,7 +164,19 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 		}
 	}
 
-	if ( ( hd->Driver_Mode == HID_DMode_Report ) && ( ( ! parsed ) || ( Report_Bind_Drivers ( usbbase, hd ) ) ) )
+	if ( ( physical ) && ( ( ! parsed ) || ( ! hd->GamepadPID ) ) )
+	{
+		return ( FALSE );
+	}
+
+	unhandled = ! parsed;
+
+	if ( parsed )
+	{
+		unhandled = Report_Bind_Drivers ( usbbase, hd ) && ( ! hd->GamepadPID );
+	}
+
+	if ( ( hd->Driver_Mode == HID_DMode_Report ) && ( unhandled ) )
 	{
 		if ( ( ! boot ) || ( report_only ) || ( hd->AllocationFailed ) || ( ! SetProtocol ( usbbase, hd, 0 ) ) )
 		{
@@ -171,6 +188,16 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 		hd->Driver_Mode		= HID_DMode_Boot;
 		hd->InputBufferSize = ( ifcdsc->InterfaceProtocol == USBHID_PROTOCOL_KEYBOARD ) ? sizeof ( struct USB2_BootKeyboard )
 																						: sizeof ( struct USB2_BootMouse );
+	}
+
+	if ( ( hd->GamepadPID ) && ( ! MSGPORT_INIT ( &hd->PID_MsgPort ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( hd->GamepadPID ) && ( ! hd->InputBufferSize ) )
+	{
+		return ( TRUE );
 	}
 
 	// Keep one full packet of room for devices that pad short reports.

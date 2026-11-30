@@ -14,7 +14,7 @@
 // --
 
 SEC_CODE static U32
-_main_Attr_Set( struct USB2IFace *Self, USB2_ID id UNUSED, U32 tag, PTR buffer, U32 buffersize )
+_main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buffersize )
 {
 	struct USBBase *usbbase;
 
@@ -58,6 +58,11 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id UNUSED, U32 tag, PTR buffer, 
 	}
 
 #ifdef DRV_HID
+	if ( tag == USB2Tag_Attr_PIDTransfer )
+	{
+		return ( HID_PID_Submit( usbbase, id, buffer, buffersize ) );
+	}
+
 	if ( ( ! id ) && ( buffer ) && ( buffersize == sizeof( mode ) ) &&
 		( ( tag == USB2Tag_Attr_NumLockMode ) || ( tag == USB2Tag_Attr_CapsLockMode ) ) )
 	{

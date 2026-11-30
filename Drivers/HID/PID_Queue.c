@@ -1,0 +1,152 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include "usb2_all.h"
+#include "HID.h"
+#include "PID.h"
+
+// --
+
+SEC_CODE void
+HID_PID_Publish( struct USBBase *usbbase, struct HIDData *hd )
+{
+	if ( hd->PID_Interface )
+	{
+		return;
+	}
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+	hd->PID_Interface = hd->StartMsg->Interface->IFC_ID;
+	hd->PID_Node.un_Data = hd;
+
+	NODE_ADDTAIL( &usbbase->usb_HID_PID, &hd->PID_Node );
+
+	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+}
+
+// --
+
+SEC_CODE void
+HID_PID_Unpublish( struct USBBase *usbbase, struct HIDData *hd )
+{
+	struct HID_PIDCommand *request;
+
+	if ( ! hd->PID_Interface )
+	{
+		return;
+	}
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+	NODE_REMNODE( &usbbase->usb_HID_PID, &hd->PID_Node );
+
+	hd->PID_Interface = 0;
+
+	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+
+	while ( ( request = MSGPORT_GETMSG( &hd->PID_MsgPort ) ) )
+	{
+		request->Result = 0;
+
+		MSGPORT_REPLYMSG( request );
+	}
+}
+
+// --
+
+SEC_CODE void
+HID_PID_Process( struct USBBase *usbbase, struct HIDData *hd )
+{
+	struct HID_PIDCommand *request;
+
+	while ( ( request = MSGPORT_GETMSG( &hd->PID_MsgPort ) ) )
+	{
+		request->Result = HID_PID_Transfer( usbbase, hd, request );
+
+		MSGPORT_REPLYMSG( request );
+	}
+}
+
+// --
+
+SEC_CODE U32
+HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
+{
+	struct HID_PIDCommand request;
+	struct USB2_PIDTransfer *transfer;
+	struct MsgPort *reply;
+	struct USB2_Node *node;
+	struct HIDData *hd;
+	struct ExecIFace *IExec;
+
+	S32 queued;
+
+	if ( ( ! id ) || ( ! buffer ) || ( size <= sizeof( *transfer ) ) ||
+		( size > sizeof( *transfer ) + HID_MAX_REPORT_BYTES ) )
+	{
+		return ( 0 );
+	}
+
+	transfer = buffer;
+
+	if ( ( transfer->Reserved ) || ( transfer->Read > 1 ) ||
+		( ( transfer->Read ) && ( transfer->ReportType != USB2_PID_FEATURE ) ) )
+	{
+		return ( 0 );
+	}
+
+	IExec = usbbase->usb_IExec;
+
+	reply = IExec->AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! reply )
+	{
+		return ( 0 );
+	}
+
+	MEM_SET( &request, 0, sizeof( request ) );
+
+	request.Message.mn_ReplyPort = reply;
+	request.Message.mn_Length = sizeof( request );
+	request.Transfer = transfer;
+	request.Size = size;
+	queued = FALSE;
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+	for ( node = Header_Head( &usbbase->usb_HID_PID ); node; node = Node_Next( node ) )
+	{
+		hd = node->un_Data;
+
+		if ( ( hd->PID_Interface == id ) && ( hd->TaskAdr != TASK_FIND () ) )
+		{
+			MSGPORT_PUTMSG( &hd->PID_MsgPort, &request );
+
+			queued = TRUE;
+			break;
+		}
+	}
+
+	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+
+	if ( queued )
+	{
+		IExec->WaitPort( reply );
+
+		IExec->GetMsg( reply );
+	}
+
+	IExec->FreeSysObject( ASOT_PORT, reply );
+
+	return ( request.Result );
+}
+
+// --

@@ -39,8 +39,35 @@ An interface ID identifies the controller until detachment. Refresh the
 list after reconnecting.
 
 These attributes provide discovery and polling for a future AmigaInput
-driver. Building that driver needs the AmigaInput driver SDK. PID flags
-report descriptor support and do not send force-feedback effects.
+driver. Building that driver needs the AmigaInput driver SDK.
+
+## Physical Interface Devices
+
+USB2 loads HID report descriptors for class `0x05` interfaces that
+advertise standard PID reports. The same report transport is available
+on HID class `0x03` controllers with PID output or feature reports.
+
+```text
+USB2Gamepads PID
+USB2Gamepads PID GET INDEX FILE
+USB2Gamepads PID SET INDEX FILE
+```
+
+The first command lists report indices, interface IDs, report types,
+and lengths. `GET` saves a feature report. `SET` sends an output or
+feature report from a binary file. The file must match the advertised
+length and include the report ID byte for numbered reports. Run the
+list again after a controller connects or disconnects.
+
+Native clients enumerate reports with `USB2Tag_Attr_PIDReports` and
+transfer them with `USB2Tag_Attr_PIDTransfer` on the interface ID.
+The latter returns the full buffer size on success. A feature read
+fills the transfer's data buffer in place. The stack serializes the
+control requests with the HID worker while input stays available.
+The calling application manages effect allocation, timing, and cleanup.
+AmigaInput force-feedback integration and hardware validation are pending.
+
+[USB-IF Physical Interface Devices specification](https://www.usb.org/sites/default/files/documents/pid1_01.pdf)
 
 ## Keyboard regression test
 

@@ -125,6 +125,11 @@ HID_Promote( struct USBBase *usbbase, struct HIDData *hd, U32 mask )
 	handoff.Ports[0] = &hd->Register->reg_MsgPort.ump_MsgPort;
 	handoff.Ports[1] = &hd->Return_MsgPort.ump_MsgPort;
 	handoff.Ports[2] = &hd->Timer_MsgPort.ump_MsgPort;
+
+	if ( hd->GamepadPID )
+	{
+		handoff.Ports[3] = &hd->PID_MsgPort.ump_MsgPort;
+	}
 	handoff.Endpoints[0] = hd->Res_Interrupt;
 	handoff.Endpoints[1] = hd->Res_Control;
 	handoff.Owners[0] = &hd->TaskAdr;
@@ -154,9 +159,21 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 	transfer = &hd->Transfer;
 	*promoted = FALSE;
 	result = TASK_Return_Okay;
-	wait = SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_E | hd->Res_Interrupt->MsgPortBit |
+	wait = SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_E |
 		hd->Register->reg_Public.Stack_MsgPortBit | hd->Return_MsgPort.ump_Signal.sig_Signal_Mask |
 		hd->Timer_MsgPort.ump_Signal.sig_Signal_Mask;
+
+	if ( hd->Res_Interrupt )
+	{
+		wait |= hd->Res_Interrupt->MsgPortBit;
+	}
+
+	if ( hd->GamepadPID )
+	{
+		wait |= hd->PID_MsgPort.ump_Signal.sig_Signal_Mask;
+
+		HID_PID_Publish( usbbase, hd );
+	}
 
 	mask = TASK_SETSIGNAL( 0, wait );
 
@@ -174,6 +191,11 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 			return ( TASK_Return_Okay );
 		}
 
+		if ( mask & hd->PID_MsgPort.ump_Signal.sig_Signal_Mask )
+		{
+			HID_PID_Process( usbbase, hd );
+		}
+
 		while ( ( request = MSGPORT_GETMSG( &hd->Return_MsgPort ) ) )
 		{
 			for ( index = 0; index < HID_IOReqCount; index++ )
@@ -186,7 +208,7 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 			}
 		}
 
-		while ( ( ioreq = (PTR) IExec->GetMsg( hd->Res_Interrupt->MsgPort ) ) )
+		while ( ( hd->Res_Interrupt ) && ( ( ioreq = (PTR) IExec->GetMsg( hd->Res_Interrupt->MsgPort ) ) ) )
 		{
 			for ( index = 0; index < HID_IOReqCount; index++ )
 			{
@@ -266,7 +288,7 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 			}
 		}
 
-		if ( ! transfer->Recovery )
+		if ( ( hd->Res_Interrupt ) && ( ! transfer->Recovery ) )
 		{
 			for ( index = 0; index < HID_IOReqCount; index++ )
 			{
@@ -281,6 +303,8 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 
 		mask = TASK_WAIT( wait );
 	}
+
+	HID_PID_Unpublish( usbbase, hd );
 
 	if ( hd->Timer_Added )
 	{

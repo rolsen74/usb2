@@ -393,6 +393,16 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 		goto bailout;
 	}
 
+	node = FDRIVER_CREATETAGS ( USB2Tag_FDriver_Title, "Physical Interface Device",
+		USB2Tag_FDriver_Type, USB2Val_FDriver_Interface, USB2Tag_FDriver_Entry, HID_Entry,
+		USB2Tag_FDriver_Priority, 0, USB2Tag_FDriver_Class, USBCLASS_Physical, TAG_END );
+
+	if ( ! node )
+	{
+		USBERROR ( "Error adding Physical Interface Device Class" );
+		goto bailout;
+	}
+
 #endif
 // --
 #ifdef DRV_MSD

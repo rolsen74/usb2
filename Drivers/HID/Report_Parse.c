@@ -165,7 +165,7 @@ HID_DEBUG(
 		}
 	}
 
-	if ( ( ! max_bits ) || ( ( hd->NumberedInput ) && ( hd->Layouts[0] ) &&
+	if ( ( ( ! max_bits ) && ( ! hd->GamepadPID ) ) || ( ( hd->NumberedInput ) && ( hd->Layouts[0] ) &&
 		( hd->Layouts[0]->Bits[HID_Report_Input] ) ) )
 	{
 		goto bailout;

@@ -12,9 +12,13 @@
 #include <proto/exec.h>
 #include <interfaces/usb2.h>
 
+#include <string.h>
+
 // --
 
-static const char Version[] __attribute__((used)) = "$VER: USB2Gamepads 1.0 (29.11.2026)";
+S32 USB2Gamepads_PID( struct USB2IFace *usb2, int argc, char **argv );
+
+static const char Version[] __attribute__((used)) = "$VER: USB2Gamepads 1.1 (30.11.2026)";
 
 // --
 
@@ -92,12 +96,20 @@ ShowGamepads( struct USB2IFace *usb2 )
 // --
 
 int
-main( void )
+main( int argc, char **argv )
 {
 	struct IORequest *request;
 	struct USB2IFace *usb2;
 
 	S32 result;
+
+	if ( ( argc > 1 ) && ( ( strcmp( argv[1], "PID" ) ) ||
+		( ( argc != 2 ) && ( ( argc != 5 ) || ( ( strcmp( argv[2], "GET" ) ) && ( strcmp( argv[2], "SET" ) ) ) ) ) ) )
+	{
+		PutStr( "USB2Gamepads [PID [GET|SET INDEX FILE]]\n" );
+
+		return ( RETURN_WARN );
+	}
 
 	result = RETURN_FAIL;
 
@@ -114,7 +126,7 @@ main( void )
 
 		if ( usb2 )
 		{
-			result = ShowGamepads( usb2 );
+			result = ( argc == 1 ) ? ShowGamepads( usb2 ) : USB2Gamepads_PID( usb2, argc, argv );
 
 			DropInterface( (PTR) usb2 );
 		}

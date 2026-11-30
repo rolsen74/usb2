@@ -71,10 +71,14 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 		{
 			if ( ( un->Min >> 16 ) == 0x0f )
 			{
-				hd->GamepadPID |= ( type == HID_Report_Output ) ? USB2_GAMEPAD_PID_OUTPUT : USB2_GAMEPAD_PID_FEATURE;
-
 				break;
 			}
+		}
+
+		if ( ( un ) || ( pi->pid_depth ) )
+		{
+			layout->PIDTypes |= 1U << type;
+			hd->GamepadPID |= ( type == HID_Report_Output ) ? USB2_GAMEPAD_PID_OUTPUT : USB2_GAMEPAD_PID_FEATURE;
 		}
 	}
 
@@ -148,10 +152,15 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 			break;
 
 		case 10: // Collection
+			un = Header_Head( &pi->usages );
+
+			if ( ( ! pi->pid_depth ) && ( un ) && ( ( un->Min >> 16 ) == 0x0f ) )
+			{
+				pi->pid_depth = pi->level + 1;
+			}
+
 			if ( ! pi->level )
 			{
-				un = Header_Head( &pi->usages );
-
 				if ( ! un )
 				{
 					return ( TRUE );
@@ -194,6 +203,11 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 			if ( pi->level == pi->finger_depth )
 			{
 				pi->finger_depth = 0;
+			}
+
+			if ( pi->level == pi->pid_depth )
+			{
+				pi->pid_depth = 0;
 			}
 
 			if ( ! --pi->level )

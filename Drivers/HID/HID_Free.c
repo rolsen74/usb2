@@ -79,6 +79,7 @@ Report_Free( struct USBBase *usbbase, struct HIDData *hd )
 
 	hd->InputBufferSize = 0;
 	hd->NumberedInput = FALSE;
+	hd->GamepadPID = 0;
 }
 
 // --
@@ -94,6 +95,8 @@ HID_Free( struct USBBase *usbbase, struct HIDData *hd )
 
 		hd->Register = NULL;
 	}
+
+	MSGPORT_FREE( &hd->PID_MsgPort );
 
 	MSGPORT_FREE( &hd->Return_MsgPort );
 
