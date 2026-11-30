@@ -23,111 +23,120 @@ Copy `Prefs/USB2` and `Prefs/USB2.info` to `SYS:Prefs/` to set default units and
 <details>
 <summary>USB class support</summary>
 
+**Untested** marks implementations awaiting validation. Remove the marker after testing.
+
+| Host controller | Status |
+| --- | --- |
+| UHCI | Supported (Untested) |
+| OHCI | Supported |
+| EHCI | Supported |
+| xHCI | Supported (Untested) |
+
 The table covers the entries on the [USB-IF Defined Class Codes page](https://www.usb.org/defined-class-codes). It also lists the CDC control subclasses and a few protocol values that the individual class specifications define in more detail. `--` means the USB-IF summary leaves the field to the class specification or vendor. Status describes the implementation in this repository, including its Shell tools. **Partial** means the description identifies the available subset.
 
 | Class | Subclass | Protocol | Status | Description |
 | --- | --- | --- | --- | --- |
-| `0x00` | `0x00` | `0x00` | Supported | Device class is determined from its interface descriptors. |
-| `0x01` | `--` | `--` | Partial | USB Audio Class 1 and 2 PCM input and output, MIDI 1.0 byte streams, and MIDI 2.0 UMP transfers. [Audio](Doc/Audio.md), [MIDI](Doc/USB2MIDI.md) |
-| `0x02` | `--` | `--` | Partial | Communications and CDC Control. Support depends on the subclass and protocol below. [USB-IF CDC specifications](https://www.usb.org/documents?search=CDC) |
-| `0x02` | `0x01` | `--` | Partial | Direct Line Control. Hook state, pulse dialing, and other PSTN controls. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x02` | `--` | Partial | Abstract Control Model (ACM). Serial transport on compatible interfaces and RNDIS on matching variants. [CDC ACM serial](Doc/PL2303.md), [RNDIS](Doc/CDC_ECM.md) |
-| `0x02` | `0x03` | `--` | Partial | Telephone Control. PSTN controls and Wireless Mobile CDC encapsulated commands. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x04` | `--` | Partial | ISDN Multi-Channel Control. Unit parameter requests and raw bulk data channels. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x05` | `--` | Partial | CAPI Control. CAPI 2.0 profile reads and bulk message transport. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x06` | `0x00` | Supported | Ethernet Networking Control Model (ECM) through `usb2ethernet.device`. [CDC Ethernet](Doc/CDC_ECM.md) |
-| `0x02` | `0x07` | `--` | Partial | ATM Networking Control. Format selection, statistics, and raw segment transfers. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x08` | `0x00` | Supported | Wireless Handset Control. Discovers the interfaces that make up a logical handset. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x09` | `--` | Partial | Device Management. Encapsulated AT command transport and response notifications. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x0A` | `--` | Partial | Mobile Direct Line. Identifies the model GUID and provides raw management and bulk transfers. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x0B` | `0x00` | Partial | OBEX packet transport. Applications provide the object-exchange session. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x0C` | `0x07` | Supported | Ethernet Emulation Model (EEM) through `usb2ethernet.device`. [CDC Ethernet](Doc/CDC_ECM.md) |
-| `0x02` | `0x0D` | `0x00` | Partial | Network Control Model (NCM). NTB16 Ethernet and MBIM mode on compatible dual-mode modems. [CDC Ethernet](Doc/CDC_ECM.md), [USB2MBIM](Doc/USB2MBIM.md) |
-| `0x02` | `0x0D` | `0xFE` | Partial | NCM with an external command set. USB2 uses the MBIM alternate setting on compatible dual-mode modems. [USB2MBIM](Doc/USB2MBIM.md) |
-| `0x02` | `0x0E` | `0x00` | Partial | Mobile Broadband Interface Model (MBIM). Single IPv4 data session using an APN. [USB2MBIM](Doc/USB2MBIM.md) |
+| `0x00` | `0x00` | `0x00` | Supported (Untested) | Device class is determined from its interface descriptors. |
+| `0x01` | `--` | `--` | Partial (Untested) | USB Audio Class 1 and 2 PCM input and output, MIDI 1.0 byte streams, and MIDI 2.0 UMP transfers. [Audio](Doc/Audio.md), [MIDI](Doc/USB2MIDI.md) |
+| `0x02` | `--` | `--` | Partial (Untested) | Communications and CDC Control. Support depends on the subclass and protocol below. [USB-IF CDC specifications](https://www.usb.org/documents?search=CDC) |
+| `0x02` | `0x01` | `--` | Partial (Untested) | Direct Line Control. Hook state, pulse dialing, and other PSTN controls. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x02` | `--` | Partial (Untested) | Abstract Control Model (ACM). Serial transport on compatible interfaces and RNDIS on matching variants. [CDC ACM serial](Doc/PL2303.md), [RNDIS](Doc/CDC_ECM.md) |
+| `0x02` | `0x03` | `--` | Partial (Untested) | Telephone Control. PSTN controls and Wireless Mobile CDC encapsulated commands. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x04` | `--` | Partial (Untested) | ISDN Multi-Channel Control. Unit parameter requests and raw bulk data channels. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x05` | `--` | Partial (Untested) | CAPI Control. CAPI 2.0 profile reads and bulk message transport. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x06` | `0x00` | Supported (Untested) | Ethernet Networking Control Model (ECM) through `usb2ethernet.device`. [CDC Ethernet](Doc/CDC_ECM.md) |
+| `0x02` | `0x07` | `--` | Partial (Untested) | ATM Networking Control. Format selection, statistics, and raw segment transfers. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x08` | `0x00` | Supported (Untested) | Wireless Handset Control. Discovers the interfaces that make up a logical handset. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x09` | `--` | Partial (Untested) | Device Management. Encapsulated AT command transport and response notifications. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x0A` | `--` | Partial (Untested) | Mobile Direct Line. Identifies the model GUID and provides raw management and bulk transfers. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x0B` | `0x00` | Partial (Untested) | OBEX packet transport. Applications provide the object-exchange session. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x0C` | `0x07` | Supported (Untested) | Ethernet Emulation Model (EEM) through `usb2ethernet.device`. [CDC Ethernet](Doc/CDC_ECM.md) |
+| `0x02` | `0x0D` | `0x00` | Partial (Untested) | Network Control Model (NCM). NTB16 Ethernet and MBIM mode on compatible dual-mode modems. [CDC Ethernet](Doc/CDC_ECM.md), [USB2MBIM](Doc/USB2MBIM.md) |
+| `0x02` | `0x0D` | `0xFE` | Partial (Untested) | NCM with an external command set. USB2 uses the MBIM alternate setting on compatible dual-mode modems. [USB2MBIM](Doc/USB2MBIM.md) |
+| `0x02` | `0x0E` | `0x00` | Partial (Untested) | Mobile Broadband Interface Model (MBIM). Single IPv4 data session using an APN. [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x03` | `--` | `--` | Partial | HID keyboards, mice, tablets, touchscreen pointer input, consumer controls, and selected gamepads. [HID](Doc/HID.md) |
-| `0x05` | `--` | `--` | Partial | Physical Interface Device class. USB2 discovers HID PID reports, reads feature reports, and sends output or feature reports. Applications manage force-feedback effects. [HID and PID](Doc/HID.md#physical-interface-devices) |
-| `0x06` | `0x01` | `0x01` | Supported | Still Image Capture using PTP. The driver also recognizes MTP through the DeviceInfo vendor extension ID. [PTP and MTP](Doc/PTP.md) |
+| `0x05` | `--` | `--` | Partial (Untested) | Physical Interface Device class. USB2 discovers HID PID reports, reads feature reports, and sends output or feature reports. Applications manage force-feedback effects. [HID and PID](Doc/HID.md#physical-interface-devices) |
+| `0x06` | `0x01` | `0x01` | Supported (Untested) | Still Image Capture using PTP. The driver also recognizes MTP through the DeviceInfo vendor extension ID. [PTP and MTP](Doc/PTP.md) |
 | `0x07` | `0x01` | `0x00` |  | Reserved printer protocol. |
-| `0x07` | `0x01` | `0x01` | Supported | Unidirectional USB printing through `usb2printer.device`. [Printer](Doc/Printer.md) |
-| `0x07` | `0x01` | `0x02` | Supported | Printing on bidirectional USB printer interfaces through `usb2printer.device`. [Printer](Doc/Printer.md) |
-| `0x07` | `0x01` | `0x03` | Partial | IEEE 1284.4 (DOT4) printing through the `PRINT` channel. Physical printer testing is pending. [Printer](Doc/Printer.md) |
-| `0x07` | `0x01` | `0x04` | Partial | IPP-over-USB printer attributes and print job submission from Shell. [USB2Legacy](Doc/USB2Legacy.md#ipp-over-usb) |
+| `0x07` | `0x01` | `0x01` | Supported (Untested) | Unidirectional USB printing through `usb2printer.device`. [Printer](Doc/Printer.md) |
+| `0x07` | `0x01` | `0x02` | Supported (Untested) | Printing on bidirectional USB printer interfaces through `usb2printer.device`. [Printer](Doc/Printer.md) |
+| `0x07` | `0x01` | `0x03` | Partial (Untested) | IEEE 1284.4 (DOT4) printing through the `PRINT` channel. Physical printer testing is pending. [Printer](Doc/Printer.md) |
+| `0x07` | `0x01` | `0x04` | Partial (Untested) | IPP-over-USB printer attributes and print job submission from Shell. [USB2Legacy](Doc/USB2Legacy.md#ipp-over-usb) |
 | `0x07` | `0x01` | `0xFF` | Device-specific | Vendor-specific printer protocol. [USB Printer Class specification](https://www.usb.org/sites/default/files/usbprint11a021811.pdf) |
 | `0x08` | `--` | `--` | Partial | Mass storage using Bulk-Only Transport and experimental UAS. [Mass storage](Doc/MSD.md) |
 | `0x09` | `0x00` | `0x00` | Supported | Full-speed USB hub. [Hub driver](Doc/HUB.md) |
 | `0x09` | `0x00` | `0x01` | Supported | High-speed hub with one transaction translator. [Hub driver](Doc/HUB.md) |
 | `0x09` | `0x00` | `0x02` | Partial | High-speed hub with multiple transaction translators. USB2 uses its single-translator alternate setting. [Hub driver](Doc/HUB.md) |
 | `0x09` | `0x00` | `0x03` | Supported | SuperSpeed hub on xHCI. [Hub driver](Doc/HUB.md) |
-| `0x0A` | `--` | `--` | Partial | CDC Data interfaces paired with supported CDC control drivers. [USB2CDC](Doc/USB2CDC.md), [CDC Ethernet](Doc/CDC_ECM.md) |
-| `0x0B` | `--` | `--` | Partial | Smart card class. CCID `0x00/0x00` is implemented. [Smart cards](Doc/SmartCard.md) |
-| `0x0D` | `0x00` | `0x00` | Partial | USB Content Security. Descriptor decoding, channel settings, and notifications. Content protection methods are pending. [USB2Legacy](Doc/USB2Legacy.md#usb-content-security-0d-00-00) |
-| `0x0E` | `--` | `--` | Partial | USB Video Class (UVC). MJPEG and YUY2 camera capture. [Video](Doc/Video.md) |
-| `0x0F` | `--` | `--` | Partial | Personal Healthcare Device Class. Descriptor inspection, endpoint status, and bulk message transport with metadata disabled. [USB2Legacy](Doc/USB2Legacy.md#personal-healthcare-0f-00-00) |
+| `0x0A` | `--` | `--` | Partial (Untested) | CDC Data interfaces paired with supported CDC control drivers. [USB2CDC](Doc/USB2CDC.md), [CDC Ethernet](Doc/CDC_ECM.md) |
+| `0x0B` | `--` | `--` | Partial (Untested) | Smart card class. CCID `0x00/0x00` is implemented. [Smart cards](Doc/SmartCard.md) |
+| `0x0D` | `0x00` | `0x00` | Partial (Untested) | USB Content Security. Descriptor decoding, channel settings, and notifications. Content protection methods are pending. [USB2Legacy](Doc/USB2Legacy.md#usb-content-security-0d-00-00) |
+| `0x0E` | `--` | `--` | Partial (Untested) | USB Video Class (UVC). MJPEG and YUY2 camera capture. [Video](Doc/Video.md) |
+| `0x0F` | `--` | `--` | Partial (Untested) | Personal Healthcare Device Class. Descriptor inspection, endpoint status, and bulk message transport with metadata disabled. [USB2Legacy](Doc/USB2Legacy.md#personal-healthcare-0f-00-00) |
 | `0x10` | `0x01` | `0x00` |  | AVControl (undefined protocol). |
-| `0x10` | `0x01` | `0x10` | Partial | AVControl 1.0. Reads AV descriptions and exchanges control properties. [USB2AV](Doc/USB2AV.md) |
+| `0x10` | `0x01` | `0x10` | Partial (Untested) | AVControl 1.0. Reads AV descriptions and exchanges control properties. [USB2AV](Doc/USB2AV.md) |
 | `0x10` | `0x02` | `0x00` |  | AVData video streaming (undefined protocol). |
-| `0x10` | `0x02` | `0x10` | Partial | AVData video streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
+| `0x10` | `0x02` | `0x10` | Partial (Untested) | AVData video streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
 | `0x10` | `0x03` | `0x00` |  | AVData audio streaming (undefined protocol). |
-| `0x10` | `0x03` | `0x10` | Partial | AVData audio streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
-| `0x11` | `0x00` | `0x00` | Supported | Billboard. The stack reads capabilities and Analyzer displays alternate-mode status. [USB2Analyzer](Doc/USB2Analyzer.md) |
-| `0x12` | `0x00` | `0x00` | Partial | USB Type-C Bridge capability descriptors and USB PPM connector queries. [USB2Legacy](Doc/USB2Legacy.md#usb-type-c-bridge-12-00-00) |
-| `0x13` | `0x00` | `0x00` | Partial | VESA USB Bulk Display. Analyzer decodes the descriptor. Display streaming is unavailable. |
-| `0x14` | `0x00` | `0x01` | Partial | MCTP 1.x management-controller and managed-device endpoints. USB bulk packet transport. [USB2Legacy](Doc/USB2Legacy.md#mctp-over-usb-14-00-01-and-14-01-01) |
+| `0x10` | `0x03` | `0x10` | Partial (Untested) | AVData audio streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
+| `0x11` | `0x00` | `0x00` | Supported (Untested) | Billboard. The stack reads capabilities and Analyzer displays alternate-mode status. [USB2Analyzer](Doc/USB2Analyzer.md) |
+| `0x12` | `0x00` | `0x00` | Partial (Untested) | USB Type-C Bridge capability descriptors and USB PPM connector queries. [USB2Legacy](Doc/USB2Legacy.md#usb-type-c-bridge-12-00-00) |
+| `0x13` | `0x00` | `0x00` | Partial (Untested) | VESA USB Bulk Display. Analyzer decodes the descriptor. Display streaming is unavailable. |
+| `0x14` | `0x00` | `0x01` | Partial (Untested) | MCTP 1.x management-controller and managed-device endpoints. USB bulk packet transport. [USB2Legacy](Doc/USB2Legacy.md#mctp-over-usb-14-00-01-and-14-01-01) |
 | `0x14` | `0x00` | `0x02` |  | Reserved for MCTP 2.x management-controller and managed-device endpoints. [DMTF DSP0283](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.1.0.pdf) |
-| `0x14` | `0x01` | `0x01` | Partial | MCTP 1.x host interface endpoint. USB bulk packet transport. [USB2Legacy](Doc/USB2Legacy.md#mctp-over-usb-14-00-01-and-14-01-01) |
+| `0x14` | `0x01` | `0x01` | Partial (Untested) | MCTP 1.x host interface endpoint. USB bulk packet transport. [USB2Legacy](Doc/USB2Legacy.md#mctp-over-usb-14-00-01-and-14-01-01) |
 | `0x14` | `0x01` | `0x02` |  | Reserved for MCTP 2.x host interface endpoints. [DMTF DSP0283](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.1.0.pdf) |
-| `0x3C` | `0x00` | `0x00` | Partial | I3C Device Class over USB. Capability and target queries, bus initialization, notifications, and raw bulk exchange. [USB2Legacy](Doc/USB2Legacy.md#usb-i3c-3c-00-00) |
+| `0x3C` | `0x00` | `0x00` | Partial (Untested) | I3C Device Class over USB. Capability and target queries, bus initialization, notifications, and raw bulk exchange. [USB2Legacy](Doc/USB2Legacy.md#usb-i3c-3c-00-00) |
 | `0xDC` | `0x01` | `0x01` | Not implemented | USB 2.0 compliance test device. |
 | `0xDC` | `0x02` | `0x00` | Not implemented | Vendor-defined debug target. |
-| `0xDC` | `0x02` | `0x01` | Partial | GNU remote debugging capability query over DbC. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xDC` | `0x02` | `0x01` | Partial (Untested) | GNU remote debugging capability query over DbC. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xDC` | `0x03` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x03` | `0x01` | Not implemented | Vendor-defined trace over an xHCI Debug Capability (DbC). |
 | `0xDC` | `0x04` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x04` | `0x01` | Not implemented | Vendor-defined design-for-debug or test protocol over DbC. |
 | `0xDC` | `0x05` | `0x00` | Not implemented | Vendor-defined trace over a general-purpose Debug Device Capability (DvC) endpoint. |
-| `0xDC` | `0x05` | `0x01` | Partial | GNU remote debugging capability query over DvC. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xDC` | `0x05` | `0x01` | Partial (Untested) | GNU remote debugging capability query over DvC. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xDC` | `0x06` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x06` | `0x01` | Not implemented | Vendor-defined design-for-debug or test protocol over DvC. |
 | `0xDC` | `0x07` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x07` | `0x01` | Not implemented | Vendor-defined trace over DvC. |
 | `0xDC` | `0x08` | `0x00` |  | Undefined protocol. |
-| `0xE0` | `0x01` | `0x01` | Supported | USB Bluetooth HCI transport. Requires the companion Bluetooth stack. [Bluetooth](Doc/USB2BluetoothTest.md) |
-| `0xE0` | `0x01` | `0x02` | Partial | UWB Radio Control Interface. Raw command and event access. [USB2UWB](Doc/USB2UWB.md) |
-| `0xE0` | `0x01` | `0x03` | Supported | Remote NDIS over Ethernet. [RNDIS](Doc/CDC_ECM.md) |
-| `0xE0` | `0x01` | `0x04` | Partial | Bluetooth Alternate MAC/PHY (AMP) controller capability query. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xE0` | `0x02` | `0x01` | Partial | Wireless USB Host Wire Adapter control and data. Descriptor and remote-pipe inspection on WAMP devices. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xE0` | `0x02` | `0x02` | Partial | Wireless USB Device Wire Adapter control and data. Descriptor and remote-pipe inspection on WAMP devices. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xE0` | `0x01` | `0x01` | Supported (Untested) | USB Bluetooth HCI transport. Requires the companion Bluetooth stack. [Bluetooth](Doc/USB2BluetoothTest.md) |
+| `0xE0` | `0x01` | `0x02` | Partial (Untested) | UWB Radio Control Interface. Raw command and event access. [USB2UWB](Doc/USB2UWB.md) |
+| `0xE0` | `0x01` | `0x03` | Supported (Untested) | Remote NDIS over Ethernet. [RNDIS](Doc/CDC_ECM.md) |
+| `0xE0` | `0x01` | `0x04` | Partial (Untested) | Bluetooth Alternate MAC/PHY (AMP) controller capability query. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xE0` | `0x02` | `0x01` | Partial (Untested) | Wireless USB Host Wire Adapter control and data. Descriptor and remote-pipe inspection on WAMP devices. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xE0` | `0x02` | `0x02` | Partial (Untested) | Wireless USB Device Wire Adapter control and data. Descriptor and remote-pipe inspection on WAMP devices. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xE0` | `0x02` | `0x03` | Not implemented | Wireless USB Device Wire Adapter isochronous interface. |
-| `0xEF` | `0x01` | `0x01` | Partial | ActiveSync bulk transport. A client supplies the sync protocol. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x01` | `0x02` | Partial | Palm Sync transport and HotSync endpoint selection. A client supplies the sync protocol. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x02` | `0x01` | Supported | Composite device with Interface Association Descriptors. USB2 groups interfaces by function. |
-| `0xEF` | `0x02` | `0x02` | Partial | Wireless USB Wire Adapter Multifunction Peripheral. Adapter and remote-pipe inspection. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x03` | `0x01` | Partial | Wireless USB Cable-Based Association. Wired request and response transport. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x01` | Supported | RNDIS over Ethernet. [RNDIS](Doc/CDC_ECM.md) |
-| `0xEF` | `0x04` | `0x02` | Partial | RNDIS over Wi-Fi. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x03` | Partial | RNDIS over WiMAX. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x04` | Partial | RNDIS over WWAN. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x05` | Partial | RNDIS carrying raw IPv4 datagrams. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x06` | Partial | RNDIS carrying raw IPv6 datagrams. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x07` | Partial | RNDIS over GPRS. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x05` | `0x00` | Partial | USB3 Vision control interface with GenCP register reads. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x05` | `0x01` | Partial | USB3 Vision event capture for enabled single-event notifications. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x05` | `0x02` | Partial | USB3 Vision single-frame capture from a configured stream. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x01` | `0x01` | Partial (Untested) | ActiveSync bulk transport. A client supplies the sync protocol. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x01` | `0x02` | Partial (Untested) | Palm Sync transport and HotSync endpoint selection. A client supplies the sync protocol. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x02` | `0x01` | Supported (Untested) | Composite device with Interface Association Descriptors. USB2 groups interfaces by function. |
+| `0xEF` | `0x02` | `0x02` | Partial (Untested) | Wireless USB Wire Adapter Multifunction Peripheral. Adapter and remote-pipe inspection. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x03` | `0x01` | Partial (Untested) | Wireless USB Cable-Based Association. Wired request and response transport. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x01` | Supported (Untested) | RNDIS over Ethernet. [RNDIS](Doc/CDC_ECM.md) |
+| `0xEF` | `0x04` | `0x02` | Partial (Untested) | RNDIS over Wi-Fi. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x03` | Partial (Untested) | RNDIS over WiMAX. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x04` | Partial (Untested) | RNDIS over WWAN. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x05` | Partial (Untested) | RNDIS carrying raw IPv4 datagrams. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x06` | Partial (Untested) | RNDIS carrying raw IPv6 datagrams. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x07` | Partial (Untested) | RNDIS over GPRS. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x05` | `0x00` | Partial (Untested) | USB3 Vision control interface with GenCP register reads. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x05` | `0x01` | Partial (Untested) | USB3 Vision event capture for enabled single-event notifications. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x05` | `0x02` | Partial (Untested) | USB3 Vision single-frame capture from a configured stream. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x06` | `0x01` | Not implemented | Stream Transport Efficient Protocol (STEP) for content protection. |
 | `0xEF` | `0x06` | `0x02` | Not implemented | STEP RAW content-protection transport. |
-| `0xEF` | `0x07` | `0x01` | Partial | DVB Common Interface function discovery through its Interface Association Descriptor. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x07` | `0x01` | Partial | DVB Common Interface command interface with session-message transport. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x07` | `0x02` | Partial | DVB Common Interface media interface with MPEG transport-stream fragment I/O. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x08` | `0x01` | Partial | OCP Secure Firmware Recovery capability, identity, and status queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x09` | `0x01` | Partial | OCP OBMF-ICP capability inspection and bulk message transport. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xFE` | `0x01` | `0x01` | Partial | DFU runtime discovery and detach for devices that re-enumerate on their own. [USB2DFU](Doc/USB2DFU.md) |
-| `0xFE` | `0x01` | `0x02` | Supported | DFU mode. Standard firmware upload and download. [USB2DFU](Doc/USB2DFU.md) |
-| `0xFE` | `0x02` | `0x00` | Partial | USB IrDA bridge capabilities, receive status, and raw infrared frame transfers. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xFE` | `0x03` | `0x00` | Partial | USB Test and Measurement Class (USBTMC). Bulk instrument commands and queries. [USB2TMC](Doc/USB2TMC.md) |
-| `0xFE` | `0x03` | `0x01` | Partial | USBTMC USB488. Common bulk instrument transfers are available. USB488-specific operations are unavailable. [USB2TMC](Doc/USB2TMC.md) |
+| `0xEF` | `0x07` | `0x01` | Partial (Untested) | DVB Common Interface function discovery through its Interface Association Descriptor. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x07` | `0x01` | Partial (Untested) | DVB Common Interface command interface with session-message transport. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x07` | `0x02` | Partial (Untested) | DVB Common Interface media interface with MPEG transport-stream fragment I/O. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x08` | `0x01` | Partial (Untested) | OCP Secure Firmware Recovery capability, identity, and status queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x09` | `0x01` | Partial (Untested) | OCP OBMF-ICP capability inspection and bulk message transport. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xFE` | `0x01` | `0x01` | Partial (Untested) | DFU runtime discovery and detach for devices that re-enumerate on their own. [USB2DFU](Doc/USB2DFU.md) |
+| `0xFE` | `0x01` | `0x02` | Supported (Untested) | DFU mode. Standard firmware upload and download. [USB2DFU](Doc/USB2DFU.md) |
+| `0xFE` | `0x02` | `0x00` | Partial (Untested) | USB IrDA bridge capabilities, receive status, and raw infrared frame transfers. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xFE` | `0x03` | `0x00` | Partial (Untested) | USB Test and Measurement Class (USBTMC). Bulk instrument commands and queries. [USB2TMC](Doc/USB2TMC.md) |
+| `0xFE` | `0x03` | `0x01` | Partial (Untested) | USBTMC USB488. Common bulk instrument transfers are available. USB488-specific operations are unavailable. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFF` | `0x00` | `0x00` | Device-specific | Vendor-specific device or interface. USB-IF assigns no standard protocol to this combination. Binding depends on additional identifiers such as VID:PID and a matching driver rule. |
-| `0xFF` | `0xFF` | `0x00` | Device-specific | Android-style MTP is supported when the USB interface string is exactly `MTP`. Other interfaces with these values can use vendor-defined protocols. [PTP and MTP](Doc/PTP.md) |
+| `0xFF` | `0xFF` | `0x00` | Device-specific (Untested) | Android-style MTP is supported when the USB interface string is exactly `MTP`. Other interfaces with these values can use vendor-defined protocols. [PTP and MTP](Doc/PTP.md) |
 | `0xFF` | `--` | `--` | Device-specific | Other vendor-specific device and interface codes. See the device's driver rules for support. [FTDI and PL2303 serial](Doc/PL2303.md), [USB-IF class codes](https://www.usb.org/defined-class-codes) |
 
 </details>
