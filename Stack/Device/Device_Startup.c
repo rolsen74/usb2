@@ -383,7 +383,7 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 	node = FDRIVER_CREATETAGS ( USB2Tag_FDriver_Title, "HID", USB2Tag_FDriver_Type, USB2Val_FDriver_Interface,
 								USB2Tag_FDriver_Entry, HID_Entry,
 								//		USB2Tag_FDriver_Promote,		HUB_Promote,
-								USB2Tag_FDriver_Priority, 15, USB2Tag_FDriver_Class, USBCLASS_HID,
+								USB2Tag_FDriver_Priority, 0, USB2Tag_FDriver_Class, USBCLASS_HID,
 								//		USB2Tag_FDriver_SubClass,		0,
 								TAG_END );
 

@@ -92,6 +92,7 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 	bn->Flags = pi->uval;
 	bn->MinLogical = pi->gn->MinLogical;
 	bn->MaxLogical = pi->gn->MaxLogical;
+	bn->Touch_Finger = ( pi->finger_depth ) ? pi->finger_count : 0;
 
 	while ( ( un = NODE_REMHEAD( &pi->usages ) ) )
 	{
@@ -153,8 +154,19 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 				}
 
 				pi->rn->UsageID = un->Min;
+				pi->finger_count = 0;
 
 				NODE_ADDTAIL( &pi->reports, pi->rn );
+			}
+			else if ( ( pi->rn->UsageID == HID_USAGE_TOUCH_SCREEN ) && ( ! pi->finger_depth ) )
+			{
+				un = Header_Head( &pi->usages );
+
+				if ( ( un ) && ( un->Min == HID_USAGE_FINGER ) )
+				{
+					pi->finger_depth = pi->level + 1;
+					pi->finger_count++;
+				}
 			}
 
 			pi->level++;
@@ -164,6 +176,11 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 			if ( ! pi->level )
 			{
 				return ( TRUE );
+			}
+
+			if ( pi->level == pi->finger_depth )
+			{
+				pi->finger_depth = 0;
 			}
 
 			if ( ! --pi->level )

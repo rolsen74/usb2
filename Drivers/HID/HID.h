@@ -92,6 +92,8 @@ struct HID_CollectionNode
 
 #define HID_USAGE_DIGITIZER	0x000d0001
 #define HID_USAGE_PEN		0x000d0002
+#define HID_USAGE_TOUCH_SCREEN	0x000d0004
+#define HID_USAGE_FINGER	0x000d0022
 
 enum HID_ReportType
 {
@@ -109,6 +111,28 @@ struct HID_ReportLayout
 	U8 Keys[32];
 	U8 Media;
 	U8 HasMedia;
+};
+
+struct HID_TouchContact
+{
+	U32 ID;
+	U32 X;
+	U32 Y;
+	U32 RangeX;
+	U32 RangeY;
+	U8 HasTip;
+	U8 Down;
+	U8 Confident;
+};
+
+struct HID_TouchFrame
+{
+	struct HID_TouchContact Primary;
+	U32 Remaining;
+	U32 ReportID;
+	U32 ScanTime;
+	U8 HasScanTime;
+	U8 Active;
 };
 
 struct HID_ReportNode
@@ -159,6 +183,9 @@ struct HID_ReportNode
 	U8								Tablet_InRange;
 	U8								Tablet_HasPressure;
 	U8								Tablet_HasProximity;
+	struct HID_TouchFrame		Touch_Frame;
+	U32								Touch_ID;
+	U8								Touch_Blocked;
 
 	struct USB2_Node GamepadNode;
 	struct USB2_GamepadState Gamepad;
@@ -180,6 +207,7 @@ struct HID_BitNode
 	U32							ReportID;
 	S32							MinLogical;
 	S64							MaxLogical;
+	U32							Touch_Finger;
 
 	struct USB2_Header			UsageHeader;
 };
@@ -208,6 +236,8 @@ struct pintern
 	U32 bSize;
 	U32 bType;
 	U32 level;
+	U32 finger_depth;
+	U32 finger_count;
 	U32 bTag;
 	U32 size;
 	U32 len;
@@ -311,6 +341,7 @@ SEC_CODE void	HID_Pointer_Main(			struct USBBase *usbbase, PTR userdata, PTR in_
 SEC_CODE void	HID_Pointer_Free(			struct USBBase *usbbase, PTR userdata, PTR in_ptr );
 SEC_CODE void	__Mouse_Data(			struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
 SEC_CODE void	Tablet_Data(			struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
+SEC_CODE void	Touch_Data(				struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
 SEC_CODE void	__Mouse_Scroll(			struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq, struct HID_BitNode *bn, U32 idx, U32 id );
 SEC_CODE void	HID_Mouse_Button(		struct USBBase *usbbase, struct HID_ReportNode *rn, U32 index, U32 down );
 SEC_CODE U32	HID_Hold_Input(			struct USBBase *usbbase, U32 slot, U32 qualifier, U32 down );

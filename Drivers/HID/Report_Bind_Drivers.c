@@ -88,6 +88,16 @@ S32 gamepad;
 				break;
 			}
 
+			case HID_USAGE_TOUCH_SCREEN:
+			{
+				name = "Touch Screen";
+				init = HID_Pointer_Init;
+				main = HID_Pointer_Main;
+				free = HID_Pointer_Free;
+				rn->Pointer_Data = Touch_Data;
+				break;
+			}
+
 			case 0x00010080: // System Control
 			{
 				break;

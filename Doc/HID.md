@@ -13,6 +13,13 @@ Default and diagnostic AmigaOS cross builds passed. Host tests checked keyboard
 report decoding, mouse movement and buttons, and tablet reports. Tablet testing
 on AmigaOS hardware is pending.
 
+USB HID touchscreen collections map one finger to the AmigaOS pointer. Touch
+presses the left mouse button, movement while held drags, and lifting releases
+the button. Touchscreens that report multiple contacts in parallel or hybrid
+mode keep the pointer on the same finger for the duration of the drag. Lift all
+fingers before starting a new drag if a second finger is still down. AmigaOS
+receives one pointer, so applications receive mouse input from this path.
+
 Consumer Control reports can emit AmigaOS raw keys for stop, play/pause,
 previous and next track, shuffle, and repeat. Those events can be used by
 applications that handle the corresponding raw keys.
