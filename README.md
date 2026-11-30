@@ -18,10 +18,9 @@ Copy `Prefs/USB2` and `Prefs/USB2.info` to `SYS:Prefs/` to set default units and
 - Bluetooth requires the companion stack. [Bluetooth2](https://github.com/rolsen74/bt2), [USB Bluetooth guide](Doc/USB2BluetoothTest.md)
 - Tools and controllers. [USB2Analyzer](Doc/USB2Analyzer.md), [Competition Pro](Doc/CompPro.md), [Xbox 360](Doc/Xbox360.md)
 
-<details>
-
 ---
 
+<details>
 <summary>USB class support</summary>
 
 The table covers the entries on the [USB-IF Defined Class Codes page](https://www.usb.org/defined-class-codes). It also lists the CDC control subclasses and a few protocol values that the individual class specifications define in more detail. `--` means the USB-IF summary leaves the field to the class specification or vendor. Status describes the implementation in this repository, including its Shell tools. **Partial** means the description identifies the available subset.
