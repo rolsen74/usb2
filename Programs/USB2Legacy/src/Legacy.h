@@ -31,7 +31,8 @@ enum LegacyMode
 	LEGACY_BRIDGE,
 	LEGACY_MCTP,
 	LEGACY_I3C,
-	LEGACY_IRDA
+	LEGACY_IRDA,
+	LEGACY_RECOVERY
 };
 
 struct LegacyTarget
@@ -54,6 +55,7 @@ S32 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int arg
 S32 Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 struct USB2_EPResource *Legacy_BulkEndpoint( struct USB2_Register *reg, U32 number, U8 endpoint );
 S32 Legacy_BulkTransfer( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read );
+S32 Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_IrDA( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

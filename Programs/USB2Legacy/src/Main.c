@@ -42,9 +42,26 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	struct LegacyTarget target;
 	struct USB2_Register *reg;
 
-	static const char *const names[] = { NULL, "ActiveSync", "Palm Sync", "Wireless USB Wire Adapter",
-		"Wireless USB Cable Association", "Content Security", "Personal Healthcare", "USB Type-C Bridge", "MCTP over USB",
-		"I3C Device", "USB IrDA Bridge" };
+	static const struct
+	{
+		const char *Name;
+		U8 Class;
+		U8 Subclass;
+		U8 Protocol;
+	} classes[] =
+	{
+		[LEGACY_ACTIVESYNC] = { "ActiveSync", USBCLASS_Miscellaneous, 1, 1 },
+		[LEGACY_PALM] = { "Palm Sync", USBCLASS_Miscellaneous, 1, 2 },
+		[LEGACY_WAMP] = { "Wireless USB Wire Adapter", USBCLASS_Miscellaneous, 2, 2 },
+		[LEGACY_CBAF] = { "Wireless USB Cable Association", USBCLASS_Miscellaneous, 3, 1 },
+		[LEGACY_CONTENT_SECURITY] = { "Content Security", USBCLASS_Content_Security, 0, 0 },
+		[LEGACY_HEALTHCARE] = { "Personal Healthcare", USBCLASS_Personal_Healthcase, 0, 0 },
+		[LEGACY_BRIDGE] = { "USB Type-C Bridge", 0x12, 0, 0 },
+		[LEGACY_MCTP] = { "MCTP over USB", 0x14, 0, 1 },
+		[LEGACY_I3C] = { "I3C Device", 0x3c, 0, 0 },
+		[LEGACY_IRDA] = { "USB IrDA Bridge", USBCLASS_Application_Specific, 2, 0 },
+		[LEGACY_RECOVERY] = { "OCP Secure Firmware Recovery", USBCLASS_Miscellaneous, 8, 1 }
+	};
 
 	const char *name;
 	U8 base_class;
@@ -56,26 +73,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	S32 result;
 	S32 matched;
 
-	subclass = mode == LEGACY_CBAF ? 3 : ( mode == LEGACY_WAMP ? 2 : 1 );
-	protocol = ( mode == LEGACY_WAMP || mode == LEGACY_PALM ) ? 2 : 1;
-	base_class = USBCLASS_Miscellaneous;
-
-	if ( mode == LEGACY_IRDA )
-	{
-		base_class = USBCLASS_Application_Specific;
-		subclass = 2;
-		protocol = 0;
-	}
-	else if ( mode >= LEGACY_CONTENT_SECURITY )
-	{
-		base_class = mode == LEGACY_CONTENT_SECURITY ? USBCLASS_Content_Security :
-			( mode == LEGACY_HEALTHCARE ? USBCLASS_Personal_Healthcase : ( mode == LEGACY_BRIDGE ? 0x12 :
-				( mode == LEGACY_MCTP ? 0x14 : 0x3c ) ) );
-		subclass = 0;
-		protocol = mode == LEGACY_MCTP ? 1 : 0;
-	}
-
-	name = names[mode];
+	base_class = classes[mode].Class;
+	subclass = classes[mode].Subclass;
+	protocol = classes[mode].Protocol;
+	name = classes[mode].Name;
 	wanted = 0;
 	count = 0;
 
@@ -166,6 +167,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			{
 				result = Legacy_MCTP( reg, &target, argc - 3, argv + 3 );
 			}
+			else if ( mode == LEGACY_RECOVERY )
+			{
+				result = Legacy_Recovery( reg, &target, argc - 3, argv + 3 );
+			}
 			else if ( mode == LEGACY_IRDA )
 			{
 				result = Legacy_IrDA( reg, &target, argc - 3, argv + 3 );
@@ -242,6 +247,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_IRDA );
 	}
 
+	if ( ( ! strcmp( argv[1], "recovery" ) ) && ( argc <= 4 ) )
+	{
+		return ( LEGACY_RECOVERY );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -281,7 +291,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy bridge [INDEX [capabilities|status CONNECTOR]]"
 			"\nUSB2Legacy mctp [INDEX send|receive FILE]"
 			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets FILE | init | notify | exchange INPUT OUTPUT LIMIT]]"
-			"\nUSB2Legacy irda [INDEX [receiving | receive FILE | send FILE [SPEED [BOFS]]]]" );
+			"\nUSB2Legacy irda [INDEX [receiving | receive FILE | send FILE [SPEED [BOFS]]]]"
+			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status]]" );
 
 		return ( RETURN_WARN );
 	}

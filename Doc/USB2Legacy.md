@@ -179,3 +179,18 @@ second. BOF codes 1 through 8 select 48, 24, 12, 6, 3, 2, 1, and 0 extra
 BOFs. An empty input file with a setting change sends only a USB header.
 Applications handle IrLAP negotiation and higher-level infrared protocols.
 [USB IrDA Bridge specification](https://www.usb.org/sites/default/files/usbir10.pdf)
+
+## OCP Secure Firmware Recovery
+
+```text
+USB2Legacy recovery
+USB2Legacy recovery 0 capabilities
+USB2Legacy recovery 0 identity
+USB2Legacy recovery 0 status
+```
+
+The tool lists recovery interfaces and reads capabilities, device identity,
+and recovery status through endpoint zero. It uses the interface's
+advertised read limit. Reading status clears the device's protocol error
+field. Firmware upload, activation, and recovery resets are outside the
+tool. [OCP Secure Firmware Recovery 1.1](https://www.opencompute.org/documents/ocp-recovery-document-1p1-final-pdf)
