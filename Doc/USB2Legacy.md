@@ -16,3 +16,18 @@ then transfers binary data. Use `-` for INPUT to skip writing or
 `0` for LIMIT to skip reading. PAIR is the zero-based endpoint pair
 index. It defaults to the second pair if the interface has two pairs.
 The calling application supplies the ActiveSync session protocol.
+
+## Palm Sync (EF 01 02)
+
+`USB2Legacy palm` lists Palm Sync devices. Start HotSync on the handheld
+first if its USB sync interface only appears during a session.
+
+```text
+USB2Legacy palm INDEX INPUT OUTPUT LIMIT [PAIR]
+```
+
+The tool queries Palm connection information and selects the reported
+HotSync endpoints when available. Supply PAIR to use a descriptor-order
+endpoint pair instead. The tool
+sends the Palm close notification after the exchange. The calling
+application supplies the Palm HotSync protocol.

@@ -1097,6 +1097,10 @@ STR name;
 			{
 				name = "ActiveSync";
 			}
+			else if ( ( subclass == 0x01 ) && ( protocol == 0x02 ) )
+			{
+				name = "Palm Sync";
+			}
 			else if ( ( subclass == 0x02 ) && ( protocol == 0x01 ) )
 			{
 				name = "Composite Device (Interface Associations)";

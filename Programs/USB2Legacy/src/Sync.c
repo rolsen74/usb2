@@ -156,9 +156,24 @@ bailout:
 // --
 
 S32
-Legacy_Sync( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
+Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
 {
 	U16 interface;
+	S32 result;
+
+	if ( target->Protocol == 2 )
+	{
+		if ( ! Legacy_PalmOpen( reg, target, argc == 3 ) )
+		{
+			return ( FALSE );
+		}
+
+		result = ExchangeFiles( reg, target, argc, argv );
+
+		Legacy_PalmClose( reg );
+
+		return ( result );
+	}
 
 	interface = target->Interface.IFC_Num;
 

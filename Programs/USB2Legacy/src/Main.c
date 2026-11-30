@@ -37,16 +37,18 @@ Legacy_Number( const char *text, U32 limit, U32 *number )
 // --
 
 static S32
-Run( int argc, char **argv )
+Run( U8 protocol, int argc, char **argv )
 {
 	struct LegacyTarget target;
 	struct USB2_Register *reg;
 
+	const char *name;
 	U32 index;
 	U32 count;
 	U32 wanted;
 	S32 result;
 
+	name = protocol == 2 ? "Palm Sync" : "ActiveSync";
 	wanted = 0;
 	count = 0;
 
@@ -64,21 +66,21 @@ Run( int argc, char **argv )
 			break;
 		}
 
-		if ( ( ! Legacy_Match( &target, 1, 1, TRUE ) ) || ( ! target.InputCount ) || ( ! target.OutputCount ) )
+		if ( ( ! Legacy_Match( &target, 1, protocol, TRUE ) ) || ( ! target.InputCount ) || ( ! target.OutputCount ) )
 		{
 			continue;
 		}
 
 		if ( argc == 2 )
 		{
-			printf( "%u  %04X:%04X  interface %u  ActiveSync\n", (unsigned) count,
+			printf( "%u  %04X:%04X  interface %u  %s\n", (unsigned) count,
 				(unsigned) LE_SWAP16( target.Device.VendorID ), (unsigned) LE_SWAP16( target.Device.DeviceID ),
-				(unsigned) target.Interface.IFC_Num );
+				(unsigned) target.Interface.IFC_Num, name );
 		}
 		else if ( count == wanted )
 		{
 			reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &target.Interface.IFC_ID,
-				USB2Tag_Reg_Title, "USB2 ActiveSync", TAG_END );
+				USB2Tag_Reg_Title, name, TAG_END );
 
 			if ( ! reg )
 			{
@@ -105,12 +107,13 @@ main( int argc, char **argv )
 {
 	struct IORequest *request;
 
+	U8 protocol;
 	S32 result;
 
-	if ( ( argc < 2 ) || ( strcmp( argv[1], "activesync" ) ) ||
+	if ( ( argc < 2 ) || ( ( strcmp( argv[1], "activesync" ) ) && ( strcmp( argv[1], "palm" ) ) ) ||
 		( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) ) )
 	{
-		puts( "USB2Legacy activesync [INDEX INPUT OUTPUT LIMIT [PAIR]]" );
+		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]" );
 
 		return ( RETURN_WARN );
 	}
@@ -122,6 +125,7 @@ main( int argc, char **argv )
 		return ( RETURN_FAIL );
 	}
 
+	protocol = ! strcmp( argv[1], "palm" ) ? 2 : 1;
 	result = FALSE;
 
 	if ( ! OpenDevice( "usb2.device", 0, request, 0 ) )
@@ -130,7 +134,7 @@ main( int argc, char **argv )
 
 		if ( IUSB2 )
 		{
-			result = Run( argc, argv );
+			result = Run( protocol, argc, argv );
 
 			DropInterface( (PTR) IUSB2 );
 		}
