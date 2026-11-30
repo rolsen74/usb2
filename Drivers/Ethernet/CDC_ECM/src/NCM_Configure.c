@@ -42,9 +42,9 @@ NCM_Configure( struct devUnit *unit )
 	header = mbim ? 0 : 14;
 	mtu = header ? ETHERNET_MTU : unit->unit_MBIMMTU;
 
-	if ( mbim )
+	if ( ( mbim ) && ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x05, 0, interface, NULL, 0 ) ) )
 	{
-		Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x05, 0, interface, NULL, 0 );
+		return ( FALSE );
 	}
 
 	if ( Wired_ControlRequest( unit, NCM_CONTROL_IN, 0x80, 0, interface, parameters, sizeof( parameters ) ) )

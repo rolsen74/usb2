@@ -1,0 +1,6 @@
+TYPE Interface
+TITLE "CDC NCM/MBIM Mobile Broadband"
+DRIVER "eth_CDC_ECM.Driver"
+CLASS 0x02
+SUBCLASS 0x0d
+PROTOCOL 0xfe

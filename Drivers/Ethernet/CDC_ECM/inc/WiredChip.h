@@ -25,11 +25,13 @@
 	U32 unit_CDCSendSize; \
 	U32 unit_RNDISRequest; \
 	U64 unit_RNDISActivity; \
+	struct USB2_Interface *unit_MBIMData; \
 	U8 *unit_MBIMReply; \
 	U16 unit_MBIMControlSize; \
 	U16 unit_MBIMMTU; \
 	U32 unit_MBIMTransaction; \
 	U8 unit_MBIMCapabilities; \
+	U8 unit_MBIMControlAlternate; \
 	U8 unit_MBIMOpened; \
 	U8 unit_MBIMActivationSent; \
 	U8 unit_MBIMPublished; \

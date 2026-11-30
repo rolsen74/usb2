@@ -2,10 +2,11 @@
 
 ## IPv4 mobile data
 
-Install `eth_CDC_MBIM.Class` and `eth_CDC_ECM.Driver` from the archive in
-`LIBS:USB2/` and reboot to load the class rule. Use a modem in native MBIM
-mode (`02 0E 00`) with its radio enabled, SIM unlocked, and mobile service
-available.
+Install `eth_CDC_ECM.Driver` and the `eth_CDC_MBIM.Class`,
+`eth_CDC_NCM.Class`, and `eth_CDC_NCM_MBIM.Class` rules from the archive
+in `LIBS:USB2/` and reboot. The driver supports native MBIM (`02 0E 00`)
+and combined NCM/MBIM modems. Enable the radio, unlock the SIM, and make
+sure mobile service is available.
 
 Before plugging in the modem, set the global APN to the one supplied by
 your carrier. For example, if your carrier uses `internet`:
@@ -13,6 +14,10 @@ your carrier. For example, if your carrier uses `internet`:
 ```text
 SetEnv USB2MBIM_APN internet
 ```
+
+For a combined NCM/MBIM modem, a valid APN selects control alternate 1
+and data alternate 2. Without an APN, a modem with an NCM control
+protocol of `00` can still bind in NCM mode.
 
 The driver opens the MBIM control channel, attaches to packet service,
 and activates IPv4 session 0. It registers a unit on
@@ -32,15 +37,14 @@ Unplug and reconnect after changing the APN or if the modem deactivates
 the session.
 
 This implementation covers a single IPv4 session with an APN and no
-carrier username or password. IPv6, SIM PIN entry, and the combined
-NCM/MBIM alternate setting remain outside this implementation. Physical
-modem and carrier testing are pending.
+carrier username or password. IPv6 and SIM PIN entry remain outside
+this implementation. Physical modem and carrier testing are pending.
 
 ## Modem capability probe
 
 With the modem unclaimed, run `Tools/USB2MBIM`. To leave it available for
 the probe, clear the global APN with `UnsetEnv USB2MBIM_APN` and reconnect
-the modem. The tool opens the first available MBIM control interface,
+the modem. The tool opens the first available native MBIM control interface,
 queries Basic Connect Device Capabilities, and closes it. It reports
 the cellular class, supported data classes, and maximum sessions from a
 single-fragment response.
