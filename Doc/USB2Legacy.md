@@ -208,3 +208,17 @@ one encoded OBMF-ICP message over the bulk endpoints. The request and
 response files hold the OBMF-ICP message bytes. The caller handles channel
 negotiation and message encoding. Optional interrupt channels are outside
 the tool. [OCP OBMF-ICP USB binding](https://www.opencompute.org/documents/obmf-icp-over-usb-1-0-pdf)
+
+## USB3 Vision Control
+
+```text
+USB2Legacy vision
+USB2Legacy vision 0
+USB2Legacy vision 0 read 0x0004 32 MANUFACTURER
+```
+
+Select a control interface to read its GenCP version. Use `read` with a
+decimal or hexadecimal register address to save up to 500 bytes, subject
+to the camera's advertised acknowledgement limit. The file contains raw
+register data. [EMVA GenCP specification](https://www.emva.org/wp-content/uploads/GenICam_GenCP_1.3.1.pdf)
+[Aravis USB3 Vision transport](https://github.com/AravisProject/aravis/blob/main/src/arvuvcpprivate.h)

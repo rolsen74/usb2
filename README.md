@@ -106,7 +106,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x04` | `0x05` | Not implemented | RNDIS carrying raw IPv4 datagrams. |
 | `0xEF` | `0x04` | `0x06` | Not implemented | RNDIS carrying raw IPv6 datagrams. |
 | `0xEF` | `0x04` | `0x07` | Not implemented | RNDIS over GPRS. |
-| `0xEF` | `0x05` | `0x00` | Not implemented | USB3 Vision control interface. |
+| `0xEF` | `0x05` | `0x00` | Partial | USB3 Vision control interface with GenCP register reads. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x05` | `0x01` | Not implemented | USB3 Vision event interface. |
 | `0xEF` | `0x05` | `0x02` | Not implemented | USB3 Vision streaming interface. |
 | `0xEF` | `0x06` | `0x01` | Not implemented | Stream Transport Efficient Protocol (STEP) for content protection. |
