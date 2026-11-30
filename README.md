@@ -47,7 +47,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x02` | `0x06` | `0x00` | Supported (Untested) | Ethernet Networking Control Model (ECM) through `usb2ethernet.device`. [CDC Ethernet](Doc/CDC_ECM.md) |
 | `0x02` | `0x07` | `--` | Partial (Untested) | ATM Networking Control. Format selection, statistics, and raw segment transfers. [USB2CDC](Doc/USB2CDC.md) |
 | `0x02` | `0x08` | `0x00` | Supported (Untested) | Wireless Handset Control. Discovers the interfaces that make up a logical handset. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x09` | `--` | Partial (Untested) | Device Management. Encapsulated AT command transport and response notifications. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x09` | `--` | Supported (Untested) | Device Management. Encapsulated AT commands and responses with Response Available notifications. [USB2CDC](Doc/USB2CDC.md#device-management-02-09) |
 | `0x02` | `0x0A` | `--` | Partial (Untested) | Mobile Direct Line. Identifies the model GUID and provides raw management and bulk transfers. [USB2CDC](Doc/USB2CDC.md) |
 | `0x02` | `0x0B` | `0x00` | Partial (Untested) | OBEX packet transport. Applications provide the object-exchange session. [USB2CDC](Doc/USB2CDC.md) |
 | `0x02` | `0x0C` | `0x07` | Supported (Untested) | Ethernet Emulation Model (EEM) through `usb2ethernet.device`. [CDC Ethernet](Doc/CDC_ECM.md) |

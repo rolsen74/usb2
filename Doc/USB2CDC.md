@@ -90,12 +90,26 @@ also shows paired interfaces for the other CDC subclasses.
 
 ## Device Management (02 09)
 
-Send a binary file containing an AT command with request `00`, value 0.
-The driver bounds the payload by the device's advertised command size.
-Use `notify` to wait for Response Available, then read the encapsulated
-response with request `01`, value 0, and a nonzero buffer length.
-The device can return an empty response. Device Management has no
-separate CDC Data interface.
+Send a binary file containing an AT command and its line terminator
+with request `00`, value 0. For the default carriage-return terminator,
+`AT` is the byte sequence `41 54 0D` in hexadecimal. The interface must
+advertise a nonzero AT protocol and maximum command size. The driver
+bounds the payload by that size.
+Use `notify` to wait for one eight-byte Response Available notification,
+then read the encapsulated response with request `01`, value 0, and a
+nonzero buffer length.
+
+```text
+USB2CDC write 0 0x00 0 command.bin
+USB2CDC notify 0 notice.bin
+USB2CDC read 0 0x01 0 256 response-1.bin
+```
+
+An AT response can span several reads. Save each chunk to a different
+file and join them in order. An empty read means the device has no bytes
+available at that moment. Device Management exchanges data through its
+control requests and uses Interrupt IN for notifications. Physical
+device testing is pending.
 
 ## Mobile Direct Line (02 0A)
 
