@@ -57,3 +57,10 @@ the USB Union descriptor, and choose an alternate setting with bulk
 endpoints. The driver keeps each selected data interface active between
 commands. `idle` releases them. Applications supply the link protocol
 and packet format used by their ISDN hardware.
+
+## CAPI Control (02 05)
+
+`USB2CDC read DEVICE 0x3A 0 64 FILE` reads the 64-byte CAPI 2.0
+profile. Use `send` and `receive` on the paired bulk CDC Data
+interface to transport CAPI messages supplied by the application.
+`notify` reads standard CDC notifications when the endpoint is present.
