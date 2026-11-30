@@ -19,6 +19,8 @@
 #define FDSUBCLASS_Any		65535
 #define FDPROTOCOL_Any		65535
 
+U32 USB2_Driver_Class_Snapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );
+
 /***************************************************************************/
 
 struct USB2_FktDriverNode

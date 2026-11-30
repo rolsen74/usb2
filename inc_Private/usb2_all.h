@@ -199,6 +199,8 @@ SEC_CODE void USB2_DeviceQuery( struct IOStdReq *ioreq, U16 type, const U16 *com
 SEC_CODE PTR Memory_AllocIOBuffer( struct USBBase *usbbase, U32 length );
 SEC_CODE void Memory_FreeIOBuffer( struct USBBase *usbbase, PTR mem );
 SEC_CODE U32 Memory_IOBufferPhysical( struct USBBase *usbbase, PTR mem, U32 length );
+SEC_CODE S32 Memory_Snapshot( struct USBBase *usbbase, struct USB2_MemoryUsage *usage );
+SEC_CODE U32 Memory_Pool_Snapshot( struct USBBase *usbbase, PTR buffer, U32 capacity );
 #ifdef DRV_MSD
 SEC_CODE S32 MSD_CreateDevice( struct USBBase *usbbase );
 #endif

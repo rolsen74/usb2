@@ -19,8 +19,6 @@ const char *const IOCaptureTitles[IO_CAPTURE_COLUMNS] = { "#", "Request", "Devic
 const char *const ActiveIOTitles[IO_CAPTURE_COLUMNS] = { "HCD", "Request", "Device", "Endpoint", "Bytes", "State" };
 static const char *const EndpointTypes[] = { "Control", "Isochronous", "Bulk", "Interrupt" };
 static U32 CaptureCount;
-static U32 ActiveSortColumn;
-static S32 ActiveSortReverse;
 
 // --
 
@@ -126,7 +124,8 @@ Capture_Text_Width( struct RastPort *rp, const char *text )
 // --
 
 void
-Measure_IO_Capture( struct List *list, struct RastPort *rp, const char *const *titles, U32 widths[IO_CAPTURE_COLUMNS] )
+Measure_List_Columns( struct List *list, struct RastPort *rp, const char *const *titles,
+	U32 *widths, U32 columns, U32 padding )
 {
 	struct Node *row;
 
@@ -134,14 +133,14 @@ Measure_IO_Capture( struct List *list, struct RastPort *rp, const char *const *t
 	U32 column;
 	U32 width;
 
-	for( column = 0; column < IO_CAPTURE_COLUMNS; column++ )
+	for( column = 0; column < columns; column++ )
 	{
-		widths[column] = Capture_Text_Width( rp, titles[column] );
+		widths[column] = TextLength( rp, titles[column], strlen( titles[column] ) ) + padding;
 	}
 
 	for( row = GetHead( list ); row; row = GetSucc( row ) )
 	{
-		for( column = 0; column < IO_CAPTURE_COLUMNS; column++ )
+		for( column = 0; column < columns; column++ )
 		{
 			text = NULL;
 
@@ -149,7 +148,7 @@ Measure_IO_Capture( struct List *list, struct RastPort *rp, const char *const *t
 
 			if ( text )
 			{
-				width = Capture_Text_Width( rp, text );
+				width = TextLength( rp, text, strlen( text ) ) + padding;
 				widths[column] = MAX( widths[column], width );
 			}
 		}
@@ -284,9 +283,9 @@ Append_IO_Capture( struct List *list, const struct USB2_NotifyMessage *msg, stru
 // --
 
 static U32
-Active_Sort_Key( const struct USB2_IORequestInfo *io )
+Active_Sort_Key( const struct USB2_IORequestInfo *io, U32 column )
 {
-	switch( ActiveSortColumn )
+	switch( column )
 	{
 		case 0: return ( io->nm_HCD_Index );
 		case 1: return ( io->nm_IOCommand );
@@ -301,33 +300,96 @@ Active_Sort_Key( const struct USB2_IORequestInfo *io )
 
 // --
 
-static int
-Compare_Active_Requests( const void *left, const void *right )
+struct ActiveSortRow
 {
-	const struct USB2_ActiveIORequest *a;
-	const struct USB2_ActiveIORequest *b;
+	struct Node *Node;
+	U32 Key;
+	U32 Index;
+};
 
-	U32 first;
-	U32 second;
-	int order;
+static int
+Compare_Active_Rows( const void *left, const void *right )
+{
+	const struct ActiveSortRow *a;
+	const struct ActiveSortRow *b;
 
 	a = left;
 	b = right;
 
-	first = Active_Sort_Key( &a->Info );
+	if ( a->Key != b->Key )
+	{
+		return ( ( a->Key > b->Key ) - ( a->Key < b->Key ) );
+	}
 
-	second = Active_Sort_Key( &b->Info );
+	return ( ( a->Index > b->Index ) - ( a->Index < b->Index ) );
+}
 
-	order = ( first > second ) - ( first < second );
+// --
 
-	return ( ActiveSortReverse ? -order : order );
+S32
+Sort_Active_IO_Requests( struct List *list, U32 column, S32 reverse )
+{
+	const struct USB2_NotifyMessage *entry;
+	struct ActiveSortRow *rows;
+	struct Node *row;
+
+	U32 count;
+	U32 index;
+	U32 key;
+
+	count = 0;
+
+	for ( row = GetHead( list ); row; row = GetSucc( row ) )
+	{
+		count++;
+	}
+
+	if ( count < 2 )
+	{
+		return ( TRUE );
+	}
+
+	rows = AllocVecTags( count * sizeof( *rows ), TAG_END );
+
+	if ( ! rows )
+	{
+		return ( FALSE );
+	}
+
+	index = 0;
+
+	for ( row = GetHead( list ); row; row = GetSucc( row ) )
+	{
+		entry = Get_IO_Capture( row );
+
+		key = Active_Sort_Key( &entry->nm_Data.nm_IORequest, column );
+
+		rows[index].Node = row;
+		rows[index].Key = reverse ? ~key : key;
+		rows[index].Index = index;
+		index++;
+	}
+
+	qsort( rows, count, sizeof( *rows ), Compare_Active_Rows );
+
+	for ( index = 0; index < count; index++ )
+	{
+		row = rows[index].Node;
+
+		Remove( row );
+
+		AddTail( list, row );
+	}
+
+	FreeVec( rows );
+
+	return ( TRUE );
 }
 
 // --
 
 U32
-Build_Active_IO_Requests( struct List *list, struct RastPort *rp, U32 widths[IO_CAPTURE_COLUMNS],
-	U32 sortColumn, S32 sortReverse )
+Build_Active_IO_Requests( struct List *list, struct RastPort *rp, U32 widths[IO_CAPTURE_COLUMNS] )
 {
 	struct USB2_ActiveIORequest snapshot[32];
 	struct USB2_ActiveIORequest *entries;
@@ -360,11 +422,6 @@ Build_Active_IO_Requests( struct List *list, struct RastPort *rp, U32 widths[IO_
 	}
 
 	count = MIN( bytes, capacity ) / sizeof( *entries );
-
-	ActiveSortColumn = sortColumn;
-	ActiveSortReverse = sortReverse;
-
-	qsort( entries, count, sizeof( *entries ), Compare_Active_Requests );
 
 	for( index = 0; index < count; index++ )
 	{

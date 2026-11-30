@@ -6,6 +6,31 @@ Select a device or interface to inspect its descriptors in the Field, Size,
 Value, and Description columns. Expand or collapse descriptor groups in
 the properties pane.
 The tree updates when the USB stack reports connection changes.
+The Device Tree, Classes, Memory, and Active IORequests views each load a
+snapshot when the analyzer opens.
+Use the **Device Tree**, **Classes**, and **Memory** tabs above the top-left list
+to switch views. **Classes** reads the USB stack's loaded driver rules and
+sorts groups by class, subclass, and protocol. The **Classes** column shows
+these three values in hex, and **Description** shows the class name. Groups
+start collapsed after **Refresh** and keep their state when you switch tabs.
+Expand one to see each rule's priority and VID:PID in the
+first column and its title in the second. Rules sort by highest priority
+first within each group, with ties in the stack's original order. `--`
+means any class, subclass, or protocol. Rules that match any device show
+`----:----`. Click **Refresh** to load the current rules.
+
+The **Memory** tab shows each stack memory pool, including the 4 KiB, 8 KiB,
+and 20 KiB buffer pools. **Allocated** counts all objects or buffer slots
+held by the pool. **In use** counts those currently checked out. **Used bytes**
+measures the live data, and **Total bytes** includes cached objects, DMA
+backing pages, and page rounding. The tracked total sums the displayed pools
+and registered DMA I/O buffers. Click **Refresh** to take a new snapshot.
+Click any column header to sort the snapshot and click it again to reverse
+the order. **Tracked total** stays at the top.
+
+Use **Up** and **Down** to select visible rows on the active top-left tab.
+In the tree tabs, **Left** collapses the selected branch and **Right** expands it.
+
 For USB Bulk Display interfaces, the analyzer shows the protocol version,
 stream sink count, and endpoint map from the class descriptor.
 
@@ -50,9 +75,11 @@ The export reads the descriptors exposed by `usb2.device`.
 
 ## Inspect I/O requests
 
-**Active IORequests** shows requests in progress across the stack and refreshes
-on a timer. Click a column header to sort or a request row to inspect its
-device, endpoint, requested bytes, and current state. This view requires
+**Active IORequests** shows requests in progress across the stack. Click
+**Refresh** for a new snapshot, or press **Auto Refresh** to update twice a
+second. **Auto Refresh** starts off and stays pressed while enabled. Click a
+column header to sort the snapshot or a request row to inspect its device,
+endpoint, requested bytes, and captured state. This view requires
 `usb2.device` 1.124 or later.
 
 **Device Capture** logs completed requests for the checked controllers,

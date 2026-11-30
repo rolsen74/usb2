@@ -27,11 +27,29 @@ S32 Open_Descriptor_Image_Class( void );
 void Close_Descriptor_Image_Class( void );
 Object *New_Descriptor_Image( struct TextFont *font, const struct DrawInfo *draw );
 S32 Append_Descriptor_Image( Object *object, const char *field, const char *size, const char *value );
+void Free_Descriptor_Image_Rows( struct List *list );
 
 // --
 // DeviceProperties.c
 void Build_Device_Properties( struct List *list, const struct USB2_FktNode *node, struct Window *window );
-void Free_Device_Properties( struct List *list );
+
+// --
+// ClassList.c
+void Build_Class_List( struct List *list );
+
+// --
+// MemoryList.c
+enum MemoryColumn
+{
+	MEMORY_COLUMN_ALLOCATION,
+	MEMORY_COLUMN_ALLOCATED,
+	MEMORY_COLUMN_IN_USE,
+	MEMORY_COLUMN_USED_BYTES,
+	MEMORY_COLUMN_TOTAL_BYTES,
+	MEMORY_COLUMNS
+};
+
+S32 Build_Memory_List( struct List *list, const struct USB2_MemoryPoolStats *pools, U32 count, U32 column, S32 reverse );
 
 // --
 // DriverTitles.c
@@ -72,16 +90,16 @@ void	Update_Window_Timer( void );
 #define IO_CAPTURE_COLUMNS 6
 extern const char *const IOCaptureTitles[IO_CAPTURE_COLUMNS];
 extern const char *const ActiveIOTitles[IO_CAPTURE_COLUMNS];
-void Measure_IO_Capture( struct List *list, struct RastPort *rp, const char *const *titles,
-	U32 widths[IO_CAPTURE_COLUMNS] );
+void Measure_List_Columns( struct List *list, struct RastPort *rp, const char *const *titles,
+	U32 *widths, U32 columns, U32 padding );
 U32 Append_IO_Capture( struct List *list, const struct USB2_NotifyMessage *msg, struct RastPort *rp,
 	U32 widths[IO_CAPTURE_COLUMNS] );
 const struct USB2_NotifyMessage *Get_IO_Capture( struct Node *row );
 void Free_IO_Capture( struct List *list );
 void Free_IO_Request_Rows( struct List *list );
 void Build_IO_Request_Details( struct List *list, const struct USB2_NotifyMessage *entry );
-U32 Build_Active_IO_Requests( struct List *list, struct RastPort *rp, U32 widths[IO_CAPTURE_COLUMNS],
-	U32 sortColumn, S32 sortReverse );
+U32 Build_Active_IO_Requests( struct List *list, struct RastPort *rp, U32 widths[IO_CAPTURE_COLUMNS] );
+S32 Sort_Active_IO_Requests( struct List *list, U32 column, S32 reverse );
 
 // --
 // WindowTimer.c
@@ -105,7 +123,7 @@ void Prefs_HandleWindow( void );
 
 // --
 // Notify.c
-void	Handle_Notify( void );
+void	Handle_Notify( S32 refreshTree );
 
 // --
 // Resources.c

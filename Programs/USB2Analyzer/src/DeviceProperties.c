@@ -194,27 +194,3 @@ Build_Device_Properties( struct List *list, const struct USB2_FktNode *node, str
 }
 
 // --
-
-void
-Free_Device_Properties( struct List *list )
-{
-	struct Node *row;
-
-	Object *image;
-
-	while( ( row = RemHead( list ) ) )
-	{
-		image = NULL;
-
-		GetListBrowserNodeAttrs( row, LBNA_UserData, &image, TAG_END );
-
-		FreeListBrowserNode( row );
-
-		if ( image )
-		{
-			DisposeObject( image );
-		}
-	}
-}
-
-// --

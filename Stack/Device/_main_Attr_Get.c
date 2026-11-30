@@ -108,6 +108,7 @@ SEC_CODE static U32 _main_Attr_Get( struct USB2IFace *Self, USB2_ID id, U32 tag,
 struct RealFunctionNode *fn;
 struct USB2_PortPath path;
 struct USB2_StackInfo stack;
+struct USB2_MemoryUsage memory;
 struct USBBase *usbbase;
 U32 value;
 U32 len;
@@ -177,6 +178,26 @@ PTR mem;
 		case USB2Tag_Attr_DriverTitleSummary:
 		{
 			return ( USB2_Driver_Matches( usbbase, id, tag, buffer, buffersize ) );
+		}
+
+		case USB2Tag_Attr_DriverClassRules:
+		{
+			return ( id ? 0 : USB2_Driver_Class_Snapshot( usbbase, buffer, buffersize ) );
+		}
+
+		case USB2Tag_Attr_MemoryUsage:
+		{
+			if ( ( ! id ) && ( Memory_Snapshot( usbbase, &memory ) ) )
+			{
+				len = sizeof( memory );
+				mem = &memory;
+			}
+			break;
+		}
+
+		case USB2Tag_Attr_MemoryPools:
+		{
+			return ( id ? 0 : Memory_Pool_Snapshot( usbbase, buffer, buffersize ) );
 		}
 
 		case USB2Tag_Attr_DeviceSize:

@@ -23,10 +23,18 @@ enum
 	GADMAINID_ClickTab,
 	GADMAINID_Page,
 	GADMAINID_DeviceLayout,
+	GADMAINID_DeviceTabsLayout,
+	GADMAINID_DeviceTabs,
 	GADMAINID_DeviceTree,
+	GADMAINID_ClassList,
+	GADMAINID_ClassRefresh,
+	GADMAINID_MemoryList,
+	GADMAINID_MemoryRefresh,
 	GADMAINID_PropertiesList,
 	GADMAINID_CaptureList,
 	GADMAINID_ActiveIOList,
+	GADMAINID_ActiveIORefresh,
+	GADMAINID_ActiveIOAuto,
 	GADMAINID_IORequestList,
 	GADMAINID_CaptureStart,
 	GADMAINID_CaptureStop,
@@ -57,6 +65,13 @@ enum
 	REQUEST_PAGE_CAPTURE
 };
 
+enum
+{
+	DEVICE_PAGE_TREE,
+	DEVICE_PAGE_CLASSES,
+	DEVICE_PAGE_MEMORY
+};
+
 // --
 
 struct Window * Main_WindowAdr	= NULL;
@@ -73,6 +88,17 @@ struct List				   DeviceTreeUSBList;
 struct List				   DeviceTreeGUIList;
 struct ColumnInfo *		   DeviceTreeColInfo = NULL;
 static struct ColumnInfo * ConnectedDevicesColInfo;
+static struct List		   ClassGUIList;
+static struct ColumnInfo * ClassColInfo;
+static const char *const ClassTitles[] = { "Classes", "Description" };
+static struct List		   MemoryGUIList;
+static struct ColumnInfo * MemoryColInfo;
+static struct USB2_MemoryPoolStats *MemoryPools;
+static U32				   MemoryPoolBytes;
+static S32				   MemoryRowsReady;
+static S32				   MemoryAvailable;
+static U32				   MemorySortColumn = MEMORY_COLUMNS;
+static S32				   MemorySortReverse;
 
 struct List	   PropertiesGUIList;
 static USB2_ID SelectedDeviceID = 0;
@@ -84,6 +110,7 @@ static U32				   CaptureWidths[IO_CAPTURE_COLUMNS];
 static struct List		   ActiveIOList;
 static struct ColumnInfo * ActiveIOColInfo;
 static S32				   ActiveIOView;
+static S32				   ActiveIOAuto;
 static U32				   ActiveIOColumn;
 static S32				   ActiveIOReverse;
 
@@ -95,6 +122,12 @@ struct ColumnInfo * IORequestColInfo = NULL;
 static S32	Build_Device_TreeNode ( struct List * l, U32 g, struct USB2_FktNode * n, STR namebuf );
 static void Select_Request_Device ( USB2_ID id );
 static void Set_Active_IO_View ( S32 active );
+static void Refresh_Active_IO ( void );
+static void Update_Active_IO_Timer ( void );
+static ULONG Get_Device_Page ( void );
+static void Refresh_Class_List ( void );
+static void Refresh_Memory_List ( void );
+static void Handle_Memory_Click ( void );
 
 // --
 
@@ -366,7 +399,7 @@ Main_OpenWindow ( void )
 
 		GetAttrs ( Main_WinObject, WINDOW_SigMask, &Main_WindowBits, TAG_END );
 
-		Measure_IO_Capture ( &CaptureGUIList, Main_WindowAdr->RPort, IOCaptureTitles, widths );
+		Measure_List_Columns ( &CaptureGUIList, Main_WindowAdr->RPort, IOCaptureTitles, widths, IO_CAPTURE_COLUMNS, 16 );
 
 		if ( Apply_Capture_Widths ( widths ) )
 		{
@@ -374,20 +407,20 @@ Main_OpenWindow ( void )
 									CaptureColInfo, TAG_END );
 		}
 
-		Build_Device_Tree ();
+		Handle_Notify ( TRUE );
+
+		Refresh_Class_List ();
+
+		Refresh_Memory_List ();
 
 		if ( USB_Has_Active_IO () )
 		{
-			Start_Window_Timer ();
-		}
+			Refresh_Active_IO ();
 
-		if ( ActiveIOView )
-		{
-			Set_Active_IO_View ( TRUE );
-		}
-		else
-		{
-			Update_Window_Timer ();
+			if ( ActiveIOAuto )
+			{
+				Update_Active_IO_Timer ();
+			}
 		}
 	}
 
@@ -418,7 +451,7 @@ Main_CloseWindow ( void )
 		// Descriptor images borrow the current screen's font.
 		SetAttrs ( Main_Objects[GADMAINID_PropertiesList], LISTBROWSER_Labels, ~0UL, TAG_END );
 
-		Free_Device_Properties ( &PropertiesGUIList );
+		Free_Descriptor_Image_Rows ( &PropertiesGUIList );
 
 		IDoMethod ( Main_WinObject, WM_CLOSE );
 		Main_WindowBits = 0;
@@ -440,6 +473,7 @@ Main_CloseWindow ( void )
 S32
 Main_BuildWindow ( void )
 {
+	static const char * const devicePages[] = { "Device Tree", "Classes", "Memory", NULL };
 	static const char * const requestPages[] = { "Active IORequests", "Device Capture", NULL };
 	static char				  stackVersion[32];
 	struct LayoutIFace *	  ILayout;
@@ -463,6 +497,31 @@ Main_BuildWindow ( void )
 	if ( ( ! DeviceTreeColInfo ) || ( ! ConnectedDevicesColInfo ) )
 	{
 		printf ( "Error allocating ListBrowser Column Info\n" );
+		goto bailout;
+	}
+
+	NewList ( &ClassGUIList );
+
+	ClassColInfo = AllocLBColumnInfo ( 2, LBCIA_Column, 0, LBCIA_Title, ClassTitles[0], LBCIA_Width, 120,
+		LBCIA_Column, 1, LBCIA_Title, ClassTitles[1], TAG_END );
+
+	if ( ! ClassColInfo )
+	{
+		goto bailout;
+	}
+
+	NewList ( &MemoryGUIList );
+
+	MemoryColInfo = AllocLBColumnInfo ( MEMORY_COLUMNS,
+		LBCIA_Column, MEMORY_COLUMN_ALLOCATION, LBCIA_Title, "Allocation", LBCIA_Weight, 39, LBCIA_Sortable, TRUE,
+		LBCIA_Column, MEMORY_COLUMN_ALLOCATED, LBCIA_Title, "Allocated", LBCIA_Weight, 14, LBCIA_Sortable, TRUE,
+		LBCIA_Column, MEMORY_COLUMN_IN_USE, LBCIA_Title, "In use", LBCIA_Weight, 12, LBCIA_Sortable, TRUE,
+		LBCIA_Column, MEMORY_COLUMN_USED_BYTES, LBCIA_Title, "Used bytes", LBCIA_Weight, 17, LBCIA_Sortable, TRUE,
+		LBCIA_Column, MEMORY_COLUMN_TOTAL_BYTES, LBCIA_Title, "Total bytes", LBCIA_Weight, 18, LBCIA_Sortable, TRUE,
+		TAG_END );
+
+	if ( ! MemoryColInfo )
+	{
 		goto bailout;
 	}
 
@@ -525,7 +584,7 @@ Main_BuildWindow ( void )
 
 	snprintf ( stackVersion, sizeof ( stackVersion ), "Stack: v%u.%u", (unsigned)version, (unsigned)revision );
 
-	Main_WinObject = NO ( WindowClass ), WA_Activate, TRUE,
+	Main_WinObject = NO ( WindowClass ), WA_Activate, TRUE, WA_IDCMP, IDCMP_RAWKEY,
 	//		WA_Top,										MainScreen->WBorTop + MainScreen->Font->ta_YSize,
 	//		WA_Left,									0,
 	//		WA_Width,									MainScreen->Width,
@@ -534,20 +593,31 @@ Main_BuildWindow ( void )
 	// TRUE, 		WA_CustomScreen,							MainScreen,
 		WINDOW_ParentGroup, NO2 ( LayoutClass, GADMAINID_Root ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 
-	// Toolbar
-		LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_BevelStyle, BVS_THIN,
-
-	LAYOUT_AddChild, NO ( LayoutClass ), End, End, CHILD_WeightedHeight, 0,
-
 	// Listviews
 		LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ,
 
 	LAYOUT_AddChild, NO2 ( LayoutClass, GADMAINID_DeviceLayout ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
 
-	LAYOUT_AddChild, NO2 ( ListBrowserClass, GADMAINID_DeviceTree ), GA_ID, GADMAINID_DeviceTree, GA_RelVerify, TRUE,
+	LAYOUT_AddChild, NO2 ( LayoutClass, GADMAINID_DeviceTabsLayout ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+	LAYOUT_AddChild, NO2 ( ClickTabClass, GADMAINID_DeviceTabs ), GA_ID, GADMAINID_DeviceTabs, GA_RelVerify, TRUE,
+	GA_Text, devicePages, CLICKTAB_Current, DEVICE_PAGE_TREE, CLICKTAB_PageGroup, NO ( pageClass ), PAGE_Current,
+	DEVICE_PAGE_TREE, PAGE_Add, NO2 ( ListBrowserClass, GADMAINID_DeviceTree ), GA_ID, GADMAINID_DeviceTree, GA_RelVerify, TRUE,
 	LISTBROWSER_Hierarchical, TRUE, LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles, TRUE, LISTBROWSER_ColumnInfo,
 	ConnectedDevices ? ConnectedDevicesColInfo : DeviceTreeColInfo, LISTBROWSER_HorizontalProp, TRUE, LISTBROWSER_AutoFit,
 	ConnectedDevices, LISTBROWSER_Labels, &DeviceTreeGUIList, End,
+	PAGE_Add, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+	LAYOUT_AddChild, NO2 ( ListBrowserClass, GADMAINID_ClassList ), GA_ID, GADMAINID_ClassList, LISTBROWSER_Hierarchical, TRUE,
+	LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles, TRUE, LISTBROWSER_ColumnInfo, ClassColInfo, LISTBROWSER_HorizontalProp, TRUE,
+	LISTBROWSER_Labels, &ClassGUIList, End,
+	LAYOUT_AddChild, NO ( ButtonClass ), GA_ID, GADMAINID_ClassRefresh, GA_Text, "Refresh", GA_RelVerify, TRUE, End,
+	CHILD_WeightedHeight, 0, End,
+	PAGE_Add, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+	LAYOUT_AddChild, NO2 ( ListBrowserClass, GADMAINID_MemoryList ), GA_ID, GADMAINID_MemoryList, GA_RelVerify, TRUE,
+	LISTBROWSER_TitleClickable, TRUE, LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles, TRUE,
+	LISTBROWSER_ColumnInfo, MemoryColInfo, LISTBROWSER_HorizontalProp, TRUE, LISTBROWSER_Labels, &MemoryGUIList, End,
+	LAYOUT_AddChild, NO ( ButtonClass ), GA_ID, GADMAINID_MemoryRefresh, GA_Text, "Refresh", GA_RelVerify, TRUE, End,
+	CHILD_WeightedHeight, 0, End,
+	End, End, End,
 
 	LAYOUT_WeightBar, TRUE,
 
@@ -563,9 +633,16 @@ Main_BuildWindow ( void )
 	// Request tabs
 		LAYOUT_AddChild, NO2 ( ClickTabClass, GADMAINID_ClickTab ), GA_ID, GADMAINID_ClickTab, GA_RelVerify, TRUE, GA_Text,
 	requestPages, CLICKTAB_Current, requestPage, CLICKTAB_PageGroup, NO2 ( pageClass, GADMAINID_Page ), PAGE_Current,
-	requestPage, PAGE_Add, NO2 ( ListBrowserClass, GADMAINID_ActiveIOList ), GA_ID, GADMAINID_ActiveIOList, GA_RelVerify, TRUE,
+	requestPage, PAGE_Add, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_AddChild,
+	NO2 ( ListBrowserClass, GADMAINID_ActiveIOList ), GA_ID, GADMAINID_ActiveIOList, GA_RelVerify, TRUE,
 	LISTBROWSER_VertSeparators, TRUE, LISTBROWSER_TitleClickable, TRUE, LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles,
 	TRUE, LISTBROWSER_ColumnInfo, ActiveIOColInfo, LISTBROWSER_Labels, &ActiveIOList, LISTBROWSER_HorizontalProp, TRUE, End,
+	LAYOUT_AddChild, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_SpaceInner, TRUE,
+	LAYOUT_AddChild, NO ( ButtonClass ), GA_ID, GADMAINID_ActiveIORefresh, GA_Text, "Refresh", GA_RelVerify, TRUE,
+	GA_Disabled, ! ActiveIOView, End,
+	LAYOUT_AddChild, NO2 ( ButtonClass, GADMAINID_ActiveIOAuto ), GA_ID, GADMAINID_ActiveIOAuto, GA_Text, "Auto Refresh",
+	GA_RelVerify, TRUE, GA_ToggleSelect, TRUE, GA_Selected, ActiveIOAuto, GA_Disabled, ! ActiveIOView, End,
+	End, CHILD_WeightedHeight, 0, End,
 	PAGE_Add, NO ( LayoutClass ), LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_AddChild,
 	NO2 ( ListBrowserClass, GADMAINID_CaptureList ), GA_ID, GADMAINID_CaptureList, GA_RelVerify, TRUE,
 	LISTBROWSER_VertSeparators, TRUE, LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_ColumnTitles, TRUE, LISTBROWSER_ColumnInfo,
@@ -628,6 +705,33 @@ Main_DestoryWindow ( void )
 
 	FreeListBrowserList ( &DeviceTreeGUIList );
 
+	if ( ClassColInfo )
+	{
+		FreeListBrowserList ( &ClassGUIList );
+
+		FreeLBColumnInfo ( ClassColInfo );
+
+		ClassColInfo = NULL;
+	}
+
+	if ( MemoryColInfo )
+	{
+		FreeListBrowserList ( &MemoryGUIList );
+
+		FreeLBColumnInfo ( MemoryColInfo );
+
+		MemoryColInfo = NULL;
+		MemoryRowsReady = FALSE;
+	}
+
+	if ( MemoryPools )
+	{
+		FreeVec ( MemoryPools );
+
+		MemoryPools = NULL;
+		MemoryPoolBytes = 0;
+	}
+
 	Free_IO_Capture ( &CaptureGUIList );
 
 	if ( ActiveIOColInfo )
@@ -640,7 +744,7 @@ Main_DestoryWindow ( void )
 
 	FreeListBrowserList ( &IORequestGUIList );
 
-	Free_Device_Properties ( &PropertiesGUIList );
+	Free_Descriptor_Image_Rows ( &PropertiesGUIList );
 
 	Close_Descriptor_Image_Class ();
 
@@ -756,7 +860,7 @@ Show_IO_Capture ( struct List * events )
 static void
 Set_Capture_Running ( S32 running )
 {
-	Handle_Notify ();
+	Handle_Notify ( FALSE );
 
 	if ( ! Capture_Set_Running ( running ) )
 	{
@@ -779,7 +883,7 @@ Clear_Capture ( void )
 	Object * details;
 	U32		 widths[IO_CAPTURE_COLUMNS];
 
-	Handle_Notify ();
+	Handle_Notify ( FALSE );
 
 	log		= Main_Objects[GADMAINID_CaptureList];
 	details = Main_Objects[GADMAINID_IORequestList];
@@ -792,7 +896,7 @@ Clear_Capture ( void )
 
 	FreeListBrowserList ( &IORequestGUIList );
 
-	Measure_IO_Capture ( &CaptureGUIList, Main_WindowAdr->RPort, IOCaptureTitles, widths );
+	Measure_List_Columns ( &CaptureGUIList, Main_WindowAdr->RPort, IOCaptureTitles, widths, IO_CAPTURE_COLUMNS, 16 );
 
 	Apply_Capture_Widths ( widths );
 
@@ -847,12 +951,34 @@ Show_IO_Request ( U32 gadget )
 // --
 
 static void
+Display_Active_IO ( Object *browser, const U32 *widths, S32 sorted )
+{
+	U32 column;
+
+	for ( column = 0; column < IO_CAPTURE_COLUMNS; column++ )
+	{
+		SetLBColumnInfoAttrs ( ActiveIOColInfo, LBCIA_Column, column, widths ? LBCIA_Width : TAG_IGNORE,
+							   widths ? widths[column] : 0, LBCIA_SortArrow, ( sorted ) && ( column == ActiveIOColumn ), LBCIA_SortDirection,
+							   ActiveIOReverse ? LBMSORT_REVERSE : LBMSORT_FORWARD, TAG_END );
+	}
+
+	SetAttrs ( browser, LISTBROWSER_ColumnInfo, ActiveIOColInfo, LISTBROWSER_Labels, &ActiveIOList, TAG_END );
+
+	if ( ActiveIOView )
+	{
+		RefreshGList ( (PTR)browser, Main_WindowAdr, NULL, 1 );
+	}
+}
+
+// --
+
+static void
 Refresh_Active_IO ( void )
 {
-	Object * browser;
-	U32		 widths[IO_CAPTURE_COLUMNS];
-	U32		 column;
-	U32		 count;
+	Object *browser;
+	U32 widths[IO_CAPTURE_COLUMNS];
+	U32 count;
+	S32 sorted;
 
 	browser = Main_Objects[GADMAINID_ActiveIOList];
 
@@ -860,21 +986,40 @@ Refresh_Active_IO ( void )
 
 	Free_IO_Request_Rows ( &ActiveIOList );
 
-	Measure_IO_Capture ( &ActiveIOList, Main_WindowAdr->RPort, ActiveIOTitles, widths );
+	Measure_List_Columns ( &ActiveIOList, Main_WindowAdr->RPort, ActiveIOTitles, widths, IO_CAPTURE_COLUMNS, 16 );
 
-	count = Build_Active_IO_Requests ( &ActiveIOList, Main_WindowAdr->RPort, widths, ActiveIOColumn, ActiveIOReverse );
+	count = Build_Active_IO_Requests ( &ActiveIOList, Main_WindowAdr->RPort, widths );
 
 	Update_Footer_Count ( GADMAINID_IORequestCount, &IORequestCount, "IOReq", count );
 
-	for ( column = 0; column < IO_CAPTURE_COLUMNS; column++ )
+	sorted = Sort_Active_IO_Requests ( &ActiveIOList, ActiveIOColumn, ActiveIOReverse );
+
+	Display_Active_IO ( browser, widths, sorted );
+}
+
+// --
+
+static void
+Update_Active_IO_Timer ( void )
+{
+	Object *button;
+
+	if ( ! ActiveIOAuto )
 	{
-		SetLBColumnInfoAttrs ( ActiveIOColInfo, LBCIA_Column, column, LBCIA_Width, widths[column], LBCIA_SortArrow,
-							   column == ActiveIOColumn, LBCIA_SortDirection,
-							   ActiveIOReverse ? LBMSORT_REVERSE : LBMSORT_FORWARD, TAG_END );
+		Stop_Window_Timer ();
+
+		return;
 	}
 
-	RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_ColumnInfo, ActiveIOColInfo, LISTBROWSER_Labels,
-							&ActiveIOList, TAG_END );
+	if ( ! Start_Window_Timer () )
+	{
+		ActiveIOAuto = FALSE;
+		button = Main_Objects[GADMAINID_ActiveIOAuto];
+
+		RefreshSetGadgetAttrs ( (PTR)button, Main_WindowAdr, NULL, GA_Selected, FALSE, TAG_END );
+
+		DisplayBeep ( Main_WindowAdr->WScreen );
+	}
 }
 
 // --
@@ -904,20 +1049,33 @@ Handle_Active_IO_Click ( void )
 {
 	const struct USB2_NotifyMessage * entry;
 
+	Object *browser;
 	ULONG event;
 	ULONG column;
+	S32 reverse;
+	S32 sorted;
 
+	browser = Main_Objects[GADMAINID_ActiveIOList];
 	event  = 0;
 	column = (ULONG)-1;
 
-	GetAttrs ( Main_Objects[GADMAINID_ActiveIOList], LISTBROWSER_RelEvent, &event, LISTBROWSER_RelColumn, &column, TAG_END );
+	GetAttrs ( browser, LISTBROWSER_RelEvent, &event, LISTBROWSER_RelColumn, &column, TAG_END );
 
 	if ( ( event & LBRE_TITLECLICK ) && ( column < IO_CAPTURE_COLUMNS ) )
 	{
-		ActiveIOReverse = ( column == ActiveIOColumn ) && ( ! ActiveIOReverse );
-		ActiveIOColumn	= column;
+		reverse = ( column == ActiveIOColumn ) && ( ! ActiveIOReverse );
 
-		Refresh_Active_IO ();
+		SetAttrs ( browser, LISTBROWSER_Labels, ~0UL, TAG_END );
+
+		sorted = Sort_Active_IO_Requests ( &ActiveIOList, column, reverse );
+
+		if ( sorted )
+		{
+			ActiveIOReverse = reverse;
+			ActiveIOColumn = column;
+		}
+
+		Display_Active_IO ( browser, NULL, sorted );
 
 		return;
 	}
@@ -954,11 +1112,7 @@ Set_Active_IO_View ( S32 active )
 
 	Show_IO_Request_Details ( NULL );
 
-	if ( active )
-	{
-		Refresh_Active_IO ();
-	}
-	else
+	if ( ! active )
 	{
 		RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_ClickTab], Main_WindowAdr, NULL, CLICKTAB_Current,
 								REQUEST_PAGE_CAPTURE, TAG_END );
@@ -992,7 +1146,7 @@ Reveal_Device_Properties ( void )
 	}
 
 	SetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_DeviceLayout], Main_WindowAdr, NULL,
-					LAYOUT_ModifyChild, Main_Objects[GADMAINID_DeviceTree], CHILD_WeightedHeight, 100,
+					LAYOUT_ModifyChild, Main_Objects[GADMAINID_DeviceTabsLayout], CHILD_WeightedHeight, 100,
 					LAYOUT_ModifyChild, Main_Objects[GADMAINID_PropertiesList], CHILD_WeightedHeight, 100, TAG_END );
 
 	RethinkLayout ( (PTR)Main_Objects[GADMAINID_Root], Main_WindowAdr, NULL, TRUE );
@@ -1012,7 +1166,7 @@ Show_Device_Properties ( struct USB2_FktNode * node )
 
 	SetAttrs ( Main_Objects[GADMAINID_PropertiesList], LISTBROWSER_Labels, ~0UL, TAG_END );
 
-	Free_Device_Properties ( &PropertiesGUIList );
+	Free_Descriptor_Image_Rows ( &PropertiesGUIList );
 
 	Build_Device_Properties ( &PropertiesGUIList, node, Main_WindowAdr );
 
@@ -1067,6 +1221,23 @@ Show_Device_Row ( struct Node * row )
 // --
 
 static void
+Make_Selected_Row_Visible ( Object *browser )
+{
+	S32 index;
+
+	index = -1;
+
+	GetAttrs ( browser, LISTBROWSER_Selected, &index, TAG_END );
+
+	if ( index >= 0 )
+	{
+		RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_MakeVisible, index, TAG_END );
+	}
+}
+
+// --
+
+static void
 Select_Request_Device ( USB2_ID id )
 {
 	struct USB2_FktNode * node;
@@ -1075,7 +1246,6 @@ Select_Request_Device ( USB2_ID id )
 
 	Object * browser;
 	ULONG flags;
-	S32 index;
 
 	if ( ! id )
 	{
@@ -1113,7 +1283,9 @@ Select_Request_Device ( USB2_ID id )
 
 	browser = Main_Objects[GADMAINID_DeviceTree];
 	selected = NULL;
-	index = -1;
+
+	RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_DeviceTabs], Main_WindowAdr, NULL, CLICKTAB_Current,
+							DEVICE_PAGE_TREE, TAG_END );
 
 	GetAttrs ( browser, LISTBROWSER_SelectedNode, &selected, TAG_END );
 
@@ -1136,11 +1308,143 @@ Select_Request_Device ( USB2_ID id )
 		Show_Device_Properties ( node );
 	}
 
-	GetAttrs ( browser, LISTBROWSER_Selected, &index, TAG_END );
+	Make_Selected_Row_Visible ( browser );
+}
 
-	if ( index >= 0 )
+// --
+
+static void
+Set_Row_Expanded ( Object *browser, struct List *list, struct Node *row, S32 expand )
+{
+	ULONG flags;
+	ULONG top;
+	ULONG left;
+
+	if ( ! row )
 	{
-		RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_MakeVisible, index, TAG_END );
+		return;
+	}
+
+	flags = 0;
+	top = 0;
+	left = 0;
+
+	GetListBrowserNodeAttrs ( row, LBNA_Flags, &flags, TAG_END );
+
+	if ( ( flags & LBFLG_HIDDEN ) || ( ! ( flags & LBFLG_HASCHILDREN ) ) ||
+		( ( ( flags & LBFLG_SHOWCHILDREN ) != 0 ) == expand ) )
+	{
+		return;
+	}
+
+	GetAttrs ( browser, LISTBROWSER_Top, &top, LISTBROWSER_Left, &left, TAG_END );
+
+	SetAttrs ( browser, LISTBROWSER_Labels, ~0UL, TAG_END );
+
+	if ( expand )
+	{
+		ShowListBrowserNodeChildren ( row, 1 );
+	}
+	else
+	{
+		HideListBrowserNodeChildren ( row );
+	}
+
+	RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_Labels, list,
+							LISTBROWSER_SelectedNode, row, LISTBROWSER_Top, top, LISTBROWSER_Left, left, TAG_END );
+
+	Make_Selected_Row_Visible ( browser );
+}
+
+// --
+
+static void
+Handle_Device_Navigation ( U16 code )
+{
+	struct List *list;
+	struct Node *row;
+	struct USB2_FktNode *node;
+
+	Object *browser;
+	ULONG page;
+	ULONG flags;
+	S32 down;
+
+	if ( ( code != CURSORUP ) && ( code != CURSORDOWN ) && ( code != CURSORLEFT ) && ( code != CURSORRIGHT ) )
+	{
+		return;
+	}
+
+	page = Get_Device_Page ();
+
+	switch ( page )
+	{
+		case DEVICE_PAGE_TREE:
+			browser = Main_Objects[GADMAINID_DeviceTree];
+			list = &DeviceTreeGUIList;
+			break;
+
+		case DEVICE_PAGE_CLASSES:
+			browser = Main_Objects[GADMAINID_ClassList];
+			list = &ClassGUIList;
+			break;
+
+		case DEVICE_PAGE_MEMORY:
+			browser = Main_Objects[GADMAINID_MemoryList];
+			list = &MemoryGUIList;
+			break;
+
+		default:
+			return;
+	}
+
+	row = NULL;
+
+	GetAttrs ( browser, LISTBROWSER_SelectedNode, &row, TAG_END );
+
+	if ( ( code == CURSORLEFT ) || ( code == CURSORRIGHT ) )
+	{
+		Set_Row_Expanded ( browser, list, row, code == CURSORRIGHT );
+
+		return;
+	}
+
+	down = ( code == CURSORDOWN );
+
+	if ( row )
+	{
+		row = down ? GetSucc ( row ) : GetPred ( row );
+	}
+	else
+	{
+		row = down ? GetHead ( list ) : GetTail ( list );
+	}
+
+	while ( row )
+	{
+		flags = 0;
+
+		GetListBrowserNodeAttrs ( row, LBNA_Flags, &flags, TAG_END );
+
+		if ( ! ( flags & ( LBFLG_HIDDEN | LBFLG_READONLY ) ) )
+		{
+			RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_SelectedNode, row, TAG_END );
+
+			Make_Selected_Row_Visible ( browser );
+
+			if ( page == DEVICE_PAGE_TREE )
+			{
+				node = NULL;
+
+				GetListBrowserNodeAttrs ( row, LBNA_UserData, &node, TAG_END );
+
+				Show_Device_Properties ( node );
+			}
+
+			return;
+		}
+
+		row = down ? GetSucc ( row ) : GetPred ( row );
 	}
 }
 
@@ -1252,9 +1556,54 @@ Main_HandleWindow ( void )
 						break;
 					}
 
+					case GADMAINID_ClassRefresh:
+					{
+						Refresh_Class_List ();
+
+						break;
+					}
+
+					case GADMAINID_MemoryRefresh:
+					{
+						Refresh_Memory_List ();
+
+						break;
+					}
+
+					case GADMAINID_MemoryList:
+					{
+						Handle_Memory_Click ();
+
+						break;
+					}
+
 					case GADMAINID_ActiveIOList:
 					{
 						Handle_Active_IO_Click ();
+
+						break;
+					}
+
+					case GADMAINID_ActiveIORefresh:
+					{
+						Refresh_Active_IO ();
+
+						break;
+					}
+
+					case GADMAINID_ActiveIOAuto:
+					{
+						const struct Gadget *button;
+
+						button = (PTR)Main_Objects[GADMAINID_ActiveIOAuto];
+						ActiveIOAuto = ( button->Flags & GFLG_SELECTED ) != 0;
+
+						Update_Active_IO_Timer ();
+
+						if ( ActiveIOAuto )
+						{
+							Refresh_Active_IO ();
+						}
 
 						break;
 					}
@@ -1295,12 +1644,13 @@ Main_HandleWindow ( void )
 				break;
 			}
 
-				//			case WMHI_RAWKEY:
-				//			{
-				//				Main_HandleKeys( code );
-				//				break;
-				//			}
-				//
+			case WMHI_RAWKEY:
+			{
+				Handle_Device_Navigation ( code );
+
+				break;
+			}
+
 			case WMHI_MENUPICK:
 			{
 				Main_HandleMenu ();
@@ -1325,6 +1675,217 @@ Main_HandleWindow ( void )
 			}
 		}
 	}
+}
+
+// --
+
+static ULONG
+Get_Device_Page ( void )
+{
+	ULONG page;
+
+	page = DEVICE_PAGE_TREE;
+
+	GetAttr ( CLICKTAB_Current, Main_Objects[GADMAINID_DeviceTabs], &page );
+
+	return ( page );
+}
+
+// --
+
+static void
+Refresh_Class_List ( void )
+{
+	Object *browser;
+	U32 widths[2];
+	U32 column;
+
+	browser = Main_Objects[GADMAINID_ClassList];
+
+	SetAttrs ( browser, LISTBROWSER_Labels, ~0UL, TAG_END );
+
+	FreeListBrowserList ( &ClassGUIList );
+
+	Build_Class_List ( &ClassGUIList );
+
+	Measure_List_Columns ( &ClassGUIList, Main_WindowAdr->RPort, ClassTitles, widths, 2, 8 );
+
+	// Leave room for the two tree generations in the first column.
+	widths[0] += 44;
+
+	for ( column = 0; column < 2; column++ )
+	{
+		SetLBColumnInfoAttrs ( ClassColInfo, LBCIA_Column, column, LBCIA_Width, widths[column], TAG_END );
+	}
+
+	SetAttrs ( browser, LISTBROWSER_ColumnInfo, ClassColInfo, LISTBROWSER_Labels, &ClassGUIList,
+			   LISTBROWSER_Top, 0, LISTBROWSER_Left, 0, TAG_END );
+
+	if ( Get_Device_Page () == DEVICE_PAGE_CLASSES )
+	{
+		RefreshGList ( (PTR)browser, Main_WindowAdr, NULL, 1 );
+	}
+}
+
+// --
+
+static void
+Display_Memory_List ( void )
+{
+	struct Node *selected;
+	const struct USB2_MemoryPoolStats *selected_pool;
+	const struct USB2_MemoryPoolStats *row_pool;
+
+	Object *browser;
+	ULONG top;
+	ULONG left;
+	S32 had_selection;
+	U32 count;
+
+	browser = Main_Objects[GADMAINID_MemoryList];
+	top = 0;
+	left = 0;
+	selected = NULL;
+	selected_pool = NULL;
+
+	GetAttrs ( browser, LISTBROWSER_Top, &top, LISTBROWSER_Left, &left, LISTBROWSER_SelectedNode, &selected, TAG_END );
+
+	had_selection = ( selected != NULL );
+
+	if ( selected )
+	{
+		GetListBrowserNodeAttrs ( selected, LBNA_UserData, &selected_pool, TAG_END );
+	}
+
+	SetAttrs ( browser, LISTBROWSER_Labels, ~0UL, TAG_END );
+
+	FreeListBrowserList ( &MemoryGUIList );
+
+	count = MemoryAvailable ? MemoryPoolBytes / sizeof ( *MemoryPools ) : 0;
+
+	MemoryRowsReady = Build_Memory_List ( &MemoryGUIList, MemoryPools, count, MemorySortColumn, MemorySortReverse );
+
+	selected = NULL;
+
+	if ( ( had_selection ) && ( MemoryAvailable ) )
+	{
+		for ( selected = GetHead ( &MemoryGUIList ); selected; selected = GetSucc ( selected ) )
+		{
+			row_pool = NULL;
+
+			GetListBrowserNodeAttrs ( selected, LBNA_UserData, &row_pool, TAG_END );
+
+			if ( row_pool == selected_pool )
+			{
+				break;
+			}
+		}
+	}
+
+	SetAttrs ( browser, LISTBROWSER_ColumnInfo, MemoryColInfo,
+		LISTBROWSER_Labels, &MemoryGUIList, LISTBROWSER_Top, top, LISTBROWSER_Left, left,
+		LISTBROWSER_SelectedNode, selected, TAG_END );
+
+	if ( Get_Device_Page () == DEVICE_PAGE_MEMORY )
+	{
+		RefreshGList ( (PTR)browser, Main_WindowAdr, NULL, 1 );
+	}
+}
+
+// --
+
+static void
+Handle_Memory_Click ( void )
+{
+	Object *browser;
+	ULONG event;
+	ULONG column;
+	U32 index;
+
+	browser = Main_Objects[GADMAINID_MemoryList];
+	event = 0;
+	column = MEMORY_COLUMNS;
+
+	GetAttrs ( browser, LISTBROWSER_RelEvent, &event, LISTBROWSER_RelColumn, &column, TAG_END );
+
+	if ( ( ! ( event & LBRE_TITLECLICK ) ) || ( column >= MEMORY_COLUMNS ) )
+	{
+		return;
+	}
+
+	MemorySortReverse = ( column == MemorySortColumn ) && ( ! MemorySortReverse );
+	MemorySortColumn = column;
+
+	for ( index = 0; index < MEMORY_COLUMNS; index++ )
+	{
+		SetLBColumnInfoAttrs ( MemoryColInfo, LBCIA_Column, index, LBCIA_SortArrow, index == column,
+			LBCIA_SortDirection, MemorySortReverse ? LBMSORT_REVERSE : LBMSORT_FORWARD, TAG_END );
+	}
+
+	if ( ! IsListEmpty ( &MemoryGUIList ) )
+	{
+		Display_Memory_List ();
+	}
+	else
+	{
+		RefreshSetGadgetAttrs ( (PTR)browser, Main_WindowAdr, NULL, LISTBROWSER_ColumnInfo, MemoryColInfo, TAG_END );
+	}
+}
+
+// --
+
+static void
+Refresh_Memory_List ( void )
+{
+	struct USB2_MemoryPoolStats *pools;
+
+	S32 available;
+	U32 bytes;
+	U32 capacity;
+	U32 count;
+
+	if ( ! MemoryPools )
+	{
+		capacity = USB2_Attr_Get ( 0, USB2Tag_Attr_MemoryPools, NULL, 0 );
+
+		if ( ( capacity ) && ( capacity <= 0x7fffffffU ) && ( ! ( capacity % sizeof ( *pools ) ) ) )
+		{
+			MemoryPools = AllocVecTags ( capacity * 2, TAG_END );
+
+			if ( MemoryPools )
+			{
+				MemoryPoolBytes = capacity;
+			}
+		}
+	}
+
+	count = MemoryPoolBytes / sizeof ( *pools );
+	pools = NULL;
+	available = FALSE;
+
+	if ( MemoryPools )
+	{
+		pools = &MemoryPools[count];
+
+		bytes = USB2_Attr_Get ( 0, USB2Tag_Attr_MemoryPools, pools, MemoryPoolBytes );
+
+		available = ( bytes == MemoryPoolBytes );
+	}
+
+	if ( ( MemoryRowsReady ) && ( MemoryAvailable == available ) &&
+		( ( ! available ) || ( ! memcmp ( MemoryPools, pools, MemoryPoolBytes ) ) ) )
+	{
+		return;
+	}
+
+	MemoryAvailable = available;
+
+	if ( available )
+	{
+		memcpy ( MemoryPools, pools, MemoryPoolBytes );
+	}
+
+	Display_Memory_List ();
 }
 
 // --
@@ -1590,10 +2151,15 @@ Build_Device_Tree ( void )
 		}
 	}
 
-	RefreshSetGadgetAttrs ( (PTR)Main_Objects[GADMAINID_DeviceTree], Main_WindowAdr, NULL, LISTBROWSER_ColumnInfo,
+	SetAttrs ( Main_Objects[GADMAINID_DeviceTree], LISTBROWSER_ColumnInfo,
 							ConnectedDevices ? ConnectedDevicesColInfo : DeviceTreeColInfo, LISTBROWSER_Labels,
 							&DeviceTreeGUIList, LISTBROWSER_AutoFit, ConnectedDevices, LISTBROWSER_Selected, selectedindex,
 							TAG_END );
+
+	if ( Get_Device_Page () == DEVICE_PAGE_TREE )
+	{
+		RefreshGList ( (PTR)Main_Objects[GADMAINID_DeviceTree], Main_WindowAdr, NULL, 1 );
+	}
 
 	if ( SelectedDeviceID )
 	{

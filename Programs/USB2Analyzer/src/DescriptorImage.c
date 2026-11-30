@@ -383,3 +383,27 @@ Append_Descriptor_Image( Object *object, const char *field, const char *size, co
 }
 
 // --
+
+void
+Free_Descriptor_Image_Rows( struct List *list )
+{
+	struct Node *row;
+
+	Object *image;
+
+	while( ( row = RemHead( list ) ) )
+	{
+		image = NULL;
+
+		GetListBrowserNodeAttrs( row, LBNA_UserData, &image, TAG_END );
+
+		FreeListBrowserNode( row );
+
+		if ( image )
+		{
+			DisposeObject( image );
+		}
+	}
+}
+
+// --

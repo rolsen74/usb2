@@ -237,7 +237,7 @@ PTR msg;
 
 // --
 
-void Handle_Notify( void )
+void Handle_Notify( S32 refreshTree )
 {
 struct USB2_NotifyMessage *msg;
 struct USB2_FktNode *node;
@@ -246,7 +246,7 @@ struct List capture;
 
 S32 rebuild;
 
-	rebuild = FALSE;
+	rebuild = refreshTree;
 
 	NewList( &removed );
 
@@ -1005,6 +1005,29 @@ STR name;
 			break;
 		}
 
+		case USBCLASS_AV_Device:
+		{
+			switch ( subclass )
+			{
+				case 0x01:
+					name = "Audio/Video Control";
+					break;
+
+				case 0x02:
+					name = "AV Video Streaming";
+					break;
+
+				case 0x03:
+					name = "AV Audio Streaming";
+					break;
+
+				default:
+					name = "Audio/Video Device";
+					break;
+			}
+			break;
+		}
+
 		case USBCLASS_Bulk_Display:
 		{
 			name = "USB Bulk Display";
@@ -1020,6 +1043,12 @@ STR name;
 		case USBCLASS_Wireless_Controller:
 		{
 			name = "Wireless Controller";
+
+			if ( ( subclass == 0x01 ) && ( protocol == 0x02 ) )
+			{
+				name = "UWB Radio Control Interface";
+			}
+
 			break;
 		}
 

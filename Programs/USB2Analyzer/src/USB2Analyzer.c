@@ -302,7 +302,7 @@ U32 mask;
 
 		if ( mask & USBNotifyBit )
 		{
-			Handle_Notify();
+			Handle_Notify( FALSE );
 		}
 
 		if ( mask & SIGBREAKF_CTRL_C )

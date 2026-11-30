@@ -175,7 +175,7 @@ Save_Device_Tree( const char *path )
 		return ( FALSE );
 	}
 
-	Handle_Notify();
+	Handle_Notify( FALSE );
 
 	fputs( VERS " USB tree\nDescriptors exposed by usb2.device (cached configuration index 0)\n\n", file );
 

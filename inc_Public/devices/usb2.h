@@ -899,8 +899,46 @@ enum USB2CapsLockMode
 // Current USB2 keyboard lock state (ID 0). [G.] U32, USB2_KEYLOCK_* flags.
 #define USB2Tag_Attr_KeyboardLocks ( USB2Tag_Dummy + 273 )
 #define USB2Tag_Attr_DevicePrefs ( USB2Tag_Dummy + 274 ) // [GS] struct USB2_DevicePrefs, ID 0
+// Stack-wide snapshot (ID 0). Returns required bytes and copies only whole records.
+#define USB2Tag_Attr_DriverClassRules ( USB2Tag_Dummy + 275 ) // [G.] struct USB2_DriverClassRule[]
+#define USB2Tag_Attr_MemoryUsage ( USB2Tag_Dummy + 276 ) // [G.] struct USB2_MemoryUsage, ID 0
+// Stack-wide snapshot (ID 0). Returns required bytes and copies only whole records.
+#define USB2Tag_Attr_MemoryPools ( USB2Tag_Dummy + 277 ) // [G.] struct USB2_MemoryPoolStats[]
 #define USB2_KEYLOCK_NUM  ( 1U << 0 )
 #define USB2_KEYLOCK_CAPS ( 1U << 1 )
+
+struct USB2_DriverClassRule
+{
+	S32 Priority;
+	S16 Class; // -1 matches any class.
+	S16 SubClass;
+	S16 Protocol;
+	U16 VendorID; // Zero matches any vendor.
+	U16 ProductID; // Zero matches any product.
+	U16 Reserved;
+	char Title[256];
+};
+
+struct USB2_MemoryBytes
+{
+	U64 InUse;    // Bytes occupied by live objects or requested I/O buffers.
+	U64 Reserved; // Bytes retained in pool objects or DMA backing allocations.
+};
+
+struct USB2_MemoryUsage
+{
+	struct USB2_MemoryBytes ObjectPools;
+	struct USB2_MemoryBytes DMAPools;
+	struct USB2_MemoryBytes DMAIOBuffers;
+};
+
+struct USB2_MemoryPoolStats
+{
+	char Name[32];
+	struct USB2_MemoryBytes Bytes;
+	U32 Allocated; // Includes cached objects or free chunks.
+	U32 InUse;
+};
 
 #define USB2_GAMEPAD_AXES 6
 
