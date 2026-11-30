@@ -59,6 +59,8 @@ OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 	struct CDCChannel *channel;
 	struct USB2_Interface *interface;
 
+	S32 obex;
+
 	interface = cdc->USB->USB2_Ifc_FindTags( USB2Tag_Find_FunctionID, &cdc->Info.FunctionID,
 		USB2Tag_Find_Class, USBCLASS_CDC_Data, USB2Tag_Find_InterfaceNumber, number, TAG_END );
 
@@ -90,16 +92,19 @@ OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 		return ( NULL );
 	}
 
+	obex = cdc->Info.SubClass == 0x0b;
 	channel->Alternate = alternate;
 	channel->Number = number;
 
 	channel->In = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, number,
-		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_In, TAG_END );
+		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
+		USB2Tag_EPRes_BufferSize, obex ? USB2Val_BufferSize_MaxPacketSize : 0, TAG_END );
 
 	channel->Out = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, number,
 		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_Out, TAG_END );
 
-	if ( ( ! channel->In ) && ( ! channel->Out ) )
+	if ( ( ( ! channel->In ) && ( ! channel->Out ) ) ||
+		( ( obex ) && ( ( ! channel->In ) || ( ! channel->Out ) || ( ! channel->In->BufferSize ) ) ) )
 	{
 		CloseChannel( cdc, channel );
 
@@ -160,7 +165,8 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	command = &request->Command;
 
 	if ( ( cdc->Info.SubClass != 0x04 ) && ( cdc->Info.SubClass != 0x05 ) &&
-		( cdc->Info.SubClass != 0x07 ) && ( cdc->Info.SubClass != 0x0a ) )
+		( cdc->Info.SubClass != 0x07 ) && ( cdc->Info.SubClass != 0x0a ) &&
+		( cdc->Info.SubClass != 0x0b ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -178,6 +184,21 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( USB2_CDC_BAD_ARGUMENT );
 	}
 
+	if ( cdc->Info.SubClass == 0x0b )
+	{
+		if ( ! command->Alternate )
+		{
+			return ( USB2_CDC_BAD_ARGUMENT );
+		}
+
+		if ( ( command->Operation == USB2_CDC_SEND ) &&
+			( ( request->Length < CDC_OBEX_HEADER_SIZE ) ||
+			( request->Length != ( ( (U32) request->Data[1] << 8 ) | request->Data[2] ) ) ) )
+		{
+			return ( USB2_CDC_BAD_ARGUMENT );
+		}
+	}
+
 	channel = GetChannel( cdc, command->DataInterface, command->Alternate );
 
 	if ( ! channel )
@@ -191,6 +212,11 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	}
 
 	read = command->Operation == USB2_CDC_RECEIVE;
+	if ( ( read ) && ( cdc->Info.SubClass == 0x0b ) )
+	{
+		return ( CDC_ReadOBEX( cdc, channel, request ) );
+	}
+
 	resource = read ? channel->In : channel->Out;
 
 	if ( ! resource )

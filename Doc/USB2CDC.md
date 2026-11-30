@@ -104,3 +104,13 @@ interfaces. Use the model's specifications for request codes `60`–`7F`
 and notifications `40`–`5F`. `send` and `receive` provide raw transfers
 on paired bulk endpoints. The application interprets the GUID and
 implements the model's specific commands and data formats.
+
+## OBEX (02 0B 00)
+
+Use `members` to find the paired data interface and `activate` with
+its nonzero alternate setting. `send` accepts one complete OBEX packet.
+`receive` reads one complete packet using the length in the OBEX header.
+If the output buffer is too small, retry with a larger buffer.
+`idle` returns the data interface to alternate setting zero and ends
+the transport session. The application supplies the OBEX requests and
+object headers for its session.

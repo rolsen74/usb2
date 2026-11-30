@@ -22,6 +22,7 @@ static const char *const Titles[] =
 	[0x08] = "CDC Wireless Handset Control",
 	[0x09] = "CDC Device Management",
 	[0x0A] = "CDC Mobile Direct Line",
+	[0x0B] = "CDC OBEX",
 };
 
 static const struct CDCControlRule Rules[] =

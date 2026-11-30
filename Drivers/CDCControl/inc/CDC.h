@@ -14,6 +14,7 @@
 #include <interfaces/usb2cdc.h>
 
 #define CDC_TIMEOUT 2000000U
+#define CDC_OBEX_HEADER_SIZE 3
 
 struct CDCDriver
 {
@@ -28,6 +29,10 @@ struct CDCChannel
 	struct USB2_Interface *Interface;
 	struct USB2_EPResource *In;
 	struct USB2_EPResource *Out;
+	U32 ReadOffset;
+	U32 ReadSize;
+	U16 OBEXSize;
+	U8 OBEXHeader[CDC_OBEX_HEADER_SIZE];
 	U8 Number;
 	U8 Alternate;
 };
@@ -74,6 +79,7 @@ S32 CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, st
 S32 CDC_CheckStop( struct CDCInterface *cdc );
 S32 CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request );
 void CDC_Idle( struct CDCInterface *cdc );
+S32 CDC_ReadOBEX( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request );
 S32 CDC_HasMember( const struct CDCInterface *cdc, U8 number );
 void CDC_LoadConfig( struct CDCInterface *cdc );
 const U8 *CDC_FindFunctional( const struct CDCInterface *cdc, U8 subtype, U8 minimum );

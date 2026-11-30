@@ -57,6 +57,12 @@ ValidConfig( const struct CDCInterface *cdc )
 			break;
 		}
 
+		case 0x0b:
+		{
+			desc = CDC_FindFunctional( cdc, 0x15, 5 );
+			break;
+		}
+
 		default:
 		{
 			return ( TRUE );

@@ -1,0 +1,6 @@
+TYPE Interface
+TITLE "CDC OBEX"
+DRIVER "cls_CDCControl.Driver"
+CLASS 0x02
+SUBCLASS 0x0B
+PROTOCOL 0x00
