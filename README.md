@@ -56,7 +56,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x02` | `0x0E` | `0x00` | Partial (Untested) | Mobile Broadband Interface Model (MBIM). Single IPv4 data session using an APN. [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x03` | `--` | `--` | Partial | HID keyboards, mice, tablets, touchscreen pointer input, consumer controls, and selected gamepads. [HID](Doc/HID.md) |
 | `0x05` | `--` | `--` | Partial (Untested) | Physical Interface Device class. USB2 discovers HID PID reports, reads feature reports, and sends output or feature reports. Applications manage force-feedback effects. [HID and PID](Doc/HID.md#physical-interface-devices) |
-| `0x06` | `0x01` | `0x01` | Supported (Untested) | Still Image Capture using PTP. The driver also recognizes MTP through the DeviceInfo vendor extension ID. [PTP and MTP](Doc/PTP.md) |
+| `0x06` | `0x01` | `0x01` | Supported | Still Image Capture using PTP. MTP recognition through the DeviceInfo vendor extension ID is untested. [PTP and MTP](Doc/PTP.md) |
 | `0x07` | `0x01` | `0x00` |  | Reserved printer protocol. |
 | `0x07` | `0x01` | `0x01` | Supported (Untested) | Unidirectional USB printing through `usb2printer.device`. [Printer](Doc/Printer.md) |
 | `0x07` | `0x01` | `0x02` | Supported (Untested) | Printing on bidirectional USB printer interfaces through `usb2printer.device`. [Printer](Doc/Printer.md) |
