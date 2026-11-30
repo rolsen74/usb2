@@ -18,6 +18,9 @@ __myHandle_WatchDog ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 	struct RealFunctionNode * fn;
 	struct RealRequest *	  ioreq;
 	struct Node *			  n;
+	struct USB2_EndPointNode * ep;
+
+	S32 single_packet;
 
 	TASK_NAME_ENTER ( "HCD : __myHandle_WatchDog" );
 
@@ -58,8 +61,14 @@ __myHandle_WatchDog ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 		// The timer message was already taken from its reply port.
 		ioreq->req_TimerAdded = FALSE;
 
-		if ( ( ( hn->hn_IsEHCI ) || ( hn->hn_HCDType == HCDTYPE_UHCI ) ) && ( ioreq->req_EndPoint->ep_Type == EPATT_Type_Isochronous )
-			 && ( HCD_TRANSFER_CHECK ( hn, ioreq, FALSE ) ) )
+		ep = ioreq->req_EndPoint;
+		single_packet = ( ioreq->req_PublicStat == IORS_HCD_Active ) && ( ioreq->req_Public.io_Command == CMD_READ )
+			&& ( ioreq->req_Public.io_Length <= ep->ep_MaxPacketSize )
+			&& ( ( ep->ep_Type == EPATT_Type_Bulk ) || ( ep->ep_Type == EPATT_Type_Interrupt ) );
+
+		// Preserve a completed short packet or ZLP if the timer ran first.
+		if ( ( ( single_packet ) || ( ( ( hn->hn_IsEHCI ) || ( hn->hn_HCDType == HCDTYPE_UHCI ) )
+				 && ( ep->ep_Type == EPATT_Type_Isochronous ) ) ) && ( HCD_TRANSFER_CHECK ( hn, ioreq, FALSE ) ) )
 		{
 			SEMAPHORE_RELEASE ( &fn->fkt_Semaphore );
 

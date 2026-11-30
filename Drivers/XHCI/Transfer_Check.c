@@ -15,8 +15,19 @@
 SEC_CODE S32
 XHCI_Transfer_Check ( struct USB2_HCDNode * hn, struct RealRequest * req )
 {
+	struct USB2_EndPointNode * ep;
+
 	U32 completion;
 
+	ep = req->req_EndPoint;
+
+	// Before the watchdog forces a timeout, look for a completion already on the event ring.
+	if ( ( ! req->req_HCD.XHCI.Finished ) && ( ! req->req_TimerAdded ) && ( req->req_Public.io_TimeOut ) &&
+		 ( req->req_Public.io_Command == CMD_READ ) && ( req->req_Public.io_Length <= ep->ep_MaxPacketSize ) &&
+		 ( ( ep->ep_Type == EPATT_Type_Bulk ) || ( ep->ep_Type == EPATT_Type_Interrupt ) ) )
+	{
+		XHCI_Event_Poll ( hn );
+	}
 
 	if ( ! req->req_HCD.XHCI.Finished )
 	{

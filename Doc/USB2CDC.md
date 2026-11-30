@@ -39,7 +39,7 @@ If the descriptor requires extra pulse release, finish with
 The driver selects a Bulk IN or Interrupt IN endpoint automatically when
 the interface has exactly one candidate. If the interface has several,
 specify the notification endpoint's address, such as `0x82`. The endpoint
-argument applies to Direct Line and Telephone Control.
+argument applies to Direct Line Control here.
 
 Byte 1 is the notification code and bytes 2–3 contain its little-endian
 value. Ring Detect (`0x09`) has value zero. Auxiliary Jack Hook State
@@ -134,18 +134,55 @@ and ISDN call control. Physical testing is pending.
 
 ## ATM Networking Control (02 07)
 
-Use `USB2CDC activate DEVICE INTERFACE ALTERNATE` to select the bulk data
-interface before configuring the ATM format. Request `50` selects data
-format 1, 2, or 3. Use `51` to read a 32-bit device statistic, `52`
-to select the default virtual circuit with a three-byte VPI/VCI payload,
-and `53` to read a 32-bit circuit statistic. Optional encapsulated
-command and response requests use `00` and `01`. If present, the
-interrupt endpoint supplies notifications through `notify`.
+Run `USB2CDC members DEVICE` to see the formats, statistics, and segment
+limits. Format bits `0x02`, `0x04`, and `0x08` represent Types 1, 2, and 3.
+Select a nonzero CDC Data alternate with Bulk IN and OUT. The interface
+must also have an endpoint-free alternate 0. For device index 0, data
+interface 5, and alternate 1, a Type 1 exchange could use these commands.
 
-Use one `send` per ATM segment. The driver terminates segments with a
-short packet, including a zero-length packet when needed. The application
-handles ATM cell framing and AAL on the host when required by the selected
-data format. This interface exposes raw ATM segments.
+```text
+USB2CDC activate 0 5 1
+USB2CDC write 0 0x50 1
+USB2CDC send 0 5 1 cells.bin
+USB2CDC receive 0 5 1 106 received.bin
+USB2CDC read 0 0x51 3 4 congestion.bin
+```
+
+`activate` reserves the alternate. The format request configures it
+before enabling the bulk endpoints. Changing formats discards queued
+traffic and can reset device counters. Repeat activation and format
+selection after `idle` or an I/O failure that resets the channel.
+
+- Type 1 sends and receives whole 53-byte ATM cells with the HEC
+  placeholder. A timeout returns any complete cells already collected.
+  A timeout before the first complete cell returns an I/O error.
+- Type 2 uses a four-byte ATM header template without HEC and one or more 48-byte
+  cell payloads. Type 3 uses a four-byte header and an AAL5 SDU or one OAM
+  or RM cell payload. Send one segment per command. The driver consumes
+  the short or zero-length packet ending each incoming segment. If the
+  receive buffer is too small, retry with the reported size to retrieve
+  the saved segment.
+
+Request `0x51` takes the selector as VALUE. Selector 3 counts downstream
+cells dropped due to USB congestion, 5 counts HEC errors, and 4 counts
+AAL5 CRC errors on Type 3-capable devices. Optional selectors 1, 2, and 6
+count upstream cells, downstream cells, and corrected HEC errors. Their
+advertisement bits are `0x02`, `0x01`, and `0x04` respectively.
+For advertised Type 3 VC statistics, use `0x52` with VALUE zero and a
+file containing a one-byte VPI followed by a two-byte VCI. Then use
+`0x53` selector 1 for upstream cells (bit `0x10`) or selector 2 for
+downstream cells (bit `0x08`). Read both kinds of counters as four-byte
+little-endian values. Optional encapsulated commands and responses use
+`0x00` and `0x01`.
+
+`USB2CDC notify DEVICE FILE [ENDPOINT]` saves one Network Connection
+(`0x00`), Connection Speed Change (`0x2A`), or Response Available
+(`0x01`) notification. If more than one eligible IN endpoint is
+advertised, pass its address as ENDPOINT. The speed notification contains little-endian
+32-bit downlink and uplink rates in bits per second after the header.
+
+Applications handle ATM and AAL processing where required. This tool
+supports bulk data alternates. Physical device testing is pending.
 
 ## Wireless Handset Control (02 08 00)
 

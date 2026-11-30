@@ -60,7 +60,8 @@ CDC_NoticeEndpoint( const struct CDCInterface *cdc, U16 *endpoint, S32 interrupt
 				continue;
 			}
 
-			if ( ( cdc->Info.SubClass == 0x03 ) && ( ( desc[2] < 0x81 ) || ( desc[2] > 0x8f ) ||
+			if ( ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x07 ) ) &&
+				( ( desc[2] < 0x81 ) || ( desc[2] > 0x8f ) ||
 				( ! ( desc[4] | ( desc[5] & 7 ) ) ) ) )
 			{
 				continue;
@@ -144,6 +145,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	S32 error;
 	S32 result;
 	S32 telephone;
+	S32 atm;
 
 	if ( ( cdc->Info.SubClass != 0x01 ) && ( cdc->Info.SubClass != 0x03 ) &&
 		( cdc->Info.SubClass != 0x04 ) &&
@@ -155,6 +157,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	// Request only the header so a single eight-byte packet completes the read.
 	telephone = cdc->Info.SubClass == 0x03;
+	atm = cdc->Info.SubClass == 0x07;
 	size = ( ( cdc->Info.SubClass == 0x01 ) || ( telephone ) || ( cdc->Info.SubClass == 0x09 ) ) ?
 		CDC_NOTICE_HEADER_SIZE : CDC_NOTICE_BUFFER_SIZE;
 
@@ -163,7 +166,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	if ( request->Command.Operation == USB2_CDC_NOTIFY_ENDPOINT )
 	{
-		if ( ( cdc->Info.SubClass != 0x01 ) && ( ! telephone ) )
+		if ( ( cdc->Info.SubClass != 0x01 ) && ( ! telephone ) && ( ! atm ) )
 		{
 			return ( USB2_CDC_UNSUPPORTED );
 		}
@@ -176,7 +179,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 		}
 	}
 
-	if ( ( cdc->Info.SubClass == 0x01 ) || ( telephone ) )
+	if ( ( cdc->Info.SubClass == 0x01 ) || ( telephone ) || ( atm ) )
 	{
 		type = CDC_NoticeEndpoint( cdc, &endpoint, ( telephone ) && ( cdc->MaxCommand ), TRUE );
 
@@ -185,9 +188,14 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 			return ( USB2_CDC_UNSUPPORTED );
 		}
 
+		if ( atm )
+		{
+			return ( CDC_FramedNotice( cdc, request, endpoint, type, 16 ) );
+		}
+
 		if ( ( telephone ) && ( ! cdc->MaxCommand ) )
 		{
-			return ( CDC_PSTNTelephoneNotice( cdc, request, endpoint, type ) );
+			return ( CDC_FramedNotice( cdc, request, endpoint, type, USB2_CDC_MAX_TRANSFER ) );
 		}
 
 		if ( request->Length < size )

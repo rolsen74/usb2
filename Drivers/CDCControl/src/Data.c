@@ -12,16 +12,26 @@
 
 // --
 
-static S32
-CloseChannel( struct CDCInterface *cdc, struct CDCChannel **link )
+static void
+ReleaseEndpoints( struct CDCInterface *cdc, struct CDCChannel *channel )
 {
-	struct CDCChannel *channel;
-
-	channel = *link;
-
-	if ( ( cdc->Info.SubClass == 0x05 ) && ( ( channel->CAPISize ) || ( channel->ReadOffset != channel->ReadSize ) ) )
+	if ( cdc->Info.SubClass == 0x07 )
 	{
-		cdc->CAPIOutOfSync = TRUE;
+		cdc->ATMFormat = 0;
+		cdc->ATMVirtualCircuit = FALSE;
+		channel->ATMPaused = FALSE;
+		channel->ATMSize = 0;
+		channel->ATMShort = FALSE;
+		channel->ATMReady = FALSE;
+		channel->ReadSize = 0;
+		channel->ReadOffset = 0;
+
+		if ( channel->ATMRecord )
+		{
+			IExec->FreeVec( channel->ATMRecord );
+
+			channel->ATMRecord = NULL;
+		}
 	}
 
 	if ( channel->In )
@@ -37,14 +47,31 @@ CloseChannel( struct CDCInterface *cdc, struct CDCChannel **link )
 
 		channel->Out = NULL;
 	}
+}
+
+// --
+
+static S32
+CloseChannel( struct CDCInterface *cdc, struct CDCChannel **link )
+{
+	struct CDCChannel *channel;
+
+	channel = *link;
+
+	if ( ( cdc->Info.SubClass == 0x05 ) && ( ( channel->CAPISize ) || ( channel->ReadOffset != channel->ReadSize ) ) )
+	{
+		cdc->CAPIOutOfSync = TRUE;
+	}
+
+	ReleaseEndpoints( cdc, channel );
 
 	if ( ( channel->Alternate ) && ( ! cdc->Stopped ) )
 	{
 		if ( ! cdc->USB->USB2_Ifc_SetAlt( cdc->Registration, channel->Interface, 0 ) )
 		{
-			if ( cdc->Info.SubClass == 0x0b )
+			if ( ( cdc->Info.SubClass == 0x07 ) || ( cdc->Info.SubClass == 0x0b ) )
 			{
-				// Keep the claim so a failed OBEX reset can be retried.
+				// Keep the claim so a failed alternate reset can be retried.
 				return ( FALSE );
 			}
 
@@ -82,6 +109,28 @@ CDC_Idle( struct CDCInterface *cdc )
 
 // --
 
+static S32
+ObtainEndpoints( struct CDCInterface *cdc, struct CDCChannel *channel, S32 framed )
+{
+	channel->In = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, channel->Number,
+		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
+		USB2Tag_EPRes_BufferSize, framed ? USB2Val_BufferSize_MaxPacketSize : 0, TAG_END );
+
+	channel->Out = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, channel->Number,
+		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_Out, TAG_END );
+
+	if ( ( cdc->Info.SubClass == 0x07 ) && ( channel->In ) &&
+		( ( ! channel->In->EndPointMax ) || ( channel->In->EndPointMax > channel->In->BufferSize ) ) )
+	{
+		return ( FALSE );
+	}
+
+	return ( framed ? ( ( channel->In ) && ( channel->Out ) && ( channel->In->BufferSize ) )
+		: ( ( channel->In ) || ( channel->Out ) ) );
+}
+
+// --
+
 static struct CDCChannel *
 OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 {
@@ -89,6 +138,7 @@ OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 	struct USB2_Interface *interface;
 
 	S32 obex;
+	S32 atm;
 	S32 framed;
 
 	interface = cdc->USB->USB2_Ifc_FindTags( USB2Tag_Find_FunctionID, &cdc->Info.FunctionID,
@@ -115,13 +165,19 @@ OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 	}
 
 	obex = cdc->Info.SubClass == 0x0b;
-	framed = ( obex ) || ( cdc->Info.SubClass == 0x05 );
+	atm = cdc->Info.SubClass == 0x07;
+	framed = ( obex ) || ( atm ) || ( cdc->Info.SubClass == 0x05 );
 	channel->Interface = interface;
 	channel->Number = number;
 	channel->Next = cdc->Channels;
 	cdc->Channels = channel;
 
-	if ( obex )
+	if ( atm )
+	{
+		cdc->ATMVirtualCircuit = FALSE;
+	}
+
+	if ( ( obex ) || ( atm ) )
 	{
 		channel->Alternate = alternate;
 
@@ -129,6 +185,13 @@ OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 		{
 			return ( NULL );
 		}
+	}
+
+	if ( atm )
+	{
+		channel->ATMPaused = TRUE;
+
+		return ( channel );
 	}
 
 	if ( ! cdc->USB->USB2_Ifc_SetAlt( cdc->Registration, interface, alternate ) )
@@ -140,15 +203,7 @@ OpenChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 
 	channel->Alternate = alternate;
 
-	channel->In = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, number,
-		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
-		USB2Tag_EPRes_BufferSize, framed ? USB2Val_BufferSize_MaxPacketSize : 0, TAG_END );
-
-	channel->Out = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, number,
-		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_Out, TAG_END );
-
-	if ( ( ( ! channel->In ) && ( ! channel->Out ) ) ||
-		( ( framed ) && ( ( ! channel->In ) || ( ! channel->Out ) || ( ! channel->In->BufferSize ) ) ) )
+	if ( ! ObtainEndpoints( cdc, channel, framed ) )
 	{
 		CloseChannel( cdc, &cdc->Channels );
 
@@ -175,7 +230,9 @@ GetChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 			continue;
 		}
 
-		if ( ( channel->Alternate == alternate ) && ( ( cdc->Info.SubClass != 0x0b ) || ( channel->In ) ) )
+		if ( ( channel->Alternate == alternate ) &&
+			( ( ( cdc->Info.SubClass != 0x07 ) && ( cdc->Info.SubClass != 0x0b ) ) ||
+				( channel->In ) || ( channel->ATMPaused ) ) )
 		{
 			return ( channel );
 		}
@@ -194,6 +251,60 @@ GetChannel( struct CDCInterface *cdc, U8 number, U8 alternate )
 // --
 
 S32
+CDC_ATMPrepareFormat( struct CDCInterface *cdc, U8 format )
+{
+	struct CDCChannel *channel;
+
+	channel = cdc->Channels;
+
+	if ( ( channel->ATMPaused ) || ( cdc->ATMFormat == format ) )
+	{
+		return ( TRUE );
+	}
+
+	// Select the endpoint-free alternate before the format request.
+	ReleaseEndpoints( cdc, channel );
+
+	if ( ! cdc->USB->USB2_Ifc_SetAlt( cdc->Registration, channel->Interface, 0 ) )
+	{
+		return ( FALSE );
+	}
+
+	channel->ATMPaused = TRUE;
+
+	return ( TRUE );
+}
+
+// --
+
+S32
+CDC_ATMFinishFormat( struct CDCInterface *cdc, U8 format )
+{
+	struct CDCChannel *channel;
+
+	channel = cdc->Channels;
+
+	if ( channel->ATMPaused )
+	{
+		channel->ATMPaused = FALSE;
+
+		if ( ( ! cdc->USB->USB2_Ifc_SetAlt( cdc->Registration, channel->Interface, channel->Alternate ) ) ||
+			( ! ObtainEndpoints( cdc, channel, TRUE ) ) )
+		{
+			CDC_Idle( cdc );
+
+			return ( FALSE );
+		}
+	}
+
+	cdc->ATMFormat = format;
+
+	return ( TRUE );
+}
+
+// --
+
+S32
 CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 {
 	const struct USB2_CDCCommand *command;
@@ -202,9 +313,11 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	struct USB2_IORequest *io;
 
 	S32 read;
+	S32 atm;
 	S32 error;
 
 	command = &request->Command;
+	atm = cdc->Info.SubClass == 0x07;
 
 	if ( ( cdc->Info.SubClass != 0x04 ) && ( cdc->Info.SubClass != 0x05 ) &&
 		( cdc->Info.SubClass != 0x07 ) && ( cdc->Info.SubClass != 0x0a ) &&
@@ -255,6 +368,43 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 			return ( USB2_CDC_BAD_ARGUMENT );
 		}
 	}
+	else if ( atm )
+	{
+		if ( command->Operation == USB2_CDC_ACTIVATE )
+		{
+			if ( ! CDC_ATMMember( cdc, command->DataInterface, command->Alternate ) )
+			{
+				return ( USB2_CDC_BAD_ARGUMENT );
+			}
+
+			channel = cdc->Channels;
+
+			if ( ( channel ) && ( channel->Number != command->DataInterface ) && ( ! CDC_Idle( cdc ) ) )
+			{
+				return ( USB2_CDC_IO_ERROR );
+			}
+		}
+		else
+		{
+			channel = cdc->Channels;
+
+			if ( ( ! cdc->ATMFormat ) || ( ! channel ) || ( channel->Number != command->DataInterface ) ||
+				( channel->Alternate != command->Alternate ) )
+			{
+				return ( USB2_CDC_UNSUPPORTED );
+			}
+
+			if ( command->Operation == USB2_CDC_RECEIVE )
+			{
+				return ( CDC_ReadATM( cdc, channel, request ) );
+			}
+
+			if ( ! CDC_ATMValidData( cdc, request->Data, request->Length ) )
+			{
+				return ( USB2_CDC_BAD_ARGUMENT );
+			}
+		}
+	}
 	else if ( ! CDC_HasMember( cdc, command->DataInterface ) )
 	{
 		return ( USB2_CDC_BAD_ARGUMENT );
@@ -297,7 +447,7 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	io->io_Length = request->Length;
 	io->io_TimeOut = CDC_TIMEOUT;
 	io->io_AllowShortPackets = read;
-	io->io_AddZeroPackets = ( ! read ) && ( cdc->Info.SubClass == 0x07 );
+	io->io_AddZeroPackets = ( ! read ) && ( atm );
 
 	error = IExec->DoIO( (PTR) io );
 
@@ -323,6 +473,10 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 			{
 				CDC_Idle( cdc );
 			}
+		}
+		else if ( atm )
+		{
+			CDC_Idle( cdc );
 		}
 
 		return ( USB2_CDC_IO_ERROR );

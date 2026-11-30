@@ -66,12 +66,6 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	rule = CDC_Rule( cdc->Info.SubClass, command, request->Length );
 
-	if ( ( cdc->Info.SubClass == 0x07 ) && ( ! command->Value ) &&
-		( ( command->Request == 0x50 ) || ( command->Request == 0x51 ) || ( command->Request == 0x53 ) ) )
-	{
-		return ( USB2_CDC_UNSUPPORTED );
-	}
-
 	if ( ( cdc->Info.SubClass == 0x09 ) &&
 		( ( ! cdc->Info.Protocol ) || ( ! cdc->MaxCommand ) ||
 		( ( command->Request == 0x00 ) && ( request->Length > cdc->MaxCommand ) ) ) )
@@ -80,6 +74,11 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 	}
 
 	if ( ! rule )
+	{
+		return ( USB2_CDC_UNSUPPORTED );
+	}
+
+	if ( ( cdc->Info.SubClass == 0x07 ) && ( ! CDC_ATMRequest( cdc, request ) ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -116,6 +115,12 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( USB2_CDC_IO_ERROR );
 	}
 
+	if ( ( cdc->Info.SubClass == 0x07 ) && ( command->Request == CDC_ATM_SET_FORMAT ) &&
+		( ! CDC_ATMPrepareFormat( cdc, command->Value ) ) )
+	{
+		return ( USB2_CDC_IO_ERROR );
+	}
+
 	io = resource->IORequests[0];
 	setup = resource->SetupData;
 	read = command->Operation == USB2_CDC_READ;
@@ -131,6 +136,11 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 	io->io_SetupLength = sizeof( *setup );
 	io->io_TimeOut = CDC_TIMEOUT;
 	io->io_AllowShortPackets = read;
+
+	if ( ( cdc->Info.SubClass == 0x07 ) && ( command->Request == CDC_ATM_SET_VC ) )
+	{
+		cdc->ATMVirtualCircuit = FALSE;
+	}
 
 	error = IExec->DoIO( (PTR) io );
 
@@ -148,6 +158,21 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 	}
 
 	request->Actual = io->io_Actual;
+
+	if ( cdc->Info.SubClass == 0x07 )
+	{
+		if ( command->Request == CDC_ATM_SET_FORMAT )
+		{
+			if ( ! CDC_ATMFinishFormat( cdc, command->Value ) )
+			{
+				return ( USB2_CDC_IO_ERROR );
+			}
+		}
+		else if ( command->Request == CDC_ATM_SET_VC )
+		{
+			cdc->ATMVirtualCircuit = TRUE;
+		}
+	}
 
 	// PSTN line status has a ten-byte header and four bytes per call.
 	if ( ( cdc->Info.SubClass == 0x03 ) && ( command->Request == 0x35 ) &&

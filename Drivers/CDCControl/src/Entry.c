@@ -39,7 +39,7 @@ CDC_CheckStop( struct CDCInterface *cdc )
 // --
 
 static S32
-ValidConfig( const struct CDCInterface *cdc )
+ValidConfig( struct CDCInterface *cdc )
 {
 	const U8 *desc;
 
@@ -53,6 +53,11 @@ ValidConfig( const struct CDCInterface *cdc )
 		case 0x05:
 		{
 			return ( CDC_CAPIConfig( cdc ) );
+		}
+
+		case 0x07:
+		{
+			return ( CDC_ATMConfig( cdc ) );
 		}
 
 		case 0x08:
@@ -211,11 +216,11 @@ CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 		IExec->FreeVec( cdc.Config );
 	}
 
-	for ( endpoint = 1; endpoint < CDC_TELEPHONE_ENDPOINTS; endpoint++ )
+	for ( endpoint = 1; endpoint < CDC_NOTICE_ENDPOINTS; endpoint++ )
 	{
-		if ( cdc.TelephoneNotices[endpoint].Data )
+		if ( cdc.Notices[endpoint].Data )
 		{
-			IExec->FreeVec( cdc.TelephoneNotices[endpoint].Data );
+			IExec->FreeVec( cdc.Notices[endpoint].Data );
 		}
 	}
 

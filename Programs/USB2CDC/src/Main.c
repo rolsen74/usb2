@@ -192,10 +192,12 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 
 	result = cdc->Control( target, command, data, length, &actual );
 
-	if ( ( result == USB2_CDC_SHORT_BUFFER ) && ( target->SubClass == 0x05 ) &&
+	if ( ( result == USB2_CDC_SHORT_BUFFER ) &&
+		( ( target->SubClass == 0x05 ) || ( target->SubClass == 0x07 ) ) &&
 		( command->Operation == USB2_CDC_RECEIVE ) )
 	{
-		fprintf( stderr, "USB2CDC: CAPI message needs %u bytes.\n", (unsigned) actual );
+		fprintf( stderr, "USB2CDC: %s needs %u bytes.\n",
+			target->SubClass == 0x05 ? "CAPI message" : "ATM data", (unsigned) actual );
 	}
 
 	if ( ( ! result ) && ( ! write ) && ( path ) && ( ! Save( path, data, actual ) ) )
@@ -315,6 +317,14 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 			{
 				printf( "Telephone encapsulated command limit %u bytes\n", (unsigned) ( desc[5] | ( desc[6] << 8 ) ) );
 			}
+			else if ( ( target->SubClass == 0x07 ) && ( desc[2] == 0x10 ) && ( length == 12 ) )
+			{
+				printf( "ATM format bits 0x%02X, statistics bits 0x%02X, ESI string index %u\n",
+					(unsigned) desc[4], (unsigned) desc[5], (unsigned) desc[3] );
+				printf( "ATM segment limits Type 2 %u bytes, Type 3 %u bytes, maximum VCs %u\n",
+					(unsigned) ( desc[6] | ( desc[7] << 8 ) ), (unsigned) ( desc[8] | ( desc[9] << 8 ) ),
+					(unsigned) ( desc[10] | ( desc[11] << 8 ) ) );
+			}
 			else if ( ( target->SubClass == 0x0a ) && ( desc[2] == 0x12 ) && ( length >= 21 ) )
 			{
 				PrintGUID( desc + 5 );
@@ -422,7 +432,8 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 
 		if ( argc == 5 )
 		{
-			if ( ( ( interfaces[index].SubClass != 0x01 ) && ( interfaces[index].SubClass != 0x03 ) ) ||
+			if ( ( ( interfaces[index].SubClass != 0x01 ) && ( interfaces[index].SubClass != 0x03 ) &&
+				( interfaces[index].SubClass != 0x07 ) ) ||
 				( ! Number( argv[4], 0x8f, &value ) ) || ( value < 0x81 ) )
 			{
 				Report( USB2_CDC_BAD_ARGUMENT );

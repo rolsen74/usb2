@@ -45,7 +45,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x02` | `0x04` | `--` | Partial (Untested) | ISDN Multi-Channel Control. Unit parameter requests and raw bulk data channels. [USB2CDC](Doc/USB2CDC.md) |
 | `0x02` | `0x05` | `0x00` | Supported (Untested) | CAPI Control. CAPI 2.0 profile reads and framed USB message transport with inline `DATA_B3` data. [USB2CDC](Doc/USB2CDC.md#capi-control-02-05) |
 | `0x02` | `0x06` | `0x00` | Supported (Untested) | Ethernet Networking Control Model (ECM) through `usb2ethernet.device`. [CDC Ethernet](Doc/CDC_ECM.md) |
-| `0x02` | `0x07` | `--` | Partial (Untested) | ATM Networking Control. Format selection, statistics, and raw segment transfers. [USB2CDC](Doc/USB2CDC.md) |
+| `0x02` | `0x07` | `0x00` | Supported (Untested) | ATM Networking Control over bulk. Type 1 cell streams, advertised Type 2 and 3 segments, statistics, and link notifications. [USB2CDC](Doc/USB2CDC.md#atm-networking-control-02-07) |
 | `0x02` | `0x08` | `0x00` | Supported (Untested) | Wireless Handset Control. Discovers the interfaces that make up a logical handset. [USB2CDC](Doc/USB2CDC.md) |
 | `0x02` | `0x09` | `--` | Supported (Untested) | Device Management. Encapsulated AT commands and responses with Response Available notifications. [USB2CDC](Doc/USB2CDC.md#device-management-02-09) |
 | `0x02` | `0x0A` | `--` | Partial (Untested) | Mobile Direct Line. Identifies the model GUID and provides raw management and bulk transfers. [USB2CDC](Doc/USB2CDC.md) |

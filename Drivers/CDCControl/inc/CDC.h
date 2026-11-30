@@ -18,7 +18,10 @@
 #define CDC_CAPI_PREFIX_SIZE 18
 #define CDC_DIRECT_LINE_PULSE 0x01
 #define CDC_DIRECT_LINE_AUX 0x02
-#define CDC_TELEPHONE_ENDPOINTS 16
+#define CDC_NOTICE_ENDPOINTS 16
+#define CDC_ATM_CELL_SIZE 53
+#define CDC_ATM_SET_FORMAT 0x50
+#define CDC_ATM_SET_VC 0x52
 
 struct CDCDriver
 {
@@ -36,15 +39,21 @@ struct CDCChannel
 	U32 ReadOffset;
 	U32 ReadSize;
 	U32 CAPISize;
+	U8 *ATMRecord;
+	U32 ATMSize;
 	U16 OBEXSize;
+	U8 ATMCell[CDC_ATM_CELL_SIZE];
 	U8 OBEXHeader[CDC_OBEX_HEADER_SIZE];
 	U8 CAPIPrefix[CDC_CAPI_PREFIX_SIZE];
 	U8 CAPIPrefixSize;
 	U8 Number;
 	U8 Alternate;
+	U8 ATMShort;
+	U8 ATMReady;
+	U8 ATMPaused;
 };
 
-struct CDCTelephoneNotice
+struct CDCNotice
 {
 	U8 *Data;
 	U32 Size;
@@ -59,10 +68,16 @@ struct CDCInterface
 	struct USB2_Register *Registration;
 	struct MsgPort *Commands;
 	struct CDCChannel *Channels;
-	struct CDCTelephoneNotice TelephoneNotices[ CDC_TELEPHONE_ENDPOINTS ];
+	struct CDCNotice Notices[ CDC_NOTICE_ENDPOINTS ];
 	U8 *Config;
 	U32 ConfigSize;
 	U16 MaxCommand;
+	U16 ATMType2Limit;
+	U16 ATMType3Limit;
+	U8 ATMFormats;
+	U8 ATMStatistics;
+	U8 ATMFormat;
+	U8 ATMVirtualCircuit;
 	U8 TelephoneModes;
 	U8 TelephoneStates;
 	U8 TelephoneRingers;
@@ -115,8 +130,19 @@ const U8 *CDC_FindInterfaceFunctional( const struct CDCInterface *cdc, U8 number
 void CDC_LoadTelephone( struct CDCInterface *cdc );
 S32 CDC_TelephoneConfig( const struct CDCInterface *cdc );
 S32 CDC_TelephoneRequest( const struct CDCInterface *cdc, const struct CDCRequest *request );
-S32 CDC_PSTNTelephoneNotice( struct CDCInterface *cdc, struct CDCRequest *request, U16 endpoint, S32 type );
+S32 CDC_PSTNNoticeHeader( const struct CDCInterface *cdc, const U8 *data, U32 payload );
+S32 CDC_PSTNNoticePayload( const U8 *data, U32 length );
+S32 CDC_FramedNotice( struct CDCInterface *cdc, struct CDCRequest *request, U16 endpoint, S32 type, U32 limit );
 S32 CDC_NoticeEndpoint( const struct CDCInterface *cdc, U16 *endpoint, S32 interrupt_only, S32 unique );
+S32 CDC_ATMConfig( struct CDCInterface *cdc );
+S32 CDC_ATMMember( const struct CDCInterface *cdc, U8 number, U8 alternate );
+S32 CDC_ATMRequest( const struct CDCInterface *cdc, const struct CDCRequest *request );
+S32 CDC_ATMPrepareFormat( struct CDCInterface *cdc, U8 format );
+S32 CDC_ATMFinishFormat( struct CDCInterface *cdc, U8 format );
+U32 CDC_ATMLimit( const struct CDCInterface *cdc );
+S32 CDC_ATMValidData( const struct CDCInterface *cdc, const U8 *data, U32 length );
+S32 CDC_ATMNoticeHeader( const U8 *data, U32 payload );
+S32 CDC_ReadATM( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request );
 S32 CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request );
 S32 CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request );
 const char *CDC_Title( U8 subclass );
