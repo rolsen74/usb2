@@ -1,0 +1,6 @@
+TYPE Interface
+TITLE "UWB Radio Controller"
+DRIVER "cls_UWB.Driver"
+CLASS 0xe0
+SUBCLASS 0x01
+PROTOCOL 0x02
