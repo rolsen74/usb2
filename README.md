@@ -132,7 +132,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x09` | `0x01` | Partial (Untested) | OCP OBMF-ICP capability inspection and bulk message transport. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xFE` | `0x01` | `0x01` | Partial (Untested) | DFU runtime discovery and detach for devices that re-enumerate on their own. [USB2DFU](Doc/USB2DFU.md) |
 | `0xFE` | `0x01` | `0x02` | Supported (Untested) | DFU mode. Standard firmware upload and download. [USB2DFU](Doc/USB2DFU.md) |
-| `0xFE` | `0x02` | `0x00` | Partial (Untested) | USB IrDA bridge capabilities, receive status, and raw infrared frame transfers. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xFE` | `0x02` | `0x00` | Supported (Untested) | USB IrDA bridge class controls and bidirectional IrLAP frame transport. [USB2Legacy](Doc/USB2Legacy.md#usb-irda-bridge) |
 | `0xFE` | `0x03` | `0x00` | Supported (Untested) | USB Test and Measurement Class (USBTMC). Bulk instrument commands, queries, and abort and clear recovery. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFE` | `0x03` | `0x01` | Supported (Untested) | USBTMC USB488. Status bytes, service requests, triggers, and remote and local controls. [USB2TMC](Doc/USB2TMC.md#usb488) |
 | `0xFF` | `0x00` | `0x00` | Device-specific | Vendor-specific device or interface. USB-IF assigns no standard protocol to this combination. Binding depends on additional identifiers such as VID:PID and a matching driver rule. |

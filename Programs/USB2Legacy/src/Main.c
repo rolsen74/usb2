@@ -399,7 +399,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy bridge [INDEX [capabilities|status CONNECTOR]]"
 			"\nUSB2Legacy mctp [INDEX send|receive FILE]"
 			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets FILE | init | notify | exchange INPUT OUTPUT LIMIT]]"
-			"\nUSB2Legacy irda [INDEX [receiving | receive FILE | send FILE [SPEED [BOFS]]]]"
+			"\nUSB2Legacy irda [INDEX [receiving | check-busy | sniff 0|1 | unicast [FILE] | receive FILE | send FILE [SPEED [BOFS]]]]"
 			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status]]"
 			"\nUSB2Legacy obmf [INDEX [exchange REQUEST RESPONSE]]"
 			"\nUSB2Legacy vision [INDEX [read ADDRESS LENGTH FILE]]"

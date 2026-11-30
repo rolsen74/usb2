@@ -163,6 +163,11 @@ and bus ownership. Physical controller testing is pending.
 USB2Legacy irda
 USB2Legacy irda 0
 USB2Legacy irda 0 receiving
+USB2Legacy irda 0 check-busy
+USB2Legacy irda 0 sniff 1
+USB2Legacy irda 0 sniff 0
+USB2Legacy irda 0 unicast ADDRESSES
+USB2Legacy irda 0 unicast
 USB2Legacy irda 0 send FRAME [SPEED [BOFS]]
 USB2Legacy irda 0 receive FRAME
 ```
@@ -170,14 +175,29 @@ USB2Legacy irda 0 receive FRAME
 The tool lists bridges, reads their capability descriptors, queries receive
 activity, and transfers one raw IrLAP frame at a time. The frame file holds
 the IrLAP address, control, and optional information bytes. A status-only
-receive prints the inbound header without writing a frame.
+receive prints the inbound header without writing a frame. `check-busy`
+arms a media check. Use `receive` to read the indication, which can
+arrive by itself or with a frame. With no infrared traffic, the bridge
+may send nothing before the read times out.
+
+`sniff 1` enables automatic receive-speed detection on a bridge that
+advertises it. `sniff 0` restores fixed-speed reception. `unicast` takes
+a binary file with one byte per address in the range `0x01` through
+`0x7F`, up to the limit reported by the bridge. Omit the file or use an
+empty file to restore unfiltered reception. A bridge that advertises no
+filter slots already accepts all valid frames.
 
 The optional speed and extra BOF fields use the USB IrDA header codes.
 Zero leaves a setting unchanged. Speed codes 1 through 9 select 2400,
 9600, 19200, 38400, 57600, 115200, 576000, 1152000, and 4000000 bits per
 second. BOF codes 1 through 8 select 48, 24, 12, 6, 3, 2, 1, and 0 extra
-BOFs. An empty input file with a setting change sends only a USB header.
-Applications handle IrLAP negotiation and higher-level infrared protocols.
+BOFs. A nonzero speed must be advertised by the bridge. The settings take
+effect after the outbound frame. An empty input file with a setting change
+sends only a USB header. Frame files can include up to 2,048 information
+bytes plus the address and control bytes. Received frames also respect
+the bridge's advertised data size. Applications handle IrLAP negotiation,
+including the peer's frame-size limit, and higher-level infrared
+protocols. Physical bridge testing is pending.
 [USB IrDA Bridge specification](https://www.usb.org/sites/default/files/usbir10.pdf)
 
 ## OCP Secure Firmware Recovery
