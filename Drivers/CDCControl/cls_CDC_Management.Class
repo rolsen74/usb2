@@ -1,0 +1,5 @@
+TYPE Interface
+TITLE "CDC Device Management"
+DRIVER "cls_CDCControl.Driver"
+CLASS 0x02
+SUBCLASS 0x09

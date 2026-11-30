@@ -24,7 +24,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	if ( ( cdc->Info.SubClass != 0x01 ) && ( cdc->Info.SubClass != 0x03 ) &&
 		( cdc->Info.SubClass != 0x04 ) && ( cdc->Info.SubClass != 0x05 ) &&
-		( cdc->Info.SubClass != 0x07 ) )
+		( cdc->Info.SubClass != 0x07 ) && ( cdc->Info.SubClass != 0x09 ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -51,7 +51,8 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	{
 		length = 8 + ( data[6] | ( (U32) data[7] << 8 ) );
 
-		if ( length <= io->io_Actual )
+		if ( ( length <= io->io_Actual ) &&
+			( ( cdc->Info.SubClass != 0x09 ) || ( ( data[1] == 0x01 ) && ( ! data[2] ) && ( ! data[3] ) && ( length == 8 ) ) ) )
 		{
 			request->Actual = length;
 			result = USB2_CDC_SHORT_BUFFER;

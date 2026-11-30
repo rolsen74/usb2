@@ -87,3 +87,12 @@ interfaces and their alternate settings. The WHCM function has no
 endpoints or control requests of its own. Each subordinate function
 can be used through the driver for its class. The `members` command
 also shows paired interfaces for the other CDC subclasses.
+
+## Device Management (02 09)
+
+Send a binary file containing an AT command with request `00`, value 0.
+The driver bounds the payload by the device's advertised command size.
+Use `notify` to wait for Response Available, then read the encapsulated
+response with request `01`, value 0, and a nonzero buffer length.
+The device can return an empty response. Device Management has no
+separate CDC Data interface.

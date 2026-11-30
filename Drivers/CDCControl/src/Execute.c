@@ -80,9 +80,21 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( USB2_CDC_UNSUPPORTED );
 	}
 
+	if ( ( cdc->Info.SubClass == 0x09 ) &&
+		( ( ! cdc->Info.Protocol ) || ( ! cdc->MaxCommand ) ||
+		( ( command->Request == 0x00 ) && ( request->Length > cdc->MaxCommand ) ) ) )
+	{
+		return ( USB2_CDC_UNSUPPORTED );
+	}
+
 	if ( ! rule )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
+	}
+
+	if ( ( command->Operation == USB2_CDC_READ ) && ( ! request->Length ) )
+	{
+		return ( USB2_CDC_BAD_ARGUMENT );
 	}
 
 	resource = cdc->Registration->Res_Control;

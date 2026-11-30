@@ -52,6 +52,7 @@ CDC_LoadConfig( struct CDCInterface *cdc )
 {
 	const U8 *functional;
 	U8 *config;
+	U8 subtype;
 	U32 length;
 
 	if ( ( cdc->USB->USB2_Attr_Get( cdc->Info.FunctionID, USB2Tag_Attr_ConfigSize, &length, sizeof( length ) ) != sizeof( length ) ) ||
@@ -77,9 +78,11 @@ CDC_LoadConfig( struct CDCInterface *cdc )
 	cdc->Config = config;
 	cdc->ConfigSize = length;
 
-	if ( cdc->Info.SubClass == 0x03 )
+	if ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x09 ) )
 	{
-		functional = CDC_FindFunctional( cdc, 0x18, 7 );
+		subtype = cdc->Info.SubClass == 0x03 ? 0x18 : 0x14;
+
+		functional = CDC_FindFunctional( cdc, subtype, 7 );
 
 		if ( functional )
 		{
