@@ -66,7 +66,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x10` | `0x03` | `0x00` |  | AVData audio streaming (undefined protocol). |
 | `0x10` | `0x03` | `0x10` | Partial | AVData audio streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
 | `0x11` | `0x00` | `0x00` | Supported | Billboard. The stack reads capabilities and Analyzer displays alternate-mode status. [USB2Analyzer](Doc/USB2Analyzer.md) |
-| `0x12` | `0x00` | `0x00` | Not implemented | USB Type-C Bridge class. The [USB2TypeC tool](Doc/USB2TypeC.md) uses UCSI over I²C. |
+| `0x12` | `0x00` | `0x00` | Partial | USB Type-C Bridge capability descriptors and USB PPM connector queries. [USB2Legacy](Doc/USB2Legacy.md#usb-type-c-bridge-12-00-00) |
 | `0x13` | `0x00` | `0x00` | Partial | VESA USB Bulk Display. Analyzer decodes the descriptor. Display streaming is unavailable. |
 | `0x14` | `0x00` | `0x01` | Not implemented | MCTP 1.x management-controller and managed-device endpoints. |
 | `0x14` | `0x00` | `0x02` | Not implemented | MCTP 2.x management-controller and managed-device endpoints. |

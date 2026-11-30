@@ -27,7 +27,8 @@ enum LegacyMode
 	LEGACY_WAMP,
 	LEGACY_CBAF,
 	LEGACY_CONTENT_SECURITY,
-	LEGACY_HEALTHCARE
+	LEGACY_HEALTHCARE,
+	LEGACY_BRIDGE
 };
 
 struct LegacyTarget
@@ -48,6 +49,7 @@ S32 Legacy_Number( const char *text, U32 limit, U32 *number );
 S32 Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index, U8 *bytes, U16 length );
 S32 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
+S32 Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_Healthcare( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_ExchangeFiles( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv, U32 pair );
 S32 Legacy_CBAF( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

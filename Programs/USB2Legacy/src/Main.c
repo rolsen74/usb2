@@ -43,7 +43,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	struct USB2_Register *reg;
 
 	static const char *const names[] = { NULL, "ActiveSync", "Palm Sync", "Wireless USB Wire Adapter",
-		"Wireless USB Cable Association", "Content Security", "Personal Healthcare" };
+		"Wireless USB Cable Association", "Content Security", "Personal Healthcare", "USB Type-C Bridge" };
 
 	const char *name;
 	U8 base_class;
@@ -58,9 +58,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	protocol = ( mode == LEGACY_WAMP || mode == LEGACY_PALM ) ? 2 : 1;
 	base_class = USBCLASS_Miscellaneous;
 
-	if ( ( mode == LEGACY_CONTENT_SECURITY ) || ( mode == LEGACY_HEALTHCARE ) )
+	if ( mode >= LEGACY_CONTENT_SECURITY )
 	{
-		base_class = mode == LEGACY_CONTENT_SECURITY ? USBCLASS_Content_Security : USBCLASS_Personal_Healthcase;
+		base_class = mode == LEGACY_CONTENT_SECURITY ? USBCLASS_Content_Security :
+			( mode == LEGACY_HEALTHCARE ? USBCLASS_Personal_Healthcase : 0x12 );
 		subclass = 0;
 		protocol = 0;
 	}
@@ -107,6 +108,11 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				return ( Legacy_ContentSecurity( NULL, &target, 0, NULL ) );
 			}
 
+			if ( ( mode == LEGACY_BRIDGE ) && ( argc == 3 ) )
+			{
+				return ( Legacy_Bridge( NULL, &target, 0, NULL ) );
+			}
+
 			reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &target.Interface.IFC_ID,
 				USB2Tag_Reg_Title, name, TAG_END );
 
@@ -130,6 +136,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			else if ( mode == LEGACY_HEALTHCARE )
 			{
 				result = Legacy_Healthcare( reg, &target, argc - 3, argv + 3 );
+			}
+			else if ( mode == LEGACY_BRIDGE )
+			{
+				result = Legacy_Bridge( reg, &target, argc - 3, argv + 3 );
 			}
 			else
 			{
@@ -178,6 +188,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_HEALTHCARE );
 	}
 
+	if ( ( ! strcmp( argv[1], "bridge" ) ) && ( argc <= 5 ) )
+	{
+		return ( LEGACY_BRIDGE );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -213,7 +228,8 @@ main( int argc, char **argv )
 		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE]]"
 			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]"
 			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify]]"
-			"\nUSB2Legacy phdc [INDEX [exchange INPUT OUTPUT LIMIT [PAIR]]]" );
+			"\nUSB2Legacy phdc [INDEX [exchange INPUT OUTPUT LIMIT [PAIR]]]"
+			"\nUSB2Legacy bridge [INDEX [capabilities|status CONNECTOR]]" );
 
 		return ( RETURN_WARN );
 	}

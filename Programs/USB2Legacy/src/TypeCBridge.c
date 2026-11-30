@@ -1,0 +1,266 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include "Legacy.h"
+
+// --
+
+#define BRIDGE_CLASS 0x12
+#define BRIDGE_PPM 0x01
+#define BRIDGE_NOTIFY_PPM 0x01
+#define BRIDGE_SEND_PPM 0x01
+#define PPM_ACK 0x04
+#define PPM_ENABLE 0x05
+#define PPM_CAPABILITY 0x06
+#define PPM_STATUS 0x12
+#define PPM_ACKNOWLEDGED 0x20
+#define PPM_COMPLETED 0x80
+
+// --
+
+static S32
+ReadCapability( const struct LegacyTarget *target, U8 capability[7] )
+{
+	U8 *config;
+	const U8 *desc;
+	U32 size;
+	U32 offset;
+	U32 length;
+	S32 selected;
+	S32 found;
+
+	config = Legacy_Config( &target->Interface.FKT_ID, &size );
+
+	if ( ! config )
+	{
+		return ( FALSE );
+	}
+
+	selected = FALSE;
+	found = FALSE;
+
+	for ( offset = 0; offset + 2 <= size; offset += length )
+	{
+		desc = config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > size - offset ) )
+		{
+			break;
+		}
+
+		if ( selected )
+		{
+			found = ( length == 7 ) && ( desc[1] == 0x21 );
+
+			if ( found )
+			{
+				memcpy( capability, desc, 7 );
+			}
+
+			break;
+		}
+
+		selected = ( desc[1] == DSCTYPE_Interface ) && ( length >= 9 ) &&
+			( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] ) &&
+			( desc[5] == BRIDGE_CLASS ) && ( ! desc[6] ) && ( ! desc[7] );
+	}
+
+	free( config );
+
+	return ( found );
+}
+
+// --
+
+static S32
+SendPPM( struct USB2_Register *reg, U16 number, U8 code, U8 parameter )
+{
+	U8 command[8];
+
+	memset( command, 0, sizeof( command ) );
+
+	command[0] = code;
+	command[2] = parameter;
+
+	return ( Legacy_Control( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface, BRIDGE_SEND_PPM,
+		0, number, command, sizeof( command ) ) == sizeof( command ) );
+}
+
+// --
+
+static S32
+ReadPPM( struct USB2_EPResource *resource, U8 *reply, U8 wanted )
+{
+	struct USB2_IORequest *io;
+
+	U32 attempt;
+	S32 error;
+
+	io = resource->IORequests[0];
+
+	for ( attempt = 0; attempt < 8; attempt++ )
+	{
+		io->io_Command = CMD_READ;
+		io->io_Data = reply;
+		io->io_Length = 64;
+		io->io_TimeOut = LEGACY_TIMEOUT;
+		io->io_AllowShortPackets = TRUE;
+
+		error = DoIO( (PTR) io );
+
+		if ( error == USB2Err_Host_Stall )
+		{
+			USB2_EPRes_Destall( resource );
+		}
+
+		if ( ( error ) || ( io->io_Actual < 4 ) || ( io->io_Actual > 64 ) )
+		{
+			break;
+		}
+
+		if ( reply[0] != BRIDGE_NOTIFY_PPM )
+		{
+			continue;
+		}
+
+		if ( ( io->io_Actual < 8 ) || ( reply[1] ) || ( reply[2] ) || ( reply[3] ) ||
+			( reply[5] != io->io_Actual - 8 ) )
+		{
+			break;
+		}
+
+		if ( reply[7] & wanted )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+static S32
+Query( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U8 command, U8 parameter,
+	U8 expected, U8 *data )
+{
+	U8 reply[64];
+	U8 ack;
+	S32 valid;
+
+	if ( ( ! SendPPM( reg, number, command, parameter ) ) || ( ! ReadPPM( resource, reply, PPM_COMPLETED ) ) )
+	{
+		return ( FALSE );
+	}
+
+	valid = ( reply[7] == PPM_COMPLETED ) && ( reply[5] == expected );
+	ack = ( reply[4] & 0xfe ) ? 3 : 2;
+
+	if ( ( valid ) && ( expected ) )
+	{
+		memcpy( data, reply + 8, expected );
+	}
+
+	return ( ( SendPPM( reg, number, PPM_ACK, ack ) ) && ( ReadPPM( resource, reply, PPM_ACKNOWLEDGED ) ) &&
+		( reply[7] == PPM_ACKNOWLEDGED ) && ( ! reply[5] ) && ( valid ) );
+}
+
+// --
+
+S32
+Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
+{
+	struct USB2_EPResource *resource;
+
+	U8 capability[7];
+	U8 data[16];
+	U32 connectors;
+	U32 connector;
+	U8 command;
+	U8 expected;
+	S32 result;
+
+	if ( ! ReadCapability( target, capability ) )
+	{
+		return ( FALSE );
+	}
+
+	connectors = capability[4] | ( (U32) capability[5] << 8 );
+
+	if ( ! argc )
+	{
+		printf( "Type-C Bridge %X.%02X, connector mask %04X, attributes %02X\n",
+			capability[3], capability[2], (unsigned) connectors, capability[6] );
+
+		return ( TRUE );
+	}
+
+	if ( ! ( capability[6] & BRIDGE_PPM ) )
+	{
+		return ( FALSE );
+	}
+
+	connector = 0;
+
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "capabilities" ) ) )
+	{
+		command = PPM_CAPABILITY;
+		expected = 16;
+	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[0], "status" ) ) &&
+		( Legacy_Number( argv[1], 15, &connector ) ) && ( connector ) && ( connectors & ( 1U << connector ) ) )
+	{
+		command = PPM_STATUS;
+		expected = 9;
+	}
+	else
+	{
+		return ( FALSE );
+	}
+
+	resource = USB2_EPRes_ObtainTags( reg, USB2Tag_EPRes_InterfaceNr, target->Interface.IFC_Num,
+		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_EPDirection, EPADR_Dir_In, TAG_END );
+
+	if ( ! resource )
+	{
+		return ( FALSE );
+	}
+
+	result = ( resource->EndPointMax == 64 ) &&
+		( Query( reg, resource, target->Interface.IFC_Num, PPM_ENABLE, 1, 0, NULL ) ) &&
+		( Query( reg, resource, target->Interface.IFC_Num, command, connector, expected, data ) );
+
+	USB2_EPRes_Release( resource );
+
+	if ( result )
+	{
+		if ( command == PPM_CAPABILITY )
+		{
+			printf( "%u connectors, attributes %02X%02X%02X%02X\n",
+				data[4] & 127, data[3], data[2], data[1], data[0] );
+		}
+		else
+		{
+			printf( "Connector %u %s", (unsigned) connector, ( data[2] & 8 ) ? "connected" : "disconnected" );
+
+			if ( data[2] & 8 )
+			{
+				printf( ", power mode %u, %s", data[2] & 7, ( data[2] & 16 ) ? "provider" : "consumer" );
+			}
+
+			putchar( '\n' );
+		}
+	}
+
+	return ( result );
+}
+
+// --

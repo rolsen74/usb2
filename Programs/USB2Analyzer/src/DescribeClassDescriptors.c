@@ -55,6 +55,12 @@ static const struct ClassDescriptor WireAdapterDescriptor =
 	NULL
 };
 
+static const struct ClassDescriptor TypeCBridge =
+{
+	"USB Type-C Bridge capability",
+	DESC_FIELDS( DESC_VERSION(bcdVersion), DESC_BITS(bmConnectorMask, 2), DESC_BITS(bmAttributes, 1) ), NULL
+};
+
 static const struct ClassDescriptor PHDCFunction =
 {
 	"Personal Healthcare class function",
@@ -217,6 +223,13 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 
 		case USBCLASS_Video:
 			return ( Video_Descriptor( interface, data, length ) );
+
+		case 0x12:
+			if ( ( data[1] == 0x21 ) && ( ! interface[6] ) && ( ! interface[7] ) )
+			{
+				return ( &TypeCBridge );
+			}
+			break;
 
 		case USBCLASS_Bulk_Display:
 			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] == 0 ) )

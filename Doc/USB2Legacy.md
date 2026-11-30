@@ -101,3 +101,19 @@ the first bulk pair.
 The calling application supplies the healthcare message format, such as
 IEEE 11073-20601. This transport uses the interface's default mode with
 the metadata preamble disabled. Physical device testing is pending.
+
+## USB Type-C Bridge (12 00 00)
+
+```text
+USB2Legacy bridge
+USB2Legacy bridge INDEX
+USB2Legacy bridge INDEX capabilities
+USB2Legacy bridge INDEX status CONNECTOR
+```
+
+The descriptor lists the bridge version and connector mask. The live
+queries enable command-completion notifications on the bridge's PPM and
+report its capabilities or a connector's attachment and power status.
+Run these queries when USB2 is the bridge's policy manager. Authentication,
+firmware update, and ongoing policy management are outside this tool.
+Physical bridge testing is pending.
