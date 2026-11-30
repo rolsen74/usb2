@@ -23,6 +23,7 @@ ShowGamepads( struct USB2IFace *usb2 )
 {
 	struct USB2_GamepadState *states;
 	struct USB2_GamepadState *pad;
+	struct USB2_GamepadCaps caps;
 
 	U32 needed;
 	U32 size;
@@ -33,7 +34,7 @@ ShowGamepads( struct USB2IFace *usb2 )
 
 	if ( ! needed )
 	{
-		PutStr( "No USB2 HID gamepad reports available. Press a button and run USB2Gamepads again.\n" );
+		PutStr( "No USB2 HID gamepads found.\n" );
 
 		return ( RETURN_OK );
 	}
@@ -55,6 +56,24 @@ ShowGamepads( struct USB2IFace *usb2 )
 
 		Printf( "Interface %08lx%08lx  buttons %08lx  hat %ld\n",
 			(U32) ( pad->InterfaceID >> 32 ), (U32) pad->InterfaceID, pad->Buttons, (S32) pad->Hat );
+
+		if ( usb2->USB2_Attr_Get( pad->InterfaceID, USB2Tag_Attr_HIDGamepadCaps, &caps, sizeof( caps ) ) == sizeof( caps ) )
+		{
+			Printf( "  Declared axes %02lx  buttons %08lx  hat %s\n",
+				caps.AxisMask, caps.ButtonMask, ( caps.Flags & USB2_GAMEPAD_HAS_HAT ) ? "yes" : "no" );
+
+			if ( caps.Flags & ( USB2_GAMEPAD_PID_OUTPUT | USB2_GAMEPAD_PID_FEATURE ) )
+			{
+				Printf( "  HID PID reports advertised%s%s\n",
+					( caps.Flags & USB2_GAMEPAD_PID_OUTPUT ) ? " output" : "",
+					( caps.Flags & USB2_GAMEPAD_PID_FEATURE ) ? " feature" : "" );
+			}
+		}
+
+		if ( ! pad->Sequence )
+		{
+			PutStr( "  Waiting for the first input report.\n" );
+		}
 
 		for( axis = 0; axis < USB2_GAMEPAD_AXES; axis++ )
 		{
