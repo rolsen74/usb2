@@ -18,6 +18,7 @@ static const char *const Titles[] =
 	[0x03] = "CDC Telephone Control",
 	[0x04] = "CDC Multi-Channel Control (ISDN)",
 	[0x05] = "CDC CAPI Control",
+	[0x07] = "CDC ATM Networking Control",
 };
 
 static const struct CDCControlRule Rules[] =
@@ -51,6 +52,14 @@ static const struct CDCControlRule Rules[] =
 
 	// CDC CAPI Control
 	{ 0x05, USB2_CDC_READ, 0x3A, 64, 64, 0 },
+
+	// CDC ATM Networking Control
+	{ 0x07, USB2_CDC_WRITE, 0x00, 1, 65535, 0 },
+	{ 0x07, USB2_CDC_READ, 0x01, 0, 65535, 0 },
+	{ 0x07, USB2_CDC_WRITE, 0x50, 0, 0, 3 },
+	{ 0x07, USB2_CDC_READ, 0x51, 4, 4, 6 },
+	{ 0x07, USB2_CDC_WRITE, 0x52, 3, 3, 0 },
+	{ 0x07, USB2_CDC_READ, 0x53, 4, 4, 2 },
 };
 
 // --

@@ -64,3 +64,18 @@ and packet format used by their ISDN hardware.
 profile. Use `send` and `receive` on the paired bulk CDC Data
 interface to transport CAPI messages supplied by the application.
 `notify` reads standard CDC notifications when the endpoint is present.
+
+## ATM Networking Control (02 07)
+
+Use `USB2CDC activate DEVICE INTERFACE ALTERNATE` to select the bulk data
+interface before configuring the ATM format. Request `50` selects data
+format 1, 2, or 3. Use `51` to read a 32-bit device statistic, `52`
+to select the default virtual circuit with a three-byte VPI/VCI payload,
+and `53` to read a 32-bit circuit statistic. Optional encapsulated
+command and response requests use `00` and `01`. If present, the
+interrupt endpoint supplies notifications through `notify`.
+
+Use one `send` per ATM segment. The driver terminates segments with a
+short packet, including a zero-length packet when needed. The application
+handles ATM cell framing and AAL on the host when required by the selected
+data format. This interface exposes raw ATM segments.

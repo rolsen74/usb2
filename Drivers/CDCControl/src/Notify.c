@@ -23,7 +23,8 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	S32 result;
 
 	if ( ( cdc->Info.SubClass != 0x01 ) && ( cdc->Info.SubClass != 0x03 ) &&
-		( cdc->Info.SubClass != 0x04 ) && ( cdc->Info.SubClass != 0x05 ) )
+		( cdc->Info.SubClass != 0x04 ) && ( cdc->Info.SubClass != 0x05 ) &&
+		( cdc->Info.SubClass != 0x07 ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}

@@ -59,7 +59,7 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 	}
 
 	if ( ( command->Operation == USB2_CDC_RECEIVE ) || ( command->Operation == USB2_CDC_SEND ) ||
-		( command->Operation == USB2_CDC_IDLE ) )
+		( command->Operation == USB2_CDC_IDLE ) || ( command->Operation == USB2_CDC_ACTIVATE ) )
 	{
 		return ( CDC_Data( cdc, request ) );
 	}
@@ -70,6 +70,12 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 		( ( ( command->Request <= 1 ) != ( cdc->MaxCommand != 0 ) ) ||
 		( ( ! command->Request ) && ( request->Length > cdc->MaxCommand ) ) ||
 		( ( command->Request == 0x34 ) && ( request->Length != ( command->Value == 4 ) ) ) ) )
+	{
+		return ( USB2_CDC_UNSUPPORTED );
+	}
+
+	if ( ( cdc->Info.SubClass == 0x07 ) && ( ! command->Value ) &&
+		( ( command->Request == 0x50 ) || ( command->Request == 0x51 ) || ( command->Request == 0x53 ) ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}

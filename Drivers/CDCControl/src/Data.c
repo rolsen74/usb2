@@ -159,7 +159,8 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	command = &request->Command;
 
-	if ( ( cdc->Info.SubClass != 0x04 ) && ( cdc->Info.SubClass != 0x05 ) )
+	if ( ( cdc->Info.SubClass != 0x04 ) && ( cdc->Info.SubClass != 0x05 ) &&
+		( cdc->Info.SubClass != 0x07 ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -171,7 +172,8 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( USB2_CDC_OK );
 	}
 
-	if ( ( ! request->Length ) || ( ! CDC_HasMember( cdc, command->DataInterface ) ) )
+	if ( ( ( ! request->Length ) && ( command->Operation != USB2_CDC_ACTIVATE ) ) ||
+		( ! CDC_HasMember( cdc, command->DataInterface ) ) )
 	{
 		return ( USB2_CDC_BAD_ARGUMENT );
 	}
@@ -181,6 +183,11 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	if ( ! channel )
 	{
 		return ( USB2_CDC_IO_ERROR );
+	}
+
+	if ( command->Operation == USB2_CDC_ACTIVATE )
+	{
+		return ( USB2_CDC_OK );
 	}
 
 	read = command->Operation == USB2_CDC_RECEIVE;
@@ -197,7 +204,7 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	io->io_Length = request->Length;
 	io->io_TimeOut = CDC_TIMEOUT;
 	io->io_AllowShortPackets = read;
-	io->io_AddZeroPackets = FALSE;
+	io->io_AddZeroPackets = ( ! read ) && ( cdc->Info.SubClass == 0x07 );
 
 	error = IExec->DoIO( (PTR) io );
 

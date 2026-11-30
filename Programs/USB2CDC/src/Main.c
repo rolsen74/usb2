@@ -65,6 +65,7 @@ Usage( void )
 		"USB2CDC notify DEVICE FILE\n"
 		"USB2CDC send DEVICE INTERFACE ALTERNATE FILE\n"
 		"USB2CDC receive DEVICE INTERFACE ALTERNATE LENGTH FILE\n"
+		"USB2CDC activate DEVICE INTERFACE ALTERNATE\n"
 		"USB2CDC idle DEVICE" );
 }
 
@@ -268,6 +269,18 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 	if ( ( argc == 3 ) && ( ! strcmp( argv[1], "idle" ) ) )
 	{
 		command.Operation = USB2_CDC_IDLE;
+
+		result = Transfer( cdc, &interfaces[index], &command, NULL, 0 );
+
+		return ( result ? RETURN_FAIL : RETURN_OK );
+	}
+
+	if ( ( argc == 5 ) && ( ! strcmp( argv[1], "activate" ) ) &&
+		( Number( argv[3], 255, &request ) ) && ( Number( argv[4], 255, &value ) ) )
+	{
+		command.Operation = USB2_CDC_ACTIVATE;
+		command.DataInterface = request;
+		command.Alternate = value;
 
 		result = Transfer( cdc, &interfaces[index], &command, NULL, 0 );
 
