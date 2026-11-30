@@ -23,6 +23,8 @@ enum USB2_PortRecovery
 	PORT_RECOVERY_READY
 };
 
+#define DEVICE_ALERT_NAME_SIZE 64
+
 struct RealFunctionNode
 {
 	struct USB2_Function fkt_Public; // At the moment must be first, todo: do same as EPResource or ?
@@ -73,6 +75,9 @@ struct RealFunctionNode
 	S32	  fkt_SerialStrLen;
 
 	U32 fkt_HUB_Data; // Used by HUB
+
+	char fkt_AlertDriver[DEVICE_ALERT_NAME_SIZE];
+	U8 fkt_AlertAdded;
 
 	//	struct USB2_Header				fkt_Drivers;				// Driver connect too this Fkt, USB2_DriverNode, use
 	// dev_Process_Semaphore

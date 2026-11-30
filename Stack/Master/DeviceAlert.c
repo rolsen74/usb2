@@ -22,18 +22,64 @@ Alert_Modes( const struct USBBase *usbbase )
 
 // --
 
-SEC_CODE void
-USB2_Queue_Device_Alert( struct USBBase *usbbase, U32 command, U16 vendor, U16 product )
+SEC_CODE static void
+Copy_Name( char *dest, const char *name )
+{
+	U32 index;
+
+	for ( index = 0; ( index < DEVICE_ALERT_NAME_SIZE - 1 ) && ( name[index] ); index++ )
+	{
+		dest[index] = name[index];
+	}
+
+	dest[index] = 0;
+}
+
+// --
+
+SEC_CODE static void
+Copy_Product( const struct RealFunctionNode *fn, char *dest )
+{
+	const U8 *descriptor;
+
+	U32 offset;
+	U32 length;
+	U32 used;
+	U16 code;
+
+	descriptor = (const U8 *) fn->fkt_DeviceStr;
+	used = 0;
+
+	if ( ( descriptor ) && ( fn->fkt_DeviceStrLen >= 2 ) )
+	{
+		length = descriptor[0];
+
+		if ( length <= (U32) fn->fkt_DeviceStrLen )
+		{
+			for ( offset = 2; ( offset + 1 < length ) && ( used < DEVICE_ALERT_NAME_SIZE - 1 ); offset += 2 )
+			{
+				code = descriptor[offset] | ( (U16) descriptor[offset + 1] << 8 );
+				dest[used++] = ( ( code >= 32 && code < 127 ) || ( code >= 160 && code <= 255 ) ) ? code : '?';
+			}
+		}
+	}
+
+	dest[used] = 0;
+}
+
+// --
+
+// The stack lock protects the function until the alert owns its snapshot.
+SEC_CODE static void
+Queue_Alert( struct USBBase *usbbase, const struct RealFunctionNode *fn, U32 event, const char *title )
 {
 	struct ExecIFace *IExec;
 	struct intern *in;
 	struct DeviceAlert *alert;
 
 	U32 index;
-	U32 event;
 
 	IExec = usbbase->usb_IExec;
-	event = ( command == USBNC_Adding ) ? USB2_NOTIFY_ADDED : USB2_NOTIFY_REMOVED;
 
 	IExec->Disable();
 
@@ -52,15 +98,90 @@ USB2_Queue_Device_Alert( struct USBBase *usbbase, U32 command, U16 vendor, U16 p
 
 		index = ( in->AlertHead + in->AlertCount ) % DEVICE_ALERT_CAPACITY;
 		alert = &in->Alerts[index];
-		alert->VendorID = vendor;
-		alert->ProductID = product;
+		alert->VendorID = LE_SWAP16( fn->fkt_DeviceDescriptor->VendorID );
+		alert->ProductID = LE_SWAP16( fn->fkt_DeviceDescriptor->DeviceID );
 		alert->Added = ( event == USB2_NOTIFY_ADDED );
+
+		Copy_Product( fn, alert->Device );
+
+		Copy_Name( alert->Driver, title );
+
 		in->AlertCount++;
 
 		IExec->Signal( usbbase->usb_Master_Task.tn_TaskAdr, SIGBREAKF_CTRL_D );
 	}
 
 	IExec->Enable();
+}
+
+// --
+
+SEC_CODE void
+USB2_Alert_Device_Added( struct USBBase *usbbase, struct RealFunctionNode *fn )
+{
+	struct USB2_DriverNode *driver;
+	const char *title;
+	const char *candidate;
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_Bind_Semaphore );
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+	if ( ( ! fn->fkt_AlertAdded ) && ( ! fn->fkt_Detach ) && ( ! fn->fkt_FreeMe ) )
+	{
+		title = fn->fkt_AlertDriver;
+
+		if ( ! title[0] )
+		{
+			for ( driver = Header_Head( &usbbase->usb_Bind_Header ); driver; driver = Node_Next( driver ) )
+			{
+				candidate = driver->dn_Message.rdm_Public.ClassTitle;
+
+				if ( ( driver->dn_Function == fn ) && ( ! driver->dn_Detach ) && ( ! driver->dn_FreeMe ) &&
+					( candidate ) && ( candidate[0] ) )
+				{
+					title = candidate;
+
+					break;
+				}
+			}
+		}
+
+		fn->fkt_AlertAdded = TRUE;
+
+		Queue_Alert( usbbase, fn, USB2_NOTIFY_ADDED, title );
+	}
+
+	SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
+
+	SEMAPHORE_RELEASE( &usbbase->usb_Bind_Semaphore );
+}
+
+// --
+
+SEC_CODE void
+USB2_Alert_Device_Removed( struct USBBase *usbbase, struct RealFunctionNode *fn )
+{
+	// Detach may win the race with the initial driver bind.
+	if ( ! fn->fkt_AlertAdded )
+	{
+		fn->fkt_AlertAdded = TRUE;
+
+		Queue_Alert( usbbase, fn, USB2_NOTIFY_ADDED, fn->fkt_AlertDriver );
+	}
+
+	Queue_Alert( usbbase, fn, USB2_NOTIFY_REMOVED, fn->fkt_AlertDriver );
+}
+
+// --
+
+SEC_CODE void
+USB2_Alert_Driver_Bound( struct RealFunctionNode *fn, const char *title )
+{
+	if ( ( ! fn->fkt_AlertDriver[0] ) && ( title ) && ( title[0] ) )
+	{
+		Copy_Name( fn->fkt_AlertDriver, title );
+	}
 }
 
 // --
@@ -170,7 +291,8 @@ Device_Alert_Entry( void )
 
 		if ( available )
 		{
-			alert = in->Alerts[in->AlertHead];
+			MEM_COPY( &in->Alerts[in->AlertHead], &alert, sizeof( alert ) );
+
 			in->AlertHead = ( in->AlertHead + 1 ) % DEVICE_ALERT_CAPACITY;
 			in->AlertCount--;
 			event = alert.Added ? USB2_NOTIFY_ADDED : USB2_NOTIFY_REMOVED;

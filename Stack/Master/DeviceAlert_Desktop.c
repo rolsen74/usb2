@@ -72,12 +72,29 @@ Open_Desktop_Alerts( struct ExecIFace *IExec, struct DesktopAlerts *desktop )
 
 // --
 
+SEC_CODE static char *
+Append_Text( char *dest, const char *text )
+{
+	while ( *text )
+	{
+		*dest++ = *text++;
+	}
+
+	*dest = 0;
+
+	return ( dest );
+}
+
+// --
+
 SEC_CODE void
 Master_Show_Device_Alert( struct ExecIFace *IExec, struct DesktopAlerts *desktop, const struct DeviceAlert *alert )
 {
 	static const char hex[] = "0123456789ABCDEF";
 
-	char text[] = "USB device 0000:0000";
+	char title[DEVICE_ALERT_NAME_SIZE + sizeof( "Removed " )];
+	char text[DEVICE_ALERT_NAME_SIZE + sizeof( " (0000:0000)" )];
+	char *end;
 	U32 index;
 	U32 shift;
 
@@ -86,15 +103,26 @@ Master_Show_Device_Alert( struct ExecIFace *IExec, struct DesktopAlerts *desktop
 		return;
 	}
 
+	end = Append_Text( title, alert->Added ? "Inserted " : "Removed " );
+
+	Append_Text( end, alert->Device[0] ? alert->Device : "USB device" );
+
+	end = Append_Text( text, alert->Driver[0] ? alert->Driver : "USB device" );
+	*end++ = ' ';
+
+	end[0] = '(';
+	end[5] = ':';
+	end[10] = ')';
+	end[11] = 0;
+
 	for ( index = 0; index < 4; index++ )
 	{
 		shift = ( 3 - index ) * 4;
-		text[11 + index] = hex[( alert->VendorID >> shift ) & 15];
-		text[16 + index] = hex[( alert->ProductID >> shift ) & 15];
+		end[1 + index] = hex[( alert->VendorID >> shift ) & 15];
+		end[6 + index] = hex[( alert->ProductID >> shift ) & 15];
 	}
 
-	desktop->Interface->Notify( desktop->ID, APPNOTIFY_Title, alert->Added ? "USB device connected" :
-		"USB device removed", APPNOTIFY_Text, text, TAG_END );
+	desktop->Interface->Notify( desktop->ID, APPNOTIFY_Title, title, APPNOTIFY_Text, text, TAG_END );
 }
 
 // --

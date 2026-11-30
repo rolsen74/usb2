@@ -45,7 +45,9 @@ are available.
 
 The **Notifications** page has separate **Device added** and **Device removed**
 settings. Each event has its own **Workbench pop-up** and **Sound** controls.
-Pop-ups show the action and USB VID:PID through Ringhio.
+Ringhio pop-ups show the action and USB product name, followed by the driver
+title and the USB VID:PID. If the driver title is unavailable, the second
+line shows **USB device** followed by the VID:PID.
 
 Cycle **Sound** through **Off**, **Built-in Sound**, and **Custom Sound**.
 With **Custom Sound** selected, use the **Sound file** gadget to choose an

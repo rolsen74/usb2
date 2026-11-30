@@ -21,6 +21,8 @@
 
 struct DeviceAlert
 {
+	char Device[DEVICE_ALERT_NAME_SIZE];
+	char Driver[DEVICE_ALERT_NAME_SIZE];
 	U16 VendorID;
 	U16 ProductID;
 	S32 Added;

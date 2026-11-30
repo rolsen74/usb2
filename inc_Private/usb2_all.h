@@ -184,7 +184,9 @@ SEC_CODE void USB2_DriverWorkerResult( struct USBBase *usbbase, struct USB2_Driv
 SEC_CODE S32 USB2_PromoteWorker( struct USBBase *usbbase, const struct USB2_WorkerHandoff *handoff );
 SEC_CODE void USB2_Bind_Enumerated( struct USBBase *usbbase );
 SEC_CODE S32 USB2_FullBoot_Wait( struct USBBase *usbbase );
-SEC_CODE void USB2_Queue_Device_Alert( struct USBBase *usbbase, U32 command, U16 vendor, U16 product );
+SEC_CODE void USB2_Alert_Device_Added( struct USBBase *usbbase, struct RealFunctionNode *fn );
+SEC_CODE void USB2_Alert_Device_Removed( struct USBBase *usbbase, struct RealFunctionNode *fn );
+SEC_CODE void USB2_Alert_Driver_Bound( struct RealFunctionNode *fn, const char *title );
 SEC_CODE void USB2_Set_Device_Alerts( struct USBBase *usbbase, const struct USB2_NotificationPrefs *prefs, U32 legacy );
 SEC_CODE U32 USB2_Get_Device_Alerts( struct USBBase *usbbase, struct USB2_NotificationPrefs *prefs );
 #include <devices/usb2deviceprefs.h>

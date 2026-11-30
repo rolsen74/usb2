@@ -410,6 +410,11 @@ struct USB2_ConfigNode *cn;
 
 		NODE_ADDTAIL ( &fn->fkt_Registrations, &reg->reg_FunctionNode );
 
+		if ( ( msg ) && ( fn->fkt_PortNr ) )
+		{
+			USB2_Alert_Driver_Bound ( fn, ( msg->ClassTitle && msg->ClassTitle[0] ) ? msg->ClassTitle : title );
+		}
+
 		error = FALSE;
 	}
 

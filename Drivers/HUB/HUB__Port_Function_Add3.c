@@ -145,6 +145,8 @@ HUB__Port_Function_Configure( struct USBBase *usbbase, struct intern *in, struct
 	if ( published )
 	{
 		FUNCTION_BIND( fn, fn->fkt_DriverASync );
+
+		USB2_Alert_Device_Added( usbbase, fn );
 	}
 	else
 	{

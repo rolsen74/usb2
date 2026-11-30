@@ -173,11 +173,9 @@ USB2_Notify_Function ( struct USBBase * usbbase, struct RealFunctionNode * fn, U
 
 	SEMAPHORE_RELEASE ( &usbbase->usb_Notify_Semaphore );
 
-	if ( ( fn->fkt_PortNr ) && ( fn->fkt_DeviceDescriptor ) &&
-		( ( command == USBNC_Adding ) || ( command == USBNC_Removing ) ) )
+	if ( ( command == USBNC_Removing ) && ( fn->fkt_PortNr ) && ( fn->fkt_DeviceDescriptor ) )
 	{
-		USB2_Queue_Device_Alert ( usbbase, command, LE_SWAP16 ( fn->fkt_DeviceDescriptor->VendorID ),
-								 LE_SWAP16 ( fn->fkt_DeviceDescriptor->DeviceID ) );
+		USB2_Alert_Device_Removed ( usbbase, fn );
 	}
 
 	SEMAPHORE_RELEASE ( &usbbase->usb_LockSemaphore );
