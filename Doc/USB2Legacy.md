@@ -296,6 +296,15 @@ The tool reports controller status, type, and PAL capabilities.
 Bluetooth AMP link management and network traffic are outside the tool.
 [Bluetooth Core 5.1, Volumes 2 and 4](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/538/Core_5F00_v5.1.pdf)
 
+## DVB Common Interface Discovery
+
+`USB2Legacy dvbci` lists DVB-CI modules with a bulk command interface.
+Use the leading list index for `dvbci` commands. Each entry shows the
+interface range from the DVB-CI Interface Association Descriptor and
+the command, media, and CDC EEM interface numbers that the module
+advertises. Run `USB2Legacy dvbmedia` for the separate media indexes.
+[ETSI TS 103 605, §5.1](https://www.etsi.org/deliver/etsi_ts/103600_103699/103605/01.01.01_60/ts_103605v010101p.pdf)
+
 ## DVB Common Interface Commands
 
 ```text

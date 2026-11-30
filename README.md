@@ -36,7 +36,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 
 | Class | Subclass | Protocol | Status | Description |
 | --- | --- | --- | --- | --- |
-| `0x00` | `0x00` | `0x00` | Supported (Untested) | Device class is determined from its interface descriptors. |
+| `0x00` | `0x00` | `0x00` | Supported | Device class is determined from its interface descriptors. |
 | `0x01` | `--` | `--` | Partial (Untested) | USB Audio Class 1 and 2 PCM input and output, MIDI 1.0 byte streams, and MIDI 2.0 UMP transfers. [Audio](Doc/Audio.md), [MIDI](Doc/USB2MIDI.md) |
 | `0x02` | `--` | `--` | Partial (Untested) | Communications and CDC Control. Support depends on the subclass and protocol below. [USB-IF CDC specifications](https://www.usb.org/documents?search=CDC) |
 | `0x02` | `0x01` | `--` | Supported (Untested) | Direct Line Control. Hook state, ring notifications, and optional pulse dialing and auxiliary-jack controls. [USB2CDC](Doc/USB2CDC.md#direct-line-control-02-01) |
@@ -125,7 +125,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x05` | `0x02` | Partial (Untested) | USB3 Vision single-frame capture from a configured stream. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x06` | `0x01` | Not implemented | Stream Transport Efficient Protocol (STEP) for content protection. |
 | `0xEF` | `0x06` | `0x02` | Not implemented | STEP RAW content-protection transport. |
-| `0xEF` | `0x07` | `0x01` | Partial (Untested) | DVB Common Interface function discovery through its Interface Association Descriptor. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x07` | `0x01` | Supported (Untested) | DVB Common Interface function discovery. Lists the command interface with its associated media and CDC EEM interfaces when present. [USB2Legacy](Doc/USB2Legacy.md#dvb-common-interface-discovery) |
 | `0xEF` | `0x07` | `0x01` | Partial (Untested) | DVB Common Interface command interface with session-message transport. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x07` | `0x02` | Partial (Untested) | DVB Common Interface media interface with MPEG transport-stream fragment I/O. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x08` | `0x01` | Partial (Untested) | OCP Secure Firmware Recovery capability, identity, and status queries. [USB2Legacy](Doc/USB2Legacy.md) |

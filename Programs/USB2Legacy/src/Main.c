@@ -40,6 +40,7 @@ static S32
 Run( enum LegacyMode mode, int argc, char **argv )
 {
 	struct LegacyTarget target;
+	struct LegacyDVBFunction dvb;
 	struct USB2_Register *reg;
 
 	static const struct
@@ -80,6 +81,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	U32 index;
 	U32 count;
 	U32 wanted;
+	U32 number;
 	S32 result;
 	S32 matched;
 
@@ -123,7 +125,9 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			( ( mode == LEGACY_AMP ) && ( ! target.InterruptIn ) ) ||
 			( ( ( mode == LEGACY_DVBCI ) || ( mode == LEGACY_DVBMEDIA ) ) &&
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ||
-				( ! Legacy_DVBCI_Association( &target ) ) ) ) ||
+				( ! Legacy_DVBDiscover( &target, &dvb ) ) ||
+				( target.Interface.IFC_Num >= sizeof( dvb.Members ) ) ||
+				( dvb.Members[target.Interface.IFC_Num] != ( mode == LEGACY_DVBCI ? LEGACY_DVB_COMMAND : LEGACY_DVB_MEDIA ) ) ) ) ||
 			( ( mode == LEGACY_RNDIS ) && ( ( target.Protocol < 2 ) || ( target.Protocol > 7 ) ||
 				( ! target.InterruptIn ) ) ) )
 		{
@@ -135,6 +139,27 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			printf( "%u  %04X:%04X  interface %u  %s (protocol %02X)\n", (unsigned) count,
 				(unsigned) LE_SWAP16( target.Device.VendorID ), (unsigned) LE_SWAP16( target.Device.DeviceID ),
 				(unsigned) target.Interface.IFC_Num, name, (unsigned) target.Protocol );
+
+			if ( mode == LEGACY_DVBCI )
+			{
+				printf( "   DVB-CI interfaces %u-%u, command %u", (unsigned) dvb.FirstInterface,
+					(unsigned) dvb.FirstInterface + dvb.InterfaceCount - 1, (unsigned) dvb.Command );
+
+				for ( number = dvb.FirstInterface; number < (U32) dvb.FirstInterface + dvb.InterfaceCount; number++ )
+				{
+					if ( dvb.Members[number] == LEGACY_DVB_MEDIA )
+					{
+						printf( ", media %u", (unsigned) number );
+					}
+				}
+
+				if ( dvb.EEM >= 0 )
+				{
+					printf( ", CDC EEM %u", (unsigned) dvb.EEM );
+				}
+
+				putchar( '\n' );
+			}
 		}
 		else if ( count == wanted )
 		{

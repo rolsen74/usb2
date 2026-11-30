@@ -12,55 +12,6 @@
 
 // --
 
-S32
-Legacy_DVBCI_Association( const struct LegacyTarget *target )
-{
-	U8 *config;
-	U8 *desc;
-	U32 size;
-	U32 offset;
-	U32 length;
-	U32 number;
-	S32 found;
-
-	number = target->Interface.IFC_Num;
-
-	config = Legacy_Config( &target->Interface.FKT_ID, &size );
-
-	if ( ! config )
-	{
-		return ( FALSE );
-	}
-
-	found = FALSE;
-
-	for ( offset = 0; offset + 2 <= size; offset += length )
-	{
-		desc = config + offset;
-		length = desc[0];
-
-		if ( ( length < 2 ) || ( length > size - offset ) )
-		{
-			break;
-		}
-
-		if ( ( desc[1] == DSCTYPE_Interface_Association ) && ( length >= 8 ) &&
-			( desc[4] == USBCLASS_Miscellaneous ) && ( desc[5] == 7 ) && ( desc[6] == 1 ) &&
-			( number >= desc[2] ) && ( number < (U32) desc[2] + desc[3] ) )
-		{
-			found = TRUE;
-
-			break;
-		}
-	}
-
-	free( config );
-
-	return ( found );
-}
-
-// --
-
 static S32
 DecodeLength( const U8 *data, U32 size, U32 *length )
 {
