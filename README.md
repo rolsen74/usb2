@@ -58,7 +58,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x0B` | `--` | `--` | Partial | Smart card class. CCID `0x00/0x00` is implemented. [Smart cards](Doc/SmartCard.md) |
 | `0x0D` | `0x00` | `0x00` | Partial | USB Content Security. Descriptor decoding, channel settings, and notifications. Content protection methods are pending. [USB2Legacy](Doc/USB2Legacy.md#usb-content-security-0d-00-00) |
 | `0x0E` | `--` | `--` | Partial | USB Video Class (UVC). MJPEG and YUY2 camera capture. [Video](Doc/Video.md) |
-| `0x0F` | `--` | `--` | Not implemented | Personal Healthcare Device Class. |
+| `0x0F` | `--` | `--` | Partial | Personal Healthcare Device Class. Descriptor inspection, endpoint status, and bulk message transport with metadata disabled. [USB2Legacy](Doc/USB2Legacy.md#personal-healthcare-0f-00-00) |
 | `0x10` | `0x01` | `0x00` |  | AVControl (undefined protocol). |
 | `0x10` | `0x01` | `0x10` | Partial | AVControl 1.0. Reads AV descriptions and exchanges control properties. [USB2AV](Doc/USB2AV.md) |
 | `0x10` | `0x02` | `0x00` |  | AVData video streaming (undefined protocol). |

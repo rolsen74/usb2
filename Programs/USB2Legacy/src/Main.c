@@ -43,7 +43,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	struct USB2_Register *reg;
 
 	static const char *const names[] = { NULL, "ActiveSync", "Palm Sync", "Wireless USB Wire Adapter",
-		"Wireless USB Cable Association", "Content Security" };
+		"Wireless USB Cable Association", "Content Security", "Personal Healthcare" };
 
 	const char *name;
 	U8 base_class;
@@ -58,9 +58,9 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	protocol = ( mode == LEGACY_WAMP || mode == LEGACY_PALM ) ? 2 : 1;
 	base_class = USBCLASS_Miscellaneous;
 
-	if ( mode == LEGACY_CONTENT_SECURITY )
+	if ( ( mode == LEGACY_CONTENT_SECURITY ) || ( mode == LEGACY_HEALTHCARE ) )
 	{
-		base_class = USBCLASS_Content_Security;
+		base_class = mode == LEGACY_CONTENT_SECURITY ? USBCLASS_Content_Security : USBCLASS_Personal_Healthcase;
 		subclass = 0;
 		protocol = 0;
 	}
@@ -127,6 +127,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			{
 				result = Legacy_ContentSecurity( reg, &target, argc - 3, argv + 3 );
 			}
+			else if ( mode == LEGACY_HEALTHCARE )
+			{
+				result = Legacy_Healthcare( reg, &target, argc - 3, argv + 3 );
+			}
 			else
 			{
 				result = Legacy_Sync( reg, &target, argc - 3, argv + 3 );
@@ -168,6 +172,12 @@ Mode( int argc, char **argv )
 		return ( LEGACY_CONTENT_SECURITY );
 	}
 
+	if ( ( ! strcmp( argv[1], "phdc" ) ) &&
+		( ( argc == 2 ) || ( argc == 3 ) || ( argc == 7 ) || ( argc == 8 ) ) )
+	{
+		return ( LEGACY_HEALTHCARE );
+	}
+
 	if ( ( argc != 2 ) && ( argc != 6 ) && ( argc != 7 ) )
 	{
 		return ( 0 );
@@ -202,7 +212,8 @@ main( int argc, char **argv )
 	{
 		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE]]"
 			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]"
-			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify]]" );
+			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify]]"
+			"\nUSB2Legacy phdc [INDEX [exchange INPUT OUTPUT LIMIT [PAIR]]]" );
 
 		return ( RETURN_WARN );
 	}

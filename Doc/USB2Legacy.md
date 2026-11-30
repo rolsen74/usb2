@@ -82,3 +82,22 @@ key exchange, and protected playback require a separate implementation of
 the specific content protection method. Physical device testing is pending.
 
 [USB-IF Content Security specification](https://www.usb.org/sites/default/files/ContentSecurity_v2.0.pdf)
+
+## Personal Healthcare (0F 00 00)
+
+```text
+USB2Legacy phdc
+USB2Legacy phdc INDEX
+USB2Legacy phdc INDEX exchange INPUT OUTPUT LIMIT [PAIR]
+```
+
+List interfaces first, then select one to show its message format,
+capabilities, and pending-endpoint bitmap. Analyzer decodes the PHDC
+function and quality-of-service descriptors. `exchange` moves one raw
+request and response over bulk pipes. Use `-` for INPUT to skip writing
+or `0` for LIMIT to skip reading. PAIR starts at zero and defaults to
+the first bulk pair.
+
+The calling application supplies the healthcare message format, such as
+IEEE 11073-20601. This transport uses the interface's default mode with
+the metadata preamble disabled. Physical device testing is pending.

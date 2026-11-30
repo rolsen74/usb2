@@ -53,13 +53,12 @@ Transfer( struct USB2_Register *reg, U32 number, U8 endpoint, U8 *buffer, U32 si
 
 // --
 
-static S32
-ExchangeFiles( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
+S32
+Legacy_ExchangeFiles( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv, U32 pair )
 {
 	FILE *file;
 
 	U8 *buffer;
-	U32 pair;
 	U32 limit;
 	U32 size;
 	S32 actual;
@@ -74,8 +73,6 @@ ExchangeFiles( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	{
 		return ( FALSE );
 	}
-
-	pair = ( target->InputCount > 1 ) && ( target->OutputCount > 1 );
 
 	if ( ( argc == 4 ) && ( ! Legacy_Number( argv[3], 15, &pair ) ) )
 	{
@@ -159,7 +156,10 @@ S32
 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
 {
 	U16 interface;
+	U32 pair;
 	S32 result;
+
+	pair = ( target->InputCount > 1 ) && ( target->OutputCount > 1 );
 
 	if ( target->Protocol == 2 )
 	{
@@ -168,7 +168,8 @@ Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, c
 			return ( FALSE );
 		}
 
-		result = ExchangeFiles( reg, target, argc, argv );
+		result = Legacy_ExchangeFiles( reg, target, argc, argv,
+			( target->InputCount > 1 ) && ( target->OutputCount > 1 ) );
 
 		Legacy_PalmClose( reg );
 
@@ -182,7 +183,7 @@ Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, c
 		return ( FALSE );
 	}
 
-	return ( ExchangeFiles( reg, target, argc, argv ) );
+	return ( Legacy_ExchangeFiles( reg, target, argc, argv, pair ) );
 }
 
 // --

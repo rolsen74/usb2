@@ -55,6 +55,18 @@ static const struct ClassDescriptor WireAdapterDescriptor =
 	NULL
 };
 
+static const struct ClassDescriptor PHDCFunction =
+{
+	"Personal Healthcare class function",
+	DESC_FIELDS( DESC_BYTE(bPHDCDataCode), DESC_BITS(bmCapability, 1) ), NULL
+};
+
+static const struct ClassDescriptor PHDCQoS =
+{
+	"Personal Healthcare quality of service",
+	DESC_FIELDS( DESC_BYTE(bQoSEncodingVersion), DESC_BITS(bmLatencyReliability, 1) ), NULL
+};
+
 static const struct ClassDescriptor DFUDescriptor =
 {
 	"DFU functional descriptor",
@@ -230,6 +242,21 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] == 0 ) )
 			{
 				return ( & CCIDDescriptor );
+			}
+			break;
+
+		case USBCLASS_Personal_Healthcase:
+			if ( ( ! interface[6] ) && ( ! interface[7] ) )
+			{
+				if ( data[1] == 0x20 )
+				{
+					return ( &PHDCFunction );
+				}
+
+				if ( data[1] == 0x21 )
+				{
+					return ( &PHDCQoS );
+				}
 			}
 			break;
 
