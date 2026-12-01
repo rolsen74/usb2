@@ -23,6 +23,7 @@
 #define MBIM_CID_REGISTER_STATE 9U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
+#define MBIM_CID_DEVICE_SERVICES 16U
 #define MBIM_SIGNAL_UNKNOWN 99U
 #define MBIM_PIN_INFO_SIZE 12U
 #define MBIM_PIN_ATTEMPTS_UNKNOWN 0xffffffffU
@@ -525,6 +526,144 @@ ShowHomeProvider( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
+ValidDeviceServices( const U8 *info, U32 size, U32 count )
+{
+	const U8 *ref;
+	const U8 *other;
+	U32 floor;
+	U32 index;
+	U32 prior;
+	U32 offset;
+	U32 length;
+	U32 prior_offset;
+	U32 prior_length;
+	BOOL basic;
+
+	if ( ( ! count ) || ( count > ( size - MBIM_DEVICE_SERVICES_HEADER ) / MBIM_DEVICE_SERVICE_REF_SIZE ) )
+	{
+		return ( FALSE );
+	}
+
+	floor = MBIM_DEVICE_SERVICES_HEADER + count * MBIM_DEVICE_SERVICE_REF_SIZE;
+	ref = info + MBIM_DEVICE_SERVICES_HEADER;
+	basic = FALSE;
+
+	for ( index = 0; index < count; index++, ref += MBIM_DEVICE_SERVICE_REF_SIZE )
+	{
+		offset = Get32( ref );
+
+		length = Get32( ref + 4 );
+
+		if ( ( offset < floor ) || ( offset > size ) || ( offset & 3 ) ||
+			( length < MBIM_DEVICE_SERVICE_SIZE ) || ( length > size - offset ) || ( length & 3 ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( Get32( info + offset + 24 ) != ( length - MBIM_DEVICE_SERVICE_SIZE ) / 4 )
+		{
+			return ( FALSE );
+		}
+
+		other = info + MBIM_DEVICE_SERVICES_HEADER;
+
+		for ( prior = 0; prior < index; prior++, other += MBIM_DEVICE_SERVICE_REF_SIZE )
+		{
+			prior_offset = Get32( other );
+
+			prior_length = Get32( other + 4 );
+
+			if ( ( offset < prior_offset + prior_length ) && ( prior_offset < offset + length ) )
+			{
+				return ( FALSE );
+			}
+		}
+
+		if ( ! memcmp( info + offset, BasicConnect, sizeof( BasicConnect ) ) )
+		{
+			basic = TRUE;
+		}
+	}
+
+	return ( basic );
+}
+
+// --
+
+static BOOL
+ShowDeviceServices( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+	const U8 *ref;
+	const U8 *service;
+	U32 size;
+	U32 count;
+	U32 index;
+	U32 byte;
+	U32 cids;
+	U32 cid;
+
+	if ( length < MBIM_COMMAND_HEADER + MBIM_DEVICE_SERVICES_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+
+	if ( size != length - MBIM_COMMAND_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	count = Get32( info );
+
+	if ( ! ValidDeviceServices( info, size, count ) )
+	{
+		return ( FALSE );
+	}
+
+	printf( "MBIM interface %u, %u device service(s), max DSS sessions %u\n",
+		(unsigned) session->Interface, (unsigned) count, (unsigned) Get32( info + 4 ) );
+
+	ref = info + MBIM_DEVICE_SERVICES_HEADER;
+
+	for ( index = 0; index < count; index++, ref += MBIM_DEVICE_SERVICE_REF_SIZE )
+	{
+		service = info + Get32( ref );
+
+		for ( byte = 0; byte < sizeof( BasicConnect ); byte++ )
+		{
+			if ( ( byte == 4 ) || ( byte == 6 ) || ( byte == 8 ) || ( byte == 10 ) )
+			{
+				putchar( '-' );
+			}
+
+			printf( "%02x", (unsigned) service[byte] );
+		}
+
+		printf( "  DSS payload 0x%08X, max instances %u\n",
+			(unsigned) Get32( service + 16 ), (unsigned) Get32( service + 20 ) );
+
+		cids = Get32( service + 24 );
+
+		fputs( "  CIDs", stdout );
+
+		for ( cid = 0; cid < cids; cid++ )
+		{
+			printf( " %u", (unsigned) Get32( service + MBIM_DEVICE_SERVICE_SIZE + cid * 4 ) );
+		}
+
+		putchar( '\n' );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
 ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 {
 	U32 length;
@@ -570,6 +709,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_HOME_PROVIDER );
 
 			return ( ShowHomeProvider( session, buffer, length ) );
+
+		case MBIM_PROBE_DEVICE_SERVICES:
+			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_SERVICES );
+
+			return ( ShowDeviceServices( session, buffer, length ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );

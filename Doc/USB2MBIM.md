@@ -111,5 +111,13 @@ unavailable. The Shell displays non-ASCII and control units as
 scan or changing the operator.
 [USB-IF MBIM compliance tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=20)
 
+Run `Tools/USB2MBIM device-services` on an idle, unclaimed native MBIM
+modem to list service UUIDs and the command IDs each service advertises.
+The query also shows the maximum number of Device Service Stream (DSS)
+sessions and each service's reported DSS payload value and instance limit.
+The complete inventory, including Basic Connect, must fit in one
+response fragment within the tool's 4096-byte control message limit.
+[USB-IF MBIM service inventory tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=63)
+
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.
