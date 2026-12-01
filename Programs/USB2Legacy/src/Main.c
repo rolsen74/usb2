@@ -539,7 +539,7 @@ Mode( int argc, char **argv )
 				return ( ( ( argc == 4 ) || ( ( argc == 5 ) && ( ! strcmp( argv[4], "completed" ) ) ) ) ? LEGACY_IPP : 0 );
 			}
 
-			if ( ! strcmp( argv[3], "identify" ) )
+			if ( ( ! strcmp( argv[3], "identify" ) ) || ( ! strcmp( argv[3], "supplies" ) ) )
 			{
 				return ( argc == 4 ? LEGACY_IPP : 0 );
 			}
@@ -641,7 +641,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy gdb [INDEX]"
 			"\nUSB2Legacy rndis [INDEX [link|physical-medium|frame-limits|hardware-status|station-addresses|packet-counters|vendor-info|media]]"
 			"\nUSB2Legacy ehset arm"
-			"\nUSB2Legacy ipp [INDEX [info | identify | jobs [completed]]]"
+			"\nUSB2Legacy ipp [INDEX [info | supplies | identify | jobs [completed]]]"
 			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION]"
 			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION]"
 			"\nUSB2Legacy ipp INDEX (status | cancel | hold | release) JOB-ID" );

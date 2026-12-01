@@ -10,6 +10,8 @@
 
 #include "IPP.h"
 
+#include <strings.h>
+
 // --
 
 #define IPP_OPERATION_GROUP 0x01
@@ -23,11 +25,14 @@
 #define IPP_TAG_INTEGER 0x21
 #define IPP_TAG_BOOLEAN 0x22
 #define IPP_TAG_ENUM 0x23
+#define IPP_TAG_OCTET_STRING 0x30
 #define IPP_TAG_RESOLUTION 0x32
 #define IPP_TAG_RANGE 0x33
 #define IPP_TAG_BEGIN_COLLECTION 0x34
+#define IPP_TAG_LOCALIZED_TEXT 0x35
 #define IPP_TAG_LOCALIZED_NAME 0x36
 #define IPP_TAG_END_COLLECTION 0x37
+#define IPP_TAG_TEXT 0x41
 #define IPP_TAG_NAME 0x42
 #define IPP_TAG_KEYWORD 0x44
 #define IPP_TAG_EXTENSION 0x7f
@@ -51,6 +56,23 @@ struct IPPAttribute
 	U32 ValueLength;
 	U8 Tag;
 };
+
+struct IPPValueList
+{
+	const U8 *Start;
+	const U8 *End;
+	U32 Count;
+};
+
+struct IPPSupply
+{
+	const U8 *Fields[4];
+	U32 Lengths[4];
+	S32 Level;
+	S32 Capacity;
+};
+
+#define IPP_SUPPLY_ABSENT (-4)
 
 static const char *const JobCounters[] =
 {
@@ -151,6 +173,340 @@ static S32
 Named( const U8 *name, U32 length, const char *expected )
 {
 	return ( ( length == strlen( expected ) ) && ( ! memcmp( name, expected, length ) ) );
+}
+
+// --
+
+static S32
+SupplyNumber( const U8 *value, const U8 *end, S32 *number )
+{
+	U32 magnitude;
+	U32 digit;
+	S32 negative;
+
+	magnitude = 0;
+	negative = *value == '-';
+	value += negative;
+
+	if ( value == end )
+	{
+		return ( FALSE );
+	}
+
+	while( value < end )
+	{
+		digit = *value++ - '0';
+
+		if ( ( digit > 9 ) || ( magnitude > ( 0x7fffffffU - digit ) / 10 ) )
+		{
+			return ( FALSE );
+		}
+
+		magnitude = magnitude * 10 + digit;
+	}
+
+	if ( ( negative ) && ( ( ! magnitude ) || ( magnitude > 3 ) ) )
+	{
+		return ( FALSE );
+	}
+
+	*number = negative ? -(S32) magnitude : (S32) magnitude;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+SupplyKey( const U8 *name, U32 length, const char *expected )
+{
+	return ( ( length == strlen( expected ) ) && ( ! strncasecmp( (const char *) name, expected, length ) ) );
+}
+
+// --
+
+static S32
+ReadSupply( const struct IPPAttribute *attribute, struct IPPSupply *supply )
+{
+	static const char *const keys[] = { "type", "colorantname", "unit", "class" };
+
+	const U8 *key;
+	const U8 *value;
+	const U8 *end;
+	const U8 *separator;
+	const U8 *cursor;
+	U32 key_length;
+	U32 idx;
+
+	if ( ( attribute->Tag != IPP_TAG_OCTET_STRING ) || ( ! attribute->ValueLength ) ||
+		( attribute->ValueLength > 1023 ) )
+	{
+		return ( FALSE );
+	}
+
+	memset( supply, 0, sizeof( *supply ) );
+
+	supply->Level = IPP_SUPPLY_ABSENT;
+	supply->Capacity = IPP_SUPPLY_ABSENT;
+	key = attribute->Value;
+	end = key + attribute->ValueLength;
+
+	while( key < end )
+	{
+		separator = memchr( key, ';', end - key );
+
+		if ( ! separator )
+		{
+			return ( FALSE );
+		}
+
+		value = memchr( key, '=', separator - key );
+
+		if ( ( ! value ) || ( value == key ) || ( value + 1 == separator ) )
+		{
+			return ( FALSE );
+		}
+
+		key_length = value++ - key;
+
+		for ( cursor = key; cursor < value - 1; cursor++ )
+		{
+			if ( ( ( *cursor < 'A' ) || ( *cursor > 'Z' ) ) &&
+				( ( *cursor < 'a' ) || ( *cursor > 'z' ) ) &&
+				( ( *cursor < '0' ) || ( *cursor > '9' ) ) && ( *cursor != '-' ) )
+			{
+				return ( FALSE );
+			}
+		}
+
+		for ( cursor = value; cursor < separator; cursor++ )
+		{
+			if ( ( ( *cursor < 'A' ) || ( *cursor > 'Z' ) ) &&
+				( ( *cursor < 'a' ) || ( *cursor > 'z' ) ) &&
+				( ( *cursor < '0' ) || ( *cursor > '9' ) ) && ( *cursor != '-' ) &&
+				( *cursor != '_' ) && ( *cursor != '.' ) && ( *cursor != ',' ) )
+			{
+				return ( FALSE );
+			}
+		}
+
+		if ( SupplyKey( key, key_length, "level" ) )
+		{
+			if ( ( supply->Level != IPP_SUPPLY_ABSENT ) || ( ! SupplyNumber( value, separator, &supply->Level ) ) )
+			{
+				return ( FALSE );
+			}
+		}
+		else if ( SupplyKey( key, key_length, "maxcapacity" ) )
+		{
+			if ( ( supply->Capacity != IPP_SUPPLY_ABSENT ) ||
+				( ! SupplyNumber( value, separator, &supply->Capacity ) ) || ( supply->Capacity < -2 ) )
+			{
+				return ( FALSE );
+			}
+		}
+		else
+		{
+			for ( idx = 0; idx < sizeof( keys ) / sizeof( *keys ); idx++ )
+			{
+				if ( SupplyKey( key, key_length, keys[idx] ) )
+				{
+					if ( supply->Fields[idx] )
+					{
+						return ( FALSE );
+					}
+
+					supply->Fields[idx] = value;
+					supply->Lengths[idx] = separator - value;
+
+					break;
+				}
+			}
+		}
+
+		key = separator + 1;
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ReadSupplyDescription( struct IPPAttribute *attribute )
+{
+	const U8 *value;
+	U32 language;
+	U32 length;
+	U32 idx;
+	U8 byte;
+
+	if ( attribute->Tag == IPP_TAG_TEXT )
+	{
+		return ( attribute->ValueLength <= 1023 );
+	}
+
+	if ( ( attribute->Tag != IPP_TAG_LOCALIZED_TEXT ) || ( attribute->ValueLength < 4 ) )
+	{
+		return ( FALSE );
+	}
+
+	value = attribute->Value;
+	language = ( (U32) value[0] << 8 ) | value[1];
+
+	if ( ( ! language ) || ( language > 63 ) || ( language > attribute->ValueLength - 4 ) )
+	{
+		return ( FALSE );
+	}
+
+	for ( idx = 0; idx < language; idx++ )
+	{
+		byte = value[2 + idx];
+
+		if ( ( ( byte < 'A' ) || ( byte > 'Z' ) ) && ( ( byte < 'a' ) || ( byte > 'z' ) ) &&
+			( ( byte < '0' ) || ( byte > '9' ) ) && ( byte != '-' ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	value += 2 + language;
+	length = ( (U32) value[0] << 8 ) | value[1];
+
+	if ( ( length > 1023 ) || ( length != attribute->ValueLength - 4 - language ) )
+	{
+		return ( FALSE );
+	}
+
+	attribute->Value = value + 2;
+	attribute->ValueLength = length;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+RecordSupply( struct IPPValueList *list, struct IPPAttribute attribute, const U8 *start, const U8 *end, S32 description )
+{
+	struct IPPSupply supply;
+
+	if ( ( attribute.NameLength ) ? ( list->Start != NULL ) : ( ( ! list->Count ) || ( list->End != start ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( attribute.Tag == IPP_TAG_UNKNOWN ) || ( attribute.Tag == IPP_TAG_NO_VALUE ) )
+	{
+		list->Start = start;
+
+		return ( ( attribute.NameLength ) && ( ! attribute.ValueLength ) );
+	}
+
+	if ( description ? ( ! ReadSupplyDescription( &attribute ) ) : ( ! ReadSupply( &attribute, &supply ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( attribute.NameLength )
+	{
+		list->Start = start;
+	}
+
+	list->End = end;
+	list->Count++;
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+PrintSupplyNumber( const char *label, S32 number )
+{
+	static const char *const special[] = { "unreported", "some remaining", "unknown", "other" };
+
+	if ( number >= 0 )
+	{
+		printf( ", %s %d", label, (int) number );
+	}
+	else
+	{
+		printf( ", %s %s", label, special[number - IPP_SUPPLY_ABSENT] );
+	}
+}
+
+// --
+
+static void
+ShowSupplies( const struct IPPValueList *supplies, const struct IPPValueList *descriptions )
+{
+	static const char *const labels[] = { "type", "color", "unit", "class" };
+
+	struct IPPAttribute attribute;
+	struct IPPSupply supply;
+
+	const U8 *record;
+	const U8 *description;
+	U32 idx;
+	U32 field;
+
+	if ( ! supplies->Count )
+	{
+		puts( "Printer supply information unavailable." );
+
+		return;
+	}
+
+	record = supplies->Start;
+	description = supplies->Count == descriptions->Count ? descriptions->Start : NULL;
+
+	for ( idx = 0; idx < supplies->Count; idx++ )
+	{
+		record = Attribute( record, supplies->End, &attribute );
+
+		ReadSupply( &attribute, &supply );
+
+		printf( "Supply %u", (unsigned) idx + 1 );
+
+		if ( description )
+		{
+			description = Attribute( description, descriptions->End, &attribute );
+
+			ReadSupplyDescription( &attribute );
+
+			fputs( " ", stdout );
+
+			for ( field = 0; field < attribute.ValueLength; field++ )
+			{
+				if ( ( attribute.Value[field] >= 0x20 ) && ( attribute.Value[field] <= 0x7e ) &&
+					( attribute.Value[field] != '\\' ) )
+				{
+					putchar( attribute.Value[field] );
+				}
+				else
+				{
+					printf( "\\x%02X", (unsigned) attribute.Value[field] );
+				}
+			}
+		}
+
+		for ( field = 0; field < sizeof( labels ) / sizeof( *labels ); field++ )
+		{
+			if ( supply.Fields[field] )
+			{
+				printf( ", %s ", labels[field] );
+
+				PrintText( supply.Fields[field], supply.Lengths[field] );
+			}
+		}
+
+		PrintSupplyNumber( "level", supply.Level );
+
+		PrintSupplyNumber( "capacity", supply.Capacity );
+
+		putchar( '\n' );
+	}
 }
 
 // --
@@ -960,6 +1316,8 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	struct IPPJob jobs[IPP_JOB_LIST_MAX];
 	struct IPPJob *job;
 	struct IPPPrinter printer;
+	struct IPPValueList supplies;
+	struct IPPValueList descriptions;
 	enum IPPReply result;
 
 	const U8 *limit;
@@ -973,6 +1331,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	U8 standard_group;
 	U8 tag;
 	S32 job_group;
+	S32 printer_group;
 	S32 list_jobs;
 	S32 validate;
 	S32 operation_reply;
@@ -991,6 +1350,10 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	memset( job, 0, sizeof( *job ) );
 
 	memset( &printer, 0, sizeof( printer ) );
+
+	memset( &supplies, 0, sizeof( supplies ) );
+
+	memset( &descriptions, 0, sizeof( descriptions ) );
 
 	status = ( (U32) data[2] << 8 ) | data[3];
 	limit = data + size;
@@ -1023,6 +1386,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	name_length = attribute.NameLength;
 	depth = 0;
 	job_group = FALSE;
+	printer_group = FALSE;
 	job_count = 0;
 	list_jobs = request->Operation == IPP_GET_JOBS;
 	progress = ( list_jobs ) || ( request->Operation == IPP_GET_JOB_ATTRIBUTES );
@@ -1054,7 +1418,11 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 				return ( result );
 			}
 
-			if ( list_jobs )
+			if ( request->Supplies )
+			{
+				ShowSupplies( &supplies, &descriptions );
+			}
+			else if ( list_jobs )
 			{
 				ShowJobs( jobs, job_count );
 			}
@@ -1090,6 +1458,11 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 		if ( tag < 0x10 )
 		{
+			if ( ( request->Supplies ) && ( tag == IPP_PRINTER_GROUP ) && ( printer_group ) )
+			{
+				return ( IPP_REPLY_INVALID );
+			}
+
 			if ( ( depth ) || ( ( ! list_jobs ) && ( tag == IPP_JOB_GROUP ) &&
 				( job_group ) && ( request->Operation != IPP_GET_PRINTER_ATTRIBUTES ) ) )
 			{
@@ -1121,6 +1494,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 			group = tag;
 			job_group |= group == IPP_JOB_GROUP;
+			printer_group |= group == IPP_PRINTER_GROUP;
 			name = NULL;
 			data++;
 
@@ -1169,7 +1543,24 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			if ( ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES ) &&
 				( ( group == IPP_PRINTER_GROUP ) || ( group == IPP_JOB_GROUP ) ) )
 			{
-				ShowPrinter( &attribute, name, name_length, group, &printer );
+				if ( ! request->Supplies )
+				{
+					ShowPrinter( &attribute, name, name_length, group, &printer );
+				}
+				else if ( group == IPP_PRINTER_GROUP )
+				{
+					if ( ( Named( name, name_length, "printer-supply" ) ) &&
+						( ! RecordSupply( &supplies, attribute, start, data, FALSE ) ) )
+					{
+						return ( IPP_REPLY_INVALID );
+					}
+
+					if ( ( Named( name, name_length, "printer-supply-description" ) ) &&
+						( ! RecordSupply( &descriptions, attribute, start, data, TRUE ) ) )
+					{
+						return ( IPP_REPLY_INVALID );
+					}
+				}
 			}
 			else if ( ( group == IPP_JOB_GROUP ) && ( ! RecordJob( job, &attribute, name, name_length, start, data, progress ) ) )
 			{

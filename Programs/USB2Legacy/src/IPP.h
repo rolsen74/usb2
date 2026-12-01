@@ -55,6 +55,7 @@ struct IPPRequest
 	U32 Resolution[2];
 	U8 ResolutionUnit;
 	S32 CompletedJobs;
+	S32 Supplies;
 	FILE *File;
 	U32 FileSize;
 	const char *Format;

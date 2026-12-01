@@ -849,6 +849,7 @@ Non-printable bytes and backslashes are escaped for Shell.
 ```text
 USB2Legacy ipp
 USB2Legacy ipp 0 info
+USB2Legacy ipp 0 supplies
 USB2Legacy ipp 0 identify
 USB2Legacy ipp 0 jobs
 USB2Legacy ipp 0 jobs completed
@@ -874,6 +875,13 @@ USB2Legacy ipp 0 cancel JOB-ID
 USB2Legacy ipp 0 hold JOB-ID
 USB2Legacy ipp 0 release JOB-ID
 ```
+
+`ipp INDEX supplies` queries available consumable and fillable supply status.
+It reports the printer's level, capacity, and units when supplied. Zero is
+reported as a value, and missing and unknown levels are shown separately.
+Descriptions are paired in reply order when both attribute lists have the
+same count. Non-ASCII description bytes are escaped for Shell.
+[PWG 5100.13 §6.6.11–12](https://ftp.pwg.org/pub/pwg/candidates/cs-ippnodriver20-20230301-5100.13.pdf)
 
 Select a printer interface by index. A printer may list more than one
 interface. Use `info` to see its state, supported document formats, copy

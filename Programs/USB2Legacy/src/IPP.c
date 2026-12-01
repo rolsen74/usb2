@@ -170,9 +170,18 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 	}
 	else if ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES )
 	{
-		for ( idx = 0; idx < sizeof( PrinterAttributes ) / sizeof( *PrinterAttributes ); idx++ )
+		if ( request->Supplies )
 		{
-			data = TextAttribute( data, 0x44, idx ? "" : "requested-attributes", PrinterAttributes[idx] );
+			data = TextAttribute( data, 0x44, "requested-attributes", "printer-supply" );
+
+			data = TextAttribute( data, 0x44, "", "printer-supply-description" );
+		}
+		else
+		{
+			for ( idx = 0; idx < sizeof( PrinterAttributes ) / sizeof( *PrinterAttributes ); idx++ )
+			{
+				data = TextAttribute( data, 0x44, idx ? "" : "requested-attributes", PrinterAttributes[idx] );
+			}
 		}
 	}
 
@@ -686,6 +695,14 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "identify" ) ) )
 	{
 		request.Operation = IPP_IDENTIFY_PRINTER;
+
+		return ( RunIPP( reg, target, &request ) );
+	}
+
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "supplies" ) ) )
+	{
+		request.Operation = IPP_GET_PRINTER_ATTRIBUTES;
+		request.Supplies = TRUE;
 
 		return ( RunIPP( reg, target, &request ) );
 	}
