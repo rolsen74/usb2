@@ -337,6 +337,24 @@ ReadFrameMetadata( struct VisionFrameMetadata *metadata, const U8 *leader, U32 l
 static void
 ShowFrameMetadata( const struct VisionFrameMetadata *metadata )
 {
+	static const struct
+	{
+		U32 Format;
+		const char *Name;
+	} formats[] =
+	{
+		{ 0x01080001, "Mono8" },
+		{ 0x01100007, "Mono16" },
+		{ 0x01080008, "BayerGR8" },
+		{ 0x01080009, "BayerRG8" },
+		{ 0x0108000a, "BayerGB8" },
+		{ 0x0108000b, "BayerBG8" },
+		{ 0x02180014, "RGB8" },
+		{ 0x02180015, "BGR8" }
+	};
+
+	U32 idx;
+
 	printf( "  Payload type 0x%04X (%s)", (unsigned) metadata->Type, metadata->Name ? metadata->Name : "unknown" );
 
 	if ( metadata->HasTimestamp )
@@ -346,8 +364,19 @@ ShowFrameMetadata( const struct VisionFrameMetadata *metadata )
 
 	if ( metadata->HasImage )
 	{
-		printf( ", pixel format 0x%08X, %u x %u", (unsigned) metadata->PixelFormat,
-			(unsigned) metadata->Width, (unsigned) metadata->Height );
+		printf( ", pixel format 0x%08X", (unsigned) metadata->PixelFormat );
+
+		for ( idx = 0; idx < sizeof( formats ) / sizeof( *formats ); idx++ )
+		{
+			if ( formats[idx].Format == metadata->PixelFormat )
+			{
+				printf( " (%s)", formats[idx].Name );
+
+				break;
+			}
+		}
+
+		printf( ", %u x %u", (unsigned) metadata->Width, (unsigned) metadata->Height );
 	}
 
 	if ( metadata->HasImageRegion )
