@@ -70,13 +70,15 @@ MIDI_Find( U32 index, struct USB2_Interface *ifc, U8 version, U8 *alt )
 // --
 
 S32
-MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 alt )
+MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 alt, U8 address )
 {
 	struct USB2_Register *reg;
 	struct USB2_EPResource *ep;
 	struct Message *message;
 
 	S32 result;
+	U8 previous;
+	U8 type;
 
 	reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, & ifc->IFC_ID,
 		USB2Tag_Reg_Title, "USB2MIDI streaming", TAG_END );
@@ -89,6 +91,27 @@ MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 a
 	}
 
 	result = RETURN_FAIL;
+	previous = alt;
+	type = EPATT_Type_Bulk;
+
+	if ( address )
+	{
+		type = MIDI_CheckEndpoint( ifc, reg, alt, address );
+
+		if ( ! type )
+		{
+			FPrintf( ErrorOutput(), "MIDI endpoint 0x%02lx has no valid Group Terminal Block mapping.\n", (U32) address );
+
+			goto bailout;
+		}
+
+		if ( ! MIDI_ReadInterface( reg->Res_Control, ifc->IFC_Num, REQCODE_Get_Interface, 0, &previous, 1 ) )
+		{
+			FPrintf( ErrorOutput(), "Could not read the current MIDI alternate setting.\n" );
+
+			goto bailout;
+		}
+	}
 
 	if ( ! USB2_Ifc_SetAlt( reg, ifc, alt ) )
 	{
@@ -98,10 +121,11 @@ MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 a
 	}
 
 	ep = USB2_EPRes_ObtainTags( reg, USB2Tag_EPRes_InterfaceNr, ifc->IFC_Num,
-		USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, data ? EPADR_Dir_Out : EPADR_Dir_In,
+		USB2Tag_EPRes_EPType, (U32) type, USB2Tag_EPRes_EPDirection, data ? EPADR_Dir_Out : EPADR_Dir_In,
+		address ? USB2Tag_EPRes_EndPointNr : TAG_IGNORE, (U32) address,
 		USB2Tag_EPRes_BufferSize, MIDI_BUFFER, TAG_END );
 
-	if ( ( ! ep ) && ( version == 2 ) )
+	if ( ( ! ep ) && ( version == 2 ) && ( ! address ) )
 	{
 		ep = USB2_EPRes_ObtainTags( reg, USB2Tag_EPRes_InterfaceNr, ifc->IFC_Num,
 			USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_EPDirection, data ? EPADR_Dir_Out : EPADR_Dir_In,
@@ -117,6 +141,13 @@ MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 a
 	else
 	{
 		FPrintf( ErrorOutput(), "The MIDI interface has no usable %s endpoint.\n", data ? "OUT" : "IN" );
+	}
+
+	if ( ( previous != alt ) && ( ! USB2_Ifc_SetAlt( reg, ifc, previous ) ) )
+	{
+		FPrintf( ErrorOutput(), "Could not restore MIDI alternate setting %lu.\n", (U32) previous );
+
+		result = RETURN_FAIL;
 	}
 
 bailout:

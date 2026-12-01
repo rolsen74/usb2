@@ -21,43 +21,6 @@
 // --
 
 static BOOL
-ReadGroupBlocks( struct USB2_EPResource *resource, U32 number, U8 alt, U8 *data, U16 length )
-{
-	struct USB2_IORequest *io;
-	struct USB2_SetupData *setup;
-
-	S32 error;
-
-	if ( ( ! resource ) || ( ! resource->SetupData ) || ( ! resource->IORequests ) || ( ! resource->IORequests[0] ) )
-	{
-		return ( FALSE );
-	}
-
-	io = resource->IORequests[0];
-	setup = resource->SetupData;
-	setup->RequestType = REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface;
-	setup->RequestCode = REQCODE_Get_Descriptor;
-	setup->Value = LE_SWAP16( ( MIDI_CS_GROUP_BLOCK << 8 ) | alt );
-	setup->Index = LE_SWAP16( number );
-	setup->Length = LE_SWAP16( length );
-	io->io_Command = CMD_READ;
-	io->io_Data = data;
-	io->io_Length = length;
-	io->io_SetupData = setup;
-	io->io_SetupLength = sizeof( *setup );
-	io->io_AllowShortPackets = TRUE;
-	io->io_TimeOut = 2000000;
-
-	error = DoIO( (PTR) io );
-
-	io->io_Data = NULL;
-
-	return ( ( ! error ) && ( io->io_Actual == length ) );
-}
-
-// --
-
-static BOOL
 GroupBlockMap( const U8 *data, U32 length, const U8 **blocks )
 {
 	const U8 *desc;
@@ -83,7 +46,7 @@ GroupBlockMap( const U8 *data, U32 length, const U8 **blocks )
 // --
 
 static BOOL
-ShowGroups( const struct MIDIGroupEndpoint *endpoints, const U8 **blocks )
+ValidateGroups( const struct MIDIGroupEndpoint *endpoints, const U8 **blocks, U8 address )
 {
 	const struct MIDIGroupEndpoint *endpoint;
 
@@ -127,6 +90,11 @@ ShowGroups( const struct MIDIGroupEndpoint *endpoints, const U8 **blocks )
 		}
 	}
 
+	if ( address )
+	{
+		return ( TRUE );
+	}
+
 	for ( slot = 0; slot < 32; slot++ )
 	{
 		endpoint = &endpoints[slot];
@@ -146,8 +114,8 @@ ShowGroups( const struct MIDIGroupEndpoint *endpoints, const U8 **blocks )
 
 // --
 
-S32
-MIDI_Groups( struct USB2_Interface *ifc, U8 alt )
+static U8
+InspectGroups( struct USB2_Interface *ifc, struct USB2_Register *claimed, U8 alt, U8 address )
 {
 	struct MIDIGroupEndpoint endpoints[32];
 	struct USB2_Register *reg;
@@ -160,11 +128,13 @@ MIDI_Groups( struct USB2_Interface *ifc, U8 alt )
 	U8 *data;
 	U32 size;
 	U32 length;
-	S32 result;
+	U32 slot;
+	U16 value;
+	U8 result;
 
-	reg = NULL;
+	reg = claimed;
 	data = NULL;
-	result = RETURN_FAIL;
+	result = 0;
 
 	config = MIDI_LoadConfig( ifc, &size );
 
@@ -182,15 +152,27 @@ MIDI_Groups( struct USB2_Interface *ifc, U8 alt )
 		goto bailout;
 	}
 
-	reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &ifc->IFC_ID,
-		USB2Tag_Reg_Title, "USB2MIDI groups", TAG_END );
+	slot = ( address & 15 ) + ( address & EPADR_Dir_In ? 16 : 0 );
 
-	if ( ! reg )
+	if ( ( address ) && ( endpoints[slot].Address != address ) )
 	{
 		goto bailout;
 	}
 
-	if ( ( ! ReadGroupBlocks( reg->Res_Control, ifc->IFC_Num, alt, header, sizeof( header ) ) ) ||
+	if ( ! reg )
+	{
+		reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &ifc->IFC_ID,
+			USB2Tag_Reg_Title, "USB2MIDI groups", TAG_END );
+
+		if ( ! reg )
+		{
+			goto bailout;
+		}
+	}
+
+	value = ( MIDI_CS_GROUP_BLOCK << 8 ) | alt;
+
+	if ( ( ! MIDI_ReadInterface( reg->Res_Control, ifc->IFC_Num, REQCODE_Get_Descriptor, value, header, sizeof( header ) ) ) ||
 		( header[0] != sizeof( header ) ) || ( header[1] != MIDI_CS_GROUP_BLOCK ) || ( header[2] != 1 ) )
 	{
 		goto bailout;
@@ -214,11 +196,11 @@ MIDI_Groups( struct USB2_Interface *ifc, U8 alt )
 
 	memset( blocks, 0, sizeof( blocks ) );
 
-	if ( ( ReadGroupBlocks( reg->Res_Control, ifc->IFC_Num, alt, data, length ) ) &&
+	if ( ( MIDI_ReadInterface( reg->Res_Control, ifc->IFC_Num, REQCODE_Get_Descriptor, value, data, length ) ) &&
 		( ! memcmp( header, data, sizeof( header ) ) ) && ( GroupBlockMap( data, length, blocks ) ) &&
-		( ShowGroups( endpoints, blocks ) ) )
+		( ValidateGroups( endpoints, blocks, address ) ) )
 	{
-		result = RETURN_OK;
+		result = address ? endpoints[slot].Type : TRUE;
 	}
 
 bailout:
@@ -226,7 +208,7 @@ bailout:
 
 	FreeVec( config );
 
-	if ( reg )
+	if ( ( reg ) && ( ! claimed ) )
 	{
 		while ( ( message = GetMsg( reg->Stack_MsgPort ) ) )
 		{
@@ -236,12 +218,30 @@ bailout:
 		USB2_Reg_Unregister( reg );
 	}
 
-	if ( result != RETURN_OK )
+	return ( result );
+}
+
+// --
+
+U8
+MIDI_CheckEndpoint( struct USB2_Interface *ifc, struct USB2_Register *reg, U8 alt, U8 address )
+{
+	return ( InspectGroups( ifc, reg, alt, address ) );
+}
+
+// --
+
+S32
+MIDI_Groups( struct USB2_Interface *ifc, U8 alt )
+{
+	if ( ! InspectGroups( ifc, NULL, alt, 0 ) )
 	{
 		FPrintf( ErrorOutput(), "Could not read MIDI 2.0 Group Terminal Blocks.\n" );
+
+		return ( RETURN_FAIL );
 	}
 
-	return ( result );
+	return ( RETURN_OK );
 }
 
 // --

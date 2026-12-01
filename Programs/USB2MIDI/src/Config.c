@@ -134,6 +134,7 @@ MIDI_EndpointGroups( const U8 *setting, const U8 *end, struct MIDIGroupEndpoint 
 			}
 
 			endpoint->Address = address;
+			endpoint->Type = type;
 			count++;
 		}
 		else if ( desc[1] == MIDI_CS_ENDPOINT )

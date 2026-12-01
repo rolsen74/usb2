@@ -34,6 +34,7 @@ message per line on receive.
 USB2MIDI UMP
 USB2MIDI UMP GROUPS DEVICE 0
 USB2MIDI UMP RECEIVE DEVICE 0
+USB2MIDI UMP RECEIVE DEVICE 0 ENDPOINT=0x82
 USB2MIDI UMP SEND "40903C00 FFFF0000"
 USB2MIDI UMP SEND "40803C00 00000000"
 ```
@@ -42,8 +43,12 @@ The examples send note-on and note-off on the first UMP group and channel.
 `UMP GROUPS` reads the selected interface's Group Terminal Block descriptors.
 It lists each associated USB endpoint, the zero-based UMP group field range,
 and the advertised default protocol. The ranges apply to each endpoint.
-`SEND` and `RECEIVE` select the first usable endpoint in their respective
-directions, preferring bulk. The query claims the interface for the read.
+Without `ENDPOINT`, `SEND` and `RECEIVE` select the first usable endpoint in their respective
+directions, preferring bulk. Set `ENDPOINT=0xNN` to choose an address
+from `GROUPS`. Use an OUT address for `SEND` and an IN address for
+`RECEIVE`. Use UMP groups associated with that endpoint. The tool validates
+the block mapping during the exclusive claim and uses the selected address.
+Explicit endpoint sessions restore the previous alternate setting afterward.
 USB2MIDI supports UMP over
 bulk or interrupt endpoints. It exposes packet I/O to the Shell. MIDI-CI
 negotiation is outside the tool. Physical validation is pending.

@@ -9,6 +9,7 @@
 // --
 
 #include "MIDI.h"
+#include <stdlib.h>
 #include <string.h>
 
 // --
@@ -24,6 +25,7 @@ enum
 	ARG_DEVICE,
 	ARG_UMP,
 	ARG_GROUPS,
+	ARG_ENDPOINT,
 	ARG_COUNT
 };
 
@@ -76,6 +78,9 @@ main( void )
 	U8 version;
 	U8 alt;
 	const char *text;
+	const char *address;
+	char *end;
+	U32 endpoint;
 	S32 device;
 	S32 error;
 	S32 result;
@@ -85,10 +90,11 @@ main( void )
 	device = 0;
 	result = RETURN_FAIL;
 	size = 0;
+	endpoint = 0;
 
 	memset( options, 0, sizeof( options ) );
 
-	args = ReadArgs( "SEND/K,RECEIVE/S,DEVICE/K/N,UMP/S,GROUPS/S", options, NULL );
+	args = ReadArgs( "SEND/K,RECEIVE/S,DEVICE/K/N,UMP/S,GROUPS/S,ENDPOINT/K", options, NULL );
 
 	if ( ! args )
 	{
@@ -98,6 +104,7 @@ main( void )
 	}
 
 	text = (const char *) options[ARG_SEND];
+	address = (const char *) options[ARG_ENDPOINT];
 	version = options[ARG_UMP] ? 2 : 1;
 
 	if ( options[ARG_DEVICE] )
@@ -106,11 +113,27 @@ main( void )
 	}
 
 	if ( ( options[ARG_GROUPS] ) &&
-		( ( ! options[ARG_UMP] ) || ( text ) || ( options[ARG_RECEIVE] ) || ( device < 0 ) ) )
+		( ( ! options[ARG_UMP] ) || ( text ) || ( options[ARG_RECEIVE] ) || ( address ) || ( device < 0 ) ) )
 	{
 		FPrintf( ErrorOutput(), "Use UMP GROUPS with an optional nonnegative DEVICE index.\n" );
 
 		goto bailout;
+	}
+
+	if ( address )
+	{
+		endpoint = strtoul( address, &end, 16 );
+
+		if ( ( version != 2 ) || ( ( ! text ) && ( ! options[ARG_RECEIVE] ) ) ||
+			( strlen( address ) != 4 ) || ( address[0] != '0' ) ||
+			( ( address[1] != 'x' ) && ( address[1] != 'X' ) ) || ( *end ) ||
+			( endpoint & ~0x8fU ) || ( ! ( endpoint & 15 ) ) ||
+			( ( endpoint & EPADR_Dir_In ) != ( text ? 0 : EPADR_Dir_In ) ) )
+		{
+			FPrintf( ErrorOutput(), "Use ENDPOINT=0xNN with UMP SEND for OUT or UMP RECEIVE for IN.\n" );
+
+			goto bailout;
+		}
 	}
 
 	if ( ( ( text ) && ( options[ARG_RECEIVE] ) ) ||
@@ -168,7 +191,7 @@ main( void )
 		else if ( MIDI_Find( device, & ifc, version, & alt ) )
 		{
 			result = options[ARG_GROUPS] ? MIDI_Groups( & ifc, alt ) :
-				MIDI_Run( & ifc, text ? buffer : NULL, size, version, alt );
+				MIDI_Run( & ifc, text ? buffer : NULL, size, version, alt, endpoint );
 		}
 		else
 		{

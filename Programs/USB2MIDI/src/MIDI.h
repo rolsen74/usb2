@@ -15,13 +15,16 @@ struct MIDIGroupEndpoint
 	const U8 *IDs;
 	U8 Count;
 	U8 Address;
+	U8 Type;
 };
 
 BOOL MIDI_EndpointGroups( const U8 *setting, const U8 *end, struct MIDIGroupEndpoint *endpoints );
 U8 *MIDI_LoadConfig( struct USB2_Interface *ifc, U32 *size );
 const U8 *MIDI_FindSetting( const U8 *config, U32 size, U32 number, U8 version );
 BOOL MIDI_Find( U32 index, struct USB2_Interface *ifc, U8 version, U8 *alt );
-S32 MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 alt );
+BOOL MIDI_ReadInterface( struct USB2_EPResource *resource, U32 number, U8 request, U16 value, U8 *data, U16 length );
+U8 MIDI_CheckEndpoint( struct USB2_Interface *ifc, struct USB2_Register *reg, U8 alt, U8 address );
+S32 MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 alt, U8 address );
 S32 MIDI_Groups( struct USB2_Interface *ifc, U8 alt );
 S32 MIDI_Transfer( struct USB2_Register *reg, struct USB2_EPResource *ep, const U8 *data, U32 size, U8 version );
 U32 MIDI_Parse( const char *text, U8 *buffer, U32 capacity, U8 version );
