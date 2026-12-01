@@ -341,7 +341,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_BULK_DISPLAY )
 			{
-				result = Legacy_BulkDisplayWatch( reg, &target, argv[4], argc == 6 ? argv[5] : NULL );
+				result = Legacy_BulkDisplay( reg, &target, argc - 3, argv + 3 );
 			}
 			else if ( mode == LEGACY_NCM )
 			{
@@ -518,7 +518,11 @@ Mode( int argc, char **argv )
 	}
 
 	if ( ( ! strcmp( argv[1], "bdp" ) ) && ( ( argc == 2 ) ||
-		( ( ( argc == 5 ) || ( argc == 6 ) ) && ( ! strcmp( argv[3], "watch" ) ) ) ) )
+		( ( ( argc == 5 ) || ( argc == 6 ) ) && ( ! strcmp( argv[3], "watch" ) ) ) ||
+		( ( argc == 6 ) && ( ! strcmp( argv[3], "time-sync" ) ) ) ||
+		( ( argc == 7 ) && ( ( ! strcmp( argv[3], "command" ) ) || ( ! strcmp( argv[3], "secondary" ) ) ||
+			( ! strcmp( argv[3], "response" ) ) ) ) ||
+		( ( argc == 8 ) && ( ! strcmp( argv[3], "primary" ) ) ) ) )
 	{
 		return ( LEGACY_BULK_DISPLAY );
 	}
@@ -743,6 +747,11 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
 			"\nUSB2Legacy vision-event INDEX --count COUNT [FILE]"
 			"\nUSB2Legacy bdp [INDEX watch ALTERNATE [COUNT]]"
+			"\nUSB2Legacy bdp INDEX command ALTERNATE SINK FILE"
+			"\nUSB2Legacy bdp INDEX response ALTERNATE SINK LENGTH"
+			"\nUSB2Legacy bdp INDEX time-sync ALTERNATE REPORT"
+			"\nUSB2Legacy bdp INDEX primary ALTERNATE SINK HEADER PAYLOAD"
+			"\nUSB2Legacy bdp INDEX secondary ALTERNATE HEADER PAYLOAD"
 			"\nUSB2Legacy uvc [INDEX brightness|brightness-info UNIT]"
 			"\nUSB2Legacy uvc INDEX contrast|contrast-info UNIT"
 			"\nUSB2Legacy uvc INDEX gain|gain-info UNIT"

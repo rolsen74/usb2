@@ -137,7 +137,7 @@ U64 Legacy_VisionLE( const U8 *bytes, U32 count );
 S32 Legacy_VisionStream( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_UVCAutofocus( struct USB2_Register *reg, const struct LegacyTarget *target,
 	const char *terminal_text, const char *set_text );
-S32 Legacy_BulkDisplayWatch( struct USB2_Register *reg, struct LegacyTarget *target, const char *alternate_text, const char *count_text );
+S32 Legacy_BulkDisplay( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *target, const char *command,
 	const char *unit_text, const char *set_text );
 S32 Legacy_VisionEvent( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

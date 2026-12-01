@@ -641,6 +641,11 @@ causes the command to fail.
 ```text
 USB2Legacy bdp
 USB2Legacy bdp INDEX watch ALTERNATE [COUNT]
+USB2Legacy bdp INDEX command ALTERNATE SINK COMMAND
+USB2Legacy bdp INDEX response ALTERNATE SINK LENGTH
+USB2Legacy bdp INDEX time-sync ALTERNATE REPORT
+USB2Legacy bdp INDEX primary ALTERNATE SINK HEADER PAYLOAD
+USB2Legacy bdp INDEX secondary ALTERNATE HEADER PAYLOAD
 ```
 
 List unclaimed Bulk Display interfaces with `bdp`. Choose an alternate
@@ -651,8 +656,33 @@ defaults to one notification. COUNT can be 1 through 256.
 Response-ready messages show the mapped stream sink and either the
 inline response bytes or the size of the pending response. Event
 messages show the inline event bytes. The event wrapper reserves its
-sink-index byte. The monitor only reads the notification endpoint and
-restores the previous alternate setting afterward.
+sink-index byte.
+
+`command` sends one encoded BDP command file to the selected stream
+sink and prints the first response-ready message for that sink. The
+command file must encode the same sink index as the Shell argument. It
+prints intervening notifications and retrieves a deferred reply with
+`GET_BDP_RSP`. Use an idle sink with an empty response queue. The tool
+matches the USB wrapper's sink index and handles up to 16 notifications
+per command. Control commands and deferred responses have a 4096-byte
+tool limit. Use `response` with the sink and exact byte count from a
+deferred notification received on the current alternate setting.
+
+`time-sync` submits a ten-byte binary Time Correlation Report. The
+calling application handles the Set Time Synchronization Reference
+request and supplies the corresponding captured USB timestamp and
+correlated BDP global time. `primary` sends an encoded header and payload on the
+selected sink's bulk OUT endpoint. `secondary` uses the shared bulk OUT
+endpoint for secondary or cursor data. The header and payload are sent
+as separate USB transfers, each terminated by a short packet when
+needed. The maximum file size is 1,000,000 bytes
+per transfer, subject to the USB controller's limit.
+
+The commands restore the previous alternate setting on an attached
+device. Encoding BDP commands and stream headers, negotiating display
+modes, and generating clock correlations require the separate VESA Bulk
+Display Protocol specification. Appendix A lists `SET_STREAM_MAPPING`
+without a corresponding transfer definition in §3.4.
 [VESA USB BDP Device Specification §3.3](https://manuals.plus/m/5455708ed0a5f0129752e9b8f6aa4b6da458431f02ac7039748d00335db37bbb)
 
 ## UVC brightness
