@@ -184,9 +184,10 @@ change between the status check and the PDO read.
 power to an attached USB PD partner. It accepts the same first-PDO and
 page forms.
 
-All four PDO commands append voltage in mV and current in mA for Fixed
-Supply objects. Source PDOs report maximum current, while Sink PDOs
-report operating current. The raw word is shown for every PDO type.
+All four PDO commands show the raw word. Fixed and Variable Supply
+objects report voltage in mV and current in mA. Battery objects report
+the voltage range in mV and power in mW. Source PDOs report maximum
+current or power. Sink PDOs report operating current or power.
 
 Live queries set the bridge's Platform Policy Manager (PPM) notification
 mask to command completion only. Once the bridge confirms the acknowledgment

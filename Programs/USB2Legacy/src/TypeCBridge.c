@@ -574,20 +574,36 @@ static void
 ShowPDO( const U8 *data, S32 source )
 {
 	U32 pdo;
-	U32 voltage;
-	U32 current;
+	U32 maximum_voltage;
+	U32 minimum_voltage;
+	U32 type;
+	U32 limit;
 
 	pdo = ( (U32) data[3] << 24 ) | ( (U32) data[2] << 16 ) | ( (U32) data[1] << 8 ) | data[0];
+	type = pdo >> 30;
+	minimum_voltage = ( ( pdo >> 10 ) & 0x3ff ) * 50;
+	limit = pdo & 0x3ff;
 
 	printf( "0x%08X", (unsigned) pdo );
 
-	if ( ! ( pdo >> 30 ) )
+	if ( ! type )
 	{
-		voltage = ( ( pdo >> 10 ) & 0x3ff ) * 50;
-		current = ( pdo & 0x3ff ) * 10;
+		printf( ", Fixed Supply %u mV, %s current %u mA", (unsigned) minimum_voltage,
+			source ? "maximum" : "operating", (unsigned) limit * 10 );
+	}
+	else if ( type == 1 )
+	{
+		maximum_voltage = ( ( pdo >> 20 ) & 0x3ff ) * 50;
 
-		printf( ", Fixed Supply %u mV, %s current %u mA", (unsigned) voltage,
-			source ? "maximum" : "operating", (unsigned) current );
+		printf( ", Battery %u-%u mV, %s power %u mW", (unsigned) minimum_voltage, (unsigned) maximum_voltage,
+			source ? "maximum" : "operating", (unsigned) limit * 250 );
+	}
+	else if ( type == 2 )
+	{
+		maximum_voltage = ( ( pdo >> 20 ) & 0x3ff ) * 50;
+
+		printf( ", Variable Supply %u-%u mV, %s current %u mA", (unsigned) minimum_voltage, (unsigned) maximum_voltage,
+			source ? "maximum" : "operating", (unsigned) limit * 10 );
 	}
 
 	putchar( '\n' );
