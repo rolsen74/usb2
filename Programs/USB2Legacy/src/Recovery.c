@@ -295,6 +295,74 @@ DescribeConfiguration( const U8 *data, U32 size )
 // --
 
 static S32
+DescribeIdentity( const U8 *data, U32 size )
+{
+	U32 idx;
+
+	if ( ( size < 24 ) || ( size > 255 ) || ( data[1] != size - 24 ) )
+	{
+		return ( FALSE );
+	}
+
+	printf( "Device identity type 0x%02X\n", (unsigned) data[0] );
+
+	if ( ! data[0] )
+	{
+		printf( "PCI vendor %04X, device %04X, subsystem vendor %04X, subsystem %04X, revision %02X\n",
+			(unsigned) Read16( data + 2 ), (unsigned) Read16( data + 4 ),
+			(unsigned) Read16( data + 6 ), (unsigned) Read16( data + 8 ), (unsigned) data[10] );
+	}
+	else if ( data[0] == 2 )
+	{
+		fputs( "UUID ", stdout );
+
+		for ( idx = 0; idx < 16; idx++ )
+		{
+			if ( ( idx == 4 ) || ( idx == 6 ) || ( idx == 8 ) || ( idx == 10 ) )
+			{
+				putchar( '-' );
+			}
+
+			printf( "%02X", (unsigned) data[2 + idx] );
+		}
+
+		putchar( '\n' );
+	}
+	else
+	{
+		for ( idx = 2; idx < size; idx++ )
+		{
+			printf( "%02X%s", (unsigned) data[idx], idx + 1 == size ? "\n" : " " );
+		}
+
+		return ( TRUE );
+	}
+
+	if ( size > 24 )
+	{
+		fputs( "Vendor string ", stdout );
+
+		for ( idx = 24; idx < size; idx++ )
+		{
+			if ( ( data[idx] >= 0x20 ) && ( data[idx] <= 0x7e ) && ( data[idx] != '\\' ) )
+			{
+				putchar( data[idx] );
+			}
+			else
+			{
+				printf( "\\x%02X", (unsigned) data[idx] );
+			}
+		}
+
+		putchar( '\n' );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 Describe( U16 command, const U8 *data, U32 size )
 {
 	static const char *const states[16] =
@@ -314,7 +382,6 @@ Describe( U16 command, const U8 *data, U32 size )
 	};
 	const char *state;
 	const char *error;
-	U32 minimum;
 	U32 idx;
 
 	if ( command == RECOVERY_STATUS )
@@ -327,42 +394,37 @@ Describe( U16 command, const U8 *data, U32 size )
 		return ( DescribeCapabilities( data, size ) );
 	}
 
-	minimum = command == RECOVERY_IDENTITY ? 24 : 7;
+	if ( command == RECOVERY_IDENTITY )
+	{
+		return ( DescribeIdentity( data, size ) );
+	}
 
-	if ( ( size < minimum ) || ( size > 255 ) ||
-		( data[command == RECOVERY_IDENTITY ? 1 : 6] != size - minimum ) )
+	if ( ( size < 7 ) || ( size > 255 ) || ( data[6] != size - 7 ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( command == RECOVERY_IDENTITY )
+	state = data[0] < sizeof( states ) / sizeof( *states ) ? states[data[0]] : NULL;
+	error = data[1] < sizeof( errors ) / sizeof( *errors ) ? errors[data[1]] : NULL;
+
+	printf( "State 0x%02X", (unsigned) data[0] );
+
+	if ( state )
 	{
-		printf( "Device identity type 0x%02X\n", (unsigned) data[0] );
-	}
-	else
-	{
-		state = data[0] < sizeof( states ) / sizeof( *states ) ? states[data[0]] : NULL;
-		error = data[1] < sizeof( errors ) / sizeof( *errors ) ? errors[data[1]] : NULL;
-
-		printf( "State 0x%02X", (unsigned) data[0] );
-
-		if ( state )
-		{
-			printf( " (%s)", state );
-		}
-
-		printf( ", protocol error 0x%02X", (unsigned) data[1] );
-
-		if ( error )
-		{
-			printf( " (%s)", error );
-		}
-
-		printf( ", recovery reason 0x%04X, heartbeat %u\n",
-			(unsigned) Read16( data + 2 ), (unsigned) Read16( data + 4 ) );
+		printf( " (%s)", state );
 	}
 
-	for ( idx = command == RECOVERY_IDENTITY ? 2 : minimum; idx < size; idx++ )
+	printf( ", protocol error 0x%02X", (unsigned) data[1] );
+
+	if ( error )
+	{
+		printf( " (%s)", error );
+	}
+
+	printf( ", recovery reason 0x%04X, heartbeat %u\n",
+		(unsigned) Read16( data + 2 ), (unsigned) Read16( data + 4 ) );
+
+	for ( idx = 7; idx < size; idx++ )
 	{
 		printf( "%02X%s", (unsigned) data[idx], idx + 1 == size ? "\n" : " " );
 	}

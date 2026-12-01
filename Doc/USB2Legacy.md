@@ -459,6 +459,11 @@ mask and component memory region count. For recognized replies it also
 names the advertised capabilities and displays response and heartbeat
 timing as powers of two in microseconds.
 
+`identity` decodes the PCI vendor, device, subsystem, and revision IDs
+or the UUID octets. It displays the optional vendor string for these
+two types, with escapes for non-printable bytes and backslashes. It
+shows other identity types as bounded hexadecimal bytes.
+
 `status` reads `DEVICE_STATUS` once. It names device states and protocol
 errors shared by OCP Recovery 1.0 and 1.1 and displays their numeric
 values. The protocol error field clears on read. On devices that implement
