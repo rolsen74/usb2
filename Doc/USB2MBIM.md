@@ -49,8 +49,10 @@ the probe, clear the global APN with `UnsetEnv USB2/USB2-MBIM-APN` and
 reconnect the modem. If you still have an APN from an older installation,
 clear `USB2/USB2MBIM_APN` and `USB2MBIM_APN` as well. The tool opens the
 first available MBIM control interface, queries Basic Connect Device
-Capabilities, and closes it. It reports the cellular class, supported data
-classes, and maximum sessions from a single-fragment response.
+Capabilities, and closes it. The single-fragment response supplies the
+device type, cellular, voice, SIM and data classes, maximum sessions,
+and SMS and control capabilities. The tool shows raw values alongside
+recognized base MBIM capability flags.
 
 Run `Tools/USB2MBIM radio-state` on an idle, unclaimed modem in native
 MBIM mode to query the hardware and software radio states separately.

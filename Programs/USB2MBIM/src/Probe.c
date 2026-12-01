@@ -95,9 +95,39 @@ BasicQuery( struct Session *session, U8 *buffer, U32 cid )
 
 // --
 
+static void
+ShowCapabilityFlags( const char *label, U32 flags, const char *const *names, U32 count )
+{
+	U32 idx;
+
+	Printf( "%s $%08lx", label, flags );
+
+	for ( idx = 0; idx < count; idx++ )
+	{
+		if ( flags & ( 1U << idx ) )
+		{
+			Printf( " %s", names[idx] );
+		}
+	}
+
+	Printf( "\n" );
+}
+
+// --
+
 static BOOL
 ShowCapabilities( struct Session *session, const U8 *buffer, U32 length )
 {
+	static const char *const device_types[] = { "unknown", "embedded", "removable", "remote" };
+	static const char *const voice_classes[] = { "unknown", "no voice", "separate voice and data", "simultaneous voice and data" };
+	static const char *const sim_classes[] = { "logical SIM", "removable SIM" };
+	static const char *const sms_caps[] = { "PDU receive", "PDU send", "text receive", "text send" };
+	static const char *const control_caps[] = { "manual registration", "hardware radio switch",
+		"CDMA Mobile IP", "CDMA Simple IP", "multiple carriers" };
+	const U8 *info;
+	U32 device;
+	U32 voice;
+
 	if ( ( ! length ) || ( Get32( buffer + 44 ) < 64 ) )
 	{
 		return ( FALSE );
@@ -105,6 +135,22 @@ ShowCapabilities( struct Session *session, const U8 *buffer, U32 length )
 
 	Printf( "MBIM interface %lu, cellular class $%08lx, data classes $%08lx, max sessions %lu\n",
 		(U32) session->Interface, Get32( buffer + 52 ), Get32( buffer + 64 ), Get32( buffer + 76 ) );
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	device = Get32( info );
+
+	voice = Get32( info + 8 );
+
+	Printf( "Device type %s (%lu), voice class %s (%lu)\n",
+		device < sizeof( device_types ) / sizeof( *device_types ) ? device_types[device] : "unknown", device,
+		voice < sizeof( voice_classes ) / sizeof( *voice_classes ) ? voice_classes[voice] : "unknown", voice );
+
+	ShowCapabilityFlags( "SIM classes", Get32( info + 12 ), sim_classes, sizeof( sim_classes ) / sizeof( *sim_classes ) );
+
+	ShowCapabilityFlags( "SMS capabilities", Get32( info + 20 ), sms_caps, sizeof( sms_caps ) / sizeof( *sms_caps ) );
+
+	ShowCapabilityFlags( "Control capabilities", Get32( info + 24 ), control_caps, sizeof( control_caps ) / sizeof( *control_caps ) );
 
 	return ( TRUE );
 }
