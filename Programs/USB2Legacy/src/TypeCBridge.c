@@ -34,8 +34,14 @@
 #define PPM_SINK_MODES 0x06
 #define PPM_POWER_PROVIDER 0x01
 #define PPM_POWER_CONSUMER 0x02
+#define PPM_STATUS_SIZE 9U
+#define PPM_STATUS_MODE_MASK 0x07U
+#define PPM_STATUS_PD 0x03U
+#define PPM_STATUS_CONNECTED 0x08U
+#define PPM_STATUS_PROVIDER 0x10U
 #define PPM_MAX_DATA 56U
 #define PPM_PDO_SIZE 4U
+#define PPM_PARTNER_PDOS ( 1U << 7 )
 #define PPM_PDO_OFFSET_SHIFT 8
 #define PPM_SOURCE_PDOS ( 1U << 18 )
 #define PPM_PDO_COUNT_SHIFT 21
@@ -449,15 +455,15 @@ ShowConnectorStatus( U32 connector, const U8 *data )
 	U8 flags;
 	U8 limit;
 
-	if ( ! ( data[2] & 8 ) )
+	if ( ! ( data[2] & PPM_STATUS_CONNECTED ) )
 	{
 		printf( "Connector %u disconnected\n", (unsigned) connector );
 
 		return;
 	}
 
-	mode = data[2] & 7;
-	provider = data[2] & 16;
+	mode = data[2] & PPM_STATUS_MODE_MASK;
+	provider = data[2] & PPM_STATUS_PROVIDER;
 	flags = ( data[2] >> 5 ) | ( ( data[3] & 31 ) << 3 );
 
 	printf( "Connector %u connected, power mode %u, %s\n",
@@ -468,7 +474,7 @@ ShowConnectorStatus( U32 connector, const U8 *data )
 	printf( "  Partner: %s, flags 0x%02X%s%s\n", partners[data[3] >> 5], (unsigned) flags,
 		( flags & 1 ) ? ", USB" : "", ( flags & 2 ) ? ", Alternate Mode" : "" );
 
-	if ( mode == 3 )
+	if ( mode == PPM_STATUS_PD )
 	{
 		printf( "  Request Data Object: 0x%02X%02X%02X%02X\n", data[7], data[6], data[5], data[4] );
 	}
@@ -529,6 +535,33 @@ ReadLocalPDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 n
 
 // --
 
+static S32
+ReadPartnerSourcePDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U32 connectors,
+	U32 connector, U8 *data, U8 *actual )
+{
+	U8 status;
+
+	if ( ! QueryWithErrors( reg, resource, number, PPM_STATUS, connector, PPM_STATUS_SIZE, data, connectors, NULL ) )
+	{
+		return ( FALSE );
+	}
+
+	status = data[2];
+
+	if ( ( ! ( status & PPM_STATUS_CONNECTED ) ) || ( ( status & PPM_STATUS_MODE_MASK ) != PPM_STATUS_PD ) ||
+		( status & PPM_STATUS_PROVIDER ) )
+	{
+		fprintf( stderr, "Connector %u must be consuming power from a connected PD partner.\n", (unsigned) connector );
+
+		return ( FALSE );
+	}
+
+	return ( QueryWithErrors( reg, resource, number, PPM_GET_PDOS,
+		connector | PPM_PARTNER_PDOS | PPM_SOURCE_PDOS, PPM_PDO_SIZE, data, connectors, actual ) );
+}
+
+// --
+
 static void
 ShowPDOPage( U32 connector, U32 offset, S32 source, const U8 *data, U8 length )
 {
@@ -571,6 +604,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	U8 expected;
 	U8 actual;
 	S32 source;
+	S32 partner;
 	S32 result;
 
 	if ( ! ReadCapability( target, capability ) )
@@ -596,6 +630,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	connector = 0;
 	expected = 0;
 	source = FALSE;
+	partner = FALSE;
 	pdo_offset = 0;
 	pdo_count = 1;
 
@@ -616,7 +651,12 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		else if ( ( argc == 2 ) && ( ! strcmp( argv[0], "status" ) ) )
 		{
 			command = PPM_STATUS;
-			expected = 9;
+			expected = PPM_STATUS_SIZE;
+		}
+		else if ( ( argc == 2 ) && ( ! strcmp( argv[0], "partner-source-pdo" ) ) )
+		{
+			command = PPM_GET_PDOS;
+			partner = TRUE;
 		}
 		else if ( ( ! strcmp( argv[0], "source-pdo" ) ) || ( ! strcmp( argv[0], "sink-pdo" ) ) )
 		{
@@ -653,7 +693,11 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 
 	if ( result )
 	{
-		if ( command == PPM_GET_PDOS )
+		if ( partner )
+		{
+			result = ReadPartnerSourcePDO( reg, resource, target->Interface.IFC_Num, connectors, connector, data, &actual );
+		}
+		else if ( command == PPM_GET_PDOS )
 		{
 			// A zero Source Capabilities Type selects current capabilities.
 			parameters = connector | ( pdo_offset << PPM_PDO_OFFSET_SHIFT ) |
@@ -682,20 +726,27 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		}
 		else if ( command == PPM_GET_PDOS )
 		{
+			const char *kind;
+
+			kind = "partner Source";
+
+			if ( ! partner )
+			{
+				kind = source ? "current local Source" : "local Sink";
+			}
+
 			if ( argc == 4 )
 			{
 				ShowPDOPage( connector, pdo_offset, source, data, actual );
 			}
 			else if ( actual )
 			{
-				printf( "Connector %u first %slocal %s PDO 0x%02X%02X%02X%02X\n",
-					(unsigned) connector, source ? "current " : "", source ? "Source" : "Sink",
-					data[3], data[2], data[1], data[0] );
+				printf( "Connector %u first %s PDO 0x%02X%02X%02X%02X\n",
+					(unsigned) connector, kind, data[3], data[2], data[1], data[0] );
 			}
 			else
 			{
-				printf( "Connector %u has no %slocal %s PDO.\n", (unsigned) connector,
-					source ? "current " : "", source ? "Source" : "Sink" );
+				printf( "Connector %u has no %s PDO.\n", (unsigned) connector, kind );
 			}
 		}
 		else
