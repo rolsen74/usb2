@@ -30,7 +30,9 @@
 #define PPM_ERROR_STATUS_LENGTH 16
 #define PPM_PD_SUPPORTED 0x04
 #define PPM_SOURCE_MODES 0x05
+#define PPM_SINK_MODES 0x06
 #define PPM_POWER_PROVIDER 0x01
+#define PPM_POWER_CONSUMER 0x02
 #define PPM_SOURCE_PDOS ( 1U << 18 )
 
 enum PPMQueryResult
@@ -375,9 +377,15 @@ ShowConnectorCapability( U32 connector, const U8 *data )
 // --
 
 static S32
-ReadSourcePDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U32 connector,
-	U32 connectors, U8 *data, U8 *actual )
+ReadLocalPDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U32 connector,
+	U32 connectors, S32 source, U8 *data, U8 *actual )
 {
+	U8 modes;
+	U8 role;
+
+	modes = source ? PPM_SOURCE_MODES : PPM_SINK_MODES;
+	role = source ? PPM_POWER_PROVIDER : PPM_POWER_CONSUMER;
+
 	if ( ! QueryWithErrors( reg, resource, number, PPM_CAPABILITY, 0, 16, data, connectors, NULL ) )
 	{
 		return ( FALSE );
@@ -395,15 +403,16 @@ ReadSourcePDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 
 		return ( FALSE );
 	}
 
-	if ( ( ! ( data[0] & PPM_SOURCE_MODES ) ) || ( ! ( data[1] & PPM_POWER_PROVIDER ) ) )
+	if ( ( ! ( data[0] & modes ) ) || ( ! ( data[1] & role ) ) )
 	{
-		fprintf( stderr, "Connector %u does not advertise source power.\n", (unsigned) connector );
+		fprintf( stderr, "Connector %u does not advertise %s power.\n", (unsigned) connector,
+			source ? "source" : "sink" );
 
 		return ( FALSE );
 	}
 
-	// Offset, count-minus-one and capability selector are zero for the first current local PDO.
-	return ( QueryWithErrors( reg, resource, number, PPM_GET_PDOS, connector | PPM_SOURCE_PDOS,
+	// Offset, count-minus-one and source capability selector are zero for the first local PDO.
+	return ( QueryWithErrors( reg, resource, number, PPM_GET_PDOS, connector | ( source ? PPM_SOURCE_PDOS : 0 ),
 		4, data, connectors, actual ) );
 }
 
@@ -421,6 +430,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	U8 command;
 	U8 expected;
 	U8 actual;
+	S32 source;
 	S32 result;
 
 	if ( ! ReadCapability( target, capability ) )
@@ -445,6 +455,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 
 	connector = 0;
 	expected = 0;
+	source = FALSE;
 
 	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "capabilities" ) ) )
 	{
@@ -465,6 +476,11 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 			expected = 9;
 		}
 		else if ( ! strcmp( argv[0], "source-pdo" ) )
+		{
+			command = PPM_GET_PDOS;
+			source = TRUE;
+		}
+		else if ( ! strcmp( argv[0], "sink-pdo" ) )
 		{
 			command = PPM_GET_PDOS;
 		}
@@ -492,7 +508,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	if ( result )
 	{
 		result = command == PPM_GET_PDOS ?
-			ReadSourcePDO( reg, resource, target->Interface.IFC_Num, connector, connectors, data, &actual ) :
+			ReadLocalPDO( reg, resource, target->Interface.IFC_Num, connector, connectors, source, data, &actual ) :
 			QueryWithErrors( reg, resource, target->Interface.IFC_Num, command, connector, expected, data, connectors, NULL );
 	}
 
@@ -513,12 +529,14 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		{
 			if ( actual )
 			{
-				printf( "Connector %u first current local Source PDO 0x%02X%02X%02X%02X\n",
-					(unsigned) connector, data[3], data[2], data[1], data[0] );
+				printf( "Connector %u first %slocal %s PDO 0x%02X%02X%02X%02X\n",
+					(unsigned) connector, source ? "current " : "", source ? "Source" : "Sink",
+					data[3], data[2], data[1], data[0] );
 			}
 			else
 			{
-				printf( "Connector %u has no current local Source PDO.\n", (unsigned) connector );
+				printf( "Connector %u has no %slocal %s PDO.\n", (unsigned) connector,
+					source ? "current " : "", source ? "Source" : "Sink" );
 			}
 		}
 		else
