@@ -15,6 +15,7 @@
 // --
 
 #define UMP_NAME_BYTES 14U
+#define UMP_PRODUCT_ID_MAX 42U
 #define UMP_NAME_COMPLETE 0
 #define UMP_NAME_START 1
 #define UMP_NAME_CONTINUE 2
@@ -94,31 +95,38 @@ ValidUTF8( const U8 *bytes, U32 length )
 // --
 
 enum MIDINameResult
-MIDI_AppendEndpointName( struct MIDIEndpointName *name, const U8 *packet )
+MIDI_AppendEndpointText( struct MIDIEndpointName *name, const U8 *packet, enum MIDIDiscovery kind )
 {
 	U32 length;
+	U32 limit;
 	U32 idx;
 	U8 form;
 	BOOL initial;
 	BOOL final;
 
+	limit = kind == MIDI_DISCOVER_PRODUCT_ID ? UMP_PRODUCT_ID_MAX : MIDI_ENDPOINT_NAME_MAX;
 	form = ( packet[0] >> 2 ) & 3;
 	initial = ( form == UMP_NAME_COMPLETE ) || ( form == UMP_NAME_START );
 	final = ( form == UMP_NAME_COMPLETE ) || ( form == UMP_NAME_END );
 	packet += 2;
 
 	if ( ( initial == ( name->Length != 0 ) ) ||
-		( name->Length > MIDI_ENDPOINT_NAME_MAX - UMP_NAME_BYTES ) ||
-		( ( form == UMP_NAME_CONTINUE ) && ( name->Length == MIDI_ENDPOINT_NAME_MAX - UMP_NAME_BYTES ) ) )
+		( name->Length > limit - UMP_NAME_BYTES ) ||
+		( ( form == UMP_NAME_CONTINUE ) && ( name->Length == limit - UMP_NAME_BYTES ) ) )
 	{
 		return ( MIDI_NAME_INVALID );
 	}
 
 	for ( length = 0; ( length < UMP_NAME_BYTES ) && ( packet[length] ); length++ )
 	{
+		if ( ( kind == MIDI_DISCOVER_PRODUCT_ID ) && ( ( packet[length] < 32 ) || ( packet[length] > 126 ) ) )
+		{
+			return ( MIDI_NAME_INVALID );
+		}
 	}
 
-	if ( ( ! final ) && ( length != UMP_NAME_BYTES ) )
+	if ( ( ( ! final ) && ( length != UMP_NAME_BYTES ) ) ||
+		( ( kind == MIDI_DISCOVER_PRODUCT_ID ) && ( form == UMP_NAME_END ) && ( ! length ) ) )
 	{
 		return ( MIDI_NAME_INVALID );
 	}
@@ -137,7 +145,8 @@ MIDI_AppendEndpointName( struct MIDIEndpointName *name, const U8 *packet )
 
 	if ( final )
 	{
-		return ( ValidUTF8( name->Bytes, name->Length ) ? MIDI_NAME_COMPLETE : MIDI_NAME_INVALID );
+		return ( ( ( kind == MIDI_DISCOVER_PRODUCT_ID ) || ( ValidUTF8( name->Bytes, name->Length ) ) ) ?
+			MIDI_NAME_COMPLETE : MIDI_NAME_INVALID );
 	}
 
 	return ( MIDI_NAME_MORE );
@@ -146,12 +155,12 @@ MIDI_AppendEndpointName( struct MIDIEndpointName *name, const U8 *packet )
 // --
 
 void
-MIDI_ShowEndpointName( const struct MIDIEndpointName *name )
+MIDI_ShowEndpointText( const struct MIDIEndpointName *name, const char *label )
 {
 	U32 idx;
 	U8 byte;
 
-	fputs( "UMP Endpoint Name \"", stdout );
+	printf( "UMP %s \"", label );
 
 	for ( idx = 0; idx < name->Length; idx++ )
 	{

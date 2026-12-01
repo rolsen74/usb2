@@ -36,6 +36,7 @@ USB2MIDI UMP GROUPS DEVICE 0
 USB2MIDI UMP INFO DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP NAME DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP IDENTITY DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
+USB2MIDI UMP PRODUCTID DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP RECEIVE DEVICE 0
 USB2MIDI UMP RECEIVE DEVICE 0 ENDPOINT=0x82
 USB2MIDI UMP SEND "40903C00 FFFF0000"
@@ -67,6 +68,11 @@ discovery window.
 the UMP Endpoint Name and assembles up to 98 UTF-8 bytes within the
 five-second discovery window. It displays the name in quotes and escapes
 non-ASCII bytes, controls, quotes, and backslashes as `\xHH`.
+
+`UMP PRODUCTID` requests the Product Instance ID using the same endpoint
+pair and deadline. It assembles up to 42 printable ASCII bytes and
+displays the ID in quotes. Quotes and backslashes within the ID
+are escaped as `\xHH`. [UMP specification, §7.1.5](https://amei-music.github.io/midi2.0-docs/amei-pdf/M2-104-UM_v1-1-2_UMP_and_MIDI_2-0_Protocol_Specification.pdf#page=36)
 
 `UMP IDENTITY` requests the Device Identity Notification through the same
 endpoint pair. It shows the manufacturer SysEx ID, family and model IDs,

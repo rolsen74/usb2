@@ -17,7 +17,8 @@ enum MIDIDiscovery
 	MIDI_DISCOVER_NONE,
 	MIDI_DISCOVER_INFO,
 	MIDI_DISCOVER_IDENTITY,
-	MIDI_DISCOVER_NAME
+	MIDI_DISCOVER_NAME,
+	MIDI_DISCOVER_PRODUCT_ID
 };
 
 enum MIDINameResult
@@ -53,8 +54,8 @@ BOOL MIDI_CheckEndpointPair( struct USB2_Interface *ifc, struct USB2_Register *r
 struct USB2_Interface *MIDI_LiveInterface( const struct USB2_Interface *ifc );
 BOOL MIDI_Detached( struct USB2_Register *reg );
 S32 MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 out, U8 in, enum MIDIDiscovery kind );
-enum MIDINameResult MIDI_AppendEndpointName( struct MIDIEndpointName *name, const U8 *packet );
-void MIDI_ShowEndpointName( const struct MIDIEndpointName *name );
+enum MIDINameResult MIDI_AppendEndpointText( struct MIDIEndpointName *name, const U8 *packet, enum MIDIDiscovery kind );
+void MIDI_ShowEndpointText( const struct MIDIEndpointName *name, const char *label );
 S32 MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 alt, U8 address );
 S32 MIDI_Groups( struct USB2_Interface *ifc, U8 alt );
 S32 MIDI_Transfer( struct USB2_Register *reg, struct USB2_EPResource *ep, const U8 *data, U32 size, U8 version );

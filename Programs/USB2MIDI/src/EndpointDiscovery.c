@@ -23,7 +23,8 @@ static const char *const DiscoveryNames[] =
 {
 	[MIDI_DISCOVER_INFO] = "Endpoint Info",
 	[MIDI_DISCOVER_IDENTITY] = "Device Identity",
-	[MIDI_DISCOVER_NAME] = "Endpoint Name"
+	[MIDI_DISCOVER_NAME] = "Endpoint Name",
+	[MIDI_DISCOVER_PRODUCT_ID] = "Product Instance ID"
 };
 
 // --
@@ -139,19 +140,21 @@ ReadEndpoint( struct USB2_Register *reg, struct USB2_EPResource *in, struct Time
 
 			if ( used == length )
 			{
-				if ( ( kind == MIDI_DISCOVER_NAME ) && ( length == UMP_STREAM_SIZE ) &&
-					( ( packet[3] & 0xf3 ) == UMP_STREAM_COMPLETE ) && ( packet[2] == MIDI_DISCOVER_NAME ) )
+				if ( ( ( kind == MIDI_DISCOVER_NAME ) || ( kind == MIDI_DISCOVER_PRODUCT_ID ) ) &&
+					( length == UMP_STREAM_SIZE ) && ( ( packet[3] & 0xf3 ) == UMP_STREAM_COMPLETE ) &&
+					( packet[2] == kind ) )
 				{
 					MIDI_SwapWords( packet, UMP_STREAM_SIZE );
 
-					result = MIDI_AppendEndpointName( name, packet );
+					result = MIDI_AppendEndpointText( name, packet, kind );
 
 					if ( result != MIDI_NAME_MORE )
 					{
 						return ( ( result == MIDI_NAME_COMPLETE ) && ( ! Stopped( reg, timer, detached ) ) );
 					}
 				}
-				else if ( ( kind != MIDI_DISCOVER_NAME ) && ( length == UMP_STREAM_SIZE ) &&
+				else if ( ( ( kind == MIDI_DISCOVER_INFO ) || ( kind == MIDI_DISCOVER_IDENTITY ) ) &&
+					( length == UMP_STREAM_SIZE ) &&
 					( packet[3] == UMP_STREAM_COMPLETE ) && ( packet[2] == kind ) )
 				{
 					MIDI_SwapWords( packet, UMP_STREAM_SIZE );
@@ -319,13 +322,14 @@ MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inA
 	U8 inType;
 	U8 previous;
 
-	if ( ( kind < MIDI_DISCOVER_INFO ) || ( kind > MIDI_DISCOVER_NAME ) )
+	if ( ( kind < MIDI_DISCOVER_INFO ) || ( kind > MIDI_DISCOVER_PRODUCT_ID ) )
 	{
 		return ( RETURN_FAIL );
 	}
 
 	reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &ifc->IFC_ID,
 		USB2Tag_Reg_Title, kind == MIDI_DISCOVER_NAME ? "USB2MIDI endpoint name" :
+		kind == MIDI_DISCOVER_PRODUCT_ID ? "USB2MIDI product instance ID" :
 		kind == MIDI_DISCOVER_IDENTITY ? "USB2MIDI device identity" : "USB2MIDI endpoint info", TAG_END );
 
 	if ( ! reg )
@@ -416,9 +420,9 @@ bailout:
 
 	if ( result == RETURN_OK )
 	{
-		if ( kind == MIDI_DISCOVER_NAME )
+		if ( ( kind == MIDI_DISCOVER_NAME ) || ( kind == MIDI_DISCOVER_PRODUCT_ID ) )
 		{
-			MIDI_ShowEndpointName( &name );
+			MIDI_ShowEndpointText( &name, DiscoveryNames[kind] );
 		}
 		else if ( kind == MIDI_DISCOVER_IDENTITY )
 		{
