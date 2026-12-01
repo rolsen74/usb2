@@ -457,7 +457,8 @@ Mode( int argc, char **argv )
 	}
 
 	if ( ( ! strcmp( argv[1], "vision-stream" ) ) &&
-		( ( argc == 2 ) || ( argc == 4 ) || ( ( argc == 6 ) && ( ! strcmp( argv[3], "--count" ) ) ) ) )
+		( ( argc == 2 ) || ( argc == 4 ) || ( ( argc == 5 ) && ( ! strcmp( argv[3], "--pgm" ) ) ) ||
+			( ( argc == 6 ) && ( ! strcmp( argv[3], "--count" ) ) ) ) )
 	{
 		return ( LEGACY_VISION_STREAM );
 	}
@@ -652,6 +653,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy iccd [INDEX status|atr]"
 			"\nUSB2Legacy iccd-b [INDEX power-off-status|atr]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
+			"\nUSB2Legacy vision-stream INDEX --pgm FILE"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"
 			"\nUSB2Legacy amp [INDEX]"
 			"\nUSB2Legacy dvbci [INDEX (profile | application-info | ca-info | send FILE | receive FILE)]"

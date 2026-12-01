@@ -679,6 +679,7 @@ Physical camera testing is pending.
 ```text
 USB2Legacy vision-stream
 USB2Legacy vision-stream 0 FRAME
+USB2Legacy vision-stream 0 --pgm FRAME.pgm
 USB2Legacy vision-stream 0 --count COUNT PREFIX
 ```
 
@@ -694,6 +695,13 @@ present. A complete image trailer can also report its actual height and,
 for image-with-chunk payloads, its chunk layout ID. The raw output file
 contains the captured payload bytes.
 
+Use `--pgm` to save a single image-only Mono8 block as a binary grayscale
+image. The leader must advertise an unpadded image and the trailer must
+confirm the full height and an exact pixel byte count. The output preserves
+the camera's 8-bit values and skips USB transfer padding beyond the valid
+payload. The tool uses `FRAME.pgm.tmp` for staging and preserves any existing
+destination. [EMVA pixel formats](https://www.emva.org/wp-content/uploads/GenICamPixelFormatValues.pdf#page=1) · [Netpbm PGM format](https://netpbm.sourceforge.net/doc/pgm.html)
+
 A valid matching trailer with a nonzero status reports the block ID and
 raw status. The tool discards the failed block and ends capture.
 
@@ -706,8 +714,7 @@ the capture with a failure status and keeps completed files. The tool
 uses `PREFIX.tmp` as a staging directory and stops if that directory or
 an output file already exists.
 
-Camera configuration, acquisition start, and pixel-format conversion are
-handled separately. Physical camera testing is pending.
+Camera configuration and acquisition start remain separate. PGM export preserves the original Mono8 samples. Physical camera testing is pending.
 [USB3 Vision stream register and framing reference](https://github.com/AravisProject/aravis/blob/main/src/arvuvstream.c)
 
 ## Bluetooth AMP
