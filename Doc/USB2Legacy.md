@@ -504,6 +504,7 @@ advertises. Run `USB2Legacy dvbmedia` for the separate media indexes.
 USB2Legacy dvbci
 USB2Legacy dvbci 0 profile
 USB2Legacy dvbci 0 application-info
+USB2Legacy dvbci 0 ca-info
 USB2Legacy dvbci 0 receive FILE
 USB2Legacy dvbci 0 send FILE
 ```
@@ -522,9 +523,15 @@ code, and menu title. In the title, quotes, backslashes, and bytes outside
 printable ASCII appear as `\xNN`. The command attempts to close any open
 sessions when the exchange ends.
 
+`ca-info` adds the Conditional Access Support v1 resource to the host
+profile. After Application Information, the tool waits for the module
+to open a separate session, asks for its CA system IDs, and prints each
+ID in hexadecimal. The command closes its sessions after the query.
+[EN 50221 §8.4.3](https://dvb.org/wp-content/uploads/2020/02/En50221.V1.pdf#page=29)
+
 The diagnostic requires a module that opens the v1 resources. Native USB
 CI Plus 2.0.1 modules use Application Information v5. Module ID assignment
-and conditional access are outside this diagnostic. Reconnect the module
+and descrambling are outside this diagnostic. Reconnect the module
 before retrying an incomplete exchange or
 unconfirmed closure. Physical CAM testing is pending.
 [CI Plus 2.0.1 host resource profile, §4.1](https://knowledge.digicert.com/content/dam/kb/attachments/ci-plus/specifications/ci-plus_specification_v2-0-1.pdf#page=6)

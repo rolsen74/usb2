@@ -19,6 +19,13 @@ enum DVBTag
 	DVB_CLOSE_RESPONSE = 0x96
 };
 
+enum DVBProfileMode
+{
+	DVB_PROFILE_RESOURCES,
+	DVB_PROFILE_APPLICATION,
+	DVB_PROFILE_CA_INFO
+};
+
 struct DVBMessage
 {
 	// Body and Payload borrow the input buffer. APDU fields apply to DVB_SESSION.
@@ -32,6 +39,6 @@ struct DVBMessage
 S32 Legacy_DVBDecode( const U8 *data, U32 size, struct DVBMessage *message );
 S32 Legacy_DVBWrite( struct USB2_EPResource *resource, U8 *data, U32 size );
 S32 Legacy_DVBApplicationInfo( const U8 *data, U32 size );
-S32 Legacy_DVBProfile( struct USB2_Register *reg, const struct LegacyTarget *target, S32 application );
+S32 Legacy_DVBProfile( struct USB2_Register *reg, const struct LegacyTarget *target, enum DVBProfileMode mode );
 
 #endif

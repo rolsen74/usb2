@@ -192,12 +192,17 @@ Legacy_DVBCI( struct USB2_Register *reg, const struct LegacyTarget *target, int 
 
 	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "profile" ) ) )
 	{
-		return ( Legacy_DVBProfile( reg, target, FALSE ) );
+		return ( Legacy_DVBProfile( reg, target, DVB_PROFILE_RESOURCES ) );
 	}
 
 	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "application-info" ) ) )
 	{
-		return ( Legacy_DVBProfile( reg, target, TRUE ) );
+		return ( Legacy_DVBProfile( reg, target, DVB_PROFILE_APPLICATION ) );
+	}
+
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "ca-info" ) ) )
+	{
+		return ( Legacy_DVBProfile( reg, target, DVB_PROFILE_CA_INFO ) );
 	}
 
 	if ( argc != 2 )
