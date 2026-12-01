@@ -52,6 +52,7 @@ enum ContainerType
 #define PTP_Response_OK			0x2001
 
 #define PTP_Event_ObjectAdded		0x4002
+#define PTP_Event_ObjectRemoved		0x4003
 #define PTP_Event_StoreAdded		0x4004
 #define PTP_Event_StoreRemoved		0x4005
 #define PTP_USB_Event_MaxSize		24

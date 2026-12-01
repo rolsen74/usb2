@@ -56,7 +56,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x02` | `0x0E` | `0x00` | Partial (Untested) | Mobile Broadband Interface Model (MBIM). Single IPv4 data session using an APN, plus device, voice, SIM, SMS and control capability reporting, firmware and hardware information, software radio switching with readback, radio-state, signal-state, packet-service, packet-statistics, subscriber-ready, PIN-state, PIN capabilities, registration state, home provider, preferred provider, and device service queries. [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x03` | `--` | `--` | Partial | HID keyboards, mice, tablets, touchscreen pointer input, consumer controls, and selected gamepads. [HID](Doc/HID.md) |
 | `0x05` | `--` | `--` | Partial (Untested) | Physical Interface Device class. USB2 discovers HID PID reports, reads feature reports including pool information, and sends output or feature reports. Applications manage force-feedback effects. [HID and PID](Doc/HID.md#physical-interface-devices) |
-| `0x06` | `0x01` | `0x01` | Supported | Still Image Capture using PTP, with directory refresh on ObjectAdded. MTP recognition through the DeviceInfo vendor extension ID is untested. [PTP and MTP](Doc/PTP.md) |
+| `0x06` | `0x01` | `0x01` | Supported | Still Image Capture using PTP, with directory refresh on ObjectAdded and ObjectRemoved. MTP recognition through the DeviceInfo vendor extension ID is untested. [PTP and MTP](Doc/PTP.md) |
 | `0x07` | `0x01` | `0x00` |  | Reserved printer protocol. |
 | `0x07` | `0x01` | `0x01` | Supported (Untested) | Unidirectional USB printing through `usb2printer.device`. [Printer](Doc/Printer.md) |
 | `0x07` | `0x01` | `0x02` | Supported (Untested) | Printing on bidirectional USB printer interfaces through `usb2printer.device`. [Printer](Doc/Printer.md) |
@@ -137,7 +137,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xFE` | `0x03` | `0x00` | Supported (Untested) | USB Test and Measurement Class (USBTMC). Bulk instrument commands, queries, and abort and clear recovery. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFE` | `0x03` | `0x01` | Supported (Untested) | USBTMC USB488. Status bytes, service requests, triggers, and remote and local controls. [USB2TMC](Doc/USB2TMC.md#usb488) |
 | `0xFF` | `0x00` | `0x00` | Device-specific | Vendor-specific device or interface. USB-IF assigns no standard protocol to this combination. Binding depends on additional identifiers such as VID:PID and a matching driver rule. |
-| `0xFF` | `0xFF` | `0x00` | Device-specific (Untested) | Android-style MTP with directory refresh on ObjectAdded, matched when the USB interface string is exactly `MTP`. Other interfaces with these values can use vendor-defined protocols. [PTP and MTP](Doc/PTP.md) |
+| `0xFF` | `0xFF` | `0x00` | Device-specific (Untested) | Android-style MTP with directory refresh on ObjectAdded and ObjectRemoved, matched when the USB interface string is exactly `MTP`. Other interfaces with these values can use vendor-defined protocols. [PTP and MTP](Doc/PTP.md) |
 | `0xFF` | `--` | `--` | Device-specific | Other vendor-specific device and interface codes. See the device's driver rules for support. [FTDI and PL2303 serial](Doc/PL2303.md), [USB-IF class codes](https://www.usb.org/defined-class-codes) |
 
 </details>

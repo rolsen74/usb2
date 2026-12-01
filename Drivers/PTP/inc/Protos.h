@@ -108,7 +108,8 @@ void	_usb_Loop(			struct USB_Struct *us );
 
 void _usb_Loop_Stack( struct USB_Struct *us );
 S32 _usb_Read_Events( struct USB_Struct *us, struct USB2_IORequest *io );
-void _usb_Resolve_Additions( struct USB_Struct *us );
+void _usb_Forget_Notice( struct CameraInfoNode *camera, const struct PTPObjectNotice *notice );
+void _usb_Resolve_Objects( struct USB_Struct *us );
 void _usb_Query_Device_Info( struct USB_Struct *us );
 S32 _usb_MTP_Interface( struct USB_Struct *us );
 S32 _usb_SendData( struct USB_Struct *us, struct CommandMessage *request, U32 transaction );
@@ -124,6 +125,9 @@ S32 _fs_Camera_Request( struct CameraInfoNode *camera, struct CommandMessage *re
 S32 _fs_Store_Removed( U32 storage, const U32 *removals, U32 count );
 S32 _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node );
 S32 _fs_Node_Online( struct FS_ObjNode *node );
+S32 _fs_Object_Current( const struct CameraInfoNode *camera, const struct FS_ObjNode *node, S32 allow_rescan );
+S32 _fs_Object_Refresh( struct FS_Struct *fs, struct FS_ObjNode *node );
+void _fs_Object_Retire( struct FS_Struct *fs, struct FS_ObjNode *node );
 STR _fs_Camera_Name( struct FS_Struct *fs, struct CameraInfoNode *camera );
 STR _fs_Storage_Name( struct FS_ObjNode *parent, U32 id );
 STR _fs_Unique_Name( struct FS_ObjNode *parent, STR base );

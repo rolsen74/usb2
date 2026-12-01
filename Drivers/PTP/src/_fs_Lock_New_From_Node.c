@@ -28,6 +28,7 @@ struct FS_ObjLock *_fs_Lock_New_From_Node(
 struct FS_ObjLock *retval;
 struct FS_ObjLock *lock;
 struct FS_ObjLock *ic1;
+struct FS_ObjNode *node;
 U32 dostype;
 
 	MYINFO( "PTP-FS : _fs_Lock_New_From_Node" );
@@ -138,14 +139,9 @@ U32 dostype;
 	lock->CacheName = NULL;
 	lock->WriteError = 0;
 
-	if ( objnode->on_CameraRoot )
+	for ( node = objnode; node; node = node->on_Parent_dir )
 	{
-		objnode->on_CameraRoot->on_References++;
-	}
-
-	if ( objnode->on_StorageRoot )
-	{
-		objnode->on_StorageRoot->on_References++;
+		node->on_References++;
 	}
 
 	/*

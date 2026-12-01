@@ -84,6 +84,11 @@ _fs_File_Upload( struct FS_Struct *fs, struct FS_ObjLock *lock )
 
 	error = _fs_Storage_Load( fs, node->on_CameraRoot );
 
+	if ( ! error )
+	{
+		error = _fs_Object_Refresh( fs, node );
+	}
+
 	if ( error )
 	{
 		return ( error );
@@ -161,6 +166,10 @@ _fs_File_Upload( struct FS_Struct *fs, struct FS_ObjLock *lock )
 		return ( ERROR_OBJECT_WRONG_TYPE );
 	}
 
+	// Fence the reserved handle before sending the second half of the upload.
+	node->on_Handle = handle;
+	node->on_ObjectSerial = request.cm_ObjectSerial;
+
 	memset( & request, 0, sizeof( request ) );
 
 	request.cm_Operation = PTP_Send_Object;
@@ -172,7 +181,6 @@ _fs_File_Upload( struct FS_Struct *fs, struct FS_ObjLock *lock )
 
 	if ( ! error )
 	{
-		node->on_Handle = handle;
 		node->on_Pending = FALSE;
 
 		DateStamp( & node->on_Parent_dir->on_Date );

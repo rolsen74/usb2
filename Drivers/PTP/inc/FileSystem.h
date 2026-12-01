@@ -38,11 +38,14 @@ struct FS_ObjNode
 	U32						on_Depth;
 	U32						on_References;
 	U32						on_StorageGeneration;
-	U64						on_AdditionSerial;
+	U64						on_NoticeSerial;
+	U64						on_CheckedSerial;
+	U64						on_ObjectSerial;
 	S32						on_StorageSeen;
 	S32						on_StorageNew;
 	U32						on_StorageChecked;
 	S32						on_StorageRemoved;
+	S32						on_ObjectRemoved;
 	S32						on_Loaded;
 	S32						on_Pending;
 	S32						on_Type;

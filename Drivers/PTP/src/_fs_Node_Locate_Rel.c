@@ -38,6 +38,11 @@ _fs_Node_Locate_Rel( struct FS_Struct *fs, S32 *res2, struct FS_ObjLock *lock, S
 	{
 		// The relative lock keeps this storage alive during the refresh.
 		error = _fs_Storage_Load( fs, node->on_CameraRoot );
+
+		if ( ! error )
+		{
+			error = _fs_Object_Refresh( fs, node );
+		}
 	}
 
 	while( ( node ) && ( ! error ) )

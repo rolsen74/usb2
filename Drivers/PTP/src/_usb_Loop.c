@@ -72,9 +72,9 @@ RecoverTransport( struct USB_Struct *us )
 // --
 
 static void
-ServiceAdditions( struct USB_Struct *us )
+ServiceObjects( struct USB_Struct *us )
 {
-	_usb_Resolve_Additions( us );
+	_usb_Resolve_Objects( us );
 
 	if ( ( us->us_TransportFailed ) && ( ! us->us_Detached ) )
 	{
@@ -152,7 +152,8 @@ _usb_Check_Fence( struct USB_Struct *us, struct CommandMessage *request )
 
 	ObtainSemaphore( &camera->cin_Gate );
 
-	valid = request->cm_Generation == camera->cin_StorageGeneration;
+	valid = ( request->cm_Generation == camera->cin_StorageGeneration ) &&
+		( _fs_Object_Current( camera, request->cm_Object, FALSE ) );
 
 	ReleaseSemaphore( &camera->cin_Gate );
 
@@ -202,7 +203,7 @@ _usb_Loop( struct USB_Struct *us )
 
 	while ( ( us->us_Running ) && ( ! us->us_Detached ) )
 	{
-		if ( ( us->us_AdditionCount ) && ( ! upload_pending ) )
+		if ( ( camera->cin_PendingNoticeCount ) && ( ! upload_pending ) )
 		{
 			signals = SetSignal( 0, SIGBREAKF_CTRL_C );
 		}
@@ -220,7 +221,7 @@ _usb_Loop( struct USB_Struct *us )
 
 		if ( ! upload_pending )
 		{
-			ServiceAdditions( us );
+			ServiceObjects( us );
 		}
 
 		while ( ( us->us_Running ) && ( ! us->us_Detached ) &&
@@ -243,7 +244,7 @@ _usb_Loop( struct USB_Struct *us )
 			// A successful SendObjectInfo reserves the next wire operation for SendObject.
 			if ( ( ! upload_pending ) || ( request->cm_Command == CMD_Camera_Fence ) )
 			{
-				ServiceAdditions( us );
+				ServiceObjects( us );
 			}
 
 			upload_pending = FALSE;
@@ -258,6 +259,8 @@ _usb_Loop( struct USB_Struct *us )
 			}
 			else
 			{
+				request->cm_ObjectSerial = camera->cin_NoticeSerial;
+
 				_usb_Transaction( us, request );
 
 				upload_pending = ( request->cm_Operation == PTP_Send_Object_Info ) &&

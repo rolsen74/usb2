@@ -13,23 +13,23 @@
 // --
 
 static void
-DiscardAdditions( struct USB_Struct *us, struct CameraInfoNode *camera )
+DiscardNotices( struct CameraInfoNode *camera )
 {
-	if ( ( us->us_AdditionCount ) || ( camera->cin_AdditionCount ) || ( camera->cin_AdditionsPending ) )
-	{
-		camera->cin_RescanSerial = ++camera->cin_AdditionSerial;
-	}
-
-	us->us_AdditionCount = 0;
-	camera->cin_AdditionCount = 0;
-	camera->cin_AdditionsPending = FALSE;
+	camera->cin_RescanSerial = ++camera->cin_NoticeSerial;
+	camera->cin_ResolvedSerial = camera->cin_RescanSerial;
+	camera->cin_PendingNoticeCount = 0;
+	camera->cin_ObjectNoticeCount = 0;
+	camera->cin_LostRemovalCount = 0;
+	camera->cin_LostRemovalSerial = 0;
 }
 
 // --
 
 static void
-QueueAddition( struct USB_Struct *us, struct CameraInfoNode *camera, U32 handle )
+QueueObject( struct CameraInfoNode *camera, U32 handle, S32 removed )
 {
+	struct PTPObjectNotice *notice;
+
 	U32 idx;
 
 	if ( ( ! handle ) || ( handle == 0xffffffffU ) )
@@ -37,23 +37,44 @@ QueueAddition( struct USB_Struct *us, struct CameraInfoNode *camera, U32 handle 
 		return;
 	}
 
-	for ( idx = 0; idx < us->us_AdditionCount; idx++ )
+	ObtainSemaphore( &camera->cin_Gate );
+
+	for ( idx = camera->cin_PendingNoticeCount; idx; idx-- )
 	{
-		if ( us->us_AdditionHandles[idx] == handle )
+		notice = &camera->cin_PendingNotices[idx - 1];
+
+		if ( notice->Handle == handle )
 		{
-			return;
+			if ( notice->Removed == removed )
+			{
+				ReleaseSemaphore( &camera->cin_Gate );
+
+				return;
+			}
+
+			break;
 		}
 	}
 
-	ObtainSemaphore( &camera->cin_Gate );
-
-	if ( us->us_AdditionCount == PTP_MAX_ADDITIONS )
+	if ( camera->cin_PendingNoticeCount == PTP_MAX_OBJECT_NOTICES )
 	{
-		DiscardAdditions( us, camera );
+		notice = &camera->cin_PendingNotices[0];
+		_usb_Forget_Notice( camera, notice );
+
+		camera->cin_ResolvedSerial = notice->Serial;
+
+		camera->cin_PendingNoticeCount--;
+
+		memmove( camera->cin_PendingNotices, camera->cin_PendingNotices + 1,
+			camera->cin_PendingNoticeCount * sizeof( *notice ) );
 	}
 
-	us->us_AdditionHandles[us->us_AdditionCount++] = handle;
-	camera->cin_AdditionsPending = TRUE;
+	notice = &camera->cin_PendingNotices[camera->cin_PendingNoticeCount++];
+	notice->Serial = ++camera->cin_NoticeSerial;
+	notice->Handle = handle;
+	notice->Removed = removed;
+	notice->Storage = 0;
+	notice->Parent = 0;
 
 	ReleaseSemaphore( &camera->cin_Gate );
 }
@@ -134,11 +155,11 @@ _usb_Read_Events( struct USB_Struct *us, struct USB2_IORequest *io )
 			code = us->us_EventData[6] | ( (U16) us->us_EventData[7] << 8 );
 			us->us_EventUsed = 0;
 
-			if ( ( type == CTYPE_Event ) && ( length == 16 ) && ( code == PTP_Event_ObjectAdded ) )
+			if ( ( type == CTYPE_Event ) && ( length == 16 ) && ( ( code == PTP_Event_ObjectAdded ) || ( code == PTP_Event_ObjectRemoved ) ) )
 			{
 				memcpy( &storage, us->us_EventData + 12, sizeof( storage ) );
 
-				QueueAddition( us, camera, LE_SWAP32( storage ) );
+				QueueObject( camera, LE_SWAP32( storage ), code == PTP_Event_ObjectRemoved );
 			}
 			else if ( ( type == CTYPE_Event ) && ( length >= 16 ) &&
 				( ( code == PTP_Event_StoreAdded ) || ( code == PTP_Event_StoreRemoved ) ) )
@@ -151,7 +172,6 @@ _usb_Read_Events( struct USB_Struct *us, struct USB2_IORequest *io )
 
 				camera->cin_StorageGeneration++;
 
-				DiscardAdditions( us, camera );
 
 				if ( code == PTP_Event_StoreRemoved )
 				{
@@ -189,7 +209,7 @@ _usb_Invalidate_Storage( struct USB_Struct *us, S32 event_loss )
 	camera->cin_InvalidateStores = TRUE;
 	camera->cin_RemovalCount = 0;
 
-	DiscardAdditions( us, camera );
+	DiscardNotices( camera );
 
 	if ( event_loss )
 	{

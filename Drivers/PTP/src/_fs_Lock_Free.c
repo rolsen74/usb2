@@ -16,8 +16,8 @@ S32 _fs_Lock_Free( struct FS_Struct *fs, struct FS_ObjLock *lock )
 {
 struct FS_ObjLock *parent;
 struct FS_ObjLock *next;
-struct FS_ObjNode *camera;
-struct FS_ObjNode *storage;
+struct FS_ObjNode *node;
+struct FS_ObjNode *ancestor;
 S32 retval;
 
 	MYINFO( "PTP-FS : _fs_Lock_Free : %p", lock );
@@ -89,24 +89,24 @@ S32 retval;
 
 	_fs_FileCache_Close( lock );
 
-	camera = lock->Node->on_CameraRoot;
-	storage = lock->Node->on_StorageRoot;
+	node = lock->Node;
 
-	if ( lock->Node->on_Pending )
+	if ( node->on_Pending )
 	{
-		Remove( & lock->Node->on_Node );
-
-		_fs_Node_Delete( fs, lock->Node );
+		_fs_Object_Retire( fs, node );
 	}
 
-	if ( ( storage ) && ( ! --storage->on_References ) && ( storage->on_StorageRemoved ) )
+	while ( node )
 	{
-		_fs_Node_Delete( fs, storage );
-	}
+		ancestor = node->on_Parent_dir;
 
-	if ( ( camera ) && ( ! --camera->on_References ) && ( ! camera->on_Camera ) )
-	{
-		_fs_Node_Delete( fs, camera );
+		if ( ( ! --node->on_References ) && ( ( node->on_ObjectRemoved ) ||
+			( node->on_StorageRemoved ) || ( ( node->on_CameraRoot == node ) && ( ! node->on_Camera ) ) ) )
+		{
+			_fs_Node_Delete( fs, node );
+		}
+
+		node = ancestor;
 	}
 
 	/*

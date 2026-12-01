@@ -48,6 +48,11 @@ _fs__FSRead( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, L
 
 	error = _fs_Storage_Load( fs, node->on_CameraRoot );
 
+	if ( ! error )
+	{
+		error = _fs_Object_Refresh( fs, node );
+	}
+
 	if ( error )
 	{
 		goto done;

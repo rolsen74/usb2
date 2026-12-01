@@ -41,7 +41,8 @@ _fs_Camera_Request( struct CameraInfoNode *camera, struct CommandMessage *reques
 	ObtainSemaphore( & camera->cin_Gate );
 
 	queued = ( camera->cin_Online ) &&
-		( ( ! request->cm_Fenced ) || ( request->cm_Generation == camera->cin_StorageGeneration ) );
+		( ( ! request->cm_Fenced ) || ( ( request->cm_Generation == camera->cin_StorageGeneration ) &&
+			( _fs_Object_Current( camera, request->cm_Object, FALSE ) ) ) );
 
 	if ( queued )
 	{
@@ -62,7 +63,8 @@ _fs_Camera_Request( struct CameraInfoNode *camera, struct CommandMessage *reques
 
 		ObtainSemaphore( &camera->cin_Gate );
 
-		if ( ( request->cm_Fenced ) && ( request->cm_Generation != camera->cin_StorageGeneration ) )
+		if ( ( request->cm_Fenced ) && ( ( request->cm_Generation != camera->cin_StorageGeneration ) ||
+			( ! _fs_Object_Current( camera, request->cm_Object, FALSE ) ) ) )
 		{
 			request->cm_Error = ERROR_DEVICE_NOT_MOUNTED;
 		}
@@ -81,6 +83,7 @@ S32
 _fs_Camera_Request_Node( struct FS_ObjNode *node, struct CommandMessage *request )
 {
 	request->cm_Fenced = TRUE;
+	request->cm_Object = node;
 	request->cm_Generation = node->on_CameraRoot->on_StorageGeneration;
 
 	return ( _fs_Camera_Request( node->on_CameraRoot->on_Camera, request ) );

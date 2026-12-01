@@ -18,14 +18,15 @@
 // --
 
 #define PTP_MAX_REMOVALS 16
-#define PTP_MAX_ADDITIONS 32
+#define PTP_MAX_OBJECT_NOTICES 32
 
-struct PTPObjectAddition
+struct PTPObjectNotice
 {
 	U64 Serial;
 	U32 Handle;
 	U32 Storage;
 	U32 Parent;
+	S32 Removed;
 };
 
 struct CameraInfoNode
@@ -33,15 +34,20 @@ struct CameraInfoNode
 	struct MsgPort *		cin_MsgPort;
 	struct SignalSemaphore	cin_Gate;
 	struct FS_ObjNode *		cin_DirNode;
-	struct PTPObjectAddition cin_Additions[PTP_MAX_ADDITIONS];
+	struct PTPObjectNotice cin_ObjectNotices[PTP_MAX_OBJECT_NOTICES];
+	struct PTPObjectNotice cin_PendingNotices[PTP_MAX_OBJECT_NOTICES];
+	struct PTPObjectNotice cin_LostRemovals[PTP_MAX_OBJECT_NOTICES];
 	USB2_ID					cin_ID;
 	U32						cin_StorageGeneration;
 	U32						cin_Removals[PTP_MAX_REMOVALS];
 	U32						cin_RemovalCount;
-	U64						cin_AdditionSerial;
+	U64						cin_NoticeSerial;
+	U64						cin_ResolvedSerial;
 	U64						cin_RescanSerial;
-	U32						cin_AdditionCount;
-	S32						cin_AdditionsPending;
+	U64						cin_LostRemovalSerial;
+	U32						cin_ObjectNoticeCount;
+	U32						cin_PendingNoticeCount;
+	U32						cin_LostRemovalCount;
 	S32						cin_InvalidateStores;
 	S32						cin_EventsReliable;
 	S32						cin_Apple;
@@ -65,6 +71,8 @@ struct CommandMessage
 {
 	struct Message			cm_Message;
 	struct CameraInfoNode *	cm_InfoNode;
+	struct FS_ObjNode *		cm_Object;
+	U64						cm_ObjectSerial;
 	U32						cm_Command;
 	U32						cm_Generation;
 	S32						cm_Fenced;
