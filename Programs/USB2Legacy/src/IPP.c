@@ -124,6 +124,11 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 			number[3] = IPP_JOB_LIST_MAX;
 
 			data = Attribute( data, 0x21, "limit", number, sizeof( number ) );
+
+			if ( request->CompletedJobs )
+			{
+				data = TextAttribute( data, 0x44, "which-jobs", "completed" );
+			}
 		}
 
 		data = TextAttribute( data, 0x44, "requested-attributes", "job-id" );
@@ -418,9 +423,11 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		return ( RunIPP( reg, target, &request ) );
 	}
 
-	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "jobs" ) ) )
+	if ( ( ( argc == 1 ) || ( ( argc == 2 ) && ( ! strcmp( argv[1], "completed" ) ) ) ) &&
+		( ! strcmp( argv[0], "jobs" ) ) )
 	{
 		request.Operation = IPP_GET_JOBS;
+		request.CompletedJobs = argc == 2;
 
 		return ( RunIPP( reg, target, &request ) );
 	}

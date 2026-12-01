@@ -40,6 +40,7 @@ struct IPPRequest
 	enum IPPOperation Operation;
 	U32 RequestID;
 	U32 JobID;
+	S32 CompletedJobs;
 	FILE *File;
 	U32 FileSize;
 	const char *Format;

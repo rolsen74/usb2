@@ -562,6 +562,7 @@ diagnostic tool.
 USB2Legacy ipp
 USB2Legacy ipp 0 info
 USB2Legacy ipp 0 jobs
+USB2Legacy ipp 0 jobs completed
 USB2Legacy ipp 0 validate application/pdf
 USB2Legacy ipp 0 print WORK:document.pdf
 USB2Legacy ipp 0 print WORK:document.pwg image/pwg-raster
@@ -582,9 +583,10 @@ handles document rendering.
 
 `jobs` lists up to 64 visible jobs that have yet to finish, in the order
 returned by the printer. It shows each available ID, state, and state
-reasons. `validate` asks the printer to check the specified MIME type
-with strict attribute fidelity. It sends no document data and creates
-no print job.
+reasons. `jobs completed` lists up to 64 visible completed, canceled, or
+aborted jobs the printer has retained. `validate` asks the printer to
+check the specified MIME type with strict attribute fidelity. It sends
+no document data and creates no print job.
 
 `cancel` asks the printer to cancel the specified job. A successful reply
 confirms acceptance. Use `status` to check when the job reaches `canceled`.
