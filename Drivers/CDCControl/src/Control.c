@@ -40,6 +40,10 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 	{
 		limit = USB2_CDC_MAX_CAPI_TRANSFER;
 	}
+	else if ( ( target->SubClass == 0x0a ) && ( command->Operation == USB2_CDC_NOTIFY ) )
+	{
+		limit = USB2_CDC_MAX_MDLM_NOTICE;
+	}
 
 	if ( length > limit )
 	{

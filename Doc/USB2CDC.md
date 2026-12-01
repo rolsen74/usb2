@@ -215,13 +215,18 @@ available at that moment. Device Management exchanges data through its
 control requests and uses Interrupt IN for notifications. Physical
 device testing is pending.
 
-## Mobile Direct Line (02 0A)
+## Mobile Direct Line Model (02 0A)
 
-`members` reports the device's MDLM model GUID and its paired
-interfaces. Use the model's specifications for request codes `60`–`7F`
-and notifications `40`–`5F`. `send` and `receive` provide raw transfers
-on paired bulk endpoints. The application interprets the GUID and
-implements the model's specific commands and data formats.
+`members` shows the MDLM model GUID, each Detail descriptor's type and
+hexadecimal bytes, and the CDC Union's data interfaces. Use the model's
+specification for control request codes `0x60`–`0x7F` and notification
+codes `0x40`–`0x5F`. [USB-IF WMC 1.1 specifications](https://www.usb.org/document-library/class-definitions-communication-devices-12)
+
+`notify` saves one complete notification, including its CDC header,
+when the default control alternate exposes a single interrupt IN endpoint.
+`send` and `receive` transfer raw bytes on the selected bulk data interface
+and alternate setting. Applications interpret the GUID, Detail bytes, and
+model-specific messages. Physical device testing is pending.
 
 ## OBEX (02 0B 00)
 

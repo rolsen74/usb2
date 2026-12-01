@@ -69,6 +69,12 @@ ValidConfig( struct CDCInterface *cdc )
 		case 0x0a:
 		{
 			desc = CDC_FindFunctional( cdc, 0x12, 21 );
+
+			if ( ( desc ) && ( desc[0] != 21 ) )
+			{
+				return ( FALSE );
+			}
+
 			break;
 		}
 

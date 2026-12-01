@@ -28,6 +28,7 @@ ReadNotice( struct CDCInterface *cdc, struct USB2_EPResource *resource, struct C
 	U32 payload;
 	S32 error;
 	S32 leading_zlp;
+	S32 accept_timeout_packet;
 
 	io = resource->IORequests[0];
 	packet = resource->EndPointMax;
@@ -35,6 +36,7 @@ ReadNotice( struct CDCInterface *cdc, struct USB2_EPResource *resource, struct C
 	length = notice->Size;
 	actual = notice->Received;
 	leading_zlp = FALSE;
+	accept_timeout_packet = ( cdc->Info.SubClass == 0x07 ) || ( cdc->Info.SubClass == 0x0a );
 	notice->Received = 0;
 	notice->Size = 0;
 
@@ -58,7 +60,7 @@ ReadNotice( struct CDCInterface *cdc, struct USB2_EPResource *resource, struct C
 			cdc->USB->USB2_EPRes_Destall( resource );
 		}
 
-		if ( ( error == USB2Err_Host_Timeout ) && ( ( cdc->Info.SubClass != 0x07 ) || ( ! io->io_Actual ) ) )
+		if ( ( error == USB2Err_Host_Timeout ) && ( ( ! accept_timeout_packet ) || ( ! io->io_Actual ) ) )
 		{
 			// A NAK timeout can leave the rest of the notice pending on this pipe.
 			notice->Received = actual;
@@ -66,7 +68,7 @@ ReadNotice( struct CDCInterface *cdc, struct USB2_EPResource *resource, struct C
 			break;
 		}
 
-		if ( ( error == USB2Err_Host_Timeout ) && ( cdc->Info.SubClass == 0x07 ) )
+		if ( error == USB2Err_Host_Timeout )
 		{
 			// UHCI reported a complete packet on the timeout boundary.
 			error = 0;
@@ -93,8 +95,19 @@ ReadNotice( struct CDCInterface *cdc, struct USB2_EPResource *resource, struct C
 			payload = data[6] | ( (U32) data[7] << 8 );
 			length = CDC_NOTICE_HEADER_SIZE + payload;
 
-			if ( ( length > limit ) || ( data[0] != 0xa1 ) || ( data[4] != cdc->Info.InterfaceNumber ) || ( data[5] ) ||
-				( cdc->Info.SubClass == 0x07 ? ! CDC_ATMNoticeHeader( data, payload ) : ! CDC_PSTNNoticeHeader( cdc, data, payload ) ) )
+			if ( ( length > limit ) || ( data[0] != 0xa1 ) || ( data[4] != cdc->Info.InterfaceNumber ) || ( data[5] ) )
+			{
+				break;
+			}
+
+			if ( cdc->Info.SubClass == 0x0a )
+			{
+				if ( ( data[1] < 0x40 ) || ( data[1] > 0x5f ) )
+				{
+					break;
+				}
+			}
+			else if ( cdc->Info.SubClass == 0x07 ? ! CDC_ATMNoticeHeader( data, payload ) : ! CDC_PSTNNoticeHeader( cdc, data, payload ) )
 			{
 				break;
 			}

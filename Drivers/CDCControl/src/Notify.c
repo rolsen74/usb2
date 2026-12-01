@@ -60,7 +60,7 @@ CDC_NoticeEndpoint( const struct CDCInterface *cdc, U16 *endpoint, S32 interrupt
 				continue;
 			}
 
-			if ( ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x07 ) ) &&
+			if ( ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x07 ) || ( cdc->Info.SubClass == 0x0a ) ) &&
 				( ( desc[2] < 0x81 ) || ( desc[2] > 0x8f ) ||
 				( ! ( desc[4] | ( desc[5] & 7 ) ) ) ) )
 			{
@@ -121,11 +121,6 @@ ValidNotice( const struct CDCInterface *cdc, const U8 *data, U32 length )
 		return ( ( data[1] == 0x01 ) && ( ! data[2] ) && ( ! data[3] ) && ( length == CDC_NOTICE_HEADER_SIZE ) );
 	}
 
-	if ( cdc->Info.SubClass == 0x0a )
-	{
-		return ( ( data[1] >= 0x40 ) && ( data[1] <= 0x5f ) );
-	}
-
 	return ( TRUE );
 }
 
@@ -177,6 +172,18 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 		{
 			return ( USB2_CDC_BAD_ARGUMENT );
 		}
+	}
+
+	if ( cdc->Info.SubClass == 0x0a )
+	{
+		type = CDC_NoticeEndpoint( cdc, &endpoint, TRUE, TRUE );
+
+		if ( type < 0 )
+		{
+			return ( USB2_CDC_UNSUPPORTED );
+		}
+
+		return ( CDC_FramedNotice( cdc, request, endpoint, type, USB2_CDC_MAX_MDLM_NOTICE ) );
 	}
 
 	if ( ( cdc->Info.SubClass == 0x01 ) || ( telephone ) || ( atm ) )

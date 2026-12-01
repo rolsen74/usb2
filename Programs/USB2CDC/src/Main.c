@@ -248,9 +248,11 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 	U32 offset;
 	U32 length;
 	U32 member;
+	U32 byte;
 	S32 selected;
 	S32 found;
 	S32 result;
+	S32 model_found;
 
 	data = malloc( USB2_CDC_MAX_TRANSFER );
 
@@ -270,10 +272,18 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 		return ( Report( result ) );
 	}
 
+	if ( size > USB2_CDC_MAX_TRANSFER )
+	{
+		free( data );
+
+		return ( Report( USB2_CDC_IO_ERROR ) );
+	}
+
 	memset( members, 0, sizeof( members ) );
 
 	selected = FALSE;
 	found = FALSE;
+	model_found = FALSE;
 
 	for ( offset = 0; offset + 2 <= size; offset += length )
 	{
@@ -288,10 +298,42 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 		if ( desc[1] == DSCTYPE_Interface )
 		{
 			selected = ( length >= 9 ) && ( desc[2] == target->InterfaceNumber ) && ( ! desc[3] );
+			model_found = FALSE;
 		}
-		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length >= 4 ) )
+		else if ( ( selected ) && ( target->SubClass == 0x0a ) && ( desc[1] == 0x24 ) && ( length < 3 ) )
 		{
-			if ( ( target->SubClass == 0x01 ) && ( desc[2] == 0x03 ) )
+			break;
+		}
+		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length >= 3 ) )
+		{
+			if ( ( target->SubClass == 0x0a ) && ( desc[2] == 0x12 ) )
+			{
+				if ( ( length != 21 ) || ( model_found ) )
+				{
+					break;
+				}
+
+				PrintGUID( desc + 5 );
+
+				model_found = TRUE;
+			}
+			else if ( ( target->SubClass == 0x0a ) && ( desc[2] == 0x13 ) )
+			{
+				if ( ( length < 4 ) || ( ! model_found ) )
+				{
+					break;
+				}
+
+				printf( "MDLM detail type 0x%02X", (unsigned) desc[3] );
+
+				for ( byte = 4; byte < length; byte++ )
+				{
+					printf( " %02X", (unsigned) desc[byte] );
+				}
+
+				putchar( '\n' );
+			}
+			else if ( ( target->SubClass == 0x01 ) && ( desc[2] == 0x03 ) && ( length >= 4 ) )
 			{
 				printf( "Direct Line capabilities 0x%02X%s%s%s\n", (unsigned) desc[3],
 					( desc[3] & 0x01 ) ? ", pulse dialing" : "",
@@ -325,11 +367,14 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 					(unsigned) ( desc[6] | ( desc[7] << 8 ) ), (unsigned) ( desc[8] | ( desc[9] << 8 ) ),
 					(unsigned) ( desc[10] | ( desc[11] << 8 ) ) );
 			}
-			else if ( ( target->SubClass == 0x0a ) && ( desc[2] == 0x12 ) && ( length >= 21 ) )
-			{
-				PrintGUID( desc + 5 );
-			}
 		}
+	}
+
+	if ( ( target->SubClass == 0x0a ) && ( offset != size ) )
+	{
+		free( data );
+
+		return ( Report( USB2_CDC_IO_ERROR ) );
 	}
 
 	for ( offset = 0; offset + 2 <= size; offset += length )
@@ -446,6 +491,7 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		}
 
 		result = Transfer( cdc, &interfaces[index], &command, argv[3],
+			interfaces[index].SubClass == 0x0a ? USB2_CDC_MAX_MDLM_NOTICE :
 			interfaces[index].SubClass == 0x03 ? USB2_CDC_MAX_TRANSFER : 256 );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
