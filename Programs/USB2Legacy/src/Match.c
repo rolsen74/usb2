@@ -185,18 +185,22 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 // --
 
 S32
-Legacy_ICCDMatch( struct LegacyTarget *target )
+Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 {
 	U8 *config;
 	const U8 *desc;
 	U32 size;
 	U32 offset;
 	U32 length;
+	U8 endpoints;
+	U8 count;
 	S32 found;
 	S32 selected;
 
 	found = FALSE;
 	selected = FALSE;
+	endpoints = 0;
+	count = 0;
 
 	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, &target->Device, sizeof( target->Device ) ) !=
 		sizeof( target->Device ) )
@@ -232,25 +236,33 @@ Legacy_ICCDMatch( struct LegacyTarget *target )
 
 			if ( selected )
 			{
-				if ( ( found ) || ( desc[3] ) || ( desc[4] ) ||
-					( desc[5] != USBCLASS_Smart_Card ) || ( desc[6] ) || ( desc[7] != 1 ) )
+				if ( ( found ) || ( desc[3] ) || ( desc[4] > ( protocol == 2 ? 1 : 0 ) ) ||
+					( desc[5] != USBCLASS_Smart_Card ) || ( desc[6] ) || ( desc[7] != protocol ) )
 				{
 					break;
 				}
 
 				found = TRUE;
+				endpoints = desc[4];
 				target->Protocol = desc[7];
 			}
 		}
 		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
 		{
-			break;
+			if ( ( count == endpoints ) || ( length != 7 ) || ( ( desc[2] & 0xf0 ) != EPADR_Dir_In ) ||
+				( ! ( desc[2] & 0x0f ) ) || ( desc[3] != EPATT_Type_Interrupt ) ||
+				( desc[4] < 2 ) || ( desc[5] ) || ( ! desc[6] ) )
+			{
+				break;
+			}
+
+			count++;
 		}
 	}
 
 	free( config );
 
-	return ( ( offset == size ) && ( found ) );
+	return ( ( offset == size ) && ( found ) && ( count == endpoints ) );
 }
 
 // --

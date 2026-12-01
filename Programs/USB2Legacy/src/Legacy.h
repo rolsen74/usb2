@@ -45,7 +45,8 @@ enum LegacyMode
 	LEGACY_IPP,
 	LEGACY_EHSET,
 	LEGACY_UVC,
-	LEGACY_ICCD
+	LEGACY_ICCD,
+	LEGACY_ICCD_B
 };
 
 struct LegacyTarget
@@ -91,12 +92,13 @@ struct LegacyDVBFunction
 };
 
 S32 Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S32 device_code, S32 alternate );
-S32 Legacy_ICCDMatch( struct LegacyTarget *target );
+S32 Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol );
 S32 Legacy_FunctionDescriptor( const struct LegacyTarget *target, U8 *buffer, U32 minimum );
 U8 *Legacy_Config( const USB2_ID *id, U32 *size );
 S32 Legacy_Number( const char *text, U32 limit, U32 *number );
 S32 Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index, U8 *bytes, U16 length );
 S32 Legacy_ICCDStatus( struct USB2_Register *reg, const struct LegacyTarget *target );
+S32 Legacy_ICCDPowerOffStatus( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 struct USB2_EPResource *Legacy_BulkEndpoint( struct USB2_Register *reg, U32 number, U8 endpoint );

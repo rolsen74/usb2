@@ -69,6 +69,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_VISION_STREAM] = { "USB3 Vision Stream", USBCLASS_Miscellaneous, 5, 2 },
 		[LEGACY_UVC] = { "UVC VideoControl", USBCLASS_Video, 1, -1 },
 		[LEGACY_ICCD] = { "ICCD Version A", USBCLASS_Smart_Card, 0, 1 },
+		[LEGACY_ICCD_B] = { "ICCD Version B", USBCLASS_Smart_Card, 0, 2 },
 		[LEGACY_AMP] = { "Bluetooth AMP Controller", USBCLASS_Wireless_Controller, 1, 4 },
 		[LEGACY_DVBCI] = { "DVB Common Interface Command", USBCLASS_Miscellaneous, 7, 1 },
 		[LEGACY_DVBMEDIA] = { "DVB Common Interface Media", USBCLASS_Miscellaneous, 7, 2 },
@@ -87,6 +88,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	U32 number;
 	S32 result;
 	S32 matched;
+	S32 iccd;
 
 	base_class = classes[mode].Class;
 	subclass = classes[mode].Subclass;
@@ -94,6 +96,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	name = classes[mode].Name;
 	wanted = 0;
 	count = 0;
+	iccd = ( mode == LEGACY_ICCD ) || ( mode == LEGACY_ICCD_B );
 
 	if ( ( mode == LEGACY_MCTP ) && ( argc == 6 ) && ( ! strcmp( argv[2], "owner" ) ) )
 	{
@@ -110,14 +113,14 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		memset( &target, 0, sizeof( target ) );
 
 		if ( ! USB2_Ifc_FindTags( USB2Tag_Find_Index, index, USB2Tag_Find_Copy, &target.Interface,
-			( ( mode == LEGACY_UVC ) || ( mode == LEGACY_ICCD ) ) ? USB2Tag_Find_SeeClaimed : TAG_IGNORE, FALSE, TAG_END ) )
+			( ( mode == LEGACY_UVC ) || ( iccd ) ) ? USB2Tag_Find_SeeClaimed : TAG_IGNORE, FALSE, TAG_END ) )
 		{
 			break;
 		}
 
-		if ( mode == LEGACY_ICCD )
+		if ( iccd )
 		{
-			matched = Legacy_ICCDMatch( &target );
+			matched = Legacy_ICCDMatch( &target, protocol );
 		}
 		else
 		{
@@ -307,6 +310,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			{
 				result = Legacy_ICCDStatus( reg, &target );
 			}
+			else if ( mode == LEGACY_ICCD_B )
+			{
+				result = Legacy_ICCDPowerOffStatus( reg, &target );
+			}
 			else if ( mode == LEGACY_OBMF )
 			{
 				result = Legacy_OBMF( reg, &target, argc - 3, argv + 3 );
@@ -467,6 +474,12 @@ Mode( int argc, char **argv )
 		return ( LEGACY_ICCD );
 	}
 
+	if ( ( ! strcmp( argv[1], "iccd-b" ) ) &&
+		( ( argc == 2 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "power-off-status" ) ) ) ) )
+	{
+		return ( LEGACY_ICCD_B );
+	}
+
 	if ( ( ! strcmp( argv[1], "dvbci" ) ) &&
 		( ( argc == 2 ) || ( argc == 5 ) || ( ( argc == 4 ) &&
 			( ( ! strcmp( argv[3], "profile" ) ) || ( ! strcmp( argv[3], "application-info" ) ) ||
@@ -609,6 +622,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy uvc INDEX set-contrast UNIT VALUE"
 			"\nUSB2Legacy uvc INDEX set-brightness UNIT VALUE"
 			"\nUSB2Legacy iccd [INDEX status]"
+			"\nUSB2Legacy iccd-b [INDEX power-off-status]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"
 			"\nUSB2Legacy amp [INDEX]"

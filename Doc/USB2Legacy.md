@@ -545,6 +545,20 @@ including the busy counter. The command scope is status only. Physical
 reader testing is pending.
 [USB-IF ICCD Rev 1.0, §§4.3 and 6.2.1](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=26)
 
+## ICCD Version B (0B 00 02)
+
+```text
+USB2Legacy iccd-b
+USB2Legacy iccd-b 0 power-off-status
+```
+
+The first command lists unclaimed Version B interfaces with their own
+indices. The second claims the selected interface and sends
+`ICC_POWER_OFF` followed by `SLOT_STATUS`. A successful power-off leaves
+the ICC virtually absent. The command displays the returned ICC state,
+command result, and raw error code. Physical reader testing is pending.
+[USB-IF ICCD Rev 1.0, §6.2.2](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=35)
+
 ## UVC brightness
 
 ```text

@@ -51,3 +51,5 @@ APDU exchange in QEMU, and physical reader testing are pending.
 
 The [USB2Legacy ICCD Version A diagnostic](USB2Legacy.md#iccd-version-a-0b-00-01)
 reports a single ICC command execution status byte from a control-only Version A interface.
+The [Version B diagnostic](USB2Legacy.md#iccd-version-b-0b-00-02) reports
+slot status after an explicit power-off.
