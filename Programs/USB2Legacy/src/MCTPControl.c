@@ -18,6 +18,7 @@
 
 #define MCTP_POOL_STATUS 0x03
 #define MCTP_VERSION_SIZE 4U
+#define MCTP_RATE_LIMIT_SIZE 28U
 // DSP0236 section 11.6 limits the control packet payload to 64 bytes.
 #define MCTP_CONTROL_RESPONSE_MAX ( 64U - 3 )
 
@@ -228,7 +229,8 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 	S32 found;
 	S32 assigned_query;
 
-	assigned_query = ( command == MCTP_GET_UUID ) || ( command == MCTP_GET_TYPES ) || ( command == MCTP_GET_VERSION );
+	assigned_query = ( command == MCTP_GET_UUID ) || ( command == MCTP_GET_TYPES ) ||
+		( command == MCTP_GET_VERSION ) || ( command == MCTP_QUERY_RATE_LIMIT );
 
 	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
 	{
@@ -529,6 +531,72 @@ ShowVersions( U8 endpoint, U8 version_type, const U8 *response )
 
 // --
 
+static U32
+ReadBE24( const U8 *data )
+{
+	return ( ( (U32) data[0] << 16 ) | ( (U32) data[1] << 8 ) | data[2] );
+}
+
+// --
+
+static U32
+ReadBE32( const U8 *data )
+{
+	return ( ( (U32) data[0] << 24 ) | ReadBE24( data + 1 ) );
+}
+
+// --
+
+static void
+ShowRateLimit( U8 endpoint, const U8 *response )
+{
+	U32 receive_buffer;
+	U32 receive_rate;
+	U32 max_rate;
+	U32 min_rate;
+	U32 max_burst;
+	U32 current_burst;
+	U32 current_rate;
+	U8 flags;
+
+	receive_buffer = ReadBE32( response + 1 );
+
+	receive_rate = ReadBE32( response + 5 );
+
+	max_rate = ReadBE32( response + 9 );
+
+	min_rate = ReadBE32( response + 13 );
+
+	max_burst = ReadBE24( response + 17 );
+
+	current_burst = ReadBE24( response + 20 );
+
+	current_rate = ReadBE32( response + 23 );
+
+	flags = response[27];
+
+	printf( "MCTP endpoint ID %u, advisory receive buffer %u bytes\n", (unsigned) endpoint, (unsigned) receive_buffer );
+
+	printf( "Advisory receive rate %u baseline packets/s%s\n", (unsigned) receive_rate,
+		receive_rate ? "" : " (no limit requested)" );
+
+	printf( "Transmit capability flags 0x%02X%s\n", (unsigned) flags, ( flags & 1 ) ? "" : " (rate limiting unsupported)" );
+
+	if ( flags & 1 )
+	{
+		printf( "Transmit limiter applies to %s\n", ( flags & 2 ) ? "non-requested messages" : "all messages" );
+	}
+
+	printf( "Transmit supported rate limits: minimum %u%s, maximum %u%s baseline packets/s, maximum burst %u packets\n",
+		(unsigned) min_rate, min_rate ? "" : " (cannot throttle)", (unsigned) max_rate,
+		max_rate ? "" : " (cannot throttle)", (unsigned) max_burst );
+
+	printf( "Current transmit rate limit %u baseline packets/s%s, burst %u packets\n",
+		(unsigned) current_rate, current_rate ? "" : " (inactive)", (unsigned) current_burst );
+}
+
+// --
+
 S32
 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint,
 	enum MCTPControlMode mode, U8 version_type )
@@ -585,6 +653,18 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 		}
 
 		ShowVersions( endpoint, version_type, control.Response );
+
+		return ( TRUE );
+	}
+
+	if ( mode == MCTP_CONTROL_RATE_LIMIT )
+	{
+		if ( ! ExpectResponse( &control, MCTP_QUERY_RATE_LIMIT, endpoint, endpoint, MCTP_RATE_LIMIT_SIZE ) )
+		{
+			return ( FALSE );
+		}
+
+		ShowRateLimit( endpoint, control.Response );
 
 		return ( TRUE );
 	}

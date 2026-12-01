@@ -206,6 +206,7 @@ USB2Legacy mctp INDEX get-eid OWNER
 USB2Legacy mctp INDEX get-uuid OWNER EID
 USB2Legacy mctp INDEX get-types OWNER EID
 USB2Legacy mctp INDEX get-version OWNER EID [TYPE]
+USB2Legacy mctp INDEX get-rate-limit OWNER EID
 USB2Legacy mctp INDEX discover OWNER EID
 USB2Legacy mctp owner OWNER FIRST LAST
 USB2Legacy mctp INDEX send PACKET
@@ -245,6 +246,13 @@ for its specification versions. It accepts up to 14 entries in a single
 control response packet on an unclaimed interface. The query leaves the
 endpoint's assignment in place.
 [DMTF DSP0236 §12.7](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=74)
+
+`get-rate-limit` queries an already assigned endpoint on an unclaimed
+interface. It displays the endpoint's advisory receive buffer and rate,
+transmit limiter capabilities, supported rates and burst size, and
+current transmit settings. This read-only control command leaves the
+endpoint's assignment and limiter settings in place.
+[DMTF DSP0236 §12.20](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=89)
 
 If this host owns the MCTP bus, use `discover` with an unused EID to
 prepare that interface for discovery, assign its ID with the standard

@@ -263,6 +263,10 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 			argc--;
 		}
 	}
+	else if ( ! strcmp( argv[0], "get-rate-limit" ) )
+	{
+		mode = MCTP_CONTROL_RATE_LIMIT;
+	}
 
 	needs_eid = ( discover ) || ( mode != MCTP_CONTROL_EID );
 
