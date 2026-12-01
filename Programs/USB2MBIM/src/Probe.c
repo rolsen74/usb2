@@ -66,10 +66,15 @@ static const char * const RegisterModes[] =
 // --
 
 static U32
-BasicQuery( struct Session *session, U8 *buffer, U32 cid )
+BasicCommand( struct Session *session, U8 *buffer, U32 cid, const U32 *value )
 {
-	U8 request[MBIM_COMMAND_HEADER];
+	U8 request[MBIM_COMMAND_HEADER + 4];
+	U32 transaction;
 	U32 length;
+	U16 size;
+
+	size = MBIM_COMMAND_HEADER;
+	transaction = ++session->Transaction;
 
 	memset( request, 0, sizeof( request ) );
 
@@ -79,12 +84,23 @@ BasicQuery( struct Session *session, U8 *buffer, U32 cid )
 
 	Put32( request + 36, cid );
 
-	if ( ! MBIM_Exchange( session, request, 3, sizeof( request ), 2 ) )
+	if ( value )
+	{
+		size += 4;
+
+		Put32( request + 40, 1 );
+
+		Put32( request + 44, 4 );
+
+		Put32( request + MBIM_COMMAND_HEADER, *value );
+	}
+
+	if ( ! MBIM_Exchange( session, request, 3, size, transaction ) )
 	{
 		return ( 0 );
 	}
 
-	length = MBIM_Response( session, buffer, 0x80000003U, 2 );
+	length = MBIM_Response( session, buffer, 0x80000003U, transaction );
 
 	if ( ( length < MBIM_COMMAND_HEADER ) || ( Get32( buffer + 12 ) != 1 ) || ( Get32( buffer + 16 ) ) ||
 		( memcmp( buffer + 20, BasicConnect, sizeof( BasicConnect ) ) ) ||
@@ -95,6 +111,14 @@ BasicQuery( struct Session *session, U8 *buffer, U32 cid )
 	}
 
 	return ( length );
+}
+
+// --
+
+static U32
+BasicQuery( struct Session *session, U8 *buffer, U32 cid )
+{
+	return ( BasicCommand( session, buffer, cid, NULL ) );
 }
 
 // --
@@ -177,29 +201,71 @@ ShowCapabilities( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
-ShowRadioState( struct Session *session, const U8 *buffer, U32 length )
+ReadRadioState( const U8 *buffer, U32 length, U32 *hardware, U32 *software )
 {
-	U32 hardware;
-	U32 software;
-
 	if ( ( length != MBIM_COMMAND_HEADER + 8 ) || ( Get32( buffer + 44 ) != 8 ) )
 	{
 		return ( FALSE );
 	}
 
-	hardware = Get32( buffer + MBIM_COMMAND_HEADER );
+	*hardware = Get32( buffer + MBIM_COMMAND_HEADER );
 
-	software = Get32( buffer + MBIM_COMMAND_HEADER + 4 );
+	*software = Get32( buffer + MBIM_COMMAND_HEADER + 4 );
 
-	if ( ( hardware > 1 ) || ( software > 1 ) )
+	return ( ( *hardware <= 1 ) && ( *software <= 1 ) );
+}
+
+// --
+
+static BOOL
+RadioProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
+{
+	U32 wanted;
+	U32 hardware;
+	U32 software;
+	U32 length;
+	BOOL set;
+	BOOL confirmed;
+
+	set = mode != MBIM_PROBE_RADIO;
+	confirmed = TRUE;
+	wanted = mode == MBIM_PROBE_RADIO_ON;
+
+	if ( set )
 	{
+		length = BasicCommand( session, buffer, MBIM_CID_RADIO_STATE, &wanted );
+
+		confirmed = ( ReadRadioState( buffer, length, &hardware, &software ) ) && ( software == wanted );
+
+		if ( ! confirmed )
+		{
+			FPrintf( ErrorOutput(), "Could not confirm the MBIM software radio change. Checking current state.\n" );
+		}
+	}
+
+	length = BasicQuery( session, buffer, MBIM_CID_RADIO_STATE );
+
+	if ( ! ReadRadioState( buffer, length, &hardware, &software ) )
+	{
+		if ( set )
+		{
+			FPrintf( ErrorOutput(), "Could not read back the MBIM software radio state.\n" );
+		}
+
 		return ( FALSE );
 	}
 
 	Printf( "MBIM interface %lu, hardware radio %s, software radio %s\n",
 		(U32) session->Interface, hardware ? "on" : "off", software ? "on" : "off" );
 
-	return ( TRUE );
+	if ( ( set ) && ( software != wanted ) )
+	{
+		FPrintf( ErrorOutput(), "MBIM software radio readback differs from the requested state.\n" );
+
+		return ( FALSE );
+	}
+
+	return ( confirmed );
 }
 
 // --
@@ -951,9 +1017,9 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 	switch ( mode )
 	{
 		case MBIM_PROBE_RADIO:
-			length = BasicQuery( session, buffer, MBIM_CID_RADIO_STATE );
-
-			return ( ShowRadioState( session, buffer, length ) );
+		case MBIM_PROBE_RADIO_ON:
+		case MBIM_PROBE_RADIO_OFF:
+			return ( RadioProbe( session, buffer, mode ) );
 
 		case MBIM_PROBE_SIGNAL:
 			length = BasicQuery( session, buffer, MBIM_CID_SIGNAL_STATE );
@@ -1022,6 +1088,7 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 
 	U8 request[16];
 	U8 *buffer;
+	U32 transaction;
 	BOOL opened;
 	S32 result;
 
@@ -1029,6 +1096,7 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 
 	session.Interface = ifc->IFC_Num;
 	session.Size = size;
+	session.Transaction = 1;
 	result = RETURN_FAIL;
 
 	buffer = AllocVecTags( session.Size, TAG_END );
@@ -1051,8 +1119,8 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 		{
 			Put32( request + 12, session.Size );
 
-			opened = ( MBIM_Exchange( &session, request, 1, sizeof( request ), 1 ) &&
-				( MBIM_Response( &session, buffer, 0x80000001U, 1 ) >= 16 ) && ( ! Get32( buffer + 12 ) ) );
+			opened = ( MBIM_Exchange( &session, request, 1, sizeof( request ), session.Transaction ) &&
+				( MBIM_Response( &session, buffer, 0x80000001U, session.Transaction ) >= 16 ) && ( ! Get32( buffer + 12 ) ) );
 
 			if ( opened )
 			{
@@ -1061,8 +1129,10 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 					result = RETURN_OK;
 				}
 
-				if ( ! MBIM_Exchange( &session, request, 2, 12, 3 ) ||
-					( MBIM_Response( &session, buffer, 0x80000002U, 3 ) < 16 ) || ( Get32( buffer + 12 ) ) )
+				transaction = ++session.Transaction;
+
+				if ( ! MBIM_Exchange( &session, request, 2, 12, transaction ) ||
+					( MBIM_Response( &session, buffer, 0x80000002U, transaction ) < 16 ) || ( Get32( buffer + 12 ) ) )
 				{
 					FPrintf( ErrorOutput(), "Could not confirm closure of the MBIM control session.\n" );
 

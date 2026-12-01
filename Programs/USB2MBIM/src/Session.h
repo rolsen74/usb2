@@ -39,13 +39,16 @@ enum MBIMProbeMode
 	MBIM_PROBE_PIN_LIST,
 	MBIM_PROBE_HOME_PROVIDER,
 	MBIM_PROBE_DEVICE_SERVICES,
-	MBIM_PROBE_PREFERRED_PROVIDERS
+	MBIM_PROBE_PREFERRED_PROVIDERS,
+	MBIM_PROBE_RADIO_ON,
+	MBIM_PROBE_RADIO_OFF
 };
 
 struct Session
 {
 	struct USB2_Register *Registration;
 	struct USB2_EPResource *Notify;
+	U32 Transaction;
 	U16 Interface;
 	U16 Size;
 };

@@ -94,6 +94,11 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_RADIO;
 	}
+	else if ( ( argc == 3 ) && ( ! strcmp( argv[1], "set-radio" ) ) &&
+		( ( ! strcmp( argv[2], "on" ) ) || ( ! strcmp( argv[2], "off" ) ) ) )
+	{
+		mode = ! strcmp( argv[2], "on" ) ? MBIM_PROBE_RADIO_ON : MBIM_PROBE_RADIO_OFF;
+	}
 	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "signal-state" ) ) )
 	{
 		mode = MBIM_PROBE_SIGNAL;
@@ -136,7 +141,7 @@ main( int argc, char **argv )
 	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers]\n" );
 
 		return ( RETURN_FAIL );
 	}

@@ -140,6 +140,11 @@ MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction )
 			break;
 		}
 
+		if ( ( Get32( buffer ) != type ) || ( Get32( buffer + 8 ) != transaction ) )
+		{
+			continue;
+		}
+
 		declared = Get32( buffer + 4 );
 
 		if ( ( declared < 12 ) || ( declared > actual ) )
@@ -147,10 +152,7 @@ MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction )
 			break;
 		}
 
-		if ( ( Get32( buffer ) == type ) && ( Get32( buffer + 8 ) == transaction ) )
-		{
-			return ( declared );
-		}
+		return ( declared );
 	}
 
 	return ( 0 );

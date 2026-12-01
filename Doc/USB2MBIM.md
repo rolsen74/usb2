@@ -62,7 +62,16 @@ Run `Tools/USB2MBIM radio-state` on an idle, unclaimed modem in native
 MBIM mode to query the hardware and software radio states separately.
 Modems without a hardware radio switch report the hardware state as `on`.
 The query sends no radio or mobile data settings.
-[MBIM Radio State query](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-radio-state#mbim_cid_radio_state)
+
+Run `Tools/USB2MBIM set-radio on` or `Tools/USB2MBIM set-radio off` on
+the first eligible unclaimed native MBIM interface to set its software
+radio switch.
+The tool checks the device's reply, issues a separate state query, and
+prints the hardware and software states. The hardware switch can
+remain off when software is set to on. If the SET reply is uncertain,
+the tool attempts a state query and reports the failure without sending
+a second SET.
+[MBIM Radio State SET and query](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-radio-state#mbim_cid_radio_state)
 
 Run `Tools/USB2MBIM signal-state` on an idle, unclaimed native MBIM modem
 to read a signal snapshot. It reports RSSI in dBm and the modem's coded
