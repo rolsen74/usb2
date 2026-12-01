@@ -631,3 +631,23 @@ independently of the AmigaOS print spooler. Physical printer testing is
 pending. [USB-IF IPP specification](https://www.usb.org/sites/default/files/IPP.zip)
 [IPP encoding and transport](https://www.rfc-editor.org/rfc/rfc8010.html)
 [IPP operations and job states](https://www.rfc-editor.org/rfc/rfc8011.html)
+
+## USB 2.0 Compliance Fixture
+
+```text
+USB2Legacy ehset arm
+```
+
+Run the command with the USB-IF `1A0A:0107` fixture disconnected. Once
+the command reports that it is armed, attach the fixture directly to the
+high-speed root port under test. The stack must finish enumerating the
+fixture during the 60-second arm window. Only one invocation can arm
+at a time. The tool waits 15 seconds after it observes the newly
+enumerated fixture and issues one standard Device Descriptor read on
+endpoint zero. Ctrl-C or removal of the original fixture stops the wait
+before the request.
+
+Use the USB-IF oscilloscope procedure to measure the SOF window and the
+SETUP token and its DATA packet. Physical validation is pending. Other
+electrical test modes and the split-step test require separate support.
+[USB-IF EHSET §4.2.1](https://www.usb.org/sites/default/files/EHSET_v1.01%281%29.pdf#page=8)

@@ -407,6 +407,11 @@ Mode( int argc, char **argv )
 		return ( LEGACY_RNDIS );
 	}
 
+	if ( ( argc == 3 ) && ( ! strcmp( argv[1], "ehset" ) ) && ( ! strcmp( argv[2], "arm" ) ) )
+	{
+		return ( LEGACY_EHSET );
+	}
+
 	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 6 ) )
 	{
 		if ( argc > 3 )
@@ -458,6 +463,7 @@ main( int argc, char **argv )
 	enum LegacyMode mode;
 
 	S32 result;
+	S32 started;
 
 	mode = Mode( argc, argv );
 
@@ -502,6 +508,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
 			"\nUSB2Legacy rndis [INDEX [link]]"
+			"\nUSB2Legacy ehset arm"
 			"\nUSB2Legacy ipp [INDEX [info | identify | jobs [completed] | print FILE [MIME-TYPE] | validate MIME-TYPE]]"
 			"\nUSB2Legacy ipp INDEX (status | cancel | hold | release) JOB-ID" );
 
@@ -516,6 +523,7 @@ main( int argc, char **argv )
 	}
 
 	result = FALSE;
+	started = FALSE;
 
 	if ( ! OpenDevice( "usb2.device", 0, request, 0 ) )
 	{
@@ -523,7 +531,9 @@ main( int argc, char **argv )
 
 		if ( IUSB2 )
 		{
-			result = Run( mode, argc, argv );
+			started = TRUE;
+
+			result = mode == LEGACY_EHSET ? Legacy_EHSET() : Run( mode, argc, argv );
 
 			DropInterface( (PTR) IUSB2 );
 		}
@@ -533,7 +543,11 @@ main( int argc, char **argv )
 
 	FreeSysObject( ASOT_IOREQUEST, request );
 
-	if ( ! result )
+	if ( ( mode == LEGACY_EHSET ) && ( ! started ) )
+	{
+		fputs( "EHSET could not open the USB2 stack interface.\n", stderr );
+	}
+	else if ( ( mode != LEGACY_EHSET ) && ( ! result ) )
 	{
 		fputs( "USB2Legacy: no matching interface, invalid arguments, or transfer failed.\n", stderr );
 	}
