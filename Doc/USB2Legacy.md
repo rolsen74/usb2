@@ -599,6 +599,7 @@ USB2Legacy iccd-b
 USB2Legacy iccd-b 0 power-off-status
 USB2Legacy iccd-b 0 atr
 USB2Legacy iccd-b 0 apdu "00 A4 00 00 02 3F 00"
+USB2Legacy iccd-b 0 apdu-file RAM:command.bin
 ```
 
 The first command lists unclaimed Version B interfaces with their own
@@ -624,6 +625,16 @@ a card error. USB transfer errors, chained or malformed responses, and
 unconfirmed power-off cause the command to fail. The tool sends the
 command once per invocation. Physical reader testing is pending.
 [USB-IF ICCD Rev 1.0, §6.2.2](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=35)
+
+Use `apdu-file` for one binary extended APDU on a Version B interface
+that advertises T=1 extended APDU exchange. The tool validates the
+command before activation and follows Version B command and response
+chaining. After activation, the tool accepts reply blocks within a
+30-second polling window. Each APDU transfer uses at most 4096 bytes
+or the reader's advertised maximum, whichever is smaller. It prints
+the complete response data and status words. Unconfirmed power-off
+causes the command to fail.
+[USB-IF ICCD Rev 1.0, §§6.2.2.2–6.2.2.6](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=33)
 
 ## VESA Bulk Display
 

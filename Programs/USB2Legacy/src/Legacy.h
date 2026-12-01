@@ -65,6 +65,7 @@ struct LegacyTarget
 	U8 InterruptIn;
 	U8 ICCDAPDU;
 	U16 ICCDAPDULimit;
+	U32 ICCDBlockLimit;
 };
 
 enum LegacyDVBMember
@@ -123,6 +124,7 @@ S32 Legacy_ICCDAtr( struct USB2_Register *reg, const struct LegacyTarget *target
 S32 Legacy_ICCDAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, const char *text );
 S32 Legacy_ICCDBAtr( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDBAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, const char *text );
+S32 Legacy_ICCDBExtended( struct USB2_Register *reg, const struct LegacyTarget *target, const char *path );
 S32 Legacy_ICCDPowerOffStatus( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

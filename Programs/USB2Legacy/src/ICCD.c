@@ -18,7 +18,15 @@
 #define ICCD_POLL_WINDOW_MS 5000U
 #define ICCD_A_POLL_LIMIT 100U
 #define ICCD_B_POLL_LIMIT 32U
+#define ICCD_B_EXTENDED_WINDOW_MS 30000U
+#define ICCD_B_CONTROL_MAX 4096U
+#define ICCD_B_COMPLETE 0x00
+#define ICCD_B_FIRST 0x01
+#define ICCD_B_LAST 0x02
+#define ICCD_B_MORE 0x03
+#define ICCD_B_CONTINUE 0x10
 #define ICCD_DOS_TICK_MS 20U
+#define ICCD_B_EXTENDED_POLLS ( ICCD_B_EXTENDED_WINDOW_MS / ICCD_DOS_TICK_MS + 1U )
 
 // --
 
@@ -405,9 +413,8 @@ Legacy_ICCDPowerOffStatus( struct USB2_Register *reg, const struct LegacyTarget 
 // --
 
 static S32
-ReadDataB( struct USB2_Register *reg, U16 interface, U8 *reply, U16 capacity, const char *phase )
+ReadBlockB( struct USB2_Register *reg, U16 interface, U8 *reply, U16 capacity, const char *phase, U64 deadline, U32 poll_limit )
 {
-	U64 start;
 	U64 now;
 	U32 attempt;
 	U32 delay;
@@ -415,32 +422,27 @@ ReadDataB( struct USB2_Register *reg, U16 interface, U8 *reply, U16 capacity, co
 	U32 timeout;
 	S32 actual;
 
-	if ( ! MonotonicMs( &start ) )
+	for ( attempt = 0; attempt < poll_limit; attempt++ )
 	{
-		return ( 0 );
-	}
-
-	for ( attempt = 0; attempt < ICCD_B_POLL_LIMIT; attempt++ )
-	{
-		if ( ( ! MonotonicMs( &now ) ) || ( now - start >= ICCD_POLL_WINDOW_MS ) )
+		if ( ( ! MonotonicMs( &now ) ) || ( now >= deadline ) )
 		{
 			break;
 		}
 
-		timeout = ( ICCD_POLL_WINDOW_MS - ( now - start ) ) * 1000U;
+		timeout = ( deadline - now ) * 1000U;
 
 		actual = Legacy_ControlTimeout( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
 			0x6f, 0, interface, reply, capacity, MIN( timeout, LEGACY_TIMEOUT ) );
 
 		if ( ( actual < 1 ) || ( actual > capacity ) ||
-			( ! MonotonicMs( &now ) ) || ( now - start >= ICCD_POLL_WINDOW_MS ) )
+			( ! MonotonicMs( &now ) ) || ( now >= deadline ) )
 		{
 			break;
 		}
 
-		if ( reply[0] == 0 )
+		if ( ( reply[0] <= ICCD_B_MORE ) || ( reply[0] == ICCD_B_CONTINUE ) )
 		{
-			return ( actual - 1 );
+			return ( actual );
 		}
 
 		if ( ( reply[0] == 0x40 ) && ( actual == 4 ) && ( ValidStatusB( reply + 1 ) ) )
@@ -453,11 +455,6 @@ ReadDataB( struct USB2_Register *reg, U16 interface, U8 *reply, U16 capacity, co
 
 		if ( ( reply[0] != 0x80 ) || ( actual != 3 ) )
 		{
-			if ( ( ( reply[0] >= 1 ) && ( reply[0] <= 3 ) ) || ( reply[0] == 0x10 ) )
-			{
-				fprintf( stderr, "ICCD Version B %s returned a chained block.\n", phase );
-			}
-
 			break;
 		}
 
@@ -466,13 +463,41 @@ ReadDataB( struct USB2_Register *reg, U16 interface, U8 *reply, U16 capacity, co
 		// DOS Delay uses 50 Hz ticks. Round up the card's 10 ms units.
 		ticks = delay ? ( delay + ICCD_DOS_TICK_MS - 1 ) / ICCD_DOS_TICK_MS : 1;
 
-		if ( ( attempt + 1 == ICCD_B_POLL_LIMIT ) ||
-			( ticks * ICCD_DOS_TICK_MS >= ICCD_POLL_WINDOW_MS - ( now - start ) ) )
+		if ( ( attempt + 1 == poll_limit ) ||
+			( ticks * ICCD_DOS_TICK_MS >= deadline - now ) )
 		{
 			break;
 		}
 
 		Delay( ticks );
+	}
+
+	return ( 0 );
+}
+
+// --
+
+static S32
+ReadDataB( struct USB2_Register *reg, U16 interface, U8 *reply, U16 capacity, const char *phase )
+{
+	U64 now;
+	S32 actual;
+
+	if ( ! MonotonicMs( &now ) )
+	{
+		return ( 0 );
+	}
+
+	actual = ReadBlockB( reg, interface, reply, capacity, phase, now + ICCD_POLL_WINDOW_MS, ICCD_B_POLL_LIMIT );
+
+	if ( actual )
+	{
+		if ( reply[0] == ICCD_B_COMPLETE )
+		{
+			return ( actual - 1 );
+		}
+
+		fprintf( stderr, "ICCD Version B %s returned a chained block.\n", phase );
 	}
 
 	return ( 0 );
@@ -877,6 +902,258 @@ Legacy_ICCDBAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, 
 	{
 		PrintAPDUResponse( reply + 1, length );
 	}
+
+	return ( ( length >= 2 ) && ( cleanup ) );
+}
+
+// --
+
+static U32
+ReadExtendedCommand( const char *path, U8 *command, U32 *size )
+{
+	FILE *file;
+
+	U32 value;
+	S32 failed;
+
+	file = fopen( path, "rb" );
+
+	if ( ! file )
+	{
+		fprintf( stderr, "Could not open ICCD Version B APDU file %s.\n", path );
+
+		return ( 0 );
+	}
+
+	*size = fread( command, 1, USB2SMARTCARD_EXTENDED_COMMAND_MAX + 1, file );
+
+	failed = ferror( file );
+
+	if ( ( fclose( file ) ) || ( failed ) || ( *size < 7 ) ||
+		( *size > USB2SMARTCARD_EXTENDED_COMMAND_MAX ) || ( command[4] ) )
+	{
+		return ( 0 );
+	}
+
+	value = ( (U32) command[5] << 8 ) | command[6];
+
+	if ( *size != 7 )
+	{
+		if ( ! value )
+		{
+			return ( 0 );
+		}
+
+		if ( *size == 7 + value )
+		{
+			return ( 2 );
+		}
+
+		if ( *size != 9 + value )
+		{
+			return ( 0 );
+		}
+
+		value = ( (U32) command[*size - 2] << 8 ) | command[*size - 1];
+	}
+
+	return ( ( value ? value : USB2SMARTCARD_EXTENDED_RESPONSE_MAX - 2 ) + 2 );
+}
+
+// --
+
+static S32
+SendBlockB( struct USB2_Register *reg, U16 interface, U8 level, U8 *data, U16 size, U64 deadline )
+{
+	U64 now;
+	U32 timeout;
+
+	if ( ( ! MonotonicMs( &now ) ) || ( now >= deadline ) )
+	{
+		return ( FALSE );
+	}
+
+	timeout = MIN( LEGACY_TIMEOUT, ( deadline - now ) * 1000U );
+
+	return ( Legacy_ControlTimeout( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+		0x65, (U16) level << 8, interface, data, size, timeout ) == size );
+}
+
+// --
+
+static U32
+ExchangeExtendedB( struct USB2_Register *reg, U16 interface, U8 *command, U32 size, U8 *reply, U32 capacity, U16 limit )
+{
+	U8 block[ICCD_B_CONTROL_MAX];
+	U64 deadline;
+	U64 now;
+	U32 offset;
+	U32 length;
+	U32 count;
+	U32 remaining;
+	U32 requested;
+	U8 level;
+	S32 bytes;
+	S32 last;
+
+	if ( ! MonotonicMs( &now ) )
+	{
+		return ( 0 );
+	}
+
+	deadline = now + ICCD_B_EXTENDED_WINDOW_MS;
+	offset = 0;
+
+	while ( offset < size )
+	{
+		count = MIN( limit, size - offset );
+		last = count == size - offset;
+
+		if ( offset )
+		{
+			level = last ? ICCD_B_LAST : ICCD_B_MORE;
+		}
+		else
+		{
+			level = last ? ICCD_B_COMPLETE : ICCD_B_FIRST;
+		}
+
+		if ( ! SendBlockB( reg, interface, level, command + offset, count, deadline ) )
+		{
+			return ( 0 );
+		}
+
+		offset += count;
+
+		if ( ! last )
+		{
+			bytes = ReadBlockB( reg, interface, block, 4, "command continuation", deadline, ICCD_B_EXTENDED_POLLS );
+
+			if ( ( bytes != 1 ) || ( block[0] != ICCD_B_CONTINUE ) )
+			{
+				return ( 0 );
+			}
+		}
+	}
+
+	length = 0;
+
+	for ( ;; )
+	{
+		remaining = capacity - length;
+		requested = MIN( limit, MAX( 4U, remaining + 1 ) );
+
+		bytes = ReadBlockB( reg, interface, block, requested, "extended APDU exchange", deadline, ICCD_B_EXTENDED_POLLS );
+
+		if ( ( bytes < 2 ) || ( (U32) bytes - 1 > remaining ) )
+		{
+			return ( 0 );
+		}
+
+		level = block[0];
+		last = level == ( length ? ICCD_B_LAST : ICCD_B_COMPLETE );
+
+		if ( ( ! last ) && ( level != ( length ? ICCD_B_MORE : ICCD_B_FIRST ) ) )
+		{
+			return ( 0 );
+		}
+
+		count = bytes - 1;
+
+		memcpy( reply + length, block + 1, count );
+
+		length += count;
+
+		if ( last )
+		{
+			return ( length >= 2 ? length : 0 );
+		}
+
+		if ( ( length == capacity ) ||
+			( ! SendBlockB( reg, interface, ICCD_B_CONTINUE, NULL, 0, deadline ) ) )
+		{
+			return ( 0 );
+		}
+	}
+}
+
+// --
+
+S32
+Legacy_ICCDBExtended( struct USB2_Register *reg, const struct LegacyTarget *target, const char *path )
+{
+	U8 atr[USB2SMARTCARD_ATR_MAX + 1];
+	U8 *command;
+	U8 *reply;
+	U32 capacity;
+	U32 size;
+	U32 length;
+	U16 interface;
+	U16 limit;
+	S32 cleanup;
+
+	if ( ! target->ICCDBlockLimit )
+	{
+		fputs( "ICCD Version B interface does not advertise usable T=1 extended APDU exchange.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	command = malloc( USB2SMARTCARD_EXTENDED_COMMAND_MAX + 1 );
+
+	if ( ! command )
+	{
+		return ( FALSE );
+	}
+
+	capacity = ReadExtendedCommand( path, command, &size );
+
+	if ( ! capacity )
+	{
+		fputs( "The APDU file must contain one valid binary extended command of 7 to 65544 bytes.\n", stderr );
+
+		free( command );
+
+		return ( FALSE );
+	}
+
+	reply = malloc( capacity );
+
+	if ( ! reply )
+	{
+		free( command );
+
+		return ( FALSE );
+	}
+
+	interface = target->Interface.IFC_Num;
+	limit = MIN( target->ICCDBlockLimit, ICCD_B_CONTROL_MAX );
+	length = 0;
+	cleanup = FALSE;
+
+	if ( PowerOffB( reg, interface, FALSE ) )
+	{
+		if ( ActivateB( reg, interface, atr ) )
+		{
+			length = ExchangeExtendedB( reg, interface, command, size, reply, capacity, limit );
+
+			if ( ! length )
+			{
+				fputs( "ICCD Version B did not return a complete extended APDU response.\n", stderr );
+			}
+		}
+
+		cleanup = FinishB( reg, interface );
+	}
+
+	if ( length >= 2 )
+	{
+		PrintAPDUResponse( reply, length );
+	}
+
+	free( reply );
+
+	free( command );
 
 	return ( ( length >= 2 ) && ( cleanup ) );
 }

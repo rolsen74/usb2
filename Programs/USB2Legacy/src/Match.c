@@ -9,6 +9,7 @@
 // --
 
 #include "Legacy.h"
+#include <interfaces/usb2smartcard.h>
 #include "MCTP.h"
 
 // --
@@ -192,6 +193,7 @@ Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 	U32 size;
 	U32 offset;
 	U32 length;
+	U32 limit;
 	U8 endpoints;
 	U8 count;
 	S32 found;
@@ -205,6 +207,7 @@ Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 	count = 0;
 	target->ICCDAPDU = FALSE;
 	target->ICCDAPDULimit = 0;
+	target->ICCDBlockLimit = 0;
 
 	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, &target->Device, sizeof( target->Device ) ) !=
 		sizeof( target->Device ) )
@@ -259,10 +262,20 @@ Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 				( desc[40] == 0x40 ) && ( desc[41] == 0x08 ) &&
 				( ( desc[42] == 2 ) || ( ( protocol == 2 ) && ( desc[42] == 4 ) ) ) && ( ! desc[43] );
 			target->ICCDAPDULimit = 0;
+			target->ICCDBlockLimit = 0;
 
 			if ( ( target->ICCDAPDU ) && ( protocol == 1 ) && ( ! ( desc[46] | desc[47] ) ) )
 			{
 				target->ICCDAPDULimit = desc[44] | ( (U16) desc[45] << 8 );
+			}
+			else if ( ( target->ICCDAPDU ) && ( protocol == 2 ) && ( desc[42] == 4 ) )
+			{
+				limit = desc[44] | ( (U32) desc[45] << 8 ) | ( (U32) desc[46] << 16 ) | ( (U32) desc[47] << 24 );
+
+				if ( ( limit >= USB2SMARTCARD_APDU_MAX ) && ( limit <= USB2SMARTCARD_EXTENDED_COMMAND_MAX ) )
+				{
+					target->ICCDBlockLimit = limit;
+				}
 			}
 
 			card_descriptor = TRUE;

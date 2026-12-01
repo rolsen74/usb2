@@ -361,7 +361,11 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_ICCD_B )
 			{
-				if ( argc == 5 )
+				if ( ( argc == 5 ) && ( ! strcmp( argv[3], "apdu-file" ) ) )
+				{
+					result = Legacy_ICCDBExtended( reg, &target, argv[4] );
+				}
+				else if ( argc == 5 )
 				{
 					result = Legacy_ICCDBAPDU( reg, &target, argv[4] );
 				}
@@ -559,7 +563,7 @@ Mode( int argc, char **argv )
 	if ( ( ! strcmp( argv[1], "iccd-b" ) ) &&
 		( ( argc == 2 ) || ( ( argc == 4 ) &&
 			( ( ! strcmp( argv[3], "power-off-status" ) ) || ( ! strcmp( argv[3], "atr" ) ) ) ) ||
-			( ( argc == 5 ) && ( ! strcmp( argv[3], "apdu" ) ) ) ) )
+			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "apdu" ) ) || ( ! strcmp( argv[3], "apdu-file" ) ) ) ) ) )
 	{
 		return ( LEGACY_ICCD_B );
 	}
@@ -753,6 +757,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy iccd INDEX apdu HEX"
 			"\nUSB2Legacy iccd-b [INDEX power-off-status|atr]"
 			"\nUSB2Legacy iccd-b INDEX apdu HEX"
+			"\nUSB2Legacy iccd-b INDEX apdu-file FILE"
 			"\nUSB2Legacy ncm [INDEX capabilities]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --pgm|--ppm FILE"
