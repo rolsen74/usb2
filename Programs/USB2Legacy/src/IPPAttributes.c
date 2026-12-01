@@ -30,11 +30,8 @@
 #define IPP_TAG_RANGE 0x33
 #define IPP_TAG_BEGIN_COLLECTION 0x34
 #define IPP_TAG_LOCALIZED_TEXT 0x35
-#define IPP_TAG_LOCALIZED_NAME 0x36
 #define IPP_TAG_END_COLLECTION 0x37
 #define IPP_TAG_TEXT 0x41
-#define IPP_TAG_NAME 0x42
-#define IPP_TAG_KEYWORD 0x44
 #define IPP_TAG_MEMBER_NAME 0x4a
 #define IPP_MEDIA_DEPTH_MAX 16
 #define IPP_TAG_EXTENSION 0x7f
@@ -106,12 +103,16 @@ struct IPPPrinter
 	const U8 *ResolutionSupported;
 	const U8 *NumberUpSupported;
 	const U8 *OrientationSupported;
+	const U8 *OutputBinSupported;
+	const U8 *Language;
+	U32 LanguageLength;
 	S32 MediaDefaultShown;
 	S32 QualityDefaultShown;
 	S32 ResolutionDefaultShown;
 	S32 ColorModeDefaultShown;
 	S32 NumberUpDefaultShown;
 	S32 OrientationDefaultShown;
+	S32 OutputBinDefaultShown;
 };
 
 enum IPPMediaMember
@@ -1611,6 +1612,135 @@ ShowOrientation( const struct IPPAttribute *attribute, const U8 *name, U32 lengt
 
 // --
 
+S32
+IPP_Language( const U8 *text, U32 length )
+{
+	U32 idx;
+	U32 subtag;
+	U8 byte;
+	S32 letter;
+
+	if ( ( ! length ) || ( length > IPP_LANGUAGE_MAX ) )
+	{
+		return ( FALSE );
+	}
+
+	subtag = 0;
+
+	for ( idx = 0; idx < length; idx++ )
+	{
+		byte = text[idx];
+		letter = ( ( byte >= 'A' ) && ( byte <= 'Z' ) ) || ( ( byte >= 'a' ) && ( byte <= 'z' ) );
+
+		if ( ( byte == '-' ) && ( subtag ) )
+		{
+			subtag = 0;
+
+			continue;
+		}
+
+		if ( ( ( ! letter ) && ( ( ! idx ) || ( byte < '0' ) || ( byte > '9' ) ) ) || ( subtag == 8 ) )
+		{
+			return ( FALSE );
+		}
+
+		subtag++;
+	}
+
+	return ( subtag != 0 );
+}
+
+// --
+
+static S32
+ShowOutputBin( struct IPPAttribute attribute, const U8 *name, U32 length, const struct IPPPrinter *printer )
+{
+	const U8 *language;
+	const U8 *encoded;
+
+	U32 language_length;
+	U32 index;
+	U8 byte;
+
+	language = NULL;
+	language_length = 0;
+
+	if ( attribute.Tag == IPP_TAG_KEYWORD )
+	{
+		if ( ! IPP_Keyword( attribute.Value, attribute.ValueLength ) )
+		{
+			return ( FALSE );
+		}
+	}
+	else
+	{
+		if ( attribute.Tag == IPP_TAG_LOCALIZED_NAME )
+		{
+			encoded = attribute.Value;
+
+			if ( ! ReadLocalizedValue( &attribute, IPP_OUTPUT_BIN_MAX ) )
+			{
+				return ( FALSE );
+			}
+
+			language = encoded + 2;
+			language_length = attribute.Value - language - 2;
+		}
+		else if ( attribute.Tag == IPP_TAG_NAME )
+		{
+			language = printer->Language;
+			language_length = printer->LanguageLength;
+		}
+		else
+		{
+			return ( FALSE );
+		}
+
+		if ( ( ! attribute.ValueLength ) || ( attribute.ValueLength > IPP_OUTPUT_BIN_MAX ) ||
+			( memchr( attribute.Value, 0, attribute.ValueLength ) ) ||
+			( ! IPP_ValidJobName( attribute.Value, attribute.ValueLength ) ) ||
+			( ! IPP_Language( language, language_length ) ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	printf( "%.*s ", (int) length, (const char *) name );
+
+	if ( language )
+	{
+		printf( "name[%.*s] \"", (int) language_length, (const char *) language );
+
+		for ( index = 0; index < attribute.ValueLength; index++ )
+		{
+			byte = attribute.Value[index];
+
+			if ( ( byte < 32 ) || ( byte > 126 ) || ( byte == '\\' ) || ( byte == '"' ) || ( byte == '*' ) )
+			{
+				printf( "\\x%02X", (unsigned) byte );
+			}
+			else
+			{
+				putchar( byte );
+			}
+		}
+
+		putchar( '"' );
+	}
+	else
+	{
+		fputs( "keyword ", stdout );
+
+		PrintText( attribute.Value, attribute.ValueLength );
+	}
+
+	putchar( '\n' );
+
+	return ( TRUE );
+}
+
+// --
+
 static void
 ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U8 group, struct IPPPrinter *printer )
 {
@@ -1669,6 +1799,25 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 		return;
 	}
 
+	if ( Named( name, length, "output-bin-default" ) )
+	{
+		if ( ( group == IPP_PRINTER_GROUP ) && ( attribute->NameLength ) && ( ! printer->OutputBinDefaultShown ) )
+		{
+			if ( ( ! attribute->ValueLength ) && ( ( attribute->Tag == IPP_TAG_NO_VALUE ) || ( attribute->Tag == IPP_TAG_UNKNOWN ) ) )
+			{
+				puts( "output-bin-default unavailable" );
+
+				printer->OutputBinDefaultShown = TRUE;
+			}
+			else
+			{
+				printer->OutputBinDefaultShown = ShowOutputBin( *attribute, name, length, printer );
+			}
+		}
+
+		return;
+	}
+
 	first = NULL;
 
 	if ( Named( name, length, "media-supported" ) )
@@ -1690,6 +1839,10 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 	else if ( Named( name, length, "orientation-requested-supported" ) )
 	{
 		first = &printer->OrientationSupported;
+	}
+	else if ( Named( name, length, "output-bin-supported" ) )
+	{
+		first = &printer->OutputBinSupported;
 	}
 
 	if ( first )
@@ -1719,6 +1872,10 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 				else if ( first == &printer->OrientationSupported )
 				{
 					ShowOrientation( attribute, name, length );
+				}
+				else if ( first == &printer->OutputBinSupported )
+				{
+					ShowOutputBin( *attribute, name, length, printer );
 				}
 				else
 				{
@@ -2013,6 +2170,9 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 		return ( IPP_REPLY_INVALID );
 	}
 
+	printer.Language = attribute.Value;
+	printer.LanguageLength = attribute.ValueLength;
+
 	group = IPP_OPERATION_GROUP;
 	standard_group = IPP_OPERATION_GROUP;
 	name = attribute.Name;
@@ -2027,8 +2187,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 	operation_reply = ( validate ) || ( list_jobs ) || ( request->Operation == IPP_IDENTIFY_PRINTER ) ||
 		( IPP_JobAction( request->Operation ) != NULL );
-	job_options = ( request->Sides ) || ( request->Media ) || ( request->Quality ) ||
-		( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp ) || ( request->Orientation );
+	job_options = IPP_JobOptions( request );
 
 	unsupported = FALSE;
 

@@ -1044,6 +1044,16 @@ names returned by the printer. For safe Shell output, bytes outside
 printable ASCII and literal backslashes are shown as `\xHH`.
 [IPP job-name attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.3.5)
 
+Use `info` to see the reported default and supported output bins.
+Each value is labeled `keyword` or `name[LANG]`. Select one bin with
+`--output-bin KEYWORD` or `--output-bin-name "NAME"` on either `validate`
+or `print`. Names use UTF-8 and are limited to 255 bytes. Copy a displayed
+`\xHH` escape into the quoted bin name to pass the original byte. Use
+`--output-bin-language LANG` when the displayed language differs from
+the default request language, English. The printer must accept the
+requested bin under strict attribute fidelity.
+[PWG output-bin extension](https://ftp.pwg.org/pub/pwg/candidates/cs-ippoutputbin10-20010207-5100.2.pdf#page=5)
+
 Use each job option once, in any order. For `validate`, put the options
 after the required MIME type. For `print`, put them after the file path
 and optional MIME type. If the file name is a job option, use a qualified

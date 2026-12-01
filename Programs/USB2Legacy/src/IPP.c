@@ -10,6 +10,7 @@
 
 #include "IPP.h"
 
+#include <ctype.h>
 #include <time.h>
 
 // --
@@ -46,7 +47,9 @@ static const char *const PrinterAttributes[] =
 	"orientation-requested-supported",
 	"orientation-requested-default",
 	"printer-resolution-supported",
-	"printer-resolution-default"
+	"printer-resolution-default",
+	"output-bin-supported",
+	"output-bin-default"
 };
 
 // --
@@ -81,6 +84,50 @@ static U8 *
 TextAttribute( U8 *data, U8 format, const char *name, const char *value )
 {
 	return ( Attribute( data, format, name, value, strlen( value ) ) );
+}
+
+// --
+
+S32
+IPP_JobOptions( const struct IPPRequest *request )
+{
+	return ( ( request->Sides ) || ( request->Media ) || ( request->Quality ) ||
+		( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp ) ||
+		( request->Orientation ) || ( request->OutputBin ) );
+}
+
+// --
+
+static U8 *
+EncodeOutputBin( U8 *data, const struct IPPRequest *request )
+{
+	U8 value[4 + IPP_LANGUAGE_MAX + IPP_OUTPUT_BIN_MAX];
+	U32 language;
+	U32 length;
+	U32 idx;
+
+	if ( ! request->OutputBinLanguage )
+	{
+		return ( TextAttribute( data, request->OutputBinTag, "output-bin", request->OutputBin ) );
+	}
+
+	language = strlen( request->OutputBinLanguage );
+
+	length = strlen( request->OutputBin );
+
+	value[0] = 0;
+	value[1] = language;
+	value[2 + language] = 0;
+	value[3 + language] = length;
+
+	for ( idx = 0; idx < language; idx++ )
+	{
+		value[2 + idx] = tolower( (U8) request->OutputBinLanguage[idx] );
+	}
+
+	memcpy( value + 4 + language, request->OutputBin, length );
+
+	return ( Attribute( data, IPP_TAG_LOCALIZED_NAME, "output-bin", value, 4 + language + length ) );
 }
 
 // --
@@ -125,9 +172,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x42, "requesting-user-name", "anonymous" );
 	}
 
-	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) ||
-		( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode ) ||
-		( request->NumberUp ) || ( request->Orientation ) )
+	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( IPP_JobOptions( request ) ) )
 	{
 		fidelity = TRUE;
 
@@ -188,9 +233,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		}
 	}
 
-	if ( ( request->Copies ) || ( request->Sides ) || ( request->Media ) ||
-		( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode ) ||
-		( request->NumberUp ) || ( request->Orientation ) )
+	if ( ( request->Copies ) || ( IPP_JobOptions( request ) ) )
 	{
 		*data++ = 2; // Job Template attributes
 	}
@@ -265,6 +308,11 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = Attribute( data, 0x32, "printer-resolution", resolution, sizeof( resolution ) );
 	}
 
+	if ( request->OutputBin )
+	{
+		data = EncodeOutputBin( data, request );
+	}
+
 	// Hold-Job uses the common attributes. Omitting job-hold-until requests an indefinite hold.
 	*data++ = 3;
 
@@ -277,7 +325,9 @@ static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
 	// The previous 921-byte maximum includes the 14-byte default job name.
-	U8 body[921 - ( sizeof( "USB2 print job" ) - 1 ) + IPP_JOB_NAME_MAX];
+	// Allow the output-bin header, name, and a nameWithLanguage value.
+	U8 body[921 - ( sizeof( "USB2 print job" ) - 1 ) + IPP_JOB_NAME_MAX +
+		5 + sizeof( "output-bin" ) - 1 + 4 + IPP_LANGUAGE_MAX + IPP_OUTPUT_BIN_MAX];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -529,6 +579,59 @@ JobOperation( const char *name )
 // --
 
 static S32
+DecodeOutputBinName( const char *input, char *name )
+{
+	const char *hex;
+	const char *high;
+	const char *low;
+
+	U32 length;
+	U8 byte;
+
+	hex = "0123456789ABCDEF";
+	length = 0;
+
+	while ( ( *input ) && ( length < IPP_OUTPUT_BIN_MAX ) )
+	{
+		byte = *input++;
+
+		if ( byte == '\\' )
+		{
+			if ( ( input[0] != 'x' ) || ( ! input[1] ) || ( ! input[2] ) )
+			{
+				return ( FALSE );
+			}
+
+			high = strchr( hex, toupper( (U8) input[1] ) );
+
+			low = strchr( hex, toupper( (U8) input[2] ) );
+
+			if ( ( ! high ) || ( ! low ) )
+			{
+				return ( FALSE );
+			}
+
+			byte = ( high - hex ) * 16 + ( low - hex );
+
+			if ( ! byte )
+			{
+				return ( FALSE );
+			}
+
+			input += 3;
+		}
+
+		name[length++] = byte;
+	}
+
+	name[length] = 0;
+
+	return ( ( ! *input ) && ( length ) && ( IPP_ValidJobName( (const U8 *) name, length ) ) );
+}
+
+// --
+
+static S32
 ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 {
 	const char *option;
@@ -577,6 +680,34 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 			}
 
 			request->JobName = value;
+		}
+		else if ( ( ! strcmp( option, "--output-bin" ) ) || ( ! strcmp( option, "--output-bin-name" ) ) )
+		{
+			S32 keyword;
+
+			keyword = ! strcmp( option, "--output-bin" );
+
+			if ( ( request->OutputBin ) || ( keyword ? ! IPP_Keyword( (const U8 *) value, strlen( value ) ) :
+				 ! DecodeOutputBinName( value, request->OutputBinName ) ) )
+			{
+				fputs( "Choose one output bin with --output-bin KEYWORD or --output-bin-name NAME.\n", stderr );
+
+				return ( FALSE );
+			}
+
+			request->OutputBin = keyword ? value : request->OutputBinName;
+			request->OutputBinTag = keyword ? IPP_TAG_KEYWORD : IPP_TAG_NAME;
+		}
+		else if ( ! strcmp( option, "--output-bin-language" ) )
+		{
+			if ( ( request->OutputBinLanguage ) || ( ! IPP_Language( (const U8 *) value, strlen( value ) ) ) )
+			{
+				fputs( "Specify --output-bin-language once with an IPP natural-language tag.\n", stderr );
+
+				return ( FALSE );
+			}
+
+			request->OutputBinLanguage = value;
 		}
 		else if ( ! strcmp( option, "--copies" ) )
 		{
@@ -691,6 +822,13 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 		argc -= 2;
 	}
 
+	if ( ( request->OutputBinLanguage ) && ( request->OutputBinTag != IPP_TAG_NAME ) )
+	{
+		fputs( "--output-bin-language requires --output-bin-name.\n", stderr );
+
+		return ( FALSE );
+	}
+
 	return ( TRUE );
 }
 
@@ -785,7 +923,9 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 	if ( ( ! strcmp( argv[1], "--job-name" ) ) || ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) ||
 		( ! strcmp( argv[1], "--media" ) ) || ( ! strcmp( argv[1], "--quality" ) ) ||
 		( ! strcmp( argv[1], "--resolution" ) ) || ( ! strcmp( argv[1], "--color-mode" ) ) ||
-		( ! strcmp( argv[1], "--number-up" ) ) || ( ! strcmp( argv[1], "--orientation" ) ) )
+		( ! strcmp( argv[1], "--number-up" ) ) || ( ! strcmp( argv[1], "--orientation" ) ) ||
+		( ! strcmp( argv[1], "--output-bin" ) ) || ( ! strcmp( argv[1], "--output-bin-name" ) ) ||
+		( ! strcmp( argv[1], "--output-bin-language" ) ) )
 	{
 		fputs( "Print requires a file path before the job options.\n", stderr );
 

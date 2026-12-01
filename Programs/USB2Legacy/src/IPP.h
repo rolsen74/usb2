@@ -18,6 +18,11 @@
 #define IPP_NUMBER_UP_MAX 0x7fffffffU
 #define IPP_JOB_LIST_MAX 64U
 #define IPP_JOB_NAME_MAX 255U
+#define IPP_OUTPUT_BIN_MAX 255U
+#define IPP_LANGUAGE_MAX 63U
+#define IPP_TAG_LOCALIZED_NAME 0x36
+#define IPP_TAG_NAME 0x42
+#define IPP_TAG_KEYWORD 0x44
 #define IPP_ORIENTATION_FIRST 3U
 #define IPP_ORIENTATION_COUNT 4U
 
@@ -55,6 +60,7 @@ struct IPPRequest
 	U8 Orientation;
 	U32 Resolution[2];
 	U8 ResolutionUnit;
+	U8 OutputBinTag;
 	S32 CompletedJobs;
 	S32 Supplies;
 	FILE *File;
@@ -64,8 +70,13 @@ struct IPPRequest
 	const char *Sides;
 	const char *Media;
 	const char *ColorMode;
+	const char *OutputBin;
+	const char *OutputBinLanguage;
+	char OutputBinName[IPP_OUTPUT_BIN_MAX + 1];
 };
 
+S32 IPP_JobOptions( const struct IPPRequest *request );
+S32 IPP_Language( const U8 *text, U32 length );
 S32 IPP_ValidJobName( const U8 *text, size_t length );
 S32 IPP_Keyword( const U8 *text, size_t length );
 S32 IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity, U32 request_id );
