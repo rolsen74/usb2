@@ -35,6 +35,7 @@
 #define IPP_STATUS_NOT_FOUND 0x0406
 #define IPP_STATUS_GONE 0x0407
 #define IPP_STATUS_FORMAT_NOT_SUPPORTED 0x040a
+#define IPP_STATUS_OPERATION_NOT_SUPPORTED 0x0501
 #define IPP_VALUE_UNKNOWN ( ~0U )
 
 struct IPPAttribute
@@ -77,7 +78,8 @@ Attribute( const U8 *data, const U8 *limit, struct IPPAttribute *attribute )
 	attribute->NameLength = ( (U32) data[0] << 8 ) | data[1];
 	data += 2;
 
-	if ( attribute->NameLength > (U32) ( limit - data - 2 ) )
+	// IPP encodes both lengths as nonnegative signed shorts.
+	if ( ( attribute->NameLength > 0x7fff ) || ( attribute->NameLength > (U32) ( limit - data - 2 ) ) )
 	{
 		return ( NULL );
 	}
@@ -87,7 +89,7 @@ Attribute( const U8 *data, const U8 *limit, struct IPPAttribute *attribute )
 	attribute->ValueLength = ( (U32) data[0] << 8 ) | data[1];
 	data += 2;
 
-	if ( ( attribute->ValueLength > (U32) ( limit - data ) ) ||
+	if ( ( attribute->ValueLength > 0x7fff ) || ( attribute->ValueLength > (U32) ( limit - data ) ) ||
 		( ( attribute->Tag == IPP_TAG_EXTENSION ) && ( attribute->ValueLength < 4 ) ) )
 	{
 		return ( NULL );
@@ -369,28 +371,35 @@ ShowJobs( const struct IPPJob *jobs, U32 count )
 static enum IPPReply
 Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
 {
+	const char *action;
 	S32 has_id;
 
 	has_id = ( job->ID ) && ( job->ID != IPP_VALUE_UNKNOWN );
 
+	action = IPP_JobAction( request->Operation );
+
 	if ( status >= 0x100 )
 	{
-		if ( ( ( request->Operation == IPP_GET_JOB_ATTRIBUTES ) || ( request->Operation == IPP_CANCEL_JOB ) ) &&
+		if ( ( ( request->Operation == IPP_GET_JOB_ATTRIBUTES ) || ( action ) ) &&
 			( ( status == IPP_STATUS_NOT_FOUND ) || ( status == IPP_STATUS_GONE ) ) )
 		{
 			fprintf( stderr, "Job %u is unknown or no longer available (IPP status 0x%04X).\n",
 				(unsigned) request->JobID, (unsigned) status );
 		}
-		else if ( ( request->Operation == IPP_CANCEL_JOB ) && ( status == IPP_STATUS_NOT_POSSIBLE ) )
+		else if ( ( action ) && ( status == IPP_STATUS_NOT_POSSIBLE ) )
 		{
-			fprintf( stderr, "Job %u cannot be canceled in its current state (IPP status 0x%04X). Check with status.\n",
-				(unsigned) request->JobID, (unsigned) status );
+			fprintf( stderr, "%s for job %u rejected in its current state (IPP status 0x%04X). Check its state and reasons with status.\n",
+				action, (unsigned) request->JobID, (unsigned) status );
 		}
-		else if ( ( request->Operation == IPP_CANCEL_JOB ) && ( ( status == IPP_STATUS_FORBIDDEN ) ||
+		else if ( ( action ) && ( ( status == IPP_STATUS_FORBIDDEN ) ||
 			( status == IPP_STATUS_NOT_AUTHENTICATED ) || ( status == IPP_STATUS_NOT_AUTHORIZED ) ) )
 		{
-			fprintf( stderr, "Printer denied cancellation of job %u (IPP status 0x%04X).\n",
-				(unsigned) request->JobID, (unsigned) status );
+			fprintf( stderr, "%s for job %u denied (IPP status 0x%04X).\n",
+				action, (unsigned) request->JobID, (unsigned) status );
+		}
+		else if ( ( action ) && ( status == IPP_STATUS_OPERATION_NOT_SUPPORTED ) )
+		{
+			fprintf( stderr, "%s unsupported by the printer (IPP status 0x%04X).\n", action, (unsigned) status );
 		}
 		else if ( ( request->Operation == IPP_VALIDATE_JOB ) && ( status == IPP_STATUS_FORMAT_NOT_SUPPORTED ) )
 		{
@@ -440,10 +449,10 @@ Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
 
 		ShowJob( job );
 	}
-	else if ( request->Operation == IPP_CANCEL_JOB )
+	else if ( action )
 	{
-		printf( "Cancellation of job %u accepted (IPP status 0x%04X). Check its final state with status.\n",
-			(unsigned) request->JobID, (unsigned) status );
+		printf( "%s for job %u accepted (IPP status 0x%04X). Check its state and reasons with status.\n",
+			action, (unsigned) request->JobID, (unsigned) status );
 	}
 
 	return ( IPP_REPLY_OK );
@@ -472,6 +481,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	S32 job_group;
 	S32 list_jobs;
 	S32 validate;
+	S32 job_action;
 	S32 unsupported;
 
 	if ( ( size < 10 ) || ( ( data[0] != 1 ) && ( data[0] != 2 ) ) ||
@@ -518,6 +528,9 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	job_count = 0;
 	list_jobs = request->Operation == IPP_GET_JOBS;
 	validate = request->Operation == IPP_VALIDATE_JOB;
+
+	job_action = IPP_JobAction( request->Operation ) != NULL;
+
 	unsupported = FALSE;
 
 	while ( data < limit )
@@ -577,13 +590,8 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 				memset( job, 0, sizeof( *job ) );
 			}
-			else if ( ( ( validate ) || ( list_jobs ) ) && ( tag < IPP_FIRST_EXTENSION_GROUP ) &&
+			else if ( ( ( validate ) || ( list_jobs ) || ( job_action ) ) && ( tag < IPP_FIRST_EXTENSION_GROUP ) &&
 				( ( standard_group != IPP_OPERATION_GROUP ) || ( tag != IPP_UNSUPPORTED_GROUP ) ) )
-			{
-				return ( IPP_REPLY_INVALID );
-			}
-			else if ( ( request->Operation == IPP_CANCEL_JOB ) &&
-				( ( group != IPP_OPERATION_GROUP ) || ( tag != IPP_UNSUPPORTED_GROUP ) ) )
 			{
 				return ( IPP_REPLY_INVALID );
 			}
@@ -620,7 +628,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			return ( IPP_REPLY_INVALID );
 		}
 
-		if ( ( ( list_jobs ) || ( validate ) ) && ( group == IPP_OPERATION_GROUP ) && ( ! depth ) &&
+		if ( ( ( list_jobs ) || ( validate ) || ( job_action ) ) && ( group == IPP_OPERATION_GROUP ) && ( ! depth ) &&
 			( ( Named( name, name_length, "attributes-charset" ) ) || ( Named( name, name_length, "attributes-natural-language" ) ) ) )
 		{
 			return ( IPP_REPLY_INVALID );

@@ -413,7 +413,8 @@ Mode( int argc, char **argv )
 				return ( argc == 4 ? LEGACY_IPP : 0 );
 			}
 
-			if ( ( ! strcmp( argv[3], "cancel" ) ) || ( ! strcmp( argv[3], "validate" ) ) )
+			if ( ( ! strcmp( argv[3], "cancel" ) ) || ( ! strcmp( argv[3], "hold" ) ) ||
+				( ! strcmp( argv[3], "release" ) ) || ( ! strcmp( argv[3], "validate" ) ) )
 			{
 				return ( argc == 5 ? LEGACY_IPP : 0 );
 			}
@@ -490,7 +491,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
 			"\nUSB2Legacy rndis [INDEX]"
-			"\nUSB2Legacy ipp [INDEX [info | jobs | print FILE [MIME-TYPE] | validate MIME-TYPE | status JOB-ID | cancel JOB-ID]]" );
+			"\nUSB2Legacy ipp [INDEX [info | jobs | print FILE [MIME-TYPE] | validate MIME-TYPE]]"
+			"\nUSB2Legacy ipp INDEX (status | cancel | hold | release) JOB-ID" );
 
 		return ( RETURN_WARN );
 	}

@@ -23,7 +23,9 @@ enum IPPOperation
 	IPP_CANCEL_JOB = 0x08,
 	IPP_GET_JOB_ATTRIBUTES = 0x09,
 	IPP_GET_JOBS = 0x0a,
-	IPP_GET_PRINTER_ATTRIBUTES = 0x0b
+	IPP_GET_PRINTER_ATTRIBUTES = 0x0b,
+	IPP_HOLD_JOB = 0x0c,
+	IPP_RELEASE_JOB = 0x0d
 };
 
 enum IPPReply
@@ -44,6 +46,7 @@ struct IPPRequest
 };
 
 S32 IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity, U32 request_id );
+const char *IPP_JobAction( enum IPPOperation operation );
 enum IPPReply IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request );
 
 #endif

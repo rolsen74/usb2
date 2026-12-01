@@ -538,6 +538,8 @@ USB2Legacy ipp 0 print WORK:document.pdf
 USB2Legacy ipp 0 print WORK:document.pwg image/pwg-raster
 USB2Legacy ipp 0 status JOB-ID
 USB2Legacy ipp 0 cancel JOB-ID
+USB2Legacy ipp 0 hold JOB-ID
+USB2Legacy ipp 0 release JOB-ID
 ```
 
 Select a printer interface by index. A printer may list more than one
@@ -559,10 +561,19 @@ no print job.
 confirms acceptance. Use `status` to check when the job reaches `canceled`.
 If cancellation could not be confirmed, check the job state and reasons
 before retrying. If the reason is `processing-to-stop-point`, the printer
-is still stopping the job. The `jobs`, `validate`, `print`, `status`, and
-`cancel` commands send `anonymous` as the requesting user name. The
-printer applies its own job visibility, ownership, and authorization rules.
+is still stopping the job.
 [IPP Cancel-Job](https://www.rfc-editor.org/rfc/rfc8011.html#section-4.3.3)
+
+`hold` asks the printer to hold the job indefinitely. `release` removes
+the job's scheduled or indefinite hold. A released job can still be held
+for another reason. Both operations are optional. Use `info` to see the
+printer's advertised operation codes, 12 for hold and 13 for release.
+Use `status` to check the job state and reasons after acceptance or if
+the outcome is unclear. The printer applies its own visibility,
+ownership, and authorization rules. Job commands send `anonymous` as
+the requesting user name.
+[IPP Hold-Job](https://www.rfc-editor.org/rfc/rfc8011.html#section-4.3.5) ·
+[IPP Release-Job](https://www.rfc-editor.org/rfc/rfc8011.html#section-4.3.6)
 
 The Shell tool uses IPP 1.1 on a USB printer interface with protocol 04.
 It supports printers that accept requests without authentication and works

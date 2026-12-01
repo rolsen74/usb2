@@ -22,7 +22,8 @@ static const char *const PrinterAttributes[] =
 	"printer-state-reasons",
 	"printer-is-accepting-jobs",
 	"document-format-supported",
-	"ipp-versions-supported"
+	"ipp-versions-supported",
+	"operations-supported"
 };
 
 // --
@@ -139,6 +140,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		}
 	}
 
+	// Hold-Job uses the common attributes. Omitting job-hold-until requests an indefinite hold.
 	*data++ = 3;
 
 	return ( data - body );
@@ -209,6 +211,7 @@ Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, const struct 
 {
 	enum IPPReply result;
 
+	const char *action;
 	U8 *reply;
 	S32 size;
 
@@ -231,14 +234,16 @@ Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, const struct 
 		}
 	}
 
+	action = IPP_JobAction( request->Operation );
+
 	if ( ( request->File ) && ( result == IPP_REPLY_INVALID ) )
 	{
 		fputs( "Print job acceptance was not confirmed. Check the printer queue before retrying.\n", stderr );
 	}
-	else if ( ( request->Operation == IPP_CANCEL_JOB ) && ( result == IPP_REPLY_INVALID ) )
+	else if ( ( action ) && ( result == IPP_REPLY_INVALID ) )
 	{
-		fprintf( stderr, "Cancellation of job %u could not be confirmed. Check its state and reasons with status before retrying.\n",
-			(unsigned) request->JobID );
+		fprintf( stderr, "%s for job %u could not be confirmed. Check its state and reasons with status before retrying.\n",
+			action, (unsigned) request->JobID );
 	}
 
 	free( reply );
@@ -344,6 +349,55 @@ ValidMediaType( const char *format )
 
 // --
 
+const char *
+IPP_JobAction( enum IPPOperation operation )
+{
+	switch ( operation )
+	{
+		case IPP_CANCEL_JOB:
+			return ( "Cancellation" );
+
+		case IPP_HOLD_JOB:
+			return ( "Hold request" );
+
+		case IPP_RELEASE_JOB:
+			return ( "Release request" );
+
+		default:
+			return ( NULL );
+	}
+}
+
+// --
+
+static enum IPPOperation
+JobOperation( const char *name )
+{
+	if ( ! strcmp( name, "status" ) )
+	{
+		return ( IPP_GET_JOB_ATTRIBUTES );
+	}
+
+	if ( ! strcmp( name, "cancel" ) )
+	{
+		return ( IPP_CANCEL_JOB );
+	}
+
+	if ( ! strcmp( name, "hold" ) )
+	{
+		return ( IPP_HOLD_JOB );
+	}
+
+	if ( ! strcmp( name, "release" ) )
+	{
+		return ( IPP_RELEASE_JOB );
+	}
+
+	return ( 0 );
+}
+
+// --
+
 S32
 Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
 {
@@ -354,7 +408,6 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 	const char *format;
 	long size;
 	S32 result;
-	S32 cancel;
 
 	memset( &request, 0, sizeof( request ) );
 
@@ -372,9 +425,9 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		return ( RunIPP( reg, target, &request ) );
 	}
 
-	cancel = ( argc == 2 ) && ( ! strcmp( argv[0], "cancel" ) );
+	request.Operation = argc == 2 ? JobOperation( argv[0] ) : 0;
 
-	if ( ( argc == 2 ) && ( ( cancel ) || ( ! strcmp( argv[0], "status" ) ) ) )
+	if ( request.Operation )
 	{
 		if ( ( ! Legacy_Number( argv[1], IPP_JOB_ID_MAX, &request.JobID ) ) || ( ! request.JobID ) )
 		{
@@ -382,8 +435,6 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 
 			return ( FALSE );
 		}
-
-		request.Operation = cancel ? IPP_CANCEL_JOB : IPP_GET_JOB_ATTRIBUTES;
 
 		return ( RunIPP( reg, target, &request ) );
 	}
