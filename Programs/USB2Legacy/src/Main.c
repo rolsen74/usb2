@@ -67,6 +67,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_VISION] = { "USB3 Vision Control", USBCLASS_Miscellaneous, 5, 0 },
 		[LEGACY_VISION_EVENT] = { "USB3 Vision Event", USBCLASS_Miscellaneous, 5, 1 },
 		[LEGACY_VISION_STREAM] = { "USB3 Vision Stream", USBCLASS_Miscellaneous, 5, 2 },
+		[LEGACY_UVC] = { "UVC VideoControl", USBCLASS_Video, 1, -1 },
 		[LEGACY_AMP] = { "Bluetooth AMP Controller", USBCLASS_Wireless_Controller, 1, 4 },
 		[LEGACY_DVBCI] = { "DVB Common Interface Command", USBCLASS_Miscellaneous, 7, 1 },
 		[LEGACY_DVBMEDIA] = { "DVB Common Interface Media", USBCLASS_Miscellaneous, 7, 2 },
@@ -107,7 +108,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	{
 		memset( &target, 0, sizeof( target ) );
 
-		if ( ! USB2_Ifc_FindTags( USB2Tag_Find_Index, index, USB2Tag_Find_Copy, &target.Interface, TAG_END ) )
+		if ( ! USB2_Ifc_FindTags( USB2Tag_Find_Index, index, USB2Tag_Find_Copy, &target.Interface,
+			mode == LEGACY_UVC ? USB2Tag_Find_SeeClaimed : TAG_IGNORE, FALSE, TAG_END ) )
 		{
 			break;
 		}
@@ -126,7 +128,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		}
 
 		if ( ( ! matched ) ||
-			( ( subclass == 1 ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) ||
+			( ( subclass == 1 ) && ( mode != LEGACY_UVC ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) ||
 			( ( ( mode == LEGACY_IRDA ) ||
 				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) || ( mode == LEGACY_GDB ) || ( mode == LEGACY_IPP ) ) &&
 				( ( target.InputCount != 1 ) || ( target.OutputCount != 1 ) ) ) ||
@@ -280,6 +282,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			{
 				result = Legacy_Vision( reg, &target, argc - 3, argv + 3 );
 			}
+			else if ( mode == LEGACY_UVC )
+			{
+				result = Legacy_UVCBrightness( reg, &target, argv[4] );
+			}
 			else if ( mode == LEGACY_OBMF )
 			{
 				result = Legacy_OBMF( reg, &target, argc - 3, argv + 3 );
@@ -412,6 +418,11 @@ Mode( int argc, char **argv )
 		( ( argc == 2 ) || ( argc == 4 ) || ( ( argc == 6 ) && ( ! strcmp( argv[3], "--count" ) ) ) ) )
 	{
 		return ( LEGACY_VISION_STREAM );
+	}
+
+	if ( ( ! strcmp( argv[1], "uvc" ) ) && ( ( argc == 2 ) || ( ( argc == 5 ) && ( ! strcmp( argv[3], "brightness" ) ) ) ) )
+	{
+		return ( LEGACY_UVC );
 	}
 
 	if ( ( ! strcmp( argv[1], "amp" ) ) && ( argc <= 3 ) )
@@ -552,6 +563,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision INDEX write-stack ADDRESS FILE ADDRESS FILE [ADDRESS FILE ...]"
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
 			"\nUSB2Legacy vision-event INDEX --count COUNT [FILE]"
+			"\nUSB2Legacy uvc [INDEX brightness UNIT]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"
 			"\nUSB2Legacy amp [INDEX]"

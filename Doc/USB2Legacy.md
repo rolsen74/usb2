@@ -499,6 +499,20 @@ testing is pending.
 [EMVA GenCP specification](https://www.emva.org/wp-content/uploads/GenICam_GenCP_1.3.1.pdf)
 [A3 USB3 Vision standard](https://www.automate.org/vision/vision-standards/usb3-vision-standard)
 
+## UVC brightness
+
+```text
+USB2Legacy uvc
+USB2Legacy uvc INDEX brightness UNIT
+```
+
+The list shows unclaimed VideoControl interfaces. Choose an idle camera. Use the
+Processing Unit ID shown for that interface in USB2Analyzer. The tool
+checks that the descriptor advertises brightness and that the unit
+permits a GET request, then displays the current signed brightness
+value. Its scale is defined by the camera.
+[USB-IF UVC 1.5 document set, §4.2.2.3.2](https://www.usb.org/document-library/video-class-v15-document-set)
+
 ## USB3 Vision Events
 
 ```text
