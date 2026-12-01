@@ -614,6 +614,22 @@ ShowPDO( const U8 *data, S32 source )
 		printf( ", SPR PPS %u-%u mV, maximum current %u mA%s", (unsigned) minimum_voltage,
 			(unsigned) maximum_voltage, (unsigned) limit, ( pdo & 0x08000000U ) ? ", power limited" : "" );
 	}
+	else if ( ( source ) && ( ( pdo & 0x30000000U ) == 0x20000000U ) )
+	{
+		printf( ", SPR AVS 9-15 V maximum current %u mA, 15-20 V ",
+			(unsigned) ( ( pdo >> 10 ) & 0x3ff ) * 10 );
+
+		if ( limit )
+		{
+			printf( "maximum current %u mA", (unsigned) limit * 10 );
+		}
+		else
+		{
+			fputs( "unavailable", stdout );
+		}
+
+		printf( ", peak current code %u", (unsigned) ( ( pdo >> 26 ) & 3 ) );
+	}
 
 	putchar( '\n' );
 }
