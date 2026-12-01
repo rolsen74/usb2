@@ -223,6 +223,8 @@ alongside any details it received. The original command still fails.
 Run live queries when USB2 owns host-side policy for the bridge.
 Authentication, firmware update, and ongoing policy
 management are outside this tool.
+Bridge 1.1 reserves the cable-properties command code. For a supported
+native UCSI controller, use [USB2TypeC CABLE](USB2TypeC.md).
 Physical bridge testing is pending.
 [USB Type-C Bridge Class Specification v1.1](https://www.usb.org/document-library/usb-type-cr-bridge-specification-v11)
 

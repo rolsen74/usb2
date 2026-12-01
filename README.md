@@ -255,7 +255,8 @@ See [USB firmware upgrade](Doc/USB2DFU.md), [CDC ECM Ethernet](Doc/CDC_ECM.md), 
 [USB mass storage](Doc/MSD.md) for DFU, class-based Ethernet, and experimental UAS.
 
 See [USB2TypeC](Doc/USB2TypeC.md) for experimental firmware-managed
-Power Delivery role swaps and DisplayPort Alt Mode on supported controllers.
+cable properties, Power Delivery role swaps, and DisplayPort Alt Mode on
+supported controllers.
 
 See [Baum braille displays](Doc/USB2Braille.md) and [FIDO U2F security keys](Doc/USB2U2F.md)
 for the Shell tools and QEMU setup.

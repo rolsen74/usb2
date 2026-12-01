@@ -8,12 +8,19 @@ from the board documentation. Run the tool only on a controller assigned
 to this OS so that it is the sole UCSI policy manager.
 
 `USB2TypeC BUS ADDRESS CONNECTOR INIT` starts the CCGx UCSI interface,
-resets the policy manager, enables command completion, and displays the
-port status and the locally advertised alternate-mode entries. Omit
-`INIT` for subsequent commands to avoid resetting the firmware's policy
+resets the policy manager, and enables command completion. The default
+report shows port status and the locally advertised alternate-mode entries.
+Omit `INIT` for subsequent commands to avoid resetting the firmware's policy
 state. Repeat initialization to recover a timed-out command. Initialization
 can change existing policy settings.
 
+- Run `USB2TypeC BUS ADDRESS CONNECTOR CABLE` to query an attached cable
+  through UCSI firmware that advertises Cable Details support. The output shows
+  the controller-reported maximum speed, current capability, plug type,
+  active or passive cable type, VBUS continuity, lane direction, and latency
+  code. Active cables also show alternate mode support. The firmware may
+  reject the query when cable details are unavailable. `INIT` is optional.
+  Run `ROLE` and `CAM` as separate commands.
 - Append `ROLE SOURCE` or `ROLE SINK` to request a USB Power Delivery role
   swap on a connected port with a PD contract. The tool queries the final
   power direction. The firmware and partner decide the contract.

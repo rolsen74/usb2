@@ -19,6 +19,8 @@
 // --
 
 static const char Version[] __attribute__((used)) = "$VER: USB2TypeC 1.0 (29.11.2026)";
+static const char *const CableSpeedUnits[] = { "bit/s", "kbit/s", "Mbit/s", "Gbit/s" };
+static const char *const CablePlugTypes[] = { "USB Type-A", "USB Type-B", "USB Type-C", "Other" };
 
 // --
 
@@ -117,6 +119,40 @@ ShowStatus( struct UCSI *ucsi, U32 connector )
 // --
 
 static S32
+ShowCable( struct UCSI *ucsi, U32 connector )
+{
+	struct UCSICable cable;
+
+	S32 result;
+
+	result = UCSI_Cable( ucsi, connector, &cable );
+
+	if ( result )
+	{
+		return ( result );
+	}
+
+	Printf( "Connector %lu cable, %s, %s\n", connector,
+		CablePlugTypes[cable.Plug], cable.Active ? "active" : "passive" );
+
+	Printf( "  Maximum speed %lu %s, current capability %lu mA\n",
+		cable.Speed, CableSpeedUnits[cable.SpeedUnit], cable.CurrentMa );
+
+	Printf( "  End-to-end VBUS %s, lane direction %s, latency code %lu\n",
+		cable.VBUS ? "yes" : "no", cable.ConfigurableDirection ? "configurable" : "fixed",
+		(U32) cable.Latency );
+
+	if ( cable.Active )
+	{
+		Printf( "  Alternate mode support %s\n", cable.AltModes ? "yes" : "no" );
+	}
+
+	return ( UCSI_OK );
+}
+
+// --
+
+static S32
 Run( LONG *args )
 {
 	struct Library *resource;
@@ -152,6 +188,7 @@ Run( LONG *args )
 	if ( ( address < 8 ) || ( address > 119 ) || ( connector < 1 ) || ( connector > 127 ) ||
 		( *( const S32 * ) args[0] < 0 ) || ( ( args[5] ) && ( ( index < 0 ) || ( index > 127 ) ) ) ||
 		( ( role ) && ( index >= 0 ) ) || ( ( args[5] != 0 ) != ( args[6] != 0 ) ) ||
+		( ( args[7] ) && ( ( role ) || ( args[5] ) || ( args[6] ) ) ) ||
 		( ( pins != 0 ) && ( pins != 4 ) && ( pins != 8 ) && ( pins != 16 ) ) )
 	{
 		return ( UCSI_UNAVAILABLE );
@@ -201,7 +238,7 @@ Run( LONG *args )
 
 		if ( ! result )
 		{
-			result = ShowStatus( &ucsi, connector );
+			result = args[7] ? ShowCable( &ucsi, connector ) : ShowStatus( &ucsi, connector );
 		}
 
 		( bus.Interface->Unlock )();
@@ -228,10 +265,10 @@ main( void )
 		"invalid arguments or requested operation unavailable"
 	};
 
-	LONG args[7] = { 0 };
+	LONG args[8] = { 0 };
 	S32 result;
 
-	arguments = ReadArgs( "BUS/N/A,ADDRESS/N/A,CONNECTOR/N/A,INIT/S,ROLE/K,CAM/N/K,PINS/N/K", args, NULL );
+	arguments = ReadArgs( "BUS/N/A,ADDRESS/N/A,CONNECTOR/N/A,INIT/S,ROLE/K,CAM/N/K,PINS/N/K,CABLE/S", args, NULL );
 
 	if ( ! arguments )
 	{

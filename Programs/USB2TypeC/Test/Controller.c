@@ -33,6 +33,8 @@ struct Controller
 	U32 Reject;
 	U32 Unsupported;
 	U32 Started;
+	U8 CableLength;
+	U8 CableFlags;
 };
 
 // --
@@ -133,8 +135,20 @@ Write( void *context, U16 reg, U8 *bytes, U32 size )
 		case 6:
 			chip->DataLength = 16;
 			chip->Data[4] = 1;
-			chip->Data[5] = 28;
+			chip->Data[5] = 60;
 			chip->Data[8] = 1;
+			break;
+
+		case 0x11:
+			assert( ! bytes[1] && bytes[2] == 1 && ! bytes[3] && ! bytes[4] &&
+				! bytes[5] && ! bytes[6] && ! bytes[7] );
+
+			chip->DataLength = chip->CableLength;
+			chip->Data[0] = 0xa2;
+			chip->Data[1] = 7; // 488 Mbit/s
+			chip->Data[2] = 100;
+			chip->Data[3] = chip->CableFlags;
+			chip->Data[4] = 0xf3;
 			break;
 
 		case 0x12:
@@ -229,8 +243,9 @@ Advance( void *context )
 int
 main( void )
 {
-	struct Controller chip = { .CAM = 0xff };
+	struct Controller chip = { .CAM = 0xff, .CableLength = 5, .CableFlags = 0x37 };
 	struct UCSI ucsi = { .Context = &chip, .Read = Read, .Write = Write, .Delay = Advance };
+	struct UCSICable cable;
 
 	U32 rdo;
 	U32 status;
@@ -238,7 +253,7 @@ main( void )
 
 	assert( CCG_Start( &ucsi ) == UCSI_OK );
 	assert( UCSI_Start( &ucsi, 1 ) == UCSI_OK );
-	assert( ucsi.Connectors == 1 && ucsi.Features == 28 );
+	assert( ucsi.Connectors == 1 && ucsi.Features == 60 );
 
 	assert( UCSI_Status( &ucsi, 1, &status, &rdo ) == UCSI_OK );
 	assert( status == 11 && rdo == 0x12345678 );
@@ -251,6 +266,53 @@ main( void )
 	assert( UCSI_DisplayPort( &ucsi, 1, 0, 4 ) == UCSI_OK && chip.CAM == 0 );
 	assert( UCSI_DisplayPort( &ucsi, 1, 0, 0 ) == UCSI_OK && chip.CAM == 0xff );
 
+	writes = chip.Written;
+
+	assert( UCSI_Cable( &ucsi, 0, &cable ) == UCSI_UNAVAILABLE && chip.Written == writes );
+
+	assert( UCSI_Cable( &ucsi, 2, &cable ) == UCSI_UNAVAILABLE && chip.Written == writes );
+
+	ucsi.Features &= ~( 1U << 5 );
+
+	assert( UCSI_Cable( &ucsi, 1, &cable ) == UCSI_UNSUPPORTED && chip.Written == writes );
+
+	ucsi.Features |= 1U << 5;
+
+	assert( UCSI_Cable( &ucsi, 1, &cable ) == UCSI_OK && chip.Written == writes + 2 );
+
+	assert( cable.Speed == 488 && cable.SpeedUnit == 2 && cable.CurrentMa == 5000 );
+
+	assert( cable.Plug == 2 && cable.VBUS && cable.Active && cable.ConfigurableDirection );
+
+	assert( cable.AltModes && cable.Latency == 3 && chip.Changes == 3 );
+
+	chip.CableFlags = 0x28;
+
+	assert( UCSI_Cable( &ucsi, 1, &cable ) == UCSI_OK );
+
+	assert( cable.Plug == 1 && ! cable.VBUS && ! cable.Active && ! cable.ConfigurableDirection && ! cable.AltModes );
+
+	chip.CableFlags = 0x37;
+	chip.CableLength = 4;
+
+	assert( UCSI_Cable( &ucsi, 1, &cable ) == UCSI_PROTOCOL && cable.Plug == 1 );
+
+	chip.CableLength = 6;
+
+	assert( UCSI_Cable( &ucsi, 1, &cable ) == UCSI_PROTOCOL && cable.Plug == 1 );
+
+	chip.CableLength = 5;
+	chip.Reject = 1;
+
+	assert( UCSI_Cable( &ucsi, 1, &cable ) == UCSI_REJECTED && cable.Plug == 1 );
+
+	chip.Reject = 0;
+	chip.Unsupported = 1;
+
+	assert( UCSI_Cable( &ucsi, 1, &cable ) == UCSI_UNSUPPORTED && cable.Plug == 1 );
+
+	chip.Unsupported = 0;
+
 	chip.BadReply = 1;
 	assert( UCSI_Command( &ucsi, 6 ) == UCSI_PROTOCOL && ucsi.Length == 0 );
 	chip.Reject = 1;
@@ -260,7 +322,7 @@ main( void )
 	chip.Hold = 1;
 	assert( UCSI_Command( &ucsi, 6 ) == UCSI_TIMEOUT );
 
-	puts( "CCG and UCSI command, PD role swap, and DisplayPort mode tests passed." );
+	puts( "CCG and UCSI command, cable properties, PD role swap, and DisplayPort mode tests passed." );
 
 	return ( 0 );
 }
