@@ -56,6 +56,36 @@ StopEvents( struct USB_Struct *us )
 
 // --
 
+static void
+RecoverTransport( struct USB_Struct *us )
+{
+	StopEvents( us );
+
+	us->us_Running = _usb_Recover( us );
+
+	if ( us->us_Running )
+	{
+		StartEvents( us );
+	}
+}
+
+// --
+
+static void
+ServiceAdditions( struct USB_Struct *us )
+{
+	_usb_Resolve_Additions( us );
+
+	if ( ( us->us_TransportFailed ) && ( ! us->us_Detached ) )
+	{
+		_usb_Invalidate_Storage( us, TRUE );
+
+		RecoverTransport( us );
+	}
+}
+
+// --
+
 void
 _usb_Service_Events( struct USB_Struct *us )
 {
@@ -141,6 +171,7 @@ _usb_Loop( struct USB_Struct *us )
 
 	U32 signals;
 	U32 wait;
+	S32 upload_pending;
 
 	if ( ! FS_CmdMsgPort )
 	{
@@ -167,15 +198,29 @@ _usb_Loop( struct USB_Struct *us )
 
 	StartEvents( us );
 
+	upload_pending = FALSE;
+
 	while ( ( us->us_Running ) && ( ! us->us_Detached ) )
 	{
-		signals = Wait( wait );
+		if ( ( us->us_AdditionCount ) && ( ! upload_pending ) )
+		{
+			signals = SetSignal( 0, SIGBREAKF_CTRL_C );
+		}
+		else
+		{
+			signals = Wait( wait );
+		}
 
 		_usb_Service_Events( us );
 
 		if ( ( us->us_Detached ) || ( signals & SIGBREAKF_CTRL_C ) )
 		{
 			break;
+		}
+
+		if ( ! upload_pending )
+		{
+			ServiceAdditions( us );
 		}
 
 		while ( ( us->us_Running ) && ( ! us->us_Detached ) &&
@@ -195,7 +240,15 @@ _usb_Loop( struct USB_Struct *us )
 
 			_usb_Service_Events( us );
 
-			if ( ! _usb_Check_Fence( us, request ) )
+			// A successful SendObjectInfo reserves the next wire operation for SendObject.
+			if ( ( ! upload_pending ) || ( request->cm_Command == CMD_Camera_Fence ) )
+			{
+				ServiceAdditions( us );
+			}
+
+			upload_pending = FALSE;
+
+			if ( ( ! us->us_Running ) || ( ! _usb_Check_Fence( us, request ) ) )
 			{
 				request->cm_Error = ERROR_DEVICE_NOT_MOUNTED;
 			}
@@ -206,6 +259,9 @@ _usb_Loop( struct USB_Struct *us )
 			else
 			{
 				_usb_Transaction( us, request );
+
+				upload_pending = ( request->cm_Operation == PTP_Send_Object_Info ) &&
+					( request->cm_Response == PTP_Response_OK );
 			}
 
 			_usb_Service_Events( us );
@@ -218,23 +274,16 @@ _usb_Loop( struct USB_Struct *us )
 				}
 			}
 
-			if ( ( us->us_TransportFailed ) && ( ! us->us_Detached ) )
+			if ( ( us->us_Running ) && ( us->us_TransportFailed ) && ( ! us->us_Detached ) )
 			{
 				_usb_Invalidate_Storage( us, TRUE );
 			}
 
 			ReplyMsg( (PTR)request );
 
-			if ( ( us->us_TransportFailed ) && ( ! us->us_Detached ) )
+			if ( ( us->us_Running ) && ( us->us_TransportFailed ) && ( ! us->us_Detached ) )
 			{
-				StopEvents( us );
-
-				us->us_Running = _usb_Recover( us );
-
-				if ( us->us_Running )
-				{
-					StartEvents( us );
-				}
+				RecoverTransport( us );
 			}
 		}
 	}

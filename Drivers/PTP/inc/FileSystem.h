@@ -25,6 +25,7 @@ struct FS_ObjNode
 {
 	struct Node				on_Node;
 	struct FS_ObjNode *		on_NameIndexNext;
+	struct FS_ObjNode *		on_HandleIndexNext;
 	struct List				on_Content_List;
 	struct FS_ObjNode *		on_Parent_dir;
 	struct FS_ObjNode *		on_CameraRoot;
@@ -37,6 +38,7 @@ struct FS_ObjNode
 	U32						on_Depth;
 	U32						on_References;
 	U32						on_StorageGeneration;
+	U64						on_AdditionSerial;
 	S32						on_StorageSeen;
 	S32						on_StorageNew;
 	U32						on_StorageChecked;

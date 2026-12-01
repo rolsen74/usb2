@@ -18,16 +18,30 @@
 // --
 
 #define PTP_MAX_REMOVALS 16
+#define PTP_MAX_ADDITIONS 32
+
+struct PTPObjectAddition
+{
+	U64 Serial;
+	U32 Handle;
+	U32 Storage;
+	U32 Parent;
+};
 
 struct CameraInfoNode
 {
 	struct MsgPort *		cin_MsgPort;
 	struct SignalSemaphore	cin_Gate;
 	struct FS_ObjNode *		cin_DirNode;
+	struct PTPObjectAddition cin_Additions[PTP_MAX_ADDITIONS];
 	USB2_ID					cin_ID;
 	U32						cin_StorageGeneration;
 	U32						cin_Removals[PTP_MAX_REMOVALS];
 	U32						cin_RemovalCount;
+	U64						cin_AdditionSerial;
+	U64						cin_RescanSerial;
+	U32						cin_AdditionCount;
+	S32						cin_AdditionsPending;
 	S32						cin_InvalidateStores;
 	S32						cin_EventsReliable;
 	S32						cin_Apple;

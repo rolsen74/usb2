@@ -30,6 +30,8 @@ struct USB_Struct
 	struct CameraInfoNode			us_CameraNode;
 	U32								us_TransactionID;
 	U32								us_EventUsed;
+	U32								us_AdditionHandles[PTP_MAX_ADDITIONS];
+	U32								us_AdditionCount;
 	U8								us_EventData[PTP_USB_Event_MaxSize];
 	S32								us_Session;
 	S32								us_Published;

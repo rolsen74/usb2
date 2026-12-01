@@ -64,6 +64,14 @@ _fs__FSExamineDir( struct FSVP *vp, LONG *res2, struct PRIVATE_ExamineDirContext
 			error = _fs_Storage_Load( fs, directory->on_CameraRoot );
 		}
 
+		if ( ( ! error ) && ( directory->on_StorageRoot ) && ( directory->on_Loaded ) )
+		{
+			if ( _fs_Camera_Fence( directory ) == ERROR_DEVICE_NOT_MOUNTED )
+			{
+				error = ERROR_DEVICE_NOT_MOUNTED;
+			}
+		}
+
 		if ( ! error )
 		{
 			error = _fs_Node_Load( fs, directory );

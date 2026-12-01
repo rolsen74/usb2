@@ -43,8 +43,10 @@ Directory listings are cached for each mounted store. Removing media
 invalidates the old directory tree and its open handles when the driver
 receives a removal event or observes the storage ID disappear. If USB event
 monitoring is unavailable, a cached storage ID list can be reused for up to
-two seconds. Reconnect to refresh object changes within the same store
-or a same-ID swap missed by polling.
+two seconds. On devices that send `ObjectAdded`, a fresh listing of the
+affected directory includes newly added files. Refresh preserves existing
+open handles. Reconnect to refresh deletions, renames, changes from devices
+that omit the addition event, or a same-ID swap missed by polling.
 Characters that cannot be represented in an Amiga filename are replaced
 with underscores.
 

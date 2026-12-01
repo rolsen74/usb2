@@ -24,6 +24,7 @@ Read32( const U8 *data )
 struct NameIndex
 {
 	struct FS_ObjNode **Buckets;
+	struct FS_ObjNode **Handles;
 	U32 Mask;
 };
 
@@ -48,7 +49,7 @@ NameBucket( const struct NameIndex *names, STR name, U32 length )
 // --
 
 static void
-IndexName( struct NameIndex *names, struct FS_ObjNode *child )
+IndexObject( struct NameIndex *names, struct FS_ObjNode *child )
 {
 	U32 bucket;
 
@@ -59,6 +60,48 @@ IndexName( struct NameIndex *names, struct FS_ObjNode *child )
 		child->on_NameIndexNext = names->Buckets[bucket];
 		names->Buckets[bucket] = child;
 	}
+
+	if ( names->Handles )
+	{
+		bucket = ( child->on_Handle ^ ( child->on_Handle >> 16 ) ) & names->Mask;
+		child->on_HandleIndexNext = names->Handles[bucket];
+		names->Handles[bucket] = child;
+	}
+}
+
+// --
+
+static S32
+HasHandle( struct NameIndex *names, struct FS_ObjNode *parent, U32 id )
+{
+	struct FS_ObjNode *child;
+
+	U32 bucket;
+
+	if ( names->Handles )
+	{
+		bucket = ( id ^ ( id >> 16 ) ) & names->Mask;
+
+		for ( child = names->Handles[bucket]; child; child = child->on_HandleIndexNext )
+		{
+			if ( child->on_Handle == id )
+			{
+				return ( TRUE );
+			}
+		}
+	}
+	else
+	{
+		for ( child = (PTR)GetHead( &parent->on_Content_List ); child; child = (PTR)GetSucc( &child->on_Node ) )
+		{
+			if ( child->on_Handle == id )
+			{
+				return ( TRUE );
+			}
+		}
+	}
+
+	return ( FALSE );
 }
 
 // --
@@ -87,7 +130,7 @@ FindIndexedName( struct NameIndex *names, struct FS_ObjNode *parent, STR name, U
 // --
 
 static S32
-AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *names, U32 id )
+AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *names, U32 id, S32 refresh )
 {
 	struct FS_ObjNode *node;
 	struct FS_ObjNode *ancestor;
@@ -99,6 +142,7 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 	U32 code;
 	U32 size;
 	U32 suffix;
+	U32 parent_handle;
 	U16 format;
 	S32 error;
 	char name[256];
@@ -110,6 +154,11 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 		{
 			return ( 0 );
 		}
+	}
+
+	if ( ( refresh ) && ( HasHandle( names, parent, id ) ) )
+	{
+		return ( 0 );
 	}
 
 	memset( & request, 0, sizeof( request ) );
@@ -137,6 +186,23 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 		FreeVec( data );
 
 		return ( ERROR_OBJECT_WRONG_TYPE );
+	}
+
+	if ( refresh )
+	{
+		parent_handle = Read32( data + 38 );
+
+		if ( parent_handle == 0xffffffffU )
+		{
+			parent_handle = 0;
+		}
+
+		if ( ( Read32( data ) != parent->on_Storage ) || ( parent_handle != parent->on_Handle ) )
+		{
+			FreeVec( data );
+
+			return ( 0 );
+		}
 	}
 
 	length = data[52];
@@ -233,7 +299,64 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 
 	AddTail( &parent->on_Content_List, &node->on_Node );
 
-	IndexName( names, node );
+	IndexObject( names, node );
+
+	return ( 0 );
+}
+
+// --
+
+static S32
+DirectoryAdditions( struct FS_ObjNode *node, U64 *serial, U32 *handles, U32 *count, S32 *rescan )
+{
+	struct CameraInfoNode *camera;
+	const struct PTPObjectAddition *addition;
+
+	U32 idx;
+	S32 pending;
+	S32 error;
+
+	camera = node->on_CameraRoot->on_Camera;
+	*count = 0;
+	*rescan = FALSE;
+
+	ObtainSemaphore( &camera->cin_Gate );
+
+	pending = camera->cin_AdditionsPending;
+
+	ReleaseSemaphore( &camera->cin_Gate );
+
+	if ( ( node->on_Loaded ) && ( pending ) )
+	{
+		error = _fs_Camera_Fence( node );
+
+		if ( error == ERROR_DEVICE_NOT_MOUNTED )
+		{
+			return ( error );
+		}
+	}
+
+	ObtainSemaphore( &camera->cin_Gate );
+
+	*serial = camera->cin_AdditionSerial;
+
+	if ( node->on_Loaded )
+	{
+		*rescan = node->on_AdditionSerial < camera->cin_RescanSerial;
+
+		for ( idx = 0; idx < camera->cin_AdditionCount; idx++ )
+		{
+			addition = &camera->cin_Additions[idx];
+
+			if ( ( addition->Serial > node->on_AdditionSerial ) && ( addition->Storage == node->on_Storage ) &&
+				( addition->Parent == node->on_Handle ) )
+			{
+				handles[ ( *count )++ ] = addition->Handle;
+			}
+		}
+	}
+
+	ReleaseSemaphore( &camera->cin_Gate );
 
 	return ( 0 );
 }
@@ -251,9 +374,16 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	U32 index;
 	U32 id;
 	U32 buckets;
+	U32 additions[PTP_MAX_ADDITIONS];
+	U32 addition_count;
+	U64 serial;
+	S32 rescan;
+	S32 retry;
 	S32 error;
 
 	memset( &names, 0, sizeof( names ) );
+
+	retry = FALSE;
 
 	if ( ! node->on_CameraRoot )
 	{
@@ -270,8 +400,32 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 		return ( _fs_Storage_Load( fs, node ) );
 	}
 
-	if ( node->on_Loaded )
+	error = DirectoryAdditions( node, &serial, additions, &addition_count, &rescan );
+
+	if ( error )
 	{
+		return ( error );
+	}
+
+	if ( ( node->on_Loaded ) && ( ! rescan ) )
+	{
+		for ( index = 0; index < addition_count; index++ )
+		{
+			error = AddObject( fs, node, &names, additions[index], TRUE );
+
+			if ( error == ERROR_DEVICE_NOT_MOUNTED )
+			{
+				return ( error );
+			}
+
+			retry |= error != 0;
+		}
+
+		if ( ! retry )
+		{
+			node->on_AdditionSerial = serial;
+		}
+
 		return ( 0 );
 	}
 
@@ -312,7 +466,7 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 		goto done;
 	}
 
-	if ( count > 16 )
+	if ( ( count > 16 ) || ( rescan ) )
 	{
 		for ( buckets = 16 ; ( buckets < count ) && ( buckets < 4096 ) ; buckets <<= 1 )
 		{
@@ -322,9 +476,14 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 
 		names.Buckets = AllocVecTags( buckets * sizeof( names.Buckets[0] ), AVT_Clear, 0, TAG_END );
 
+		if ( rescan )
+		{
+			names.Handles = AllocVecTags( buckets * sizeof( names.Handles[0] ), AVT_Clear, 0, TAG_END );
+		}
+
 		for ( child = (PTR)GetHead( &node->on_Content_List ) ; child ; child = (PTR)GetSucc( &child->on_Node ) )
 		{
-			IndexName( &names, child );
+			IndexObject( &names, child );
 		}
 	}
 
@@ -337,31 +496,42 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 			continue;
 		}
 
-		error = AddObject( fs, node, &names, id );
+		error = AddObject( fs, node, &names, id, node->on_Loaded );
 
-		if ( error )
+		if ( ( error ) && ( ( ! node->on_Loaded ) || ( error == ERROR_DEVICE_NOT_MOUNTED ) ) )
 		{
 			break;
 		}
+
+		retry |= error != 0;
+		error = 0;
 	}
 
-	if ( error )
+	if ( ( error ) && ( ! node->on_Loaded ) )
 	{
 		while(( child = (PTR) RemHead( & node->on_Content_List ) ))
 		{
 			_fs_Node_Delete( fs, child );
 		}
 	}
-	else
+	else if ( ( ! error ) && ( ! retry ) )
 	{
 		node->on_Loaded = TRUE;
+		node->on_AdditionSerial = serial;
 	}
 
 done:
 
+	FreeVec( names.Handles );
+
 	FreeVec( names.Buckets );
 
 	FreeVec( request.cm_Data );
+
+	if ( ( node->on_Loaded ) && ( error != ERROR_DEVICE_NOT_MOUNTED ) )
+	{
+		error = 0;
+	}
 
 	return ( error );
 }

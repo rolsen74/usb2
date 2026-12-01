@@ -12,6 +12,54 @@
 
 // --
 
+static void
+DiscardAdditions( struct USB_Struct *us, struct CameraInfoNode *camera )
+{
+	if ( ( us->us_AdditionCount ) || ( camera->cin_AdditionCount ) || ( camera->cin_AdditionsPending ) )
+	{
+		camera->cin_RescanSerial = ++camera->cin_AdditionSerial;
+	}
+
+	us->us_AdditionCount = 0;
+	camera->cin_AdditionCount = 0;
+	camera->cin_AdditionsPending = FALSE;
+}
+
+// --
+
+static void
+QueueAddition( struct USB_Struct *us, struct CameraInfoNode *camera, U32 handle )
+{
+	U32 idx;
+
+	if ( ( ! handle ) || ( handle == 0xffffffffU ) )
+	{
+		return;
+	}
+
+	for ( idx = 0; idx < us->us_AdditionCount; idx++ )
+	{
+		if ( us->us_AdditionHandles[idx] == handle )
+		{
+			return;
+		}
+	}
+
+	ObtainSemaphore( &camera->cin_Gate );
+
+	if ( us->us_AdditionCount == PTP_MAX_ADDITIONS )
+	{
+		DiscardAdditions( us, camera );
+	}
+
+	us->us_AdditionHandles[us->us_AdditionCount++] = handle;
+	camera->cin_AdditionsPending = TRUE;
+
+	ReleaseSemaphore( &camera->cin_Gate );
+}
+
+// --
+
 S32
 _usb_Read_Events( struct USB_Struct *us, struct USB2_IORequest *io )
 {
@@ -86,7 +134,13 @@ _usb_Read_Events( struct USB_Struct *us, struct USB2_IORequest *io )
 			code = us->us_EventData[6] | ( (U16) us->us_EventData[7] << 8 );
 			us->us_EventUsed = 0;
 
-			if ( ( type == CTYPE_Event ) && ( length >= 16 ) &&
+			if ( ( type == CTYPE_Event ) && ( length == 16 ) && ( code == PTP_Event_ObjectAdded ) )
+			{
+				memcpy( &storage, us->us_EventData + 12, sizeof( storage ) );
+
+				QueueAddition( us, camera, LE_SWAP32( storage ) );
+			}
+			else if ( ( type == CTYPE_Event ) && ( length >= 16 ) &&
 				( ( code == PTP_Event_StoreAdded ) || ( code == PTP_Event_StoreRemoved ) ) )
 			{
 				memcpy( &storage, us->us_EventData + 12, sizeof( storage ) );
@@ -96,6 +150,8 @@ _usb_Read_Events( struct USB_Struct *us, struct USB2_IORequest *io )
 				ObtainSemaphore( &camera->cin_Gate );
 
 				camera->cin_StorageGeneration++;
+
+				DiscardAdditions( us, camera );
 
 				if ( code == PTP_Event_StoreRemoved )
 				{
@@ -132,6 +188,8 @@ _usb_Invalidate_Storage( struct USB_Struct *us, S32 event_loss )
 	camera->cin_StorageGeneration++;
 	camera->cin_InvalidateStores = TRUE;
 	camera->cin_RemovalCount = 0;
+
+	DiscardAdditions( us, camera );
 
 	if ( event_loss )
 	{
