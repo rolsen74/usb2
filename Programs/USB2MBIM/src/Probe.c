@@ -18,12 +18,14 @@
 #define MBIM_CID_SUBSCRIBER_READY 2U
 #define MBIM_CID_RADIO_STATE 3U
 #define MBIM_CID_PIN 4U
+#define MBIM_CID_PIN_LIST 5U
 #define MBIM_CID_REGISTER_STATE 9U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
 #define MBIM_SIGNAL_UNKNOWN 99U
 #define MBIM_PIN_INFO_SIZE 12U
 #define MBIM_PIN_ATTEMPTS_UNKNOWN 0xffffffffU
+#define MBIM_PIN_LENGTH_UNKNOWN 0xffffffffU
 
 // --
 
@@ -39,6 +41,11 @@ static const char * const PinTypes[] =
 	"subsidy PIN", "PUK1", "PUK2", "first SIM PUK", "network PUK",
 	"network subset PUK", "service provider PUK", "corporate PUK"
 };
+
+// PIN_LIST places Custom after the nine standardized PIN descriptors.
+static const U8 PinListTypes[MBIM_PIN_DESC_COUNT] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 1 };
+static const char * const PinModes[] = { "unsupported", "enabled", "disabled" };
+static const char * const PinFormats[] = { "unknown", "numeric", "alphanumeric" };
 
 static const char * const RegisterStates[] =
 {
@@ -316,6 +323,61 @@ ShowPinState( struct Session *session, const U8 *buffer, U32 length )
 
 // --
 
+static void
+ShowPinLength( const char *label, U32 length )
+{
+	if ( length == MBIM_PIN_LENGTH_UNKNOWN )
+	{
+		Printf( ", %s unavailable", label );
+	}
+	else
+	{
+		Printf( ", %s %lu", label, length );
+	}
+}
+
+// --
+
+static BOOL
+ShowPinList( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+	U32 idx;
+	U32 mode;
+	U32 format;
+
+	if ( ( length != MBIM_COMMAND_HEADER + MBIM_PIN_LIST_INFO_SIZE ) ||
+		( Get32( buffer + 44 ) != MBIM_PIN_LIST_INFO_SIZE ) )
+	{
+		return ( FALSE );
+	}
+
+	Printf( "MBIM interface %lu, PIN capabilities\n", (U32) session->Interface );
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	for ( idx = 0; idx < MBIM_PIN_DESC_COUNT; idx++, info += MBIM_PIN_DESC_SIZE )
+	{
+		mode = Get32( info );
+
+		format = Get32( info + 4 );
+
+		Printf( "  %s, mode %s (%lu), format %s (%lu)",
+			PinTypes[PinListTypes[idx]], mode < sizeof( PinModes ) / sizeof( *PinModes ) ? PinModes[mode] : "unknown",
+			mode, format < sizeof( PinFormats ) / sizeof( *PinFormats ) ? PinFormats[format] : "unknown", format );
+
+		ShowPinLength( "minimum length", Get32( info + 8 ) );
+
+		ShowPinLength( "maximum length", Get32( info + 12 ) );
+
+		Printf( "\n" );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
 static BOOL
 ShowRegisterState( struct Session *session, const U8 *buffer, U32 length )
 {
@@ -384,6 +446,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_REGISTER_STATE );
 
 			return ( ShowRegisterState( session, buffer, length ) );
+
+		case MBIM_PROBE_PIN_LIST:
+			length = BasicQuery( session, buffer, MBIM_CID_PIN_LIST );
+
+			return ( ShowPinList( session, buffer, length ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );

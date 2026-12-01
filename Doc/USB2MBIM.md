@@ -95,5 +95,12 @@ requires at least 96 bytes of control-message capacity and one complete
 base MBIM response fragment. It omits operator strings from the display.
 [MBIM Basic Connect registration layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
 
+Run `Tools/USB2MBIM pin-list` on an idle, unclaimed native MBIM modem to
+see each PIN mode, format, and reported length limits. The mode describes
+whether the PIN feature is enabled. Use `pin-state` for the current lock
+state. The query requires at least 208 bytes of control-message capacity
+and accepts no credentials.
+[Microsoft MBIM PIN operations](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-pin-operations#mbim_cid_pin_list)
+
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.
