@@ -182,6 +182,24 @@ S8 error;
 				ioreq->io_Actual = length;
 			}
 		}
+		else if ( ioreq->io_Command == VIDEO_CMD_GET_BRIGHTNESS )
+		{
+			ioreq->io_Error = Video_Get_Brightness( unit, ioreq );
+
+			ObtainSemaphore( &unit->Base->Semaphore );
+
+			if ( ioreq->io_Flags & VIDEO_IO_ABORT )
+			{
+				ioreq->io_Error = IOERR_ABORTED;
+				ioreq->io_Actual = 0;
+			}
+
+			ReplyMsg( (PTR) ioreq );
+
+			ReleaseSemaphore( &unit->Base->Semaphore );
+
+			continue;
+		}
 		else if ( ioreq->io_Command == VIDEO_CMD_STOP )
 		{
 			error = Video_Stream_Close( unit );

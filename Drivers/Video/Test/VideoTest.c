@@ -15,6 +15,7 @@
 #include <devices/usb2.h>
 #include <devices/usb2defaults.h>
 #include <interfaces/usb2media.h>
+#include <interfaces/usb2units.h>
 #include <devices/timer.h>
 #include "../inc/VideoDevice.h"
 #include "Preview.h"
@@ -50,10 +51,18 @@ FindFirstCamera( struct IOStdReq *ioreq )
 	struct USB2UnitInfo entries[VIDEO_MAX_UNITS];
 
 	S32 unit;
+	S32 error;
 
 	unit = -1;
 
-	if ( ! OpenDevice( VIDEO_DEVICE_NAME, USB2_MEDIA_QUERY_UNIT, (PTR) ioreq, 0 ) )
+	error = OpenDevice( VIDEO_DEVICE_NAME, USB2_MEDIA_QUERY_UNIT, (PTR) ioreq, 0 );
+
+	if ( error )
+	{
+		error = OpenDevice( VIDEO_DEVICE_NAME, USB2_FIRST_UNIT, (PTR) ioreq, 0 );
+	}
+
+	if ( ! error )
 	{
 		ioreq->io_Command = USB2_CMD_ENUM_UNITS;
 		ioreq->io_Offset = USB2_UNIT_LIST_VERSION;
@@ -245,7 +254,8 @@ U64 captureStart;
 U64 captureEnd;
 	S32 written;
 	S32 closed;
-LONG options[6];
+LONG options[7];
+S32 brightness;
 LONG mode;
 LONG unit;
 S32 setmode;
@@ -260,6 +270,7 @@ U32 camera;
 	options[3] = 0;
 	options[4] = 0;
 	options[5] = 0;
+	options[6] = 0;
 	mode = 0;
 	unit = 0;
 	setmode = FALSE;
@@ -271,7 +282,7 @@ U32 camera;
 
 	if ( argc )
 	{
-		args = ReadArgs( "SAVE/S,MODES/S,MODE/K/N,UNIT/K/N,CAMERAS/S,TRACE/S", options, NULL );
+		args = ReadArgs( "SAVE/S,MODES/S,MODE/K/N,UNIT/K/N,CAMERAS/S,TRACE/S,BRIGHTNESS/S", options, NULL );
 
 		if ( ! args )
 		{
@@ -310,9 +321,11 @@ U32 camera;
 
 	if ( ( mode < 0 ) || ( ( unit < 0 ) && ( unit != USB2_UNIT_FIRST || options[3] ) ) || ( unit >= VIDEO_MAX_UNITS ) ||
 		( ( options[1] ) && ( ( options[0] ) || ( setmode ) ) ) ||
-		( ( options[4] ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( setunit ) ) ) )
+		( ( options[4] ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( setunit ) ) ) ||
+		( ( options[6] ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( options[4] ) ) ) )
 	{
 		Printf( "Use USB2VideoTest CAMERAS, USB2VideoTest [UNIT number] MODES,\n"
+			"USB2VideoTest [UNIT number] BRIGHTNESS,\n"
 			"or USB2VideoTest [UNIT number] [MODE number] [SAVE].\n" );
 
 		return ( result );
@@ -337,11 +350,16 @@ U32 camera;
 		return ( result );
 	}
 
+	if ( ( options[6] ) && ( ! setunit ) )
+	{
+		unit = USB2_UNIT_FIRST;
+	}
+
 	if ( unit == USB2_UNIT_FIRST )
 	{
 		unit = FindFirstCamera( ioreq );
 
-		if ( ( unit < 0 ) && ( ! options[0] ) && ( ! options[1] ) && ( ! setmode ) )
+		if ( ( unit < 0 ) && ( ! options[0] ) && ( ! options[1] ) && ( ! options[6] ) && ( ! setmode ) )
 		{
 			unit = 0;
 			setunit = FALSE;
@@ -354,7 +372,7 @@ U32 camera;
 		}
 	}
 
-	if ( ( options[4] ) || ( ( ! options[0] ) && ( ! options[1] ) ) )
+	if ( ( options[4] ) || ( ( ! options[0] ) && ( ! options[1] ) && ( ! options[6] ) ) )
 	{
 		FindCameras( ioreq, & cameras, unit );
 
@@ -403,7 +421,7 @@ U32 camera;
 
 	if ( error )
 	{
-		if ( ( ! options[0] ) && ( ! options[1] ) && ( ! options[3] ) && ( ! setmode ) )
+		if ( ( ! options[0] ) && ( ! options[1] ) && ( ! options[3] ) && ( ! options[6] ) && ( ! setmode ) )
 		{
 			cameras = (struct PreviewCameras) { 0 };
 			format = (struct VideoFormat) { 0 };
@@ -416,6 +434,28 @@ U32 camera;
 	}
 
 	opened = TRUE;
+
+	if ( options[6] )
+	{
+		ioreq->io_Command = VIDEO_CMD_GET_BRIGHTNESS;
+		ioreq->io_Data = &brightness;
+		ioreq->io_Length = sizeof( brightness );
+
+		error = DoIO( (PTR) ioreq );
+
+		if ( ( ! error ) && ( ioreq->io_Actual == sizeof( brightness ) ) )
+		{
+			Printf( "Unit %ld brightness %ld\n", unit, brightness );
+
+			result = RETURN_OK;
+		}
+		else
+		{
+			Printf( "Could not read UVC brightness for unit %ld (error %ld).\n", unit, error );
+		}
+
+		goto close_device;
+	}
 
 	if ( options[1] )
 	{

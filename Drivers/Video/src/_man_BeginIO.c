@@ -42,6 +42,18 @@ struct VideoUnit *unit;
 		return;
 	}
 
+	if ( ( ioreq->io_Command == VIDEO_CMD_GET_BRIGHTNESS ) && ( ioreq->io_Message.mn_Length < sizeof( *ioreq ) ) )
+	{
+		ioreq->io_Error = IOERR_BADLENGTH;
+
+		if ( ! ( ioreq->io_Flags & IOF_QUICK ) )
+		{
+			ReplyMsg( (PTR) ioreq );
+		}
+
+		return;
+	}
+
 	ioreq->io_Flags &= ~( IOF_QUICK | VIDEO_IO_ABORT );
 	ioreq->io_Error = 0;
 	ioreq->io_Actual = 0;

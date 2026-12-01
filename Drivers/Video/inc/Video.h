@@ -156,6 +156,7 @@ SEC_CODE S32 Video_Parse( struct VideoUnit *unit, U32 number, struct VideoMode *
 SEC_CODE S32 Video_Stream_Open( struct VideoUnit *unit, const struct VideoMode *mode );
 SEC_CODE S8 Video_Stream_Start( struct VideoUnit *unit );
 SEC_CODE S8 Video_Stream_Close( struct VideoUnit *unit );
+SEC_CODE S8 Video_Get_Brightness( struct VideoUnit *unit, struct IOStdReq *request );
 SEC_CODE S8 Video_Set_Mode( struct VideoUnit *unit, U32 number );
 SEC_CODE S32 Video_Select_Stream( struct VideoUnit *unit, U32 payloadsize );
 SEC_CODE S32 Video_Probe( struct VideoUnit *unit );

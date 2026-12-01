@@ -118,6 +118,14 @@ can trigger a monitor restart. The monitor drains submitted writes and refills
 from recent audio while capture and WAV recording continue.
 Recording continues if the monitoring output stops.
 
+Run `USB2VideoTest UNIT 1 BRIGHTNESS` from a Shell to read the current
+signed brightness from an idle UVC camera. This command uses
+`usb2video.device` and keeps the selected video mode. The driver requires
+a single brightness-capable Processing Unit on the bound stream's control
+path. Applications can use `VIDEO_CMD_GET_BRIGHTNESS` with an open unit,
+an `IOStdReq`, and an `S32` output buffer. A full result sets `io_Actual`
+to four bytes.
+
 Run `USB2VideoTest MODES` in a Shell to list resolutions and frame rates
 for the camera selected by [USB2Prefs](USB2Prefs.md), or unit 0 when the
 preference is **Automatic**. Launch at a listed setting with, for example,

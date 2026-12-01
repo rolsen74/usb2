@@ -44,6 +44,7 @@ SEC_RODATA static const U16 VideoCommands[] = { NSCMD_DEVICEQUERY,
 												VIDEO_CMD_GET_ISO_BUFFER_SIZE,
 												VIDEO_CMD_SET_ISO_BUFFERS,
 												VIDEO_CMD_GET_CAPTURE_STATS,
+												VIDEO_CMD_GET_BRIGHTNESS,
 												0 };
 
 // --
