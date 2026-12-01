@@ -39,6 +39,9 @@
 #define RNDIS_OID_PERMANENT_ADDRESS 0x01010101U
 #define RNDIS_OID_CURRENT_ADDRESS 0x01010102U
 #define RNDIS_OID_MAXIMUM_LIST_SIZE 0x01010104U
+#define RNDIS_OID_802_11_BSSID 0x0d010101U
+#define RNDIS_OID_802_11_SSID 0x0d010102U
+#define RNDIS_SSID_MAX 32U
 #define RNDIS_OID_802_11_RSSI 0x0d010206U
 
 enum RNDISQueryResult
@@ -93,7 +96,8 @@ static const char * const DiagnosticNames[] =
 	[LEGACY_RNDIS_VENDOR_INFO] = "vendor information",
 	[LEGACY_RNDIS_MEDIA] = "media",
 	[LEGACY_RNDIS_MULTICAST_CAPACITY] = "multicast capacity",
-	[LEGACY_RNDIS_SIGNAL] = "Wi-Fi signal strength"
+	[LEGACY_RNDIS_SIGNAL] = "Wi-Fi signal strength",
+	[LEGACY_RNDIS_ASSOCIATION] = "Wi-Fi association"
 };
 
 static const char *const CounterNames[] =
@@ -248,7 +252,8 @@ Query( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U3
 		return ( RNDIS_QUERY_UNSUPPORTED );
 	}
 
-	if ( ( ! *size ) && ( oid == RNDIS_OID_802_11_RSSI ) && ( status == RNDIS_STATUS_ADAPTER_NOT_READY ) )
+	if ( ( ! *size ) && ( ( oid == RNDIS_OID_802_11_RSSI ) || ( oid == RNDIS_OID_802_11_BSSID ) ) &&
+		( status == RNDIS_STATUS_ADAPTER_NOT_READY ) )
 	{
 		return ( RNDIS_QUERY_NOT_ASSOCIATED );
 	}
@@ -359,6 +364,59 @@ ShowVendorDescription( const U8 *info, U32 size, const char *label )
 // --
 
 static S32
+ShowSSID( const U8 *info, U32 size, const char *label )
+{
+	U32 length;
+	U32 idx;
+	U8 byte;
+
+	if ( size != 4 + RNDIS_SSID_MAX )
+	{
+		fprintf( stderr, "%s reply has an invalid length.\n", label );
+
+		return ( FALSE );
+	}
+
+	length = Read32( info );
+
+	if ( length > RNDIS_SSID_MAX )
+	{
+		fprintf( stderr, "%s length exceeds %u bytes.\n", label, RNDIS_SSID_MAX );
+
+		return ( FALSE );
+	}
+
+	if ( ! length )
+	{
+		printf( "%s unavailable (adapter reports no associated SSID)\n", label );
+
+		return ( TRUE );
+	}
+
+	printf( "%s \"", label );
+
+	for ( idx = 0; idx < length; idx++ )
+	{
+		byte = info[4 + idx];
+
+		if ( ( byte >= 0x20 ) && ( byte <= 0x7e ) && ( byte != '\\' ) && ( byte != '"' ) )
+		{
+			putchar( byte );
+		}
+		else
+		{
+			printf( "\\x%02X", (unsigned) byte );
+		}
+	}
+
+	puts( "\"" );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U32 *id, U8 *reply,
 	U32 oid, const char *label, S32 advertised )
 {
@@ -370,7 +428,8 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	S32 address;
 	S32 counter;
 
-	address = ( oid == RNDIS_OID_PERMANENT_ADDRESS ) || ( oid == RNDIS_OID_CURRENT_ADDRESS );
+	address = ( oid == RNDIS_OID_PERMANENT_ADDRESS ) || ( oid == RNDIS_OID_CURRENT_ADDRESS ) ||
+		( oid == RNDIS_OID_802_11_BSSID );
 	counter = ( oid >= RNDIS_OID_COUNTER_FIRST ) && ( oid <= RNDIS_OID_COUNTER_LAST );
 
 	if ( ! advertised )
@@ -399,6 +458,11 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	if ( ( status == RNDIS_QUERY_OK ) && ( oid == RNDIS_OID_VENDOR_DESCRIPTION ) )
 	{
 		return ( ShowVendorDescription( info, size, label ) );
+	}
+
+	if ( ( status == RNDIS_QUERY_OK ) && ( oid == RNDIS_OID_802_11_SSID ) )
+	{
+		return ( ShowSSID( info, size, label ) );
 	}
 
 	if ( ( status != RNDIS_QUERY_OK ) ||
@@ -525,6 +589,8 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 media_supported;
 	S32 media_in_use;
 	S32 signal;
+	S32 bssid;
+	S32 ssid;
 
 	media_state = FALSE;
 	link_speed = FALSE;
@@ -542,6 +608,8 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	media_supported = FALSE;
 	media_in_use = FALSE;
 	signal = FALSE;
+	bssid = FALSE;
+	ssid = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -603,6 +671,11 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		{
 			signal |= oid == RNDIS_OID_802_11_RSSI;
 		}
+		else if ( mode == LEGACY_RNDIS_ASSOCIATION )
+		{
+			bssid |= oid == RNDIS_OID_802_11_BSSID;
+			ssid |= oid == RNDIS_OID_802_11_SSID;
+		}
 		else if ( mode == LEGACY_RNDIS_PHYSICAL_MEDIUM )
 		{
 			physical_medium |= oid == RNDIS_OID_PHYSICAL_MEDIUM;
@@ -659,6 +732,18 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	{
 		return ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_802_11_RSSI,
 			"Wi-Fi signal strength", signal ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_ASSOCIATION )
+	{
+		S32 bssid_ok;
+		S32 ssid_ok;
+
+		bssid_ok = ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_802_11_BSSID, "Wi-Fi BSSID", bssid );
+
+		ssid_ok = ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_802_11_SSID, "Wi-Fi SSID", ssid );
+
+		return ( ( bssid_ok ) && ( ssid_ok ) );
 	}
 
 	if ( mode == LEGACY_RNDIS_PHYSICAL_MEDIUM )

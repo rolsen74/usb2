@@ -880,6 +880,7 @@ USB2Legacy rndis 0 hardware-status
 USB2Legacy rndis 0 station-addresses
 USB2Legacy rndis 0 multicast-capacity
 USB2Legacy rndis 0 signal
+USB2Legacy rndis 0 association
 USB2Legacy rndis 0 packet-counters
 USB2Legacy rndis 0 vendor-info
 USB2Legacy rndis 0 media
@@ -914,6 +915,13 @@ RNDIS Wi-Fi interfaces (EF/04/02). It prints the signed value in dBm
 for an associated adapter and reports when the OID is unavailable or
 the adapter reports it is unassociated. The diagnostic uses the existing
 RNDIS initialization and halt sequence. [Microsoft RSSI OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff560022%28v%3Dvs.85%29)
+
+`rndis INDEX association` reports the current Wi-Fi BSSID and SSID on an
+unclaimed connectionless EF/04/02 interface. It queries each value when the device
+advertises its OID. The SSID is displayed as counted bytes, escaping
+nonprintable bytes, quotes, and backslashes as `\xHH`. A zero-length
+SSID means the adapter reports no associated SSID.
+[Microsoft BSSID OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff559253%28v%3Dvs.85%29) · [Microsoft SSID OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff560040%28v%3Dvs.85%29)
 
 `rndis INDEX multicast-capacity` reports the maximum number of addresses
 in the multicast filter list on connectionless 802.3 devices. It prints
