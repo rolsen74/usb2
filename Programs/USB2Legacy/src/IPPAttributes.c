@@ -17,6 +17,7 @@
 #define IPP_END_ATTRIBUTES 0x03
 #define IPP_PRINTER_GROUP 0x04
 #define IPP_UNSUPPORTED_GROUP 0x05
+#define IPP_FIRST_EXTENSION_GROUP 0x06
 #define IPP_TAG_UNKNOWN 0x12
 #define IPP_TAG_INTEGER 0x21
 #define IPP_TAG_BOOLEAN 0x22
@@ -25,12 +26,15 @@
 #define IPP_TAG_END_COLLECTION 0x37
 #define IPP_TAG_KEYWORD 0x44
 #define IPP_TAG_EXTENSION 0x7f
+#define IPP_STATUS_SUBSTITUTED 0x0001
+#define IPP_STATUS_CONFLICTING 0x0002
 #define IPP_STATUS_FORBIDDEN 0x0401
 #define IPP_STATUS_NOT_AUTHENTICATED 0x0402
 #define IPP_STATUS_NOT_AUTHORIZED 0x0403
 #define IPP_STATUS_NOT_POSSIBLE 0x0404
 #define IPP_STATUS_NOT_FOUND 0x0406
 #define IPP_STATUS_GONE 0x0407
+#define IPP_STATUS_FORMAT_NOT_SUPPORTED 0x040a
 #define IPP_VALUE_UNKNOWN ( ~0U )
 
 struct IPPAttribute
@@ -324,6 +328,44 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length )
 
 // --
 
+static void
+ShowJobs( const struct IPPJob *jobs, U32 count )
+{
+	const struct IPPJob *job;
+
+	U32 idx;
+
+	if ( ! count )
+	{
+		puts( "No jobs returned." );
+	}
+
+	for ( idx = 0; idx < count; idx++ )
+	{
+		job = &jobs[idx];
+
+		if ( ( job->ID ) && ( job->ID != IPP_VALUE_UNKNOWN ) )
+		{
+			printf( "job-id %u\n", (unsigned) job->ID );
+		}
+		else
+		{
+			puts( "job-id unavailable" );
+		}
+
+		if ( ! job->State )
+		{
+			puts( "job-state unavailable" );
+		}
+
+		ShowJob( job );
+
+		putchar( '\n' );
+	}
+}
+
+// --
+
 static enum IPPReply
 Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
 {
@@ -349,6 +391,10 @@ Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
 		{
 			fprintf( stderr, "Printer denied cancellation of job %u (IPP status 0x%04X).\n",
 				(unsigned) request->JobID, (unsigned) status );
+		}
+		else if ( ( request->Operation == IPP_VALIDATE_JOB ) && ( status == IPP_STATUS_FORMAT_NOT_SUPPORTED ) )
+		{
+			fprintf( stderr, "Printer does not support the requested document format (IPP status 0x%04X).\n", (unsigned) status );
 		}
 		else
 		{
@@ -409,7 +455,9 @@ enum IPPReply
 IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 {
 	struct IPPAttribute attribute;
-	struct IPPJob job;
+	struct IPPJob jobs[IPP_JOB_LIST_MAX];
+	struct IPPJob *job;
+	enum IPPReply result;
 
 	const U8 *limit;
 	const U8 *name;
@@ -417,9 +465,14 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	U32 name_length;
 	U32 depth;
 	U32 status;
+	U32 job_count;
 	U8 group;
+	U8 standard_group;
 	U8 tag;
 	S32 job_group;
+	S32 list_jobs;
+	S32 validate;
+	S32 unsupported;
 
 	if ( ( size < 10 ) || ( ( data[0] != 1 ) && ( data[0] != 2 ) ) ||
 		( Integer( data + 4 ) != request->RequestID ) || ( data[8] != IPP_OPERATION_GROUP ) )
@@ -427,7 +480,9 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 		return ( IPP_REPLY_INVALID );
 	}
 
-	memset( &job, 0, sizeof( job ) );
+	job = jobs;
+
+	memset( job, 0, sizeof( *job ) );
 
 	status = ( (U32) data[2] << 8 ) | data[3];
 	limit = data + size;
@@ -455,10 +510,15 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	}
 
 	group = IPP_OPERATION_GROUP;
+	standard_group = IPP_OPERATION_GROUP;
 	name = attribute.Name;
 	name_length = attribute.NameLength;
 	depth = 0;
 	job_group = FALSE;
+	job_count = 0;
+	list_jobs = request->Operation == IPP_GET_JOBS;
+	validate = request->Operation == IPP_VALIDATE_JOB;
+	unsupported = FALSE;
 
 	while ( data < limit )
 	{
@@ -472,19 +532,66 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 				return ( IPP_REPLY_INVALID );
 			}
 
-			return ( Result( request, &job, status ) );
+			result = Result( request, job, status );
+
+			if ( result != IPP_REPLY_OK )
+			{
+				return ( result );
+			}
+
+			if ( list_jobs )
+			{
+				ShowJobs( jobs, job_count );
+			}
+			else if ( validate )
+			{
+				if ( ( status == IPP_STATUS_SUBSTITUTED ) || ( status == IPP_STATUS_CONFLICTING ) || ( unsupported ) )
+				{
+					fprintf( stderr, "Printer did not validate all requested attributes (IPP status 0x%04X).\n", (unsigned) status );
+
+					return ( IPP_REPLY_REJECTED );
+				}
+
+				puts( "Printer validated the requested document format." );
+			}
+
+			return ( IPP_REPLY_OK );
 		}
 
 		if ( tag < 0x10 )
 		{
-			if ( ( depth ) || ( ( tag == IPP_JOB_GROUP ) && ( job_group ) && ( request->Operation != IPP_GET_PRINTER_ATTRIBUTES ) ) )
+			if ( ( depth ) || ( ( ! list_jobs ) && ( tag == IPP_JOB_GROUP ) &&
+				( job_group ) && ( request->Operation != IPP_GET_PRINTER_ATTRIBUTES ) ) )
 			{
 				return ( IPP_REPLY_INVALID );
 			}
 
-			if ( ( request->Operation == IPP_CANCEL_JOB ) && ( ( group != IPP_OPERATION_GROUP ) || ( tag != IPP_UNSUPPORTED_GROUP ) ) )
+			if ( ( list_jobs ) && ( tag == IPP_JOB_GROUP ) )
+			{
+				if ( ( status >= 0x100 ) || ( job_count >= IPP_JOB_LIST_MAX ) )
+				{
+					return ( IPP_REPLY_INVALID );
+				}
+
+				job = &jobs[job_count++];
+
+				memset( job, 0, sizeof( *job ) );
+			}
+			else if ( ( ( validate ) || ( list_jobs ) ) && ( tag < IPP_FIRST_EXTENSION_GROUP ) &&
+				( ( standard_group != IPP_OPERATION_GROUP ) || ( tag != IPP_UNSUPPORTED_GROUP ) ) )
 			{
 				return ( IPP_REPLY_INVALID );
+			}
+			else if ( ( request->Operation == IPP_CANCEL_JOB ) &&
+				( ( group != IPP_OPERATION_GROUP ) || ( tag != IPP_UNSUPPORTED_GROUP ) ) )
+			{
+				return ( IPP_REPLY_INVALID );
+			}
+
+			// Extension groups do not affect the order of the standard groups.
+			if ( tag < IPP_FIRST_EXTENSION_GROUP )
+			{
+				standard_group = tag;
 			}
 
 			group = tag;
@@ -513,6 +620,14 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			return ( IPP_REPLY_INVALID );
 		}
 
+		if ( ( ( list_jobs ) || ( validate ) ) && ( group == IPP_OPERATION_GROUP ) && ( ! depth ) &&
+			( ( Named( name, name_length, "attributes-charset" ) ) || ( Named( name, name_length, "attributes-natural-language" ) ) ) )
+		{
+			return ( IPP_REPLY_INVALID );
+		}
+
+		unsupported |= group == IPP_UNSUPPORTED_GROUP;
+
 		if ( tag == IPP_TAG_END_COLLECTION )
 		{
 			if ( ( ! depth ) || ( attribute.ValueLength ) )
@@ -531,7 +646,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			{
 				ShowPrinter( &attribute, name, name_length );
 			}
-			else if ( ( group == IPP_JOB_GROUP ) && ( ! RecordJob( &job, &attribute, name, name_length, start, data ) ) )
+			else if ( ( group == IPP_JOB_GROUP ) && ( ! RecordJob( job, &attribute, name, name_length, start, data ) ) )
 			{
 				return ( IPP_REPLY_INVALID );
 			}

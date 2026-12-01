@@ -66,6 +66,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 {
 	U8 *data;
 	U8 number[4];
+	U8 fidelity;
 	U32 idx;
 
 	body[0] = 1;
@@ -99,14 +100,31 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x42, "requesting-user-name", "anonymous" );
 	}
 
-	if ( request->Operation == IPP_PRINT_JOB )
+	if ( request->Operation == IPP_VALIDATE_JOB )
+	{
+		fidelity = TRUE;
+
+		data = Attribute( data, 0x22, "ipp-attribute-fidelity", &fidelity, 1 );
+	}
+
+	if ( ( request->Operation == IPP_PRINT_JOB ) || ( request->Operation == IPP_VALIDATE_JOB ) )
 	{
 		data = TextAttribute( data, 0x42, "job-name", "USB2 print job" );
 
 		data = TextAttribute( data, 0x49, "document-format", request->Format );
 	}
-	else if ( request->Operation == IPP_GET_JOB_ATTRIBUTES )
+	else if ( ( request->Operation == IPP_GET_JOB_ATTRIBUTES ) || ( request->Operation == IPP_GET_JOBS ) )
 	{
+		if ( request->Operation == IPP_GET_JOBS )
+		{
+			number[0] = 0;
+			number[1] = 0;
+			number[2] = 0;
+			number[3] = IPP_JOB_LIST_MAX;
+
+			data = Attribute( data, 0x21, "limit", number, sizeof( number ) );
+		}
+
 		data = TextAttribute( data, 0x44, "requested-attributes", "job-id" );
 
 		data = TextAttribute( data, 0x44, "", "job-state" );
@@ -290,6 +308,42 @@ RunIPP( struct USB2_Register *reg, struct LegacyTarget *target, struct IPPReques
 
 // --
 
+static S32
+ValidMediaType( const char *format )
+{
+	static const char tokens[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'+-.^`_|~";
+
+	U32 length;
+
+	if ( strlen( format ) > 255 )
+	{
+		return ( FALSE );
+	}
+
+	length = strspn( format, tokens );
+
+	if ( ( ! length ) || ( format[length] != '/' ) )
+	{
+		return ( FALSE );
+	}
+
+	format += length + 1;
+	length = strspn( format, tokens );
+
+	if ( ! length )
+	{
+		return ( FALSE );
+	}
+
+	format += length;
+	format += strspn( format, " \t" );
+
+	// The printer validates any media-type parameters.
+	return ( ( ! *format ) || ( *format == ';' ) );
+}
+
+// --
+
 S32
 Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
 {
@@ -311,6 +365,13 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		return ( RunIPP( reg, target, &request ) );
 	}
 
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "jobs" ) ) )
+	{
+		request.Operation = IPP_GET_JOBS;
+
+		return ( RunIPP( reg, target, &request ) );
+	}
+
 	cancel = ( argc == 2 ) && ( ! strcmp( argv[0], "cancel" ) );
 
 	if ( ( argc == 2 ) && ( ( cancel ) || ( ! strcmp( argv[0], "status" ) ) ) )
@@ -323,6 +384,23 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		}
 
 		request.Operation = cancel ? IPP_CANCEL_JOB : IPP_GET_JOB_ATTRIBUTES;
+
+		return ( RunIPP( reg, target, &request ) );
+	}
+
+	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "validate" ) ) )
+	{
+		format = argv[1];
+
+		if ( ! ValidMediaType( format ) )
+		{
+			fputs( "Validate requires a MIME type such as application/pdf (up to 255 bytes).\n", stderr );
+
+			return ( FALSE );
+		}
+
+		request.Operation = IPP_VALIDATE_JOB;
+		request.Format = format;
 
 		return ( RunIPP( reg, target, &request ) );
 	}
