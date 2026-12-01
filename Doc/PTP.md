@@ -83,3 +83,12 @@ existing files and folders against replacement, renaming, and deletion.
 Directory browsing, downloads, and uploads have been tested with a mocked
 camera. MTP identification and shared-volume browsing and transfers have
 been tested with mocked devices. Testing on physical hardware is pending.
+
+## File modification dates
+
+Directory listings and file inspection show valid device-reported
+ObjectInfo modification dates. Dates with an explicit UTC offset are
+shown in UTC. Dates without an offset retain the time reported by
+the device. Absent, malformed, or out-of-range dates use the existing
+node creation time.
+[PTP ObjectInfo dataset](https://previewnorm.com/iso/ISO%2015740-2013%20PDF.pdf#page=23) · [PTP DateTime strings](https://previewnorm.com/iso/ISO%2015740-2013%20PDF.pdf#page=18)

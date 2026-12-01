@@ -178,12 +178,222 @@ PublishObject( struct FS_Struct *fs, struct FS_ObjNode *node, struct FS_ObjNode 
 
 // --
 
+static const U8 MonthDays[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+
+// --
+
+static S32
+DateDigits( const U8 *text, U32 count )
+{
+	U32 idx;
+	S32 value;
+
+	value = 0;
+
+	for ( idx = 0; idx < count; idx++ )
+	{
+		if ( ( text[2 * idx] < '0' ) || ( text[2 * idx] > '9' ) || ( text[2 * idx + 1] ) )
+		{
+			return ( -1 );
+		}
+
+		value = value * 10 + text[2 * idx] - '0';
+	}
+
+	return ( value );
+}
+
+// --
+
+static S32
+LeapDays( S32 year )
+{
+	return ( year / 4 - year / 100 + year / 400 );
+}
+
+// --
+
+static S32
+ObjectDate( const U8 *text, U32 size, struct DateStamp *date )
+{
+	U32 capture_size;
+	U32 length;
+	U32 idx;
+	U32 fraction;
+	U32 precision;
+	S32 digit;
+	S32 year;
+	S32 month;
+	S32 day;
+	S32 hour;
+	S32 minute;
+	S32 second;
+	S32 zone_hour;
+	S32 zone_minute;
+	S32 zone;
+	S32 days;
+	S32 leap;
+	S32 minutes;
+
+	if ( ! size )
+	{
+		return ( FALSE );
+	}
+
+	capture_size = 1 + 2 * text[0];
+
+	if ( ( capture_size >= size ) ||
+		( ( capture_size > 1 ) && ( text[capture_size - 1] || text[capture_size - 2] ) ) )
+	{
+		return ( FALSE );
+	}
+
+	text += capture_size;
+	size -= capture_size;
+	length = *text++;
+
+	if ( ( length < 16 ) || ( 2 * length > size - 1 ) )
+	{
+		return ( FALSE );
+	}
+
+	// The PTP string length includes the terminating UTF-16 code unit.
+	length--;
+
+	if ( ( text[2 * length] ) || ( text[2 * length + 1] ) || ( text[16] != 'T' ) || ( text[17] ) )
+	{
+		return ( FALSE );
+	}
+
+	year = DateDigits( text, 4 );
+
+	month = DateDigits( text + 8, 2 );
+
+	day = DateDigits( text + 12, 2 );
+
+	hour = DateDigits( text + 18, 2 );
+
+	minute = DateDigits( text + 22, 2 );
+
+	second = DateDigits( text + 26, 2 );
+
+	if ( ( year < 1 ) || ( month < 1 ) || ( month > 12 ) || ( day < 1 ) ||
+		( hour < 0 ) || ( hour > 23 ) || ( minute < 0 ) || ( minute > 59 ) ||
+		( second < 0 ) || ( second > 59 ) )
+	{
+		return ( FALSE );
+	}
+
+	leap = LeapDays( year ) - LeapDays( year - 1 );
+
+	if ( day > MonthDays[month - 1] + ( month == 2 ? leap : 0 ) )
+	{
+		return ( FALSE );
+	}
+
+	idx = 15;
+	fraction = 0;
+	precision = 1;
+
+	if ( ( idx < length ) && ( text[2 * idx] == '.' ) && ( ! text[2 * idx + 1] ) )
+	{
+		idx++;
+
+		if ( ( idx == length ) || ( DateDigits( text + 2 * idx, 1 ) < 0 ) )
+		{
+			return ( FALSE );
+		}
+
+		for ( ; idx < length; idx++ )
+		{
+			digit = DateDigits( text + 2 * idx, 1 );
+
+			if ( digit < 0 )
+			{
+				break;
+			}
+
+			if ( precision < 100 )
+			{
+				fraction = fraction * 10 + digit;
+				precision *= 10;
+			}
+		}
+	}
+
+	zone = 0;
+
+	if ( idx < length )
+	{
+		if ( text[2 * idx + 1] )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( text[2 * idx] == 'Z' ) && ( length - idx == 1 ) )
+		{
+			zone = 0;
+		}
+		else if ( ( ( text[2 * idx] == '+' ) || ( text[2 * idx] == '-' ) ) && ( length - idx == 5 ) )
+		{
+			zone_hour = DateDigits( text + 2 * ( idx + 1 ), 2 );
+
+			zone_minute = DateDigits( text + 2 * ( idx + 3 ), 2 );
+
+			if ( ( zone_hour < 0 ) || ( zone_hour > 23 ) || ( zone_minute < 0 ) || ( zone_minute > 59 ) )
+			{
+				return ( FALSE );
+			}
+
+			zone = ( zone_hour * 60 + zone_minute ) * ( text[2 * idx] == '-' ? -1 : 1 );
+		}
+		else
+		{
+			return ( FALSE );
+		}
+	}
+
+	days = ( year - 1978 ) * 365 + LeapDays( year - 1 ) - LeapDays( 1977 ) + day - 1;
+
+	for ( idx = 1; idx < (U32) month; idx++ )
+	{
+		days += MonthDays[idx - 1] + ( idx == 2 ? leap : 0 );
+	}
+
+	minutes = hour * 60 + minute - zone;
+
+	if ( minutes < 0 )
+	{
+		days--;
+		minutes += 24 * 60;
+	}
+	else if ( minutes >= 24 * 60 )
+	{
+		days++;
+		minutes -= 24 * 60;
+	}
+
+	if ( days < 0 )
+	{
+		return ( FALSE );
+	}
+
+	date->ds_Days = days;
+	date->ds_Minute = minutes;
+	date->ds_Tick = second * TICKS_PER_SECOND + fraction * TICKS_PER_SECOND / precision;
+
+	return ( TRUE );
+}
+
+// --
+
 static S32
 AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *names, struct FS_ObjNode *previous, U32 id, S32 refresh, S32 reconcile )
 {
 	struct FS_ObjNode *node;
 	struct FS_ObjNode *ancestor;
 	struct CommandMessage request;
+	struct DateStamp modified;
 
 	U8 *data;
 	U32 index;
@@ -193,6 +403,7 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 	U32 suffix;
 	U32 parent_handle;
 	U16 format;
+	S32 has_date;
 	S32 error;
 	char name[256];
 	STR unique;
@@ -288,6 +499,9 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 	}
 
 	name[index] = 0;
+	length = 53 + length * 2;
+
+	has_date = ObjectDate( data + length, request.cm_Actual - length, &modified );
 
 	FreeVec( data );
 
@@ -360,6 +574,11 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 	node->on_Handle = id;
 	node->on_ObjectSerial = request.cm_ObjectSerial;
 	node->on_Depth = parent->on_Depth + 1;
+
+	if ( has_date )
+	{
+		node->on_Date = modified;
+	}
 
 	if ( format != 0x3001 )
 	{
