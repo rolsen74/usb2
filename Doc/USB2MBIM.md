@@ -65,5 +65,13 @@ uses one base MBIM 1.0 response fragment and sends no reporting settings.
 The modem must advertise a control message size of at least 68 bytes.
 [USB-IF MBIM compliance tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=20)
 
+Run `Tools/USB2MBIM packet-service` on an idle, unclaimed native MBIM
+modem to query its packet service state. The probe reports the network
+error code, highest available data-class mask, and the reported uplink
+and downlink rates in bits per second. It requires a control message
+size of at least 76 bytes for one base MBIM 1.0 response fragment.
+The query sends no packet-service settings.
+[MBIM Basic Connect Packet Service](https://www.freedesktop.org/software/libmbim/libmbim-glib/1.34.0/libmbim-glib-Basic-Connect.html#mbim-message-packet-service-query-new)
+
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.

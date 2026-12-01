@@ -27,6 +27,11 @@ FindModem( struct USB2_Interface *ifc, enum MBIMProbeMode mode )
 
 	minimum = mode == MBIM_PROBE_SIGNAL ? MBIM_COMMAND_HEADER + MBIM_SIGNAL_INFO_SIZE : 64;
 
+	if ( mode == MBIM_PROBE_PACKET_SERVICE )
+	{
+		minimum = MBIM_COMMAND_HEADER + MBIM_PACKET_SERVICE_INFO_SIZE;
+	}
+
 	for ( index = 0; USB2_Ifc_FindTags( USB2Tag_Find_Class, USBCLASS_CDC_Control,
 		USB2Tag_Find_SubClass, MBIM_SUBCLASS, USB2Tag_Find_SeeClaimed, FALSE,
 		USB2Tag_Find_Index, index, USB2Tag_Find_Copy, ifc, TAG_END ) == ifc; index++ )
@@ -64,9 +69,13 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_SIGNAL;
 	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "packet-service" ) ) )
+	{
+		mode = MBIM_PROBE_PACKET_SERVICE;
+	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service]\n" );
 
 		return ( RETURN_FAIL );
 	}

@@ -10,10 +10,13 @@
 
 #include "Session.h"
 
+#include <stdio.h>
+
 // --
 
 #define MBIM_CID_DEVICE_CAPS 1U
 #define MBIM_CID_RADIO_STATE 3U
+#define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
 #define MBIM_SIGNAL_UNKNOWN 99U
 
@@ -160,6 +163,44 @@ ShowSignalState( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
+ShowPacketService( struct Session *session, const U8 *buffer, U32 length )
+{
+	static const char * const states[] = { "unknown", "attaching", "attached", "detaching", "detached" };
+
+	const U8 *info;
+	U32 state;
+	U64 uplink;
+	U64 downlink;
+
+	if ( ( length != MBIM_COMMAND_HEADER + MBIM_PACKET_SERVICE_INFO_SIZE ) ||
+		( Get32( buffer + 44 ) != MBIM_PACKET_SERVICE_INFO_SIZE ) )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	state = Get32( info + 4 );
+
+	if ( state >= sizeof( states ) / sizeof( *states ) )
+	{
+		return ( FALSE );
+	}
+
+	uplink = Get32( info + 12 ) | ( (U64) Get32( info + 16 ) << 32 );
+	downlink = Get32( info + 20 ) | ( (U64) Get32( info + 24 ) << 32 );
+
+	printf( "MBIM interface %u, packet service %s, network error %u, highest available data class 0x%08X\n",
+		(unsigned) session->Interface, states[state], (unsigned) Get32( info ), (unsigned) Get32( info + 8 ) );
+
+	printf( "Uplink %llu bps, downlink %llu bps\n", (unsigned long long) uplink, (unsigned long long) downlink );
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
 ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 {
 	U32 length;
@@ -175,6 +216,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_SIGNAL_STATE );
 
 			return ( ShowSignalState( session, buffer, length ) );
+
+		case MBIM_PROBE_PACKET_SERVICE:
+			length = BasicQuery( session, buffer, MBIM_CID_PACKET_SERVICE );
+
+			return ( ShowPacketService( session, buffer, length ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );
