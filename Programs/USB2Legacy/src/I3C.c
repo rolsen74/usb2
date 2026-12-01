@@ -196,6 +196,11 @@ ShowCapabilities( struct USB2_Register *reg, U16 number )
 		}
 	}
 
+	printf( "Single-lane HDR-DDR: %s, HDR-TS: %s, HDR-BT: %s\n",
+		( capabilities.Modes & 0x02 ) ? "advertised" : "not advertised",
+		( capabilities.Modes & 0x04 ) ? "advertised" : "not advertised",
+		( capabilities.Modes & 0x08 ) ? "advertised" : "not advertised" );
+
 	return ( TRUE );
 }
 

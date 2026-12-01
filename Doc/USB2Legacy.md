@@ -331,7 +331,8 @@ USB2Legacy i3c INDEX transfer ADDRESS write INPUT read LENGTH OUTPUT
 
 `capabilities` reports the advertised device role and the primary
 controller's target knowledge, bus initialization mode, handoff, Hot-Join,
-in-band interrupts, and single-lane SDR support and rates. The no-table reply is
+in-band interrupts, single-lane SDR support and rates, and advertised single-lane
+HDR modes. Private transfers use SDR. The no-table reply is
 reported as an assumed basic I3C primary controller. A short table or
 a table with a reserved header field is marked partial. The summary
 reports the advertised initialization mode. Use the separate `init`
