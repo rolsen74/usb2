@@ -22,6 +22,7 @@
 #define VISION_PAYLOAD_IMAGE 0x0001
 #define VISION_PAYLOAD_IMAGE_CHUNK 0x4001
 #define VISION_MONO8 0x01080001U
+#define VISION_RGB8 0x02180014U
 #define VISION_IMAGE_LEADER_SIZE 52
 
 struct VisionStream
@@ -353,7 +354,7 @@ ShowFrameMetadata( const struct VisionFrameMetadata *metadata )
 		{ 0x01080009, "BayerRG8" },
 		{ 0x0108000a, "BayerGB8" },
 		{ 0x0108000b, "BayerBG8" },
-		{ 0x02180014, "RGB8" },
+		{ VISION_RGB8, "RGB8" },
 		{ 0x02180015, "BGR8" }
 	};
 
@@ -552,19 +553,23 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 // --
 
 static S32
-CanSavePGM( const struct VisionFrameMetadata *metadata, U32 length )
+CanSaveImage( const struct VisionFrameMetadata *metadata, U32 length, U32 channels )
 {
-	return ( ( metadata->Type == VISION_PAYLOAD_IMAGE ) && ( metadata->PixelFormat == VISION_MONO8 ) &&
+	U32 format;
+
+	format = channels == 1 ? VISION_MONO8 : VISION_RGB8;
+
+	return ( ( metadata->Type == VISION_PAYLOAD_IMAGE ) && ( metadata->PixelFormat == format ) &&
 		( metadata->HasCompleteImageLeader ) && ( ! metadata->PaddingX ) && ( metadata->HasActualHeight ) &&
 		( metadata->Width ) && ( metadata->Height ) && ( metadata->ActualHeight == metadata->Height ) &&
 		( metadata->Width <= VISION_STREAM_MAX / metadata->Height ) &&
-		( metadata->Width * metadata->Height == length ) );
+		( ! ( length % channels ) ) && ( metadata->Width * metadata->Height == length / channels ) );
 }
 
 // --
 
 static S32
-SaveFrame( const char *path, const char *staging, const U8 *payload, U32 length, const struct VisionFrameMetadata *pgm )
+SaveFrame( const char *path, const char *staging, const U8 *payload, U32 length, const struct VisionFrameMetadata *metadata, U32 channels )
 {
 	FILE *file;
 
@@ -577,7 +582,8 @@ SaveFrame( const char *path, const char *staging, const U8 *payload, U32 length,
 	{
 		written = 0;
 
-		if ( ( ! pgm ) || ( fprintf( file, "P5\n%lu %lu\n255\n", (unsigned long) pgm->Width, (unsigned long) pgm->Height ) >= 0 ) )
+		if ( ( ! channels ) || ( fprintf( file, "P%c\n%lu %lu\n255\n", channels == 1 ? '5' : '6',
+			(unsigned long) metadata->Width, (unsigned long) metadata->Height ) >= 0 ) )
 		{
 			written = fwrite( payload, 1, length, file );
 		}
@@ -630,7 +636,7 @@ SaveFrame( const char *path, const char *staging, const U8 *payload, U32 length,
 // --
 
 static S32
-Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const char *path, U32 count, S32 counted, S32 pgm )
+Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const char *path, U32 count, S32 counted, U32 channels )
 {
 	struct VisionFrameMetadata metadata;
 
@@ -692,7 +698,7 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 	interrupted = FALSE;
 	cleaned = TRUE;
 
-	if ( ( counted ) || ( pgm ) )
+	if ( ( counted ) || ( channels ) )
 	{
 		capacity = strlen( path );
 
@@ -757,14 +763,15 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 			snprintf( name, capacity, "%s-%05u.raw", path, (unsigned) captured + 1 );
 		}
 
-		if ( ( pgm ) && ( ! CanSavePGM( &metadata, valid ) ) )
+		if ( ( channels ) && ( ! CanSaveImage( &metadata, valid, channels ) ) )
 		{
-			fputs( "PGM output requires a complete Mono8 image with unpadded rows.\n", stderr );
+			fprintf( stderr, "%s output requires a complete %s image with unpadded rows.\n",
+				channels == 1 ? "PGM" : "PPM", channels == 1 ? "Mono8" : "RGB8" );
 
 			break;
 		}
 
-		if ( ( Interrupted() ) || ( ! SaveFrame( output, staging, buffer, valid, pgm ? &metadata : NULL ) ) )
+		if ( ( Interrupted() ) || ( ! SaveFrame( output, staging, buffer, valid, &metadata, channels ) ) )
 		{
 			break;
 		}
@@ -813,14 +820,26 @@ Legacy_VisionStream( struct USB2_Register *reg, const struct LegacyTarget *targe
 
 	const char *path;
 	U32 count;
+	U32 channels;
 	S32 counted;
-	S32 pgm;
 	S32 result;
 
 	count = 1;
 
 	counted = ( argc == 3 ) && ( ! strcmp( argv[0], "--count" ) );
-	pgm = ( argc == 2 ) && ( ! strcmp( argv[0], "--pgm" ) ) && ( argv[1][0] );
+	channels = 0;
+
+	if ( ( argc == 2 ) && ( argv[1][0] ) )
+	{
+		if ( ! strcmp( argv[0], "--pgm" ) )
+		{
+			channels = 1;
+		}
+		else if ( ! strcmp( argv[0], "--ppm" ) )
+		{
+			channels = 3;
+		}
+	}
 
 	if ( counted )
 	{
@@ -833,7 +852,7 @@ Legacy_VisionStream( struct USB2_Register *reg, const struct LegacyTarget *targe
 
 		path = argv[2];
 	}
-	else if ( pgm )
+	else if ( channels )
 	{
 		path = argv[1];
 	}
@@ -860,7 +879,7 @@ Legacy_VisionStream( struct USB2_Register *reg, const struct LegacyTarget *targe
 		return ( FALSE );
 	}
 
-	result = Capture( in, &layout, path, count, counted, pgm );
+	result = Capture( in, &layout, path, count, counted, channels );
 
 	USB2_EPRes_Release( in );
 

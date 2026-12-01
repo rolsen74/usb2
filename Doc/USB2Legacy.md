@@ -691,6 +691,7 @@ Physical camera testing is pending.
 USB2Legacy vision-stream
 USB2Legacy vision-stream 0 FRAME
 USB2Legacy vision-stream 0 --pgm FRAME.pgm
+USB2Legacy vision-stream 0 --ppm FRAME.ppm
 USB2Legacy vision-stream 0 --count COUNT PREFIX
 ```
 
@@ -711,7 +712,11 @@ image. The leader must advertise an unpadded image and the trailer must
 confirm the full height and an exact pixel byte count. The output preserves
 the camera's 8-bit values and skips USB transfer padding beyond the valid
 payload. The tool uses `FRAME.pgm.tmp` for staging and preserves any existing
-destination. [EMVA pixel formats](https://www.emva.org/wp-content/uploads/GenICamPixelFormatValues.pdf#page=1) · [Netpbm PGM format](https://netpbm.sourceforge.net/doc/pgm.html)
+destination. Use `--ppm` to save a single image-only RGB8 block as binary
+PPM. It requires the same complete leader and trailer and unpadded rows.
+The valid payload must contain exactly three bytes per pixel in RGB order.
+It uses the `FRAME.ppm.tmp` staging directory and preserves any existing destination.
+[Netpbm PPM format](https://netpbm.sourceforge.net/doc/ppm.html) · [EMVA pixel formats](https://www.emva.org/wp-content/uploads/GenICamPixelFormatValues.pdf#page=1) · [Netpbm PGM format](https://netpbm.sourceforge.net/doc/pgm.html)
 
 A valid matching trailer with a nonzero status reports the block ID and
 raw status. The tool discards the failed block and ends capture.
@@ -725,7 +730,7 @@ the capture with a failure status and keeps completed files. The tool
 uses `PREFIX.tmp` as a staging directory and stops if that directory or
 an output file already exists.
 
-Camera configuration and acquisition start remain separate. PGM export preserves the original Mono8 samples. Physical camera testing is pending.
+Camera configuration and acquisition start remain separate. PGM and PPM preserve the original Mono8 and RGB8 samples. Physical camera testing is pending.
 [USB3 Vision stream register and framing reference](https://github.com/AravisProject/aravis/blob/main/src/arvuvstream.c)
 
 ## Bluetooth AMP
