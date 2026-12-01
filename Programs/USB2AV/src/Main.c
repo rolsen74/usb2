@@ -65,6 +65,7 @@ Usage( void )
 		"USB2AV get DEVICE ENTITY SELECTOR FILE [REQUESTFILE] [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
 		"USB2AV get-next DEVICE ENTITY SELECTOR FILE [REQUESTFILE] [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
 		"USB2AV set DEVICE ENTITY SELECTOR FILE [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
+		"USB2AV set-next DEVICE ENTITY SELECTOR FILE [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
 		"USB2AV capture DEVICE INTERFACE ALTERNATE PACKETS FILE" );
 }
 
@@ -406,6 +407,11 @@ Run( struct USB2AVIFace *av, int argc, char **argv )
 	if ( ! strcmp( argv[1], "get-next" ) )
 	{
 		return ( RunControl( av, &entries[index], argc, argv, TRUE, USB2_AV_NEXT ) ? RETURN_FAIL : RETURN_OK );
+	}
+
+	if ( ! strcmp( argv[1], "set-next" ) )
+	{
+		return ( RunControl( av, &entries[index], argc, argv, FALSE, USB2_AV_NEXT ) ? RETURN_FAIL : RETURN_OK );
 	}
 
 	if ( ! strcmp( argv[1], "capture" ) )
