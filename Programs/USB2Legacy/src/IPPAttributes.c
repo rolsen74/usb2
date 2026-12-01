@@ -23,6 +23,7 @@
 #define IPP_TAG_INTEGER 0x21
 #define IPP_TAG_BOOLEAN 0x22
 #define IPP_TAG_ENUM 0x23
+#define IPP_TAG_RESOLUTION 0x32
 #define IPP_TAG_RANGE 0x33
 #define IPP_TAG_BEGIN_COLLECTION 0x34
 #define IPP_TAG_LOCALIZED_NAME 0x36
@@ -59,12 +60,18 @@ struct IPPJob
 	U32 State;
 };
 
-struct IPPMedia
+struct IPPPrinter
 {
-	const U8 *Supported;
-	const U8 *Ready;
-	S32 DefaultShown;
+	const U8 *MediaSupported;
+	const U8 *MediaReady;
+	const U8 *QualitySupported;
+	const U8 *ResolutionSupported;
+	S32 MediaDefaultShown;
+	S32 QualityDefaultShown;
+	S32 ResolutionDefaultShown;
 };
+
+static const char * const QualityNames[] = { "draft", "normal", "high" };
 
 // --
 
@@ -400,8 +407,68 @@ ShowMedia( const struct IPPAttribute *attribute, const U8 *name, U32 length, S32
 
 // --
 
+static S32
+ShowQuality( const struct IPPAttribute *attribute, const U8 *name, U32 length )
+{
+	U32 quality;
+
+	if ( ( attribute->Tag != IPP_TAG_ENUM ) || ( attribute->ValueLength != 4 ) )
+	{
+		return ( FALSE );
+	}
+
+	quality = Integer( attribute->Value );
+
+	if ( ( ! quality ) || ( quality > 0x7fffffffU ) )
+	{
+		return ( FALSE );
+	}
+
+	PrintText( name, length );
+
+	printf( " %s (%u)\n", ( quality >= 3 ) && ( quality <= 5 ) ? QualityNames[quality - 3] : "unknown",
+		(unsigned) quality );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ShowResolution( const struct IPPAttribute *attribute, const U8 *name, U32 length )
+{
+	U32 cross_feed;
+	U32 feed;
+	U8 units;
+
+	if ( ( attribute->Tag != IPP_TAG_RESOLUTION ) || ( attribute->ValueLength != 9 ) )
+	{
+		return ( FALSE );
+	}
+
+	cross_feed = Integer( attribute->Value );
+
+	feed = Integer( attribute->Value + 4 );
+
+	units = attribute->Value[8];
+
+	if ( ( ! cross_feed ) || ( cross_feed > 0x7fffffffU ) || ( ! feed ) || ( feed > 0x7fffffffU ) ||
+		( ( units != 3 ) && ( units != 4 ) ) )
+	{
+		return ( FALSE );
+	}
+
+	PrintText( name, length );
+
+	printf( " %ux%u %s\n", (unsigned) cross_feed, (unsigned) feed, units == 3 ? "dpi" : "dpcm" );
+
+	return ( TRUE );
+}
+
+// --
+
 static void
-ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U8 group, struct IPPMedia *media )
+ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U8 group, struct IPPPrinter *printer )
 {
 	const U8 **first;
 	U32 lower;
@@ -409,9 +476,29 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 
 	if ( Named( name, length, "media-default" ) )
 	{
-		if ( ( group == IPP_PRINTER_GROUP ) && ( attribute->NameLength ) && ( ! media->DefaultShown ) )
+		if ( ( group == IPP_PRINTER_GROUP ) && ( attribute->NameLength ) && ( ! printer->MediaDefaultShown ) )
 		{
-			media->DefaultShown = ShowMedia( attribute, name, length, TRUE );
+			printer->MediaDefaultShown = ShowMedia( attribute, name, length, TRUE );
+		}
+
+		return;
+	}
+
+	if ( Named( name, length, "print-quality-default" ) )
+	{
+		if ( ( group == IPP_PRINTER_GROUP ) && ( attribute->NameLength ) && ( ! printer->QualityDefaultShown ) )
+		{
+			printer->QualityDefaultShown = ShowQuality( attribute, name, length );
+		}
+
+		return;
+	}
+
+	if ( Named( name, length, "printer-resolution-default" ) )
+	{
+		if ( ( group == IPP_PRINTER_GROUP ) && ( attribute->NameLength ) && ( ! printer->ResolutionDefaultShown ) )
+		{
+			printer->ResolutionDefaultShown = ShowResolution( attribute, name, length );
 		}
 
 		return;
@@ -421,11 +508,19 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 
 	if ( Named( name, length, "media-supported" ) )
 	{
-		first = &media->Supported;
+		first = &printer->MediaSupported;
 	}
 	else if ( Named( name, length, "media-ready" ) )
 	{
-		first = &media->Ready;
+		first = &printer->MediaReady;
+	}
+	else if ( Named( name, length, "print-quality-supported" ) )
+	{
+		first = &printer->QualitySupported;
+	}
+	else if ( Named( name, length, "printer-resolution-supported" ) )
+	{
+		first = &printer->ResolutionSupported;
 	}
 
 	if ( first )
@@ -440,7 +535,18 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 
 			if ( *first == name )
 			{
-				ShowMedia( attribute, name, length, FALSE );
+				if ( first == &printer->QualitySupported )
+				{
+					ShowQuality( attribute, name, length );
+				}
+				else if ( first == &printer->ResolutionSupported )
+				{
+					ShowResolution( attribute, name, length );
+				}
+				else
+				{
+					ShowMedia( attribute, name, length, FALSE );
+				}
 			}
 		}
 
@@ -652,7 +758,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	struct IPPAttribute attribute;
 	struct IPPJob jobs[IPP_JOB_LIST_MAX];
 	struct IPPJob *job;
-	struct IPPMedia media;
+	struct IPPPrinter printer;
 	enum IPPReply result;
 
 	const U8 *limit;
@@ -681,7 +787,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 	memset( job, 0, sizeof( *job ) );
 
-	memset( &media, 0, sizeof( media ) );
+	memset( &printer, 0, sizeof( printer ) );
 
 	status = ( (U32) data[2] << 8 ) | data[3];
 	limit = data + size;
@@ -857,7 +963,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			if ( ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES ) &&
 				( ( group == IPP_PRINTER_GROUP ) || ( group == IPP_JOB_GROUP ) ) )
 			{
-				ShowPrinter( &attribute, name, name_length, group, &media );
+				ShowPrinter( &attribute, name, name_length, group, &printer );
 			}
 			else if ( ( group == IPP_JOB_GROUP ) && ( ! RecordJob( job, &attribute, name, name_length, start, data ) ) )
 			{

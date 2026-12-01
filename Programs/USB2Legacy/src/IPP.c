@@ -30,7 +30,11 @@ static const char *const PrinterAttributes[] =
 	"sides-default",
 	"media-supported",
 	"media-ready",
-	"media-default"
+	"media-default",
+	"print-quality-supported",
+	"print-quality-default",
+	"printer-resolution-supported",
+	"printer-resolution-default"
 };
 
 // --

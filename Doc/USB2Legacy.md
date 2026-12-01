@@ -677,8 +677,10 @@ Select a printer interface by index. A printer may list more than one
 interface. Use `info` to see its state, supported document formats, copy
 range and default count, and supported and default sides when returned
 by the printer. It also shows the supported, loaded, and default paper
-reported by the printer. For format-specific job options, use `validate`
-with the desired document format.
+reported by the printer, along with supported and default print quality
+and resolution. Resolution is shown as cross-feed by feed in dots per
+inch (dpi) or dots per centimeter (dpcm). For format-specific job options,
+use `validate` with the desired document format.
 [IPP job template attributes](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2)
 
 `identify` asks the printer to identify itself using its configured
