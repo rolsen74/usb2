@@ -53,6 +53,10 @@ Run( struct SmartCardReader *reader )
 		{
 			command->Result = SmartCard_QueryValues( reader, command );
 		}
+		else if ( command->Operation == USB2SCC_ExchangeExtended )
+		{
+			command->Result = SmartCard_ExtendedExchange( reader, command );
+		}
 		else
 		{
 			command->Result = SmartCard_Exchange( reader, command );
@@ -213,7 +217,14 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	reader->ReceiveSize = MIN( reader->Info.MaxMessage, CCID_HEADER + USB2SMARTCARD_APDU_RESPONSE_MAX ) + 1;
 	capacity = MIN( reader->Info.MaxMessage, CCID_HEADER + USB2SMARTCARD_APDU_MAX );
 
-	reader->Buffer = IExec->AllocVecTags( MAX( reader->ReceiveSize, capacity ), AVT_Type, MEMF_SHARED, TAG_END );
+	capacity = MAX( reader->ReceiveSize, capacity );
+
+	if ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU )
+	{
+		capacity = reader->Info.MaxMessage + 1;
+	}
+
+	reader->Buffer = IExec->AllocVecTags( capacity, AVT_Type, MEMF_SHARED, TAG_END );
 
 	if ( ! reader->Buffer )
 	{

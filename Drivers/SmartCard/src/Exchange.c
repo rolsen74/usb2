@@ -18,7 +18,7 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 	struct USB2SmartCardReply *reply;
 	struct USB2_EPResource *endpoint;
 
-	static const U8 opcodes[] = { 0x65, 0x62, 0x63, 0x6f, 0x6c };
+	static const U8 opcodes[] = { 0x65, 0x62, 0x63, 0x6f, [CCID_OP_PARAMETERS] = 0x6c };
 	U8 *buffer;
 	U32 size;
 	U32 actual;
@@ -117,8 +117,8 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 
 	endpoint = reader->In;
 
-	result = SmartCard_Receive( reader, slot, sequence, expected,
-		start, CCID_COMMAND_US, FALSE, &length, &usbError );
+	result = SmartCard_Receive( reader, slot, sequence, expected, reader->ReceiveSize,
+		start, CCID_COMMAND_US, CCID_RECEIVE_NORMAL, &length, &usbError );
 
 	if ( ( result == USB2SC_NoReader ) || ( result == USB2SC_USBError ) || ( result == USB2SC_ProtocolError ) )
 	{
@@ -190,7 +190,7 @@ recover:
 		IExec->DebugPrintF( "USB2 CCID: slot %lu sequence %lu command $%02lx, result %ld USB %ld\n",
 			(U32)slot, (U32)sequence, (U32)opcodes[command->Operation], result, usbError );
 
-		if ( ( ! SmartCard_Recover( reader, endpoint, usbError, slot, sequence, expected, abortable ) ) &&
+		if ( ( ! SmartCard_Recover( reader, endpoint, usbError, slot, sequence, expected, reader->ReceiveSize, abortable ) ) &&
 			( ! reader->Stopped ) )
 		{
 			reader->Faulted = TRUE;

@@ -1,0 +1,235 @@
+
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+// --
+
+#include "inc/SmartCard.h"
+
+// --
+
+#define CCID_XFR_BLOCK 0x6f
+#define CCID_DATA_BLOCK 0x80
+#define CCID_CHAIN_COMPLETE 0
+#define CCID_CHAIN_START 1
+#define CCID_CHAIN_END 2
+#define CCID_CHAIN_CONTINUE 3
+#define CCID_CHAIN_NEXT 0x10
+
+// --
+
+LONG
+SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardCommand *command )
+{
+	struct USB2_EPResource *endpoint;
+	struct USB2SmartCardReply *reply;
+
+	U8 *buffer;
+	U8 *data;
+	U32 capacity;
+	U32 limit;
+	U32 actual;
+	U32 length;
+	U32 sent;
+	U32 received;
+	U32 part;
+	U32 start;
+	S32 usbError;
+	LONG result;
+	U8 slot;
+	U8 sequence;
+	U8 level;
+	U8 chain;
+	BOOL more;
+	BOOL chainOpen;
+	BOOL final;
+
+	if ( ! ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) )
+	{
+		return ( USB2SC_Unsupported );
+	}
+
+	buffer = reader->Buffer;
+	data = (PTR)( command + 1 );
+	reply = &command->Reply;
+	slot = command->Slot;
+	capacity = reader->Info.MaxMessage + 1;
+	limit = reader->Info.MaxMessage - CCID_HEADER;
+	sent = 0;
+	received = 0;
+	chainOpen = FALSE;
+
+	start = SmartCard_Now( reader );
+
+	for ( ;; )
+	{
+		part = MIN( command->InputSize - sent, limit );
+		more = part < command->InputSize - sent;
+
+		if ( ! part )
+		{
+			level = CCID_CHAIN_NEXT;
+		}
+		else if ( more )
+		{
+			level = sent ? CCID_CHAIN_CONTINUE : CCID_CHAIN_START;
+		}
+		else
+		{
+			level = sent ? CCID_CHAIN_END : CCID_CHAIN_COMPLETE;
+		}
+
+		sequence = reader->Sequence++;
+		buffer[0] = CCID_XFR_BLOCK;
+		buffer[1] = (U8) part;
+		buffer[2] = (U8) ( part >> 8 );
+		buffer[3] = (U8) ( part >> 16 );
+		buffer[4] = 0;
+		buffer[5] = slot;
+		buffer[6] = sequence;
+		buffer[7] = 0;
+		buffer[8] = level;
+		buffer[9] = 0;
+
+		if ( part )
+		{
+			IExec->CopyMem( data + sent, buffer + CCID_HEADER, part );
+		}
+
+		endpoint = reader->Out;
+
+		usbError = SmartCard_Transfer( reader, endpoint, CMD_WRITE, buffer, CCID_HEADER + part,
+			start, CCID_COMMAND_US, CCID_IO_US, &actual );
+
+		if ( usbError == USB2Err_Device_Detached )
+		{
+			return ( USB2SC_NoReader );
+		}
+
+		if ( ( usbError ) || ( actual != CCID_HEADER + part ) )
+		{
+			if ( ( ! chainOpen ) && ( ! actual ) && ( usbError == USB2Err_Stack_NoMemory ) )
+			{
+				return ( USB2SC_NoMemory );
+			}
+
+			result = USB2SC_USBError;
+
+			goto recover;
+		}
+
+		sent += part;
+		endpoint = reader->In;
+
+		result = SmartCard_Receive( reader, slot, sequence, CCID_DATA_BLOCK, capacity,
+			start, CCID_COMMAND_US, CCID_RECEIVE_EXTENDED, &length, &usbError );
+
+		if ( result == USB2SC_NoReader )
+		{
+			return ( result );
+		}
+
+		if ( ( result != USB2SC_Okay ) && ( result != USB2SC_ReaderError ) )
+		{
+			goto recover;
+		}
+
+		reply->State = buffer[7] & 3;
+		reply->ReaderError = result == USB2SC_ReaderError ? buffer[8] : 0;
+
+		if ( result == USB2SC_ReaderError )
+		{
+			if ( chainOpen )
+			{
+				goto recover;
+			}
+
+			return ( result );
+		}
+
+		result = USB2SC_ProtocolError;
+		chain = buffer[9];
+
+		if ( more )
+		{
+			if ( ( reply->State != USB2SC_Active ) || ( chain != CCID_CHAIN_NEXT ) || ( length ) )
+			{
+				goto recover;
+			}
+
+			chainOpen = TRUE;
+
+			continue;
+		}
+
+		if ( level == CCID_CHAIN_NEXT )
+		{
+			if ( ( chain != CCID_CHAIN_CONTINUE ) && ( chain != CCID_CHAIN_END ) )
+			{
+				goto recover;
+			}
+		}
+		else if ( ( chain != CCID_CHAIN_COMPLETE ) && ( chain != CCID_CHAIN_START ) )
+		{
+			goto recover;
+		}
+
+		final = ( chain == CCID_CHAIN_COMPLETE ) || ( chain == CCID_CHAIN_END );
+
+		if ( ( reply->State != USB2SC_Active ) || ( ! length ) ||
+			( length > command->OutputLimit - received ) )
+		{
+			// A terminal block already ended the exchange.
+			if ( final )
+			{
+				return ( result );
+			}
+
+			goto recover;
+		}
+
+		IExec->CopyMem( buffer + CCID_HEADER, data + received, length );
+
+		received += length;
+
+		if ( final )
+		{
+			// The final block ends the transaction even if status words are missing.
+			if ( received < 2 )
+			{
+				return ( USB2SC_ProtocolError );
+			}
+
+			reply->Length = received;
+
+			return ( USB2SC_Okay );
+		}
+
+		if ( received == command->OutputLimit )
+		{
+			goto recover;
+		}
+
+		chainOpen = TRUE;
+	}
+
+recover:
+	IExec->DebugPrintF( "USB2 CCID: extended APDU failed for slot %lu sequence %lu, result %ld USB %ld\n",
+		(U32) slot, (U32) sequence, result, usbError );
+
+	if ( ( ! SmartCard_Recover( reader, endpoint, usbError, slot, sequence, CCID_DATA_BLOCK, capacity, TRUE ) ) &&
+		( ! reader->Stopped ) )
+	{
+		reader->Faulted = TRUE;
+
+		IExec->DebugPrintF( "USB2 CCID: recovery failed for slot %lu, reconnect reader\n", (U32) slot );
+	}
+
+	return ( reader->Stopped ? USB2SC_NoReader : result );
+}
+
+// --

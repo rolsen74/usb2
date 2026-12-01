@@ -17,6 +17,7 @@ USB2SmartCardTest UNIT=0 SLOT=0 ATR
 USB2SmartCardTest UNIT=0 WATCH
 USB2SmartCardTest UNIT=0 CAPABILITIES
 USB2SmartCardTest UNIT=0 SLOT=0 PARAMETERS
+USB2SmartCardTest UNIT=0 SLOT=0 APDUFILE=Work:command.bin
 ```
 
 The first command lists readers. The second checks whether a card is
@@ -85,8 +86,22 @@ reports the protocol and its five or seven parameter bytes. The reply
 also gives the slot state, and the output parameters remain untouched
 on failure. [USB-IF CCID request](https://www.usb.org/sites/default/files/DWG_Smart-Card_CCID_Rev110.pdf#page=31) · [USB-IF CCID response](https://www.usb.org/sites/default/files/DWG_Smart-Card_CCID_Rev110.pdf#page=51)
 
-The driver is experimental. PC/SC integration, PIN-pad commands, TPDU or
-character-level exchanges and extended APDUs are outside this implementation.
+`APDUFILE` sends one binary extended-format APDU to an active card. The
+reader must advertise extended APDU exchange. Run `ATR` first if the
+card is inactive. The tool displays the response data in hexadecimal
+followed by SW1 and SW2. A completed exchange can carry a card error
+in those status bytes.
+
+Native callers use `USB2SCC_ExchangeExtended` with `CommandInstance`
+on driver 1.6 or later. Provide an output buffer of the encoded Le plus
+two bytes, or two bytes for a command without Le. An extended Le of zero
+denotes 65,536 data bytes. The driver chains blocks to the reader's
+advertised message size and publishes a complete response. A failure
+after dispatch can leave the outcome unknown.
+[USB-IF CCID XfrBlock](https://www.usb.org/sites/default/files/DWG_Smart-Card_CCID_Rev110.pdf#page=30)
+
+The driver is experimental. PC/SC integration, PIN-pad commands, and TPDU
+or character-level exchanges are outside this implementation.
 The QEMU `usb-ccid` reader registered and reported an empty slot on AmigaOS 4.1.
 Card power-on,
 APDU exchange in QEMU, and physical reader testing are pending.

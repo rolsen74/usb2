@@ -30,6 +30,9 @@
 #define USB2SMARTCARD_UNITS 32
 #define USB2SMARTCARD_APDU_MAX 261
 #define USB2SMARTCARD_APDU_RESPONSE_MAX 258
+#define USB2SMARTCARD_EXTENDED_COMMAND_MAX 65544U
+#define USB2SMARTCARD_EXTENDED_RESPONSE_MAX 65538U
+#define USB2SMARTCARD_EXTENDED_REVISION 6
 #define USB2SMARTCARD_ATR_MAX 33
 #define USB2SMARTCARD_SHORT_APDU 0x00020000UL
 #define USB2SMARTCARD_EXTENDED_APDU 0x00040000UL
@@ -39,7 +42,8 @@ enum USB2SmartCardOperation
 	USB2SCC_Status,
 	USB2SCC_PowerOn,
 	USB2SCC_PowerOff,
-	USB2SCC_Exchange
+	USB2SCC_Exchange,
+	USB2SCC_ExchangeExtended
 };
 
 enum USB2SmartCardResult
@@ -94,6 +98,10 @@ struct USB2SmartCardEvent
  * A USB or protocol error may leave the result of a dispatched APDU unknown.
  * Version 1 unit numbers select the current reader. Version 2 callers can
  * bind an individual command to the instance returned by GetInstance.
+ * ExchangeExtended is available through CommandInstance in driver 1.6.
+ * It takes an extended-format APDU. Output capacity is Le + 2, or 2
+ * without Le. A two-byte Le of zero means 65,536 expected data bytes.
+ * A transport or protocol failure can leave the card's outcome unknown.
  */
 struct USB2SmartCardIFace
 {

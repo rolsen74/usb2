@@ -21,14 +21,21 @@
 // --
 
 #define CCID_HEADER 10U
-#define CCID_MAX_MESSAGE ( 65544U + CCID_HEADER )
+#define CCID_MAX_MESSAGE ( USB2SMARTCARD_EXTENDED_COMMAND_MAX + CCID_HEADER )
 
 #define CCID_IO_US 2000000U
 #define CCID_COMMAND_US 30000000U
 #define CCID_RECOVERY_US 5000000U
 #define CCID_TIME_UNIT_US 1000000U
 #define CCID_EVENT_HISTORY 16U
-#define CCID_OP_PARAMETERS ( USB2SCC_Exchange + 1U )
+#define CCID_OP_PARAMETERS ( USB2SCC_ExchangeExtended + 1U )
+
+enum SmartCardReceiveMode
+{
+	CCID_RECEIVE_NORMAL,
+	CCID_RECEIVE_RECOVERY,
+	CCID_RECEIVE_EXTENDED
+};
 
 struct SmartCardReader
 {
@@ -72,6 +79,7 @@ struct SmartCardCommand
 	U8 Input[USB2SMARTCARD_APDU_MAX];
 	U8 Output[USB2SMARTCARD_APDU_RESPONSE_MAX];
 	ULONG InputSize;
+	ULONG OutputLimit;
 	ULONG Slot;
 	ULONG ValueCount;
 	enum USB2SmartCardValueList ValueList;
@@ -108,10 +116,11 @@ U32 SmartCard_Now( struct SmartCardReader *reader );
 S32 SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endpoint,
 	U16 operation, U8 *buffer, U32 length, U32 start, U32 budget, U32 timeout, U32 *actual );
 LONG SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expected,
-	U32 start, U32 budget, BOOL recovering, U32 *length, S32 *usbError );
+	U32 capacity, U32 start, U32 budget, enum SmartCardReceiveMode mode, U32 *length, S32 *usbError );
 BOOL SmartCard_Recover( struct SmartCardReader *reader, struct USB2_EPResource *endpoint,
-	S32 usbError, U8 slot, U8 sequence, U8 expected, BOOL abortable );
+	S32 usbError, U8 slot, U8 sequence, U8 expected, U32 capacity, BOOL abortable );
 LONG SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *command );
+LONG SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardCommand *command );
 
 // --
 

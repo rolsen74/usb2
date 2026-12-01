@@ -14,7 +14,7 @@
 
 LONG
 SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expected,
-	U32 start, U32 budget, BOOL recovering, U32 *length, S32 *usbError )
+	U32 capacity, U32 start, U32 budget, enum SmartCardReceiveMode mode, U32 *length, S32 *usbError )
 {
 	U8 *buffer;
 	U8 status;
@@ -38,7 +38,7 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 			return ( USB2SC_USBError );
 		}
 
-		*usbError = SmartCard_Transfer( reader, reader->In, CMD_READ, buffer, reader->ReceiveSize,
+		*usbError = SmartCard_Transfer( reader, reader->In, CMD_READ, buffer, capacity,
 			start, budget, timeout - ( now - window ), &actual );
 
 		if ( *usbError )
@@ -49,7 +49,7 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 		if ( ( actual < CCID_HEADER ) || ( actual > reader->Info.MaxMessage ) )
 		{
 			// An aborted reply can end with an incomplete frame.
-			if ( recovering )
+			if ( mode == CCID_RECEIVE_RECOVERY )
 			{
 				continue;
 			}
@@ -70,11 +70,17 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 			return ( USB2SC_ProtocolError );
 		}
 
+		if ( ( mode == CCID_RECEIVE_EXTENDED ) && ( *length > reader->Info.MaxMessage - CCID_HEADER ) )
+		{
+			return ( USB2SC_ProtocolError );
+		}
+
 		if ( *length != actual - CCID_HEADER )
 		{
-			if ( ( expected == 0x82 ) && ( actual < reader->ReceiveSize ) && ( *length > actual - CCID_HEADER ) )
+			if ( ( ( expected == 0x82 ) || ( mode == CCID_RECEIVE_EXTENDED ) ) &&
+				( actual < capacity ) && ( *length > actual - CCID_HEADER ) )
 			{
-				// A short packet ended an interrupted Parameters reply (CCID 6.2.7).
+				// A short packet ended an interrupted reply (CCID 6.2.7).
 				*length = 0;
 				buffer[8] = 0xff;
 

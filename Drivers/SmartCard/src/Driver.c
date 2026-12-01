@@ -12,8 +12,8 @@
 
 // --
 
-#define DRIVER_REVISION 5
-#define DRIVER_ID USB2SMARTCARD_DRIVER " 1.5 (1.12.2026)\r\n"
+#define DRIVER_REVISION USB2SMARTCARD_EXTENDED_REVISION
+#define DRIVER_ID USB2SMARTCARD_DRIVER " 1.6 (1.12.2026)\r\n"
 
 struct Library *SysBase;
 struct ExecIFace *IExec;
