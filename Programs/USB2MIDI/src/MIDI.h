@@ -12,6 +12,14 @@
 
 #define MIDI_ENDPOINT_NAME_MAX 98U
 
+enum MIDIDiscovery
+{
+	MIDI_DISCOVER_NONE,
+	MIDI_DISCOVER_INFO,
+	MIDI_DISCOVER_IDENTITY,
+	MIDI_DISCOVER_NAME
+};
+
 enum MIDINameResult
 {
 	MIDI_NAME_MORE,
@@ -44,7 +52,7 @@ BOOL MIDI_CheckEndpointPair( struct USB2_Interface *ifc, struct USB2_Register *r
 	U8 out, U8 in, U8 *outType, U8 *inType );
 struct USB2_Interface *MIDI_LiveInterface( const struct USB2_Interface *ifc );
 BOOL MIDI_Detached( struct USB2_Register *reg );
-S32 MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 out, U8 in, BOOL read_name );
+S32 MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 out, U8 in, enum MIDIDiscovery kind );
 enum MIDINameResult MIDI_AppendEndpointName( struct MIDIEndpointName *name, const U8 *packet );
 void MIDI_ShowEndpointName( const struct MIDIEndpointName *name );
 S32 MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 alt, U8 address );

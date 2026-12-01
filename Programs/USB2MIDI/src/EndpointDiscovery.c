@@ -16,11 +16,15 @@
 
 #define UMP_STREAM_SIZE 16U
 #define UMP_STREAM_COMPLETE 0xf0
-#define UMP_ENDPOINT_INFO 1U
-#define UMP_ENDPOINT_NAME 3U
-#define UMP_FILTER_INFO 0x01
-#define UMP_FILTER_NAME 0x04
 #define MIDI_DISCOVERY_TIMEOUT_SECONDS 5U
+
+// The discovery filter bit is indexed by the corresponding notification status.
+static const char *const DiscoveryNames[] =
+{
+	[MIDI_DISCOVER_INFO] = "Endpoint Info",
+	[MIDI_DISCOVER_IDENTITY] = "Device Identity",
+	[MIDI_DISCOVER_NAME] = "Endpoint Name"
+};
 
 // --
 
@@ -84,7 +88,7 @@ TransferDiscovery( struct USB2_Register *reg, struct USB2_EPResource *resource, 
 
 static BOOL
 ReadEndpoint( struct USB2_Register *reg, struct USB2_EPResource *in, struct TimeRequest *timer,
-	U8 *packet, struct MIDIEndpointName *name, BOOL *detached )
+	U8 *packet, struct MIDIEndpointName *name, enum MIDIDiscovery kind, BOOL *detached )
 {
 	struct USB2_IORequest *io;
 	enum MIDINameResult result;
@@ -135,8 +139,8 @@ ReadEndpoint( struct USB2_Register *reg, struct USB2_EPResource *in, struct Time
 
 			if ( used == length )
 			{
-				if ( ( name ) && ( length == UMP_STREAM_SIZE ) &&
-					( ( packet[3] & 0xf3 ) == UMP_STREAM_COMPLETE ) && ( packet[2] == UMP_ENDPOINT_NAME ) )
+				if ( ( kind == MIDI_DISCOVER_NAME ) && ( length == UMP_STREAM_SIZE ) &&
+					( ( packet[3] & 0xf3 ) == UMP_STREAM_COMPLETE ) && ( packet[2] == MIDI_DISCOVER_NAME ) )
 				{
 					MIDI_SwapWords( packet, UMP_STREAM_SIZE );
 
@@ -147,12 +151,12 @@ ReadEndpoint( struct USB2_Register *reg, struct USB2_EPResource *in, struct Time
 						return ( ( result == MIDI_NAME_COMPLETE ) && ( ! Stopped( reg, timer, detached ) ) );
 					}
 				}
-				else if ( ( ! name ) && ( length == UMP_STREAM_SIZE ) &&
-					( packet[3] == UMP_STREAM_COMPLETE ) && ( packet[2] == UMP_ENDPOINT_INFO ) )
+				else if ( ( kind != MIDI_DISCOVER_NAME ) && ( length == UMP_STREAM_SIZE ) &&
+					( packet[3] == UMP_STREAM_COMPLETE ) && ( packet[2] == kind ) )
 				{
 					MIDI_SwapWords( packet, UMP_STREAM_SIZE );
 
-					if ( ( packet[2] ) && ( ( packet[4] & 0x7f ) <= 32 ) )
+					if ( ( kind == MIDI_DISCOVER_IDENTITY ) || ( ( packet[2] ) && ( ( packet[4] & 0x7f ) <= 32 ) ) )
 					{
 						return ( ! Stopped( reg, timer, detached ) );
 					}
@@ -171,7 +175,7 @@ ReadEndpoint( struct USB2_Register *reg, struct USB2_EPResource *in, struct Time
 
 static S32
 Discover( struct USB2_Register *reg, struct USB2_EPResource *out, struct USB2_EPResource *in,
-	U8 *info, struct MIDIEndpointName *name, BOOL *detached )
+	U8 *info, struct MIDIEndpointName *name, enum MIDIDiscovery kind, BOOL *detached )
 {
 	struct MsgPort *port;
 	struct TimeRequest *timer;
@@ -212,7 +216,7 @@ Discover( struct USB2_Register *reg, struct USB2_EPResource *out, struct USB2_EP
 	request[0] = UMP_STREAM_COMPLETE;
 	request[2] = 1;
 	request[3] = 1;
-	request[7] = name ? UMP_FILTER_NAME : UMP_FILTER_INFO;
+	request[7] = 1U << ( kind - 1 );
 
 	memcpy( io->io_Data, request, sizeof( request ) );
 
@@ -225,14 +229,20 @@ Discover( struct USB2_Register *reg, struct USB2_EPResource *out, struct USB2_EP
 	SendIO( &timer->Request );
 
 	if ( ( TransferDiscovery( reg, out, timer, detached ) ) && ( io->io_Actual == sizeof( request ) ) &&
-		( ReadEndpoint( reg, in, timer, info, name, detached ) ) )
+		( ReadEndpoint( reg, in, timer, info, name, kind, detached ) ) )
 	{
 		result = RETURN_OK;
 	}
 	else
 	{
-		FPrintf( ErrorOutput(), *detached ? "USB MIDI device disconnected.\n" :
-			name ? "Could not read MIDI Endpoint Name.\n" : "Could not read MIDI Endpoint Info.\n" );
+		if ( *detached )
+		{
+			FPrintf( ErrorOutput(), "USB MIDI device disconnected.\n" );
+		}
+		else
+		{
+			FPrintf( ErrorOutput(), "Could not read MIDI %s.\n", DiscoveryNames[kind] );
+		}
 	}
 
 	if ( ! CheckIO( &timer->Request ) )
@@ -268,6 +278,21 @@ ShowEndpointInfo( const U8 *info )
 
 // --
 
+static void
+ShowDeviceIdentity( const U8 *info )
+{
+	Printf( "UMP Device Identity\n" );
+
+	Printf( "Manufacturer SysEx ID %02lx %02lx %02lx, family %02lx %02lx, model %02lx %02lx\n",
+		(U32) ( info[5] & 0x7f ), (U32) ( info[6] & 0x7f ), (U32) ( info[7] & 0x7f ),
+		(U32) ( info[8] & 0x7f ), (U32) ( info[9] & 0x7f ), (U32) ( info[10] & 0x7f ), (U32) ( info[11] & 0x7f ) );
+
+	Printf( "Software revision %02lx %02lx %02lx %02lx\n",
+		(U32) ( info[12] & 0x7f ), (U32) ( info[13] & 0x7f ), (U32) ( info[14] & 0x7f ), (U32) ( info[15] & 0x7f ) );
+}
+
+// --
+
 static struct USB2_EPResource *
 OpenEndpoint( struct USB2_Register *reg, U32 interface, U8 address, U8 type )
 {
@@ -279,7 +304,7 @@ OpenEndpoint( struct USB2_Register *reg, U32 interface, U8 address, U8 type )
 // --
 
 S32
-MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inAddress, BOOL read_name )
+MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inAddress, enum MIDIDiscovery kind )
 {
 	struct USB2_Register *reg;
 	struct USB2_Interface *live;
@@ -294,8 +319,14 @@ MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inA
 	U8 inType;
 	U8 previous;
 
+	if ( ( kind < MIDI_DISCOVER_INFO ) || ( kind > MIDI_DISCOVER_NAME ) )
+	{
+		return ( RETURN_FAIL );
+	}
+
 	reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &ifc->IFC_ID,
-		USB2Tag_Reg_Title, read_name ? "USB2MIDI endpoint name" : "USB2MIDI endpoint info", TAG_END );
+		USB2Tag_Reg_Title, kind == MIDI_DISCOVER_NAME ? "USB2MIDI endpoint name" :
+		kind == MIDI_DISCOVER_IDENTITY ? "USB2MIDI device identity" : "USB2MIDI endpoint info", TAG_END );
 
 	if ( ! reg )
 	{
@@ -344,7 +375,7 @@ MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inA
 		( out->BufferSize >= UMP_STREAM_SIZE ) &&
 		( in->EndPointMax >= MIDI_PACKET ) && ( in->EndPointMax <= in->BufferSize ) )
 	{
-		result = Discover( reg, out, in, info, read_name ? &name : NULL, &detached );
+		result = Discover( reg, out, in, info, &name, kind, &detached );
 	}
 	else
 	{
@@ -385,9 +416,13 @@ bailout:
 
 	if ( result == RETURN_OK )
 	{
-		if ( read_name )
+		if ( kind == MIDI_DISCOVER_NAME )
 		{
 			MIDI_ShowEndpointName( &name );
+		}
+		else if ( kind == MIDI_DISCOVER_IDENTITY )
+		{
+			ShowDeviceIdentity( info );
 		}
 		else
 		{

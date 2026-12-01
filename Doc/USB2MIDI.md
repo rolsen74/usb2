@@ -35,6 +35,7 @@ USB2MIDI UMP
 USB2MIDI UMP GROUPS DEVICE 0
 USB2MIDI UMP INFO DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP NAME DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
+USB2MIDI UMP IDENTITY DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP RECEIVE DEVICE 0
 USB2MIDI UMP RECEIVE DEVICE 0 ENDPOINT=0x82
 USB2MIDI UMP SEND "40903C00 FFFF0000"
@@ -66,6 +67,10 @@ discovery window.
 the UMP Endpoint Name and assembles up to 98 UTF-8 bytes within the
 five-second discovery window. It displays the name in quotes and escapes
 non-ASCII bytes, controls, quotes, and backslashes as `\xHH`.
+
+`UMP IDENTITY` requests the Device Identity Notification through the same
+endpoint pair. It shows the manufacturer SysEx ID, family and model IDs,
+and software revision as hexadecimal values in message order.
 
 USB2MIDI supports UMP over
 bulk or interrupt endpoints. It exposes packet I/O to the Shell. MIDI-CI

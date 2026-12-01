@@ -28,6 +28,7 @@ enum
 	ARG_ENDPOINT,
 	ARG_INFO,
 	ARG_NAME,
+	ARG_IDENTITY,
 	ARG_OUT_ENDPOINT,
 	ARG_IN_ENDPOINT,
 	ARG_ALTERNATE,
@@ -101,6 +102,7 @@ main( void )
 	struct MsgPort *port;
 	struct IORequest *request;
 	struct USB2_Interface ifc;
+	enum MIDIDiscovery discover;
 
 	LONG options[ARG_COUNT];
 	U8 buffer[MIDI_BUFFER];
@@ -110,7 +112,7 @@ main( void )
 	const char *text;
 	const char *address;
 	U8 endpoint;
-	BOOL discover;
+	U32 discovery_count;
 	U8 out;
 	U8 in;
 	S32 device;
@@ -130,7 +132,7 @@ main( void )
 
 	memset( options, 0, sizeof( options ) );
 
-	args = ReadArgs( "SEND/K,RECEIVE/S,DEVICE/K/N,UMP/S,GROUPS/S,ENDPOINT/K,INFO/S,NAME/S,OUTENDPOINT/K,INENDPOINT/K,ALTERNATE/K/N", options, NULL );
+	args = ReadArgs( "SEND/K,RECEIVE/S,DEVICE/K/N,UMP/S,GROUPS/S,ENDPOINT/K,INFO/S,NAME/S,IDENTITY/S,OUTENDPOINT/K,INENDPOINT/K,ALTERNATE/K/N", options, NULL );
 
 	if ( ! args )
 	{
@@ -142,7 +144,10 @@ main( void )
 	text = (const char *) options[ARG_SEND];
 	address = (const char *) options[ARG_ENDPOINT];
 	version = options[ARG_UMP] ? 2 : 1;
-	discover = options[ARG_INFO] || options[ARG_NAME];
+	discovery_count = ( options[ARG_INFO] != 0 ) + ( options[ARG_NAME] != 0 ) + ( options[ARG_IDENTITY] != 0 );
+	discover = options[ARG_INFO] ? MIDI_DISCOVER_INFO :
+		options[ARG_IDENTITY] ? MIDI_DISCOVER_IDENTITY :
+		options[ARG_NAME] ? MIDI_DISCOVER_NAME : MIDI_DISCOVER_NONE;
 
 	if ( options[ARG_DEVICE] )
 	{
@@ -155,7 +160,7 @@ main( void )
 
 		if ( ( ( ! options[ARG_GROUPS] ) && ( ! discover ) ) || ( alternate < 0 ) || ( alternate > 255 ) )
 		{
-			FPrintf( ErrorOutput(), "Use ALTERNATE=0-255 with UMP GROUPS, UMP INFO or UMP NAME.\n" );
+			FPrintf( ErrorOutput(), "Use ALTERNATE=0-255 with UMP GROUPS, UMP INFO, UMP NAME or UMP IDENTITY.\n" );
 
 			goto bailout;
 		}
@@ -175,10 +180,10 @@ main( void )
 
 		in = EndpointAddress( (const char *) options[ARG_IN_ENDPOINT], EPADR_Dir_In );
 
-		if ( ( ! discover ) || ( ( options[ARG_INFO] ) && ( options[ARG_NAME] ) ) || ( version != 2 ) || ( ! out ) || ( ! in ) ||
+		if ( ( ! discover ) || ( discovery_count != 1 ) || ( version != 2 ) || ( ! out ) || ( ! in ) ||
 			( text ) || ( options[ARG_RECEIVE] ) || ( options[ARG_GROUPS] ) || ( address ) )
 		{
-			FPrintf( ErrorOutput(), "Use UMP INFO or UMP NAME with OUTENDPOINT=0xNN and INENDPOINT=0xNN.\n" );
+			FPrintf( ErrorOutput(), "Use UMP INFO, UMP NAME or UMP IDENTITY with OUTENDPOINT=0xNN and INENDPOINT=0xNN.\n" );
 
 			goto bailout;
 		}
@@ -199,7 +204,7 @@ main( void )
 	if ( ( ( text ) && ( options[ARG_RECEIVE] ) ) || ( device < 0 ) ||
 		( ( options[ARG_DEVICE] ) && ( ! text ) && ( ! options[ARG_RECEIVE] ) && ( ! options[ARG_GROUPS] ) && ( ! discover ) ) )
 	{
-		FPrintf( ErrorOutput(), "Use SEND, RECEIVE, UMP GROUPS, UMP INFO or UMP NAME with an optional nonnegative DEVICE index.\n" );
+		FPrintf( ErrorOutput(), "Use SEND, RECEIVE, UMP GROUPS, UMP INFO, UMP NAME or UMP IDENTITY with an optional nonnegative DEVICE index.\n" );
 
 		goto bailout;
 	}
@@ -257,7 +262,7 @@ main( void )
 
 			if ( discover )
 			{
-				result = MIDI_EndpointDiscover( &ifc, alt, out, in, options[ARG_NAME] != 0 );
+				result = MIDI_EndpointDiscover( &ifc, alt, out, in, discover );
 			}
 			else
 			{
