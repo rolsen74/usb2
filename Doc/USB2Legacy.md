@@ -1091,12 +1091,14 @@ requested bin under strict attribute fidelity.
 [PWG output-bin extension](https://ftp.pwg.org/pub/pwg/candidates/cs-ippoutputbin10-20010207-5100.2.pdf#page=5)
 
 Use `info` to list the printer's default and supported finishing enum
-values. Pass one advertised value with `--finishings ENUM` to
-`validate` or `print`. For example, `--finishings 4` requests stapling
-from a printer that advertises it. The option requests strict attribute fidelity.
+values. Pass an advertised value with `--finishings ENUM` to
+`validate` or `print`. Repeat the option for up to eight distinct values.
+Use enum 3 (none) by itself. For example, `--finishings 4 --finishings 5`
+requests stapling and punching. The option requests strict attribute
+fidelity, so the printer can reject an unsupported combination.
 [IPP finishings attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.6)
 
-Use each job option once, in any order. For `validate`, put the options
+Use the other job options once, in any order. For `validate`, put the options
 after the required MIME type. For `print`, put them after the file path
 and optional MIME type. If the file name is a job option, use a qualified
 path such as `WORK:--media`.

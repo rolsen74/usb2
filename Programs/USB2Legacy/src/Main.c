@@ -9,6 +9,7 @@
 // --
 
 #include "Legacy.h"
+#include "IPP.h"
 #include "MCTP.h"
 
 // --
@@ -582,7 +583,8 @@ Mode( int argc, char **argv )
 		return ( LEGACY_EHSET );
 	}
 
-	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 32 ) )
+	// Print has at most 30 arguments before the repeated finishings pairs.
+	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 30 + 2 * (int) IPP_FINISHINGS_MAX ) )
 	{
 		if ( argc >= 7 )
 		{
@@ -741,8 +743,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy scsi-designators UNIT"
 			"\nUSB2Legacy scsi-block-limits UNIT"
 			"\nUSB2Legacy ipp [INDEX [info | supplies | identify | jobs [completed]]]"
-			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]"
-			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]"
+			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]..."
+			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]..."
 			"\nUSB2Legacy ipp INDEX (status | cancel | hold | release) JOB-ID" );
 
 		return ( RETURN_WARN );

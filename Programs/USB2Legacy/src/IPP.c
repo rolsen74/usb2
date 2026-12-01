@@ -95,7 +95,7 @@ IPP_JobOptions( const struct IPPRequest *request )
 {
 	return ( ( request->Sides ) || ( request->Media ) || ( request->Quality ) ||
 		( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp ) ||
-		( request->Orientation ) || ( request->OutputBin ) || ( request->Finishings ) );
+		( request->Orientation ) || ( request->OutputBin ) || ( request->FinishingsCount ) );
 }
 
 // --
@@ -310,14 +310,14 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = Attribute( data, 0x32, "printer-resolution", resolution, sizeof( resolution ) );
 	}
 
-	if ( request->Finishings )
+	for ( idx = 0; idx < request->FinishingsCount; idx++ )
 	{
-		number[0] = request->Finishings >> 24;
-		number[1] = request->Finishings >> 16;
-		number[2] = request->Finishings >> 8;
-		number[3] = request->Finishings;
+		number[0] = request->Finishings[idx] >> 24;
+		number[1] = request->Finishings[idx] >> 16;
+		number[2] = request->Finishings[idx] >> 8;
+		number[3] = request->Finishings[idx];
 
-		data = Attribute( data, IPP_TAG_ENUM, "finishings", number, sizeof( number ) );
+		data = Attribute( data, IPP_TAG_ENUM, idx ? "" : "finishings", number, sizeof( number ) );
 	}
 
 	if ( request->OutputBin )
@@ -340,7 +340,7 @@ Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 	// Allow the output-bin nameWithLanguage and finishings attributes.
 	U8 body[921 - ( sizeof( "USB2 print job" ) - 1 ) + IPP_JOB_NAME_MAX +
 		5 + sizeof( "output-bin" ) - 1 + 4 + IPP_LANGUAGE_MAX + IPP_OUTPUT_BIN_MAX +
-		5 + sizeof( "finishings" ) - 1 + 4];
+		sizeof( "finishings" ) - 1 + IPP_FINISHINGS_MAX * ( 5 + 4 )];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -805,13 +805,35 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 		}
 		else if ( ! strcmp( option, "--finishings" ) )
 		{
-			if ( ( request->Finishings ) || ( value[strspn( value, "0123456789" )] ) ||
-				( ! Legacy_Number( value, 0x7fffffffU, &request->Finishings ) ) || ( ! request->Finishings ) )
+			U32 index;
+			U32 finishing;
+
+			if ( ( request->FinishingsCount == IPP_FINISHINGS_MAX ) || ( value[strspn( value, "0123456789" )] ) ||
+				( ! Legacy_Number( value, 0x7fffffffU, &finishing ) ) || ( ! finishing ) )
 			{
-				fputs( "Specify --finishings once with a positive decimal enum value.\n", stderr );
+				fprintf( stderr, "Specify up to %u positive decimal --finishings values.\n", IPP_FINISHINGS_MAX );
 
 				return ( FALSE );
 			}
+
+			for ( index = 0; index < request->FinishingsCount; index++ )
+			{
+				if ( request->Finishings[index] == finishing )
+				{
+					fputs( "Choose each --finishings value once.\n", stderr );
+
+					return ( FALSE );
+				}
+
+				if ( ( finishing == IPP_FINISHINGS_NONE ) || ( request->Finishings[index] == IPP_FINISHINGS_NONE ) )
+				{
+					fputs( "The finishings value 3 (none) must be used alone.\n", stderr );
+
+					return ( FALSE );
+				}
+			}
+
+			request->Finishings[request->FinishingsCount++] = finishing;
 		}
 		else if ( ! strcmp( option, "--orientation" ) )
 		{
