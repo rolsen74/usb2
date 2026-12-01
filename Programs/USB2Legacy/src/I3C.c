@@ -68,6 +68,122 @@ Legacy_I3CReadTable( struct USB2_Register *reg, U16 number, U8 request, U32 *siz
 
 // --
 
+S32
+Legacy_I3CReadCapabilities( struct USB2_Register *reg, U16 number, struct I3CCapabilities *capabilities )
+{
+	U8 *data;
+	U32 length;
+	U32 offset;
+	U32 idx;
+	S32 valid;
+
+	*capabilities = (struct I3CCapabilities) { 0 };
+
+	data = Legacy_I3CReadTable( reg, number, I3C_GET_CAPABILITY, &length );
+
+	if ( ! data )
+	{
+		return ( FALSE );
+	}
+
+	capabilities->Basic = ( length == 4 ) && ( ! data[2] ) && ( data[3] == 0xff );
+	capabilities->Role = data[2] & 3;
+	capabilities->Partial = ( length < 40 ) || ( ! ( data[2] & 0x0c ) ) || ( data[2] & 0xf0 );
+	valid = ( ! data[3] ) && ( capabilities->Role ) && ( length > 4 );
+
+	if ( ( valid ) && ( capabilities->Role == I3C_CONTROLLER ) )
+	{
+		valid = length >= 28;
+
+		if ( valid )
+		{
+			capabilities->Modes = data[24];
+			capabilities->Rates = data[25] & 0x7f;
+
+			for ( idx = 0; idx < 2; idx++ )
+			{
+				offset = 28 + idx * 4;
+
+				if ( ( length >= offset + 4 ) && ( capabilities->Rates & ( 0x20U << idx ) ) )
+				{
+					capabilities->CustomRate[idx] = Word( data + offset ) | ( Word( data + offset + 2 ) << 16 );
+				}
+			}
+		}
+	}
+
+	free( data );
+
+	return ( ( valid ) || ( capabilities->Basic ) );
+}
+
+// --
+
+static S32
+ShowCapabilities( struct USB2_Register *reg, U16 number )
+{
+	struct I3CCapabilities capabilities;
+
+	static const char *const roles[] = { NULL, "primary controller", "target", "secondary-controller-capable target" };
+	static const char *const rates[] = { "2 MHz", "4 MHz", "6 MHz", "8 MHz", "up to 12.5 MHz" };
+	U32 idx;
+
+	if ( ! Legacy_I3CReadCapabilities( reg, number, &capabilities ) )
+	{
+		fputs( "Could not read a valid I3C capability table.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( capabilities.Basic )
+	{
+		puts( "No capability table. Assuming a basic I3C primary controller." );
+
+		return ( TRUE );
+	}
+
+	printf( "I3C role: %s\n", roles[ capabilities.Role ] );
+
+	if ( capabilities.Partial )
+	{
+		puts( "Partial capability table. Showing available fields." );
+	}
+
+	if ( capabilities.Role != I3C_CONTROLLER )
+	{
+		return ( TRUE );
+	}
+
+	printf( "Single-lane SDR: %s\n", ( capabilities.Modes & 1 ) ? "supported" : "not advertised" );
+
+	if ( capabilities.Modes & 1 )
+	{
+		for ( idx = 0; idx < sizeof( rates ) / sizeof( *rates ); idx++ )
+		{
+			if ( capabilities.Rates & ( 1U << idx ) )
+			{
+				printf( "  SDR rate: %s\n", rates[idx] );
+			}
+		}
+
+		for ( idx = 0; idx < 2; idx++ )
+		{
+			if ( capabilities.CustomRate[idx] )
+			{
+				printf( "  SDR UDR%u: %u kHz\n", (unsigned) idx + 1, (unsigned) capabilities.CustomRate[idx] );
+			}
+			else if ( capabilities.Rates & ( 0x20U << idx ) )
+			{
+				printf( "  SDR UDR%u: unavailable\n", (unsigned) idx + 1 );
+			}
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
 static S32
 SaveTable( struct USB2_Register *reg, U16 number, U8 request, const char *path )
 {
@@ -240,6 +356,11 @@ Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int ar
 
 	if ( argc == 1 )
 	{
+		if ( ! strcmp( argv[0], "capabilities" ) )
+		{
+			return ( ShowCapabilities( reg, number ) );
+		}
+
 		if ( ! strcmp( argv[0], "init" ) )
 		{
 			return ( Notify( reg, number, TRUE ) );

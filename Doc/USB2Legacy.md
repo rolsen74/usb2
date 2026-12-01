@@ -295,7 +295,7 @@ command's scope. Physical validation is pending.
 
 ```text
 USB2Legacy i3c
-USB2Legacy i3c INDEX capabilities FILE
+USB2Legacy i3c INDEX capabilities [FILE]
 USB2Legacy i3c INDEX targets
 USB2Legacy i3c INDEX targets FILE
 USB2Legacy i3c INDEX target-details
@@ -308,6 +308,11 @@ USB2Legacy i3c INDEX write ADDRESS INPUT
 USB2Legacy i3c INDEX transfer ADDRESS write INPUT read LENGTH OUTPUT
 ```
 
+`capabilities` reports the advertised device role and the primary
+controller's single-lane SDR support and rates. The no-table reply is
+reported as an assumed basic I3C primary controller. A short table or
+a table with a reserved header field is marked partial. The query leaves
+bus initialization to the separate `init` command.
 `capabilities FILE` and `targets FILE` save the raw USB I3C tables.
 `targets` without a file lists the current addresses and device types.
 `target-details` also reports the Bus and Device Characteristic Registers

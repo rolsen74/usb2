@@ -15,7 +15,18 @@
 #define I3C_CONTROLLER 1
 #define I3C_TARGET_ENTRY_SIZE 16U
 
+struct I3CCapabilities
+{
+	U32 CustomRate[2];
+	U8 Role;
+	U8 Modes;
+	U8 Rates;
+	S32 Basic;
+	S32 Partial;
+};
+
 U8 *Legacy_I3CReadTable( struct USB2_Register *reg, U16 number, U8 request, U32 *size );
+S32 Legacy_I3CReadCapabilities( struct USB2_Register *reg, U16 number, struct I3CCapabilities *capabilities );
 S32 Legacy_I3CBufferAvailable( struct USB2_Register *reg, U16 number, U32 *size );
 S32 Legacy_I3CPrivate( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 

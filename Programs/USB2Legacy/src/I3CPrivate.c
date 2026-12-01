@@ -135,6 +135,8 @@ TargetAddress( U32 address )
 static S32
 Controller( struct USB2_Register *reg, U16 number, struct I3CTransfer *transfer )
 {
+	struct I3CCapabilities capabilities;
+
 	U8 *table;
 	U32 length;
 	U32 flags;
@@ -142,36 +144,32 @@ Controller( struct USB2_Register *reg, U16 number, struct I3CTransfer *transfer 
 	U32 matches;
 	U32 rates;
 
-	table = Legacy_I3CReadTable( reg, number, I3C_GET_CAPABILITY, &length );
-
-	if ( ! table )
+	if ( ! Legacy_I3CReadCapabilities( reg, number, &capabilities ) )
 	{
 		return ( FALSE );
 	}
 
 	rates = 0;
 
-	if ( ( length == 4 ) && ( table[2] == 0 ) && ( table[3] == 0xff ) )
+	if ( capabilities.Basic )
 	{
 		// The specification treats a missing capability table as basic I3C.
 		rates = 1;
 	}
-	else if ( ( length >= 28 ) && ( ! table[3] ) && ( ( table[2] & 3 ) == I3C_CONTROLLER ) && ( table[24] & 1 ) )
+	else if ( ( capabilities.Role == I3C_CONTROLLER ) && ( capabilities.Modes & 1 ) )
 	{
-		rates = table[25] & 0x1f;
+		rates = capabilities.Rates & 0x1f;
 
-		if ( ( length >= 32 ) && ( table[25] & 0x20 ) && ( DWord( table + 28 ) ) )
+		if ( capabilities.CustomRate[0] )
 		{
 			rates |= 0x20;
 		}
 
-		if ( ( length >= 36 ) && ( table[25] & 0x40 ) && ( DWord( table + 32 ) ) )
+		if ( capabilities.CustomRate[1] )
 		{
 			rates |= 0x40;
 		}
 	}
-
-	free( table );
 
 	if ( ! rates )
 	{
