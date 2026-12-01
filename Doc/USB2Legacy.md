@@ -142,6 +142,7 @@ USB2Legacy bridge INDEX
 USB2Legacy bridge INDEX capabilities
 USB2Legacy bridge INDEX connector-capabilities CONNECTOR
 USB2Legacy bridge INDEX status CONNECTOR
+USB2Legacy bridge INDEX source-pdo CONNECTOR
 ```
 
 The descriptor lists the bridge version and connector mask. Each set bit
@@ -150,6 +151,9 @@ advertises connectors 1 and 3. `capabilities` shows the platform's connector
 count and raw attribute flags. `connector-capabilities` reports supported
 modes, power roles, and role swaps for an advertised connector. `status`
 reports the connector's current attachment and power state.
+`source-pdo` reads the first current local Source Power Data Object
+when the bridge advertises Power Delivery and the connector can supply
+power. It reports the raw 32-bit value or an empty result.
 
 Live queries set the bridge's Platform Policy Manager (PPM) notification
 mask to command completion only. Once the bridge confirms the acknowledgment

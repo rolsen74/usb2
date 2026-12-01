@@ -319,7 +319,8 @@ Mode( int argc, char **argv )
 
 	if ( ( ! strcmp( argv[1], "bridge" ) ) && ( argc <= 5 ) )
 	{
-		if ( ( argc == 4 ) && ( ! strcmp( argv[3], "connector-capabilities" ) ) )
+		if ( ( argc == 4 ) &&
+			( ( ! strcmp( argv[3], "connector-capabilities" ) ) || ( ! strcmp( argv[3], "source-pdo" ) ) ) )
 		{
 			return ( 0 );
 		}
@@ -473,7 +474,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy phdc INDEX send ENDPOINT QOS METADATA INPUT [INPUT ...]"
 			"\nUSB2Legacy phdc INDEX receive ENDPOINT LIMIT PREFIX [LENGTH ...]"
 			"\nUSB2Legacy phdc INDEX interrupt ENDPOINT LIMIT OUTPUT"
-			"\nUSB2Legacy bridge [INDEX [capabilities | connector-capabilities CONNECTOR | status CONNECTOR]]"
+			"\nUSB2Legacy bridge [INDEX [capabilities | connector-capabilities CONNECTOR | status CONNECTOR | source-pdo CONNECTOR]]"
 			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
 			"\nUSB2Legacy mctp INDEX get-uuid OWNER EID"

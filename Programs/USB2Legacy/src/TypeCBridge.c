@@ -20,6 +20,7 @@
 #define PPM_ENABLE 0x05
 #define PPM_CAPABILITY 0x06
 #define PPM_CONNECTOR_CAPABILITY 0x07
+#define PPM_GET_PDOS 0x10
 #define PPM_STATUS 0x12
 #define PPM_GET_ERROR_STATUS 0x13
 #define PPM_BUSY 0x10
@@ -27,6 +28,10 @@
 #define PPM_ERROR 0x40
 #define PPM_COMPLETED 0x80
 #define PPM_ERROR_STATUS_LENGTH 16
+#define PPM_PD_SUPPORTED 0x04
+#define PPM_SOURCE_MODES 0x05
+#define PPM_POWER_PROVIDER 0x01
+#define PPM_SOURCE_PDOS ( 1U << 18 )
 
 enum PPMQueryResult
 {
@@ -94,14 +99,17 @@ ReadCapability( const struct LegacyTarget *target, U8 capability[7] )
 // --
 
 static S32
-SendPPM( struct USB2_Register *reg, U16 number, U8 code, U8 parameter )
+SendPPM( struct USB2_Register *reg, U16 number, U8 code, U32 parameters )
 {
 	U8 command[8];
 
 	memset( command, 0, sizeof( command ) );
 
 	command[0] = code;
-	command[2] = parameter;
+	command[2] = parameters;
+	command[3] = parameters >> 8;
+	command[4] = parameters >> 16;
+	command[5] = parameters >> 24;
 
 	return ( Legacy_Control( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface, BRIDGE_SEND_PPM,
 		0, number, command, sizeof( command ) ) == sizeof( command ) );
@@ -164,8 +172,8 @@ ReadPPM( struct USB2_EPResource *resource, U8 *reply, U8 wanted )
 // --
 
 static enum PPMQueryResult
-Query( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U8 command, U8 parameter,
-	U8 expected, U8 *data, U32 connectors )
+Query( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U8 command, U32 parameters,
+	U8 expected, U8 *data, U32 connectors, U8 *actual )
 {
 	enum PPMQueryResult result;
 
@@ -174,7 +182,7 @@ Query( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, 
 	U8 status;
 	U8 ack;
 
-	if ( ( ! SendPPM( reg, number, command, parameter ) ) || ( ! ReadPPM( resource, reply, PPM_COMPLETED ) ) )
+	if ( ( ! SendPPM( reg, number, command, parameters ) ) || ( ! ReadPPM( resource, reply, PPM_COMPLETED ) ) )
 	{
 		return ( PPM_QUERY_FAILED );
 	}
@@ -189,13 +197,19 @@ Query( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, 
 	{
 		ack = connector ? 3 : 2;
 
-		if ( ( status == PPM_COMPLETED ) && ( reply[5] == expected ) )
+		if ( ( status == PPM_COMPLETED ) &&
+			( ( reply[5] == expected ) || ( ( command == PPM_GET_PDOS ) && ( ! reply[5] ) ) ) )
 		{
 			result = PPM_QUERY_OK;
 
-			if ( expected )
+			if ( actual )
 			{
-				memcpy( data, reply + 8, expected );
+				*actual = reply[5];
+			}
+
+			if ( reply[5] )
+			{
+				memcpy( data, reply + 8, reply[5] );
 			}
 		}
 		else if ( ( status == ( PPM_COMPLETED | PPM_ERROR ) ) && ( ! reply[5] ) )
@@ -277,19 +291,19 @@ ShowPPMError( U8 command, const U8 data[PPM_ERROR_STATUS_LENGTH] )
 // --
 
 static S32
-QueryWithErrors( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U8 command, U8 parameter,
-	U8 expected, U8 *data, U32 connectors )
+QueryWithErrors( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U8 command, U32 parameters,
+	U8 expected, U8 *data, U32 connectors, U8 *actual )
 {
 	enum PPMQueryResult result;
 	enum PPMQueryResult diagnostic;
 
 	U8 details[PPM_ERROR_STATUS_LENGTH];
 
-	result = Query( reg, resource, number, command, parameter, expected, data, connectors );
+	result = Query( reg, resource, number, command, parameters, expected, data, connectors, actual );
 
 	if ( result == PPM_QUERY_ERROR )
 	{
-		diagnostic = Query( reg, resource, number, PPM_GET_ERROR_STATUS, 0, sizeof( details ), details, connectors );
+		diagnostic = Query( reg, resource, number, PPM_GET_ERROR_STATUS, 0, sizeof( details ), details, connectors, NULL );
 
 		if ( ( diagnostic == PPM_QUERY_OK ) || ( diagnostic == PPM_QUERY_UNACKNOWLEDGED ) )
 		{
@@ -360,6 +374,41 @@ ShowConnectorCapability( U32 connector, const U8 *data )
 
 // --
 
+static S32
+ReadSourcePDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U32 connector,
+	U32 connectors, U8 *data, U8 *actual )
+{
+	if ( ! QueryWithErrors( reg, resource, number, PPM_CAPABILITY, 0, 16, data, connectors, NULL ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ! ( data[0] & PPM_PD_SUPPORTED ) )
+	{
+		fputs( "The Type-C Bridge does not advertise Power Delivery.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( ! QueryWithErrors( reg, resource, number, PPM_CONNECTOR_CAPABILITY, connector, 2, data, connectors, NULL ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( ! ( data[0] & PPM_SOURCE_MODES ) ) || ( ! ( data[1] & PPM_POWER_PROVIDER ) ) )
+	{
+		fprintf( stderr, "Connector %u does not advertise source power.\n", (unsigned) connector );
+
+		return ( FALSE );
+	}
+
+	// Offset, count-minus-one and capability selector are zero for the first current local PDO.
+	return ( QueryWithErrors( reg, resource, number, PPM_GET_PDOS, connector | PPM_SOURCE_PDOS,
+		4, data, connectors, actual ) );
+}
+
+// --
+
 S32
 Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
 {
@@ -371,6 +420,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	U32 connector;
 	U8 command;
 	U8 expected;
+	U8 actual;
 	S32 result;
 
 	if ( ! ReadCapability( target, capability ) )
@@ -394,6 +444,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	}
 
 	connector = 0;
+	expected = 0;
 
 	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "capabilities" ) ) )
 	{
@@ -412,6 +463,10 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		{
 			command = PPM_STATUS;
 			expected = 9;
+		}
+		else if ( ! strcmp( argv[0], "source-pdo" ) )
+		{
+			command = PPM_GET_PDOS;
 		}
 		else
 		{
@@ -432,8 +487,14 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	}
 
 	result = ( resource->EndPointMax == 64 ) &&
-		( QueryWithErrors( reg, resource, target->Interface.IFC_Num, PPM_ENABLE, 1, 0, NULL, connectors ) ) &&
-		( QueryWithErrors( reg, resource, target->Interface.IFC_Num, command, connector, expected, data, connectors ) );
+		( QueryWithErrors( reg, resource, target->Interface.IFC_Num, PPM_ENABLE, 1, 0, NULL, connectors, NULL ) );
+
+	if ( result )
+	{
+		result = command == PPM_GET_PDOS ?
+			ReadSourcePDO( reg, resource, target->Interface.IFC_Num, connector, connectors, data, &actual ) :
+			QueryWithErrors( reg, resource, target->Interface.IFC_Num, command, connector, expected, data, connectors, NULL );
+	}
 
 	USB2_EPRes_Release( resource );
 
@@ -447,6 +508,18 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		else if ( command == PPM_CONNECTOR_CAPABILITY )
 		{
 			ShowConnectorCapability( connector, data );
+		}
+		else if ( command == PPM_GET_PDOS )
+		{
+			if ( actual )
+			{
+				printf( "Connector %u first current local Source PDO 0x%02X%02X%02X%02X\n",
+					(unsigned) connector, data[3], data[2], data[1], data[0] );
+			}
+			else
+			{
+				printf( "Connector %u has no current local Source PDO.\n", (unsigned) connector );
+			}
 		}
 		else
 		{
