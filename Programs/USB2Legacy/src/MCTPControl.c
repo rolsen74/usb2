@@ -747,12 +747,19 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 
 	if ( ! endpoint )
 	{
+		static const char *const roles[] = { "simple endpoint", "bus owner/bridge", "reserved", "reserved" };
+		static const char *const eid_types[] = { "dynamic only", "static supported", "static match", "static mismatch" };
+		U8 type;
+
 		if ( ! ExpectResponse( &control, MCTP_GET_EID, 0, 0, 4 ) )
 		{
 			return ( FALSE );
 		}
 
-		printf( "MCTP endpoint ID %u (type 0x%02X)\n", (unsigned) control.Response[1], (unsigned) control.Response[2] );
+		type = control.Response[2];
+
+		printf( "MCTP endpoint ID %u (type 0x%02X), role %s, EID type %s\n",
+			(unsigned) control.Response[1], (unsigned) type, roles[( type >> 4 ) & 3], eid_types[type & 3] );
 
 		return ( TRUE );
 	}

@@ -239,7 +239,11 @@ intact, including each packet if several are packed together.
 Use the local bus owner's EID for `OWNER`. Both `OWNER` and an explicit
 endpoint `EID` must be in the range 8 through 254 and distinct from each
 other. `get-eid` queries the directly attached endpoint and reports 0 if
-it is unassigned. Pass its current assigned EID to `get-uuid` to read
+it is unassigned. It shows the endpoint role, dynamic or static EID
+type, and raw Endpoint Type byte.
+[DMTF DSP0236 §12.5](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=72)
+
+Pass the current assigned EID to `get-uuid` to read
 and display the hyphenated UUID through the selected interface. The query
 leaves EID assignments unchanged. Physical UUID query testing is pending.
 [DMTF DSP0236 §12.6](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.2.pdf#page=73)
