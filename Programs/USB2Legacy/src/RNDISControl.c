@@ -18,6 +18,7 @@
 #define RNDIS_COMPLETE 0x80000000U
 #define RNDIS_CAPACITY 4096
 #define RNDIS_DEVICE_CONNECTIONLESS 0x00000001U
+#define RNDIS_MEDIUM_802_3 0U
 #define RNDIS_STATUS_NOT_SUPPORTED 0xC00000BBU
 #define RNDIS_STATUS_INVALID_OID 0xC0010017U
 #define RNDIS_OID_SUPPORTED_LIST 0x00010101U
@@ -27,6 +28,8 @@
 #define RNDIS_OID_MAXIMUM_TOTAL_SIZE 0x00010111U
 #define RNDIS_OID_MEDIA_STATE 0x00010114U
 #define RNDIS_OID_PHYSICAL_MEDIUM 0x00010202U
+#define RNDIS_OID_PERMANENT_ADDRESS 0x01010101U
+#define RNDIS_OID_CURRENT_ADDRESS 0x01010102U
 
 enum RNDISQueryResult
 {
@@ -65,7 +68,8 @@ static const char * const DiagnosticNames[] =
 	[LEGACY_RNDIS_LINK] = "link",
 	[LEGACY_RNDIS_PHYSICAL_MEDIUM] = "physical medium",
 	[LEGACY_RNDIS_FRAME_LIMITS] = "frame limit",
-	[LEGACY_RNDIS_HARDWARE_STATUS] = "hardware status"
+	[LEGACY_RNDIS_HARDWARE_STATUS] = "hardware status",
+	[LEGACY_RNDIS_STATION_ADDRESSES] = "station address"
 };
 
 static const char * const HardwareStates[] =
@@ -236,6 +240,9 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	const U8 *info;
 	U32 size;
 	U32 value;
+	S32 address;
+
+	address = ( oid == RNDIS_OID_PERMANENT_ADDRESS ) || ( oid == RNDIS_OID_CURRENT_ADDRESS );
 
 	if ( ! advertised )
 	{
@@ -253,11 +260,19 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 		return ( TRUE );
 	}
 
-	if ( ( status != RNDIS_QUERY_OK ) || ( size != 4 ) )
+	if ( ( status != RNDIS_QUERY_OK ) || ( size != ( address ? 6U : 4U ) ) )
 	{
 		fprintf( stderr, "%s query failed.\n", label );
 
 		return ( FALSE );
+	}
+
+	if ( address )
+	{
+		printf( "%s %02X:%02X:%02X:%02X:%02X:%02X\n", label,
+			info[0], info[1], info[2], info[3], info[4], info[5] );
+
+		return ( TRUE );
 	}
 
 	value = Read32( info );
@@ -325,6 +340,8 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 frame_size;
 	S32 total_size;
 	S32 hardware_status;
+	S32 permanent_address;
+	S32 current_address;
 
 	media_state = FALSE;
 	link_speed = FALSE;
@@ -332,6 +349,8 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	frame_size = FALSE;
 	total_size = FALSE;
 	hardware_status = FALSE;
+	permanent_address = FALSE;
+	current_address = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -360,6 +379,13 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	if ( ( mode != LEGACY_RNDIS_OIDS ) && ( Read32( reply + 24 ) != RNDIS_DEVICE_CONNECTIONLESS ) )
 	{
 		fprintf( stderr, "RNDIS %s diagnostics require a connectionless device.\n", DiagnosticNames[mode] );
+
+		return ( FALSE );
+	}
+
+	if ( ( mode == LEGACY_RNDIS_STATION_ADDRESSES ) && ( Read32( reply + 28 ) != RNDIS_MEDIUM_802_3 ) )
+	{
+		fputs( "RNDIS station address diagnostics require the 802.3 medium.\n", stderr );
 
 		return ( FALSE );
 	}
@@ -394,6 +420,11 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		{
 			hardware_status |= oid == RNDIS_OID_HARDWARE_STATUS;
 		}
+		else if ( mode == LEGACY_RNDIS_STATION_ADDRESSES )
+		{
+			permanent_address |= oid == RNDIS_OID_PERMANENT_ADDRESS;
+			current_address |= oid == RNDIS_OID_CURRENT_ADDRESS;
+		}
 		else
 		{
 			printf( "OID 0x%08X\n", (unsigned) oid );
@@ -422,6 +453,13 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	{
 		return ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_HARDWARE_STATUS,
 			"Hardware status", hardware_status ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_STATION_ADDRESSES )
+	{
+		return ( ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_PERMANENT_ADDRESS,
+			"Permanent station address", permanent_address ) ) && ( ShowOIDValue( reg, events, number, id, reply,
+			RNDIS_OID_CURRENT_ADDRESS, "Current station address", current_address ) ) );
 	}
 
 	return ( TRUE );

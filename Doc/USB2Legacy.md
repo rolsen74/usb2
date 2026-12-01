@@ -644,6 +644,7 @@ USB2Legacy rndis 0 link
 USB2Legacy rndis 0 physical-medium
 USB2Legacy rndis 0 frame-limits
 USB2Legacy rndis 0 hardware-status
+USB2Legacy rndis 0 station-addresses
 ```
 
 The tool lists RNDIS control interfaces with USB protocol codes 02 through
@@ -669,6 +670,12 @@ diagnostic tool.
 [Microsoft physical medium OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-physical-medium)
 [Microsoft Remote NDIS General OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/general-oids2)
 [Microsoft hardware status OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-hardware-status)
+
+`rndis INDEX station-addresses` reports permanent and current station
+addresses on connectionless devices that initialize with the 802.3
+medium. An absent or unsupported OID is displayed as unavailable. The
+command only queries addresses.
+[Microsoft Remote NDIS 802.3 OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/802-3-oids)
 
 ## IPP over USB
 
