@@ -733,17 +733,19 @@ present. A complete image trailer can also report its actual height and,
 for image-with-chunk payloads, its chunk layout ID. The raw output file
 contains the captured payload bytes.
 
-Use `--pgm` to save a single image-only Mono8 block as a binary grayscale
+Use `--pgm` to save a single image-only Mono8 or Mono16 block as a binary grayscale
 image. The leader must advertise an unpadded image and the trailer must
 confirm the full height and an exact pixel byte count. The output preserves
-the camera's 8-bit values and skips USB transfer padding beyond the valid
-payload. The tool uses `FRAME.pgm.tmp` for staging and preserves any existing
-destination. Use `--ppm` to save a single image-only RGB8 or BGR8 block as binary
+the camera's sample values and skips USB transfer padding beyond the valid
+payload. The tool converts little-endian Mono16 samples to the PGM's
+most-significant-byte-first order and writes a maximum value of 65535.
+The tool uses `FRAME.pgm.tmp` for staging and
+preserves any existing destination. Use `--ppm` to save a single image-only RGB8 or BGR8 block as binary
 PPM. It requires the same complete leader and trailer and unpadded rows.
 The valid payload must contain exactly three bytes per pixel. The PPM
 stores those samples in RGB order.
 It uses the `FRAME.ppm.tmp` staging directory and preserves any existing destination.
-[Netpbm PPM format](https://netpbm.sourceforge.net/doc/ppm.html) · [EMVA pixel formats](https://www.emva.org/wp-content/uploads/GenICamPixelFormatValues.pdf#page=1) · [Netpbm PGM format](https://netpbm.sourceforge.net/doc/pgm.html)
+[Netpbm PPM format](https://netpbm.sourceforge.net/doc/ppm.html) · [EMVA pixel formats](https://www.emva.org/wp-content/uploads/GenICamPixelFormatValues.pdf#page=1) · [USB3 Vision byte order](https://docs.baslerweb.com/pylonapi/cpp/namespace_pylon#216) · [Netpbm PGM format](https://netpbm.sourceforge.net/doc/pgm.html)
 
 A valid matching trailer with a nonzero status reports the block ID and
 raw status. The tool discards the failed block and ends capture.
@@ -757,7 +759,7 @@ the capture with a failure status and keeps completed files. The tool
 uses `PREFIX.tmp` as a staging directory and stops if that directory or
 an output file already exists.
 
-Camera configuration and acquisition start remain separate. PGM and PPM preserve the original Mono8 and RGB8 samples. BGR8 samples are reordered to RGB in the PPM. Physical camera testing is pending.
+Camera configuration and acquisition start remain separate. PGM and PPM preserve the original Mono8, Mono16, and RGB8 sample values. BGR8 samples are reordered to RGB in the PPM. Physical camera testing is pending.
 [USB3 Vision stream register and framing reference](https://github.com/AravisProject/aravis/blob/main/src/arvuvstream.c)
 
 ## Bluetooth AMP

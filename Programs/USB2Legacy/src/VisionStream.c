@@ -22,6 +22,7 @@
 #define VISION_PAYLOAD_IMAGE 0x0001
 #define VISION_PAYLOAD_IMAGE_CHUNK 0x4001
 #define VISION_MONO8 0x01080001U
+#define VISION_MONO16 0x01100007U
 #define VISION_RGB8 0x02180014U
 #define VISION_BGR8 0x02180015U
 #define VISION_IMAGE_LEADER_SIZE 52
@@ -350,7 +351,7 @@ ShowFrameMetadata( const struct VisionFrameMetadata *metadata )
 	} formats[] =
 	{
 		{ VISION_MONO8, "Mono8" },
-		{ 0x01100007, "Mono16" },
+		{ VISION_MONO16, "Mono16" },
 		{ 0x01080008, "BayerGR8" },
 		{ 0x01080009, "BayerRG8" },
 		{ 0x0108000a, "BayerGB8" },
@@ -556,16 +557,32 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 static S32
 CanSaveImage( const struct VisionFrameMetadata *metadata, U32 length, U32 channels )
 {
-	S32 format;
+	U32 pixel_size;
 
-	format = channels == 1 ? ( metadata->PixelFormat == VISION_MONO8 ) :
-		( ( metadata->PixelFormat == VISION_RGB8 ) || ( metadata->PixelFormat == VISION_BGR8 ) );
+	pixel_size = 0;
 
-	return ( ( metadata->Type == VISION_PAYLOAD_IMAGE ) && ( format ) &&
+	if ( channels == 1 )
+	{
+		if ( metadata->PixelFormat == VISION_MONO8 )
+		{
+			pixel_size = 1;
+		}
+		else if ( metadata->PixelFormat == VISION_MONO16 )
+		{
+			pixel_size = 2;
+		}
+	}
+	else if ( ( channels == 3 ) &&
+		( ( metadata->PixelFormat == VISION_RGB8 ) || ( metadata->PixelFormat == VISION_BGR8 ) ) )
+	{
+		pixel_size = 3;
+	}
+
+	return ( ( metadata->Type == VISION_PAYLOAD_IMAGE ) && ( pixel_size ) &&
 		( metadata->HasCompleteImageLeader ) && ( ! metadata->PaddingX ) && ( metadata->HasActualHeight ) &&
 		( metadata->Width ) && ( metadata->Height ) && ( metadata->ActualHeight == metadata->Height ) &&
 		( metadata->Width <= VISION_STREAM_MAX / metadata->Height ) &&
-		( ! ( length % channels ) ) && ( metadata->Width * metadata->Height == length / channels ) );
+		( ! ( length % pixel_size ) ) && ( metadata->Width * metadata->Height == length / pixel_size ) );
 }
 
 // --
@@ -584,8 +601,9 @@ SaveFrame( const char *path, const char *staging, const U8 *payload, U32 length,
 	{
 		written = 0;
 
-		if ( ( ! channels ) || ( fprintf( file, "P%c\n%lu %lu\n255\n", channels == 1 ? '5' : '6',
-			(unsigned long) metadata->Width, (unsigned long) metadata->Height ) >= 0 ) )
+		if ( ( ! channels ) || ( fprintf( file, "P%c\n%lu %lu\n%u\n", channels == 1 ? '5' : '6',
+			(unsigned long) metadata->Width, (unsigned long) metadata->Height,
+			metadata->PixelFormat == VISION_MONO16 ? 65535U : 255U ) >= 0 ) )
 		{
 			written = fwrite( payload, 1, length, file );
 		}
@@ -657,7 +675,8 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 	U32 valid;
 	U32 captured;
 	U32 sample;
-	U8 red;
+	U32 swap;
+	U8 first;
 	S32 interrupted;
 	S32 cleaned;
 
@@ -770,18 +789,30 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 		if ( ( channels ) && ( ! CanSaveImage( &metadata, valid, channels ) ) )
 		{
 			fprintf( stderr, "%s output requires a complete %s image with unpadded rows.\n",
-				channels == 1 ? "PGM" : "PPM", channels == 1 ? "Mono8" : "RGB8 or BGR8" );
+				channels == 1 ? "PGM" : "PPM", channels == 1 ? "Mono8 or Mono16" : "RGB8 or BGR8" );
 
 			break;
 		}
 
-		if ( ( channels == 3 ) && ( metadata.PixelFormat == VISION_BGR8 ) )
+		swap = 0;
+
+		if ( ( channels == 1 ) && ( metadata.PixelFormat == VISION_MONO16 ) )
 		{
-			for ( sample = 0; sample < valid; sample += 3 )
+			// Convert little-endian USB3 Vision samples to PGM byte order.
+			swap = 1;
+		}
+		else if ( ( channels == 3 ) && ( metadata.PixelFormat == VISION_BGR8 ) )
+		{
+			swap = 2;
+		}
+
+		if ( swap )
+		{
+			for ( sample = 0; sample < valid; sample += swap + 1 )
 			{
-				red = buffer[sample + 2];
-				buffer[sample + 2] = buffer[sample];
-				buffer[sample] = red;
+				first = buffer[sample];
+				buffer[sample] = buffer[sample + swap];
+				buffer[sample + swap] = first;
 			}
 		}
 
