@@ -638,6 +638,9 @@ USB2Legacy uvc INDEX set-contrast UNIT VALUE
 USB2Legacy uvc INDEX gain UNIT
 USB2Legacy uvc INDEX gain-info UNIT
 USB2Legacy uvc INDEX set-gain UNIT VALUE
+USB2Legacy uvc INDEX saturation UNIT
+USB2Legacy uvc INDEX saturation-info UNIT
+USB2Legacy uvc INDEX set-saturation UNIT VALUE
 ```
 
 The list shows unclaimed VideoControl interfaces. Choose an idle camera. Use the
@@ -669,6 +672,14 @@ advertise gain and allow GET. The camera defines the relative gain scale.
 reported by the camera. It requires synchronous SET support, writes once,
 and reports the value only after a matching readback.
 [USB-IF UVC 1.5 §4.2.2.3.5](https://www.usb.org/document-library/video-class-v15-document-set)
+
+`saturation` reads the current unsigned saturation value. `saturation-info`
+shows the minimum, maximum, resolution, and default. `set-saturation` accepts
+a decimal value from 0 to 65535 within the camera's reported range. The
+Processing Unit must advertise saturation, allow GET and synchronous SET,
+and report a resolution of 1. The command displays the resulting value
+after confirming it with a readback.
+[USB-IF UVC 1.5 §4.2.2.3.9](https://www.usb.org/document-library/video-class-v15-document-set)
 
 ## UVC autofocus
 

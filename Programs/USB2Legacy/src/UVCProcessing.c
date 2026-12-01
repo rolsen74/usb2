@@ -23,6 +23,7 @@
 #define UVC_BRIGHTNESS_SELECTOR 0x0200
 #define UVC_CONTRAST_SELECTOR 0x0300
 #define UVC_GAIN_SELECTOR 0x0400
+#define UVC_SATURATION_SELECTOR 0x0700
 
 // --
 
@@ -237,6 +238,7 @@ SetControl( struct USB2_Register *reg, U16 index, U16 selector, const char *name
 	U16 raw;
 	S32 minimum;
 	S32 maximum;
+	S32 resolution;
 	S32 actual;
 
 	if ( ( ! ( info & UVC_INFO_SET ) ) || ( info & ( UVC_INFO_SET_DISABLED | UVC_INFO_ASYNC ) ) )
@@ -257,6 +259,14 @@ SetControl( struct USB2_Register *reg, U16 index, U16 selector, const char *name
 	if ( ( value < minimum ) || ( value > maximum ) )
 	{
 		fprintf( stderr, "UVC %s must be between %d and %d for this unit.\n", name, (int) minimum, (int) maximum );
+
+		return ( FALSE );
+	}
+
+	if ( ( selector == UVC_SATURATION_SELECTOR ) &&
+		( ( ! ReadControl( reg, index, selector, UVC_GET_RES, &resolution ) ) || ( resolution != 1 ) ) )
+	{
+		fputs( "Could not read a valid UVC saturation resolution.\n", stderr );
 
 		return ( FALSE );
 	}
@@ -324,6 +334,15 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 		bit = 9;
 
 		show_info = ! strcmp( command, "gain-info" );
+	}
+	else if ( ( ! strcmp( command, "saturation" ) ) || ( ! strcmp( command, "saturation-info" ) ) ||
+		( ! strcmp( command, "set-saturation" ) ) )
+	{
+		name = "saturation";
+		selector = UVC_SATURATION_SELECTOR;
+		bit = 3;
+
+		show_info = ! strcmp( command, "saturation-info" );
 	}
 
 	unsigned_value = selector != UVC_BRIGHTNESS_SELECTOR;

@@ -510,10 +510,11 @@ Mode( int argc, char **argv )
 			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "brightness" ) ) || ( ! strcmp( argv[3], "brightness-info" ) ) ||
 				( ! strcmp( argv[3], "contrast" ) ) || ( ! strcmp( argv[3], "contrast-info" ) ) ||
 				( ! strcmp( argv[3], "gain" ) ) || ( ! strcmp( argv[3], "gain-info" ) ) ||
+				( ! strcmp( argv[3], "saturation" ) ) || ( ! strcmp( argv[3], "saturation-info" ) ) ||
 				( ! strcmp( argv[3], "autofocus" ) ) ) ) ||
 			( ( argc == 6 ) && ( ( ! strcmp( argv[3], "set-brightness" ) ) ||
 				( ! strcmp( argv[3], "set-contrast" ) ) || ( ! strcmp( argv[3], "set-gain" ) ) ||
-				( ! strcmp( argv[3], "set-autofocus" ) ) ) ) )
+				( ! strcmp( argv[3], "set-saturation" ) ) || ( ! strcmp( argv[3], "set-autofocus" ) ) ) ) )
 		{
 			return ( LEGACY_UVC );
 		}
@@ -721,6 +722,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy uvc INDEX gain|gain-info UNIT"
 			"\nUSB2Legacy uvc INDEX set-contrast UNIT VALUE"
 			"\nUSB2Legacy uvc INDEX set-gain UNIT VALUE"
+			"\nUSB2Legacy uvc INDEX saturation|saturation-info UNIT"
+			"\nUSB2Legacy uvc INDEX set-saturation UNIT VALUE"
 			"\nUSB2Legacy uvc INDEX autofocus TERMINAL"
 			"\nUSB2Legacy uvc INDEX set-autofocus TERMINAL on|off"
 			"\nUSB2Legacy uvc INDEX set-brightness UNIT VALUE"
