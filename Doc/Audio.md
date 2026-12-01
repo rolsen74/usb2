@@ -236,7 +236,7 @@ frame and had far fewer short writes than 48 kHz. The remaining logged
 misses each dropped one packet. Use the rate chooser in
 [USB2VideoTest](Video.md) to compare both rates.
 
-## UAC2 channel mute
+## UAC2 channel mute and volume
 
 `USB2AudioTest CHANNELMUTE INPUT|OUTPUT ID CHANNEL` reads hardware mute
 on one PCM channel of an idle UAC2 endpoint. Use `USB2AudioTest LIST`
@@ -250,3 +250,11 @@ Applications can set `io_Offset` to the channel and issue
 return 0 for unmuted and 1 for muted. The existing `MUTE` command
 continues to use the master control.
 [USB-IF UAC2 Feature Unit](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=59)
+
+
+`USB2AudioTest CHANNELGAIN INPUT|OUTPUT ID CHANNEL` reads hardware volume
+through the same idle UAC2 unit and signal-path checks. A readable
+Volume control is sufficient. Set `io_Offset` to the PCM channel and
+issue `AUDIO_CMD_GET_CHANNEL_GAIN` with space for one native `S32`.
+A successful reply returns volume in 1/256 dB, with `AUDIO_GAIN_SILENCE`
+representing silence.

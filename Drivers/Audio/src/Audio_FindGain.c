@@ -29,6 +29,7 @@ struct AudioGainEntity
 {
 	const U8 *Descriptor;
 	U8 ChannelMuteMask;
+	U8 ChannelGainMask;
 	U8 Source;
 	U8 VolumeChannel;
 	U8 MasterMute;
@@ -95,10 +96,11 @@ CaptureMute( const struct AudioGainEntity *entities, U32 entity, U32 channels )
 // --
 
 SEC_CODE static S32
-ChannelMutePath( const struct AudioGainEntity *entities, U32 entity, U32 streaming_input, U32 channels, U8 mask, U8 *feature )
+ChannelControlPath( const struct AudioGainEntity *entities, U32 entity, U32 streaming_input, U32 channels, U8 mask, S32 gain, U8 *feature )
 {
 	U32 idx;
 	S32 valid;
+	U8 controls;
 
 	*feature = 0;
 	valid = TRUE;
@@ -130,7 +132,9 @@ ChannelMutePath( const struct AudioGainEntity *entities, U32 entity, U32 streami
 		{
 			valid &= entities[entity].CaptureChannels == channels;
 
-			if ( entities[entity].ChannelMuteMask & mask )
+			controls = gain ? entities[entity].ChannelGainMask : entities[entity].ChannelMuteMask;
+
+			if ( controls & mask )
 			{
 				valid &= ! *feature;
 				*feature = entity;
@@ -240,7 +244,7 @@ MayReachInput( const struct AudioGainEntity *entities, U8 source, U8 target )
 // --
 
 SEC_CODE static U8
-ChannelMuteEntity( const struct AudioGainEntity *entities, const struct AudioUnit *unit, U8 mask )
+ChannelControlEntity( const struct AudioGainEntity *entities, const struct AudioUnit *unit, U8 mask, S32 gain )
 {
 	U32 terminal;
 	U32 output;
@@ -262,7 +266,7 @@ ChannelMuteEntity( const struct AudioGainEntity *entities, const struct AudioUni
 	{
 		if ( entities[terminal].CaptureRole == CAPTURE_OUTPUT )
 		{
-			path = ChannelMutePath( entities, entities[terminal].Source, 0, channels, mask, &feature );
+			path = ChannelControlPath( entities, entities[terminal].Source, 0, channels, mask, gain, &feature );
 
 			return ( path == 1 ? feature : 0 );
 		}
@@ -287,7 +291,7 @@ ChannelMuteEntity( const struct AudioGainEntity *entities, const struct AudioUni
 			return ( 0 );
 		}
 
-		path = ChannelMutePath( entities, entities[output].Source, terminal, channels, mask, &feature );
+		path = ChannelControlPath( entities, entities[output].Source, terminal, channels, mask, gain, &feature );
 
 		if ( path < 0 )
 		{
@@ -351,6 +355,7 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 	{
 		entities[index].Descriptor = NULL;
 		entities[index].ChannelMuteMask = 0;
+		entities[index].ChannelGainMask = 0;
 		entities[index].Source = 0;
 		entities[index].VolumeChannel = 0;
 		entities[index].MasterMute = 0;
@@ -464,6 +469,11 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 								if ( data[5 + 4 * channel] & 1 )
 								{
 									entities[entity].ChannelMuteMask |= 1U << ( channel - 1 );
+								}
+
+								if ( data[5 + 4 * channel] & 4 )
+								{
+									entities[entity].ChannelGainMask |= 1U << ( channel - 1 );
 								}
 							}
 						}
@@ -591,11 +601,13 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 
 	if ( ( uac2 ) && ( unit->Format.Channels <= AUDIO_UAC2_PCM_CHANNELS ) )
 	{
-		unit->ChannelMuteInterface = interface;
+		unit->ChannelControlInterface = interface;
 
 		for ( channel = 0; channel < unit->Format.Channels; channel++ )
 		{
-			unit->ChannelMuteEntity[channel] = ChannelMuteEntity( entities, unit, 1U << channel );
+			unit->ChannelMuteEntity[channel] = ChannelControlEntity( entities, unit, 1U << channel, FALSE );
+
+			unit->ChannelGainEntity[channel] = ChannelControlEntity( entities, unit, 1U << channel, TRUE );
 		}
 	}
 

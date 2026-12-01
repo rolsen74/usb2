@@ -66,6 +66,9 @@
 // On an idle UAC2 unit, io_Offset selects a PCM channel (1-based), and
 // io_Data points to one U8 receiving 0 (unmuted) or 1 (muted).
 #define AUDIO_CMD_GET_CHANNEL_MUTE 0x8010
+// On an idle UAC2 unit, io_Offset selects a PCM channel (1-based), and
+// io_Data receives a native S32 in 1/256 dB or AUDIO_GAIN_SILENCE.
+#define AUDIO_CMD_GET_CHANNEL_GAIN 0x8011
 #define AUDIO_GAIN_MAX_RANGES 32U
 #define AUDIO_GAIN_SILENCE (-32768)
 #define AUDIO_ENDPOINT_VERSION 1

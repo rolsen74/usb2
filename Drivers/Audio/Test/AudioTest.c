@@ -1021,21 +1021,24 @@ Audio_TestClock( struct IOStdReq *ioreq, S32 frequency )
 // --
 
 static S32
-Audio_TestChannelMute( struct IOStdReq *ioreq, U32 channel )
+Audio_TestChannelControl( struct IOStdReq *ioreq, U32 channel, S32 gain )
 {
+	const char *name;
 	S32 error;
-	U8 value;
+	S32 volume;
+	U8 muted;
 
-	ioreq->io_Command = AUDIO_CMD_GET_CHANNEL_MUTE;
+	name = gain ? "volume" : "mute";
+	ioreq->io_Command = gain ? AUDIO_CMD_GET_CHANNEL_GAIN : AUDIO_CMD_GET_CHANNEL_MUTE;
 	ioreq->io_Offset = channel;
-	ioreq->io_Data = &value;
-	ioreq->io_Length = sizeof( value );
+	ioreq->io_Data = gain ? (PTR) &volume : (PTR) &muted;
+	ioreq->io_Length = gain ? sizeof( volume ) : sizeof( muted );
 
 	error = DoIO( (PTR) ioreq );
 
 	if ( error == IOERR_NOCMD )
 	{
-		Printf( "UAC2 hardware mute is unavailable on channel %lu.\n", channel );
+		Printf( "UAC2 hardware %s is unavailable on channel %lu.\n", name, channel );
 
 		return ( RETURN_WARN );
 	}
@@ -1047,14 +1050,25 @@ Audio_TestChannelMute( struct IOStdReq *ioreq, U32 channel )
 		return ( RETURN_WARN );
 	}
 
-	if ( ( error ) || ( ioreq->io_Actual != sizeof( value ) ) || ( value > 1 ) )
+	if ( ( error ) || ( ioreq->io_Actual != ioreq->io_Length ) || ( ( ! gain ) && ( muted > 1 ) ) )
 	{
-		Printf( "Hardware mute readback for channel %lu failed (error %ld).\n", channel, error );
+		Printf( "Hardware %s readback for channel %lu failed (error %ld).\n", name, channel, error );
 
 		return ( RETURN_FAIL );
 	}
 
-	Printf( "USB audio hardware mute on channel %lu is %s.\n", channel, value ? "on" : "off" );
+	if ( ! gain )
+	{
+		Printf( "USB audio hardware mute on channel %lu is %s.\n", channel, muted ? "on" : "off" );
+	}
+	else if ( volume == AUDIO_GAIN_SILENCE )
+	{
+		Printf( "USB audio hardware volume on channel %lu is silence.\n", channel );
+	}
+	else
+	{
+		Printf( "USB audio hardware volume on channel %lu is %ld in units of 1/256 dB.\n", channel, volume );
+	}
 
 	return ( RETURN_OK );
 }
@@ -1199,7 +1213,7 @@ U32 unit;
 U32 length;
 U32 headerBytes;
 U32 openFlags;
-U32 mute_channel;
+U32 control_channel;
 U32 encoding;
 U32 bytes;
 U32 peak;
@@ -1213,6 +1227,7 @@ S32 list;
 S32 clock;
 S32 mute;
 S32 gain_ranges;
+S32 channel_gain;
 S32 error;
 
 	result = RETURN_FAIL;
@@ -1224,7 +1239,8 @@ S32 error;
 	list = FALSE;
 	clock = FALSE;
 	mute = FALSE;
-	mute_channel = 0;
+	control_channel = 0;
+	channel_gain = FALSE;
 	gain_ranges = FALSE;
 	openFlags = 0;
 	encoding = 0;
@@ -1246,7 +1262,7 @@ S32 error;
 		endpoint = argv[3];
 		openFlags = AUDIO_OPEN_NATIVE_PCM;
 	}
-	else if ( ( argc == 5 ) && ( ! strcasecmp( argv[1], "CHANNELMUTE" ) ) &&
+	else if ( ( argc == 5 ) && ( ( ! strcasecmp( argv[1], "CHANNELMUTE" ) ) || ( ! strcasecmp( argv[1], "CHANNELGAIN" ) ) ) &&
 		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
 	{
 		char *end;
@@ -1257,12 +1273,14 @@ S32 error;
 		if ( ( ! channel ) || ( channel > 2 ) || ( *end ) ||
 			( argv[4][strspn( argv[4], "0123456789" )] ) )
 		{
-			Printf( "Choose a hardware mute channel from 1 to 2.\n" );
+			Printf( "Choose a hardware %s channel from 1 to 2.\n",
+				( ! strcasecmp( argv[1], "CHANNELGAIN" ) ) ? "volume" : "mute" );
 
 			return ( result );
 		}
 
-		mute_channel = channel;
+		control_channel = channel;
+		channel_gain = ! strcasecmp( argv[1], "CHANNELGAIN" );
 		playback = ! strcasecmp( argv[2], "OUTPUT" );
 		endpoint = argv[3];
 		openFlags = AUDIO_OPEN_NATIVE_PCM;
@@ -1376,6 +1394,7 @@ S32 error;
 		Printf( "       USB2AudioTest CLOCK|CLOCKRATE INPUT|OUTPUT ID\n" );
 		Printf( "       USB2AudioTest MUTE INPUT|OUTPUT ID [ON|OFF]\n" );
 		Printf( "       USB2AudioTest CHANNELMUTE INPUT|OUTPUT ID CHANNEL\n" );
+		Printf( "       USB2AudioTest CHANNELGAIN INPUT|OUTPUT ID CHANNEL\n" );
 		Printf( "       USB2AudioTest GAINRANGES INPUT|OUTPUT ID\n" );
 
 		return ( result );
@@ -1451,9 +1470,9 @@ S32 error;
 		goto close_device;
 	}
 
-	if ( mute_channel )
+	if ( control_channel )
 	{
-		result = Audio_TestChannelMute( ioreq, mute_channel );
+		result = Audio_TestChannelControl( ioreq, control_channel, channel_gain );
 
 		goto close_device;
 	}

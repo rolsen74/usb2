@@ -134,6 +134,8 @@ Audio_Begin( struct AudioUnit *unit )
 	struct AudioWrite *write;
 
 	S32 reset;
+	S32 channel_control;
+	U8 channel_data[sizeof( S32 )];
 	S32 native;
 	U32 index;
 	U32 restore;
@@ -179,6 +181,8 @@ Audio_Begin( struct AudioUnit *unit )
 				}
 			}
 		}
+
+		channel_control = ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN );
 
 		if ( ioreq->io_Flags & AUDIO_IO_ABORT )
 		{
@@ -252,9 +256,9 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			Audio_GainCommand( unit, ioreq );
 		}
-		else if ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_MUTE )
+		else if ( channel_control )
 		{
-			Audio_QueryChannelMute( unit, ioreq );
+			Audio_QueryChannelControl( unit, ioreq, channel_data );
 		}
 		else if ( ( ioreq->io_Command == AUDIO_CMD_GET_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_SET_MUTE ) )
 		{
@@ -359,10 +363,14 @@ Audio_Begin( struct AudioUnit *unit )
 			ioreq->io_Error = IOERR_ABORTED;
 
 			if ( ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES ) || ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_RATE ) ||
-				( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_MUTE ) )
+				( channel_control ) )
 			{
 				ioreq->io_Actual = 0;
 			}
+		}
+		else if ( ( channel_control ) && ( ! ioreq->io_Error ) && ( ioreq->io_Actual ) )
+		{
+			CopyMem( channel_data, ioreq->io_Data, ioreq->io_Actual );
 		}
 
 		ReplyMsg( (PTR) ioreq );
