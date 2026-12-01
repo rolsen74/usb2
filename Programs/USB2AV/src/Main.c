@@ -66,7 +66,7 @@ Usage( void )
 		"USB2AV get-next DEVICE ENTITY SELECTOR FILE [REQUESTFILE] [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
 		"USB2AV set DEVICE ENTITY SELECTOR FILE [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
 		"USB2AV set-next DEVICE ENTITY SELECTOR FILE [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
-		"USB2AV commit DEVICE\n"
+		"USB2AV commit DEVICE [--synchronized]\n"
 		"USB2AV capture DEVICE INTERFACE ALTERNATE PACKETS FILE" );
 }
 
@@ -415,7 +415,8 @@ Run( struct USB2AVIFace *av, int argc, char **argv )
 		return ( RunControl( av, &entries[index], argc, argv, FALSE, USB2_AV_NEXT ) ? RETURN_FAIL : RETURN_OK );
 	}
 
-	if ( ( argc == 3 ) && ( ! strcmp( argv[1], "commit" ) ) )
+	if ( ( ! strcmp( argv[1], "commit" ) ) &&
+		( ( argc == 3 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "--synchronized" ) ) ) ) )
 	{
 		struct USB2_AVCommand command;
 
@@ -425,6 +426,8 @@ Run( struct USB2AVIFace *av, int argc, char **argv )
 		command = (struct USB2_AVCommand) { .Entity = 1, .Selector = 3, .Type = USB2_AV_SET, .Property = USB2_AV_CURRENT };
 
 		memset( parameters, 0, sizeof( parameters ) );
+
+		parameters[0] = argc == 4 ? 1 : 0;
 
 		result = av->Control( &entries[index], &command, parameters, sizeof( parameters ), NULL, 0, NULL );
 

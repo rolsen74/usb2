@@ -18,6 +18,7 @@ USB2AV set 0 ENTITY SELECTOR RAM:request.bin
 USB2AV set 0 ENTITY SELECTOR RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV set-next 0 ENTITY SELECTOR RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV commit 0
+USB2AV commit 0 --synchronized
 USB2AV capture 0 INTERFACE ALTERNATE 1024 RAM:packets.bin
 ```
 
@@ -42,6 +43,11 @@ to apply the staged values immediately across the entire AVFunction.
 Commit is required on functions that expose at least one NEXT property.
 If the acknowledgment is lost, the command returns an error because
 the current values could not be confirmed.
+
+On a function that advertises Commit value 1, use `--synchronized` to
+request application of staged values at its next synchronization event.
+The acknowledgment confirms that the device accepted the request. The
+event occurs separately.
 
 Payloads use the binary layout for the chosen control. That includes the
 payloads of Video over Bulk framebuffer controls on devices that expose them.
