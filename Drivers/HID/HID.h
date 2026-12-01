@@ -81,6 +81,7 @@ struct HID_GlobalNode
 	U32							ReportID;
 	U32							ReportSize;
 	U32							ReportCount;
+	U8								LogicalBounds;
 };
 
 struct HID_CollectionNode
@@ -112,8 +113,14 @@ struct HID_ReportLayout
 	U32 Bits[HID_Report_TypeCount];
 	U32 PIDPoolOffset[HID_PID_POOL_FIELDS];
 	U32 PIDPoolCollection;
+	U32 PIDGainOffset;
+	U32 PIDGainMinimum;
+	U32 PIDGainMaximum;
 	U8 PIDPoolSize[HID_PID_POOL_FIELDS];
 	U8 PIDPoolAmbiguous;
+	U8 PIDGainSize;
+	U8 PIDGainAmbiguous;
+	U8 PIDFeatureDataItems;
 	U8 Keys[32];
 	U8 Media;
 	U8 HasMedia;
@@ -248,6 +255,7 @@ struct pintern
 	U32 finger_depth;
 	U32 pid_depth;
 	U32 pool_depth;
+	U32 gain_depth;
 	U32 pool_nested;
 	U32 pool_collection;
 	U8 pool_delimiter;

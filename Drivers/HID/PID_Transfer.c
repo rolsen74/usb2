@@ -40,11 +40,39 @@ HID_PID_Length( const struct HIDData *hd, U8 id, U8 type )
 // --
 
 SEC_CODE U32
+HID_PID_Control( struct USBBase *usbbase, struct HIDData *hd, U8 id, U8 type, U8 read, U8 *data, U32 length )
+{
+	struct USB2_IORequest *io;
+	struct USB2_SetupData *setup;
+
+	io = hd->Res_Control->IORequests[0];
+	setup = hd->Res_Control->SetupData;
+	setup->RequestType = ( read ? REQTYPE_Read : REQTYPE_Write ) | REQTYPE_Class | REQTYPE_Interface;
+	setup->RequestCode = read ? REQCODE_Get_Report : REQCODE_Set_Report;
+	setup->Value = LE_SWAP16( ( type << 8 ) | id );
+	setup->Index = LE_SWAP16( hd->StartMsg->InterfaceDescriptor->InterfaceNumber );
+	setup->Length = LE_SWAP16( length );
+	io->io_Command = read ? CMD_READ : CMD_WRITE;
+	io->io_Data = data;
+	io->io_Length = length;
+	io->io_SetupData = setup;
+	io->io_SetupLength = sizeof( *setup );
+	io->io_TimeOut = 1000000;
+
+	IO_DO( io );
+
+	io->io_Data = NULL;
+	io->io_Length = 0;
+
+	return ( ( ! io->io_Error ) && ( io->io_Actual == length ) && ( ( ! id ) || ( data[0] == id ) ) );
+}
+
+// --
+
+SEC_CODE U32
 HID_PID_Transfer( struct USBBase *usbbase, struct HIDData *hd, struct HID_PIDCommand *request )
 {
 	struct USB2_PIDTransfer *transfer;
-	struct USB2_IORequest *io;
-	struct USB2_SetupData *setup;
 
 	U32 length;
 	U32 result;
@@ -61,30 +89,11 @@ HID_PID_Transfer( struct USBBase *usbbase, struct HIDData *hd, struct HID_PIDCom
 
 	SEMAPHORE_OBTAIN( &hd->Semaphore );
 
-	io = hd->Res_Control->IORequests[0];
-	setup = hd->Res_Control->SetupData;
-	setup->RequestType = ( transfer->Read ? REQTYPE_Read : REQTYPE_Write ) | REQTYPE_Class | REQTYPE_Interface;
-	setup->RequestCode = transfer->Read ? REQCODE_Get_Report : REQCODE_Set_Report;
-	setup->Value = LE_SWAP16( ( transfer->ReportType << 8 ) | transfer->ReportID );
-	setup->Index = LE_SWAP16( hd->StartMsg->InterfaceDescriptor->InterfaceNumber );
-	setup->Length = LE_SWAP16( length );
-	io->io_Command = transfer->Read ? CMD_READ : CMD_WRITE;
-	io->io_Data = transfer->Data;
-	io->io_Length = length;
-	io->io_SetupData = setup;
-	io->io_SetupLength = sizeof( *setup );
-	io->io_TimeOut = 1000000;
-
-	IO_DO( io );
-
-	io->io_Data = NULL;
-	io->io_Length = 0;
-	result = ( ( ! io->io_Error ) && ( io->io_Actual == length ) &&
-		( ( ! transfer->ReportID ) || ( transfer->Data[0] == transfer->ReportID ) ) ) ? request->Size : 0;
+	result = HID_PID_Control( usbbase, hd, transfer->ReportID, transfer->ReportType, transfer->Read, transfer->Data, length );
 
 	SEMAPHORE_RELEASE( &hd->Semaphore );
 
-	return ( result );
+	return ( result ? request->Size : 0 );
 }
 
 // --

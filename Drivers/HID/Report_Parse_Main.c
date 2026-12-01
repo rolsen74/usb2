@@ -90,6 +90,70 @@ AddPoolFields( struct HID_ReportLayout *layout, struct pintern *pi, U32 offset )
 
 // --
 
+SEC_CODE static U32
+GainUsage( U32 page, U32 usage, U8 extended )
+{
+	return ( extended ? usage : page | ( usage & 0xffff ) );
+}
+
+// --
+
+SEC_CODE static void
+AddGainField( struct HID_ReportLayout *layout, struct pintern *pi, U32 offset )
+{
+	struct HID_UsageNode *first_usage;
+	struct HID_UsageNode *un;
+
+	U32 first;
+	U32 last;
+	U32 width;
+
+	first_usage = Header_Head( &pi->usages );
+	width = pi->gn->ReportSize;
+
+	if ( ( pi->pool_delimiter ) || ( pi->usageflag ) )
+	{
+		layout->PIDGainAmbiguous = TRUE;
+
+		return;
+	}
+
+	for ( un = first_usage; un; un = Node_Next( un ) )
+	{
+		first = GainUsage( pi->gn->UsagePage, un->Min, un->Extended & 1 );
+
+		last = GainUsage( pi->gn->UsagePage, un->Max, un->Extended & 2 );
+
+		if ( first > last )
+		{
+			layout->PIDGainAmbiguous = TRUE;
+
+			return;
+		}
+
+		if ( ( first <= 0x000f007e ) && ( last >= 0x000f007e ) )
+		{
+			if ( ( pi->level != pi->gain_depth ) || ( layout->PIDGainSize ) ||
+				( first != 0x000f007e ) || ( last != first ) || ( un != first_usage ) || ( Node_Next( un ) ) ||
+				( ( pi->uval & 0x187 ) != 2 ) || ( pi->gn->ReportCount != 1 ) || ( ! width ) || ( width > 32 ) ||
+				( pi->gn->LogicalBounds != 3 ) || ( pi->gn->MinLogical < 0 ) ||
+				( pi->gn->MaxLogical < pi->gn->MinLogical ) || ( (U64) pi->gn->MaxLogical >= ( (U64) 1 << width ) ) )
+			{
+				layout->PIDGainAmbiguous = TRUE;
+
+				return;
+			}
+
+			layout->PIDGainOffset = offset;
+			layout->PIDGainSize = width;
+			layout->PIDGainMinimum = pi->gn->MinLogical;
+			layout->PIDGainMaximum = pi->gn->MaxLogical;
+		}
+	}
+}
+
+// --
+
 SEC_CODE static S32
 AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum HID_ReportType type )
 {
@@ -147,6 +211,19 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 		AddPoolFields( layout, pi, offset );
 	}
 
+	if ( ( type == HID_Report_Feature ) && ( ! ( pi->uval & 1 ) ) )
+	{
+		if ( layout->PIDFeatureDataItems < 2 )
+		{
+			layout->PIDFeatureDataItems++;
+		}
+
+		if ( pi->gain_depth )
+		{
+			AddGainField( layout, pi, offset );
+		}
+	}
+
 	if ( ( type != HID_Report_Input ) && ( ! ( pi->uval & 1 ) ) )
 	{
 		for ( un = Header_Head( &pi->usages ); un; un = Node_Next( un ) )
@@ -157,7 +234,7 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 			}
 		}
 
-		if ( ( un ) || ( pi->pid_depth ) || ( pi->pool_depth ) )
+		if ( ( un ) || ( pi->pid_depth ) || ( pi->pool_depth ) || ( pi->gain_depth ) )
 		{
 			layout->PIDTypes |= 1U << type;
 			hd->GamepadPID |= ( type == HID_Report_Output ) ? USB2_GAMEPAD_PID_OUTPUT : USB2_GAMEPAD_PID_FEATURE;
@@ -244,6 +321,14 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 				usage = ( un->Extended & 1 ) ? un->Min : pi->gn->UsagePage | ( un->Min & 0xffff );
 			}
 
+			if ( ( ! pi->gain_depth ) && ( pi->uval == 2 ) && ( un ) &&
+				( ! pi->pool_delimiter ) && ( ! pi->usageflag ) && ( ! Node_Next( un ) ) &&
+				( GainUsage( pi->gn->UsagePage, un->Min, un->Extended & 1 ) == 0x000f007d ) &&
+				( GainUsage( pi->gn->UsagePage, un->Max, un->Extended & 2 ) == 0x000f007d ) )
+			{
+				pi->gain_depth = pi->level + 1;
+			}
+
 			if ( ( pi->uval == 2 ) && ( usage == 0x000f007f ) )
 			{
 				if ( ! pi->pool_depth )
@@ -311,6 +396,11 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 			if ( pi->level == pi->pid_depth )
 			{
 				pi->pid_depth = 0;
+			}
+
+			if ( pi->level == pi->gain_depth )
+			{
+				pi->gain_depth = 0;
 			}
 
 			if ( pi->level == pi->pool_depth )

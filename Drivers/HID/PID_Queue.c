@@ -69,7 +69,8 @@ HID_PID_Process( struct USBBase *usbbase, struct HIDData *hd )
 
 	while ( ( request = MSGPORT_GETMSG( &hd->PID_MsgPort ) ) )
 	{
-		request->Result = HID_PID_Transfer( usbbase, hd, request );
+		request->Result = request->Gain ? HID_PID_Gain( usbbase, hd, request->Gain ) :
+			HID_PID_Transfer( usbbase, hd, request );
 
 		MSGPORT_REPLYMSG( request );
 	}
@@ -77,31 +78,15 @@ HID_PID_Process( struct USBBase *usbbase, struct HIDData *hd )
 
 // --
 
-SEC_CODE U32
-HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
+SEC_CODE static U32
+Submit( struct USBBase *usbbase, USB2_ID id, struct HID_PIDCommand *request )
 {
-	struct HID_PIDCommand request;
-	struct USB2_PIDTransfer *transfer;
 	struct MsgPort *reply;
 	struct USB2_Node *node;
 	struct HIDData *hd;
 	struct ExecIFace *IExec;
 
 	S32 queued;
-
-	if ( ( ! id ) || ( ! buffer ) || ( size <= sizeof( *transfer ) ) ||
-		( size > sizeof( *transfer ) + HID_MAX_REPORT_BYTES ) )
-	{
-		return ( 0 );
-	}
-
-	transfer = buffer;
-
-	if ( ( transfer->Reserved ) || ( transfer->Read > 1 ) ||
-		( ( transfer->Read ) && ( transfer->ReportType != USB2_PID_FEATURE ) ) )
-	{
-		return ( 0 );
-	}
 
 	IExec = usbbase->usb_IExec;
 
@@ -112,12 +97,8 @@ HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
 		return ( 0 );
 	}
 
-	MEM_SET( &request, 0, sizeof( request ) );
-
-	request.Message.mn_ReplyPort = reply;
-	request.Message.mn_Length = sizeof( request );
-	request.Transfer = transfer;
-	request.Size = size;
+	request->Message.mn_ReplyPort = reply;
+	request->Message.mn_Length = sizeof( *request );
 	queued = FALSE;
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
@@ -128,7 +109,7 @@ HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
 
 		if ( ( hd->PID_Interface == id ) && ( hd->TaskAdr != TASK_FIND () ) )
 		{
-			MSGPORT_PUTMSG( &hd->PID_MsgPort, &request );
+			MSGPORT_PUTMSG( &hd->PID_MsgPort, request );
 
 			queued = TRUE;
 			break;
@@ -146,7 +127,64 @@ HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
 
 	IExec->FreeSysObject( ASOT_PORT, reply );
 
-	return ( request.Result );
+	return ( request->Result );
+}
+
+// --
+
+SEC_CODE U32
+HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
+{
+	struct HID_PIDCommand request;
+	struct USB2_PIDTransfer *transfer;
+
+	if ( ( ! id ) || ( ! buffer ) || ( size <= sizeof( *transfer ) ) ||
+		( size > sizeof( *transfer ) + HID_MAX_REPORT_BYTES ) )
+	{
+		return ( 0 );
+	}
+
+	transfer = buffer;
+
+	if ( ( transfer->Reserved ) || ( transfer->Read > 1 ) ||
+		( ( transfer->Read ) && ( transfer->ReportType != USB2_PID_FEATURE ) ) )
+	{
+		return ( 0 );
+	}
+
+	MEM_SET( &request, 0, sizeof( request ) );
+
+	request.Transfer = transfer;
+	request.Size = size;
+
+	return ( Submit( usbbase, id, &request ) );
+}
+
+// --
+
+SEC_CODE U32
+HID_PID_SubmitGain( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
+{
+	struct HID_PIDCommand request;
+	struct USB2_PIDGain *gain;
+
+	if ( ( ! id ) || ( ! buffer ) || ( size != sizeof( *gain ) ) )
+	{
+		return ( 0 );
+	}
+
+	gain = buffer;
+
+	if ( ( gain->Write > 1 ) || ( gain->Reserved[0] ) || ( gain->Reserved[1] ) )
+	{
+		return ( 0 );
+	}
+
+	MEM_SET( &request, 0, sizeof( request ) );
+
+	request.Gain = gain;
+
+	return ( Submit( usbbase, id, &request ) );
 }
 
 // --

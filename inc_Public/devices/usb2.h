@@ -926,6 +926,8 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_DFUDetach ( USB2Tag_Dummy + 286 )
 // [G.] struct USB2_PIDPool[], filtered by interface ID. Copies whole records.
 #define USB2Tag_Attr_PIDPools ( USB2Tag_Dummy + 287 )
+// [S.] Synchronous struct USB2_PIDGain, by interface ID. Returns the struct size on success.
+#define USB2Tag_Attr_PIDGain ( USB2Tag_Dummy + 288 )
 
 enum USB2DFUDetachResult
 {
@@ -964,6 +966,16 @@ struct USB2_PIDTransfer
 	U8 Read;
 	U8 Reserved;
 	U8 Data[];
+};
+// Write is 0 for read, 1 for set and verify. Minimum and Maximum are outputs.
+struct USB2_PIDGain
+{
+	U32 Value;
+	U32 Minimum;
+	U32 Maximum;
+	U8 ReportID;
+	U8 Write;
+	U8 Reserved[2];
 };
 
 enum USB2PIDPoolField

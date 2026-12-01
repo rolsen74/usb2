@@ -72,6 +72,11 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 		return ( HID_PID_Submit( usbbase, id, buffer, buffersize ) );
 	}
 
+	if ( tag == USB2Tag_Attr_PIDGain )
+	{
+		return ( HID_PID_SubmitGain( usbbase, id, buffer, buffersize ) );
+	}
+
 	if ( ( ! id ) && ( buffer ) && ( buffersize == sizeof( mode ) ) &&
 		( ( tag == USB2Tag_Attr_NumLockMode ) || ( tag == USB2Tag_Attr_CapsLockMode ) ) )
 	{

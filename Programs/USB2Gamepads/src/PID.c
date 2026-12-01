@@ -12,6 +12,7 @@
 #include <proto/exec.h>
 #include <interfaces/usb2.h>
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -235,6 +236,55 @@ bailout:
 
 // --
 
+static S32
+ReportGain( struct USB2IFace *usb2, const struct USB2_PIDReport *report, const char *text )
+{
+	struct USB2_PIDGain gain;
+
+	char *end;
+	unsigned long value;
+
+	if ( report->ReportType != USB2_PID_FEATURE )
+	{
+		return ( FALSE );
+	}
+
+	memset( &gain, 0, sizeof( gain ) );
+
+	gain.ReportID = report->ReportID;
+
+	if ( text )
+	{
+		errno = 0;
+
+		value = strtoul( text, &end, 10 );
+
+		if ( ( text[0] < '0' ) || ( text[0] > '9' ) || ( *end ) || ( errno == ERANGE ) || ( (U32) value != value ) )
+		{
+			return ( FALSE );
+		}
+
+		gain.Value = value;
+		gain.Write = TRUE;
+	}
+
+	if ( usb2->USB2_Attr_Set( report->InterfaceID, USB2Tag_Attr_PIDGain, &gain, sizeof( gain ) ) != sizeof( gain ) )
+	{
+		if ( gain.Write )
+		{
+			FPrintf( ErrorOutput(), "Could not confirm the requested PID gain.\n" );
+		}
+
+		return ( FALSE );
+	}
+
+	Printf( "PID device gain %lu, logical range %lu-%lu\n", gain.Value, gain.Minimum, gain.Maximum );
+
+	return ( TRUE );
+}
+
+// --
+
 S32
 USB2Gamepads_PID( struct USB2IFace *usb2, int argc, char **argv )
 {
@@ -288,7 +338,11 @@ USB2Gamepads_PID( struct USB2IFace *usb2, int argc, char **argv )
 
 		if ( ( argv[3][0] >= '0' ) && ( argv[3][0] <= '9' ) && ( ! *end ) && ( index < count ) )
 		{
-			if ( argc == 4 )
+			if ( ! strcmp( argv[2], "GAIN" ) )
+			{
+				result = ReportGain( usb2, &reports[index], argc == 5 ? argv[4] : NULL ) ? RETURN_OK : RETURN_FAIL;
+			}
+			else if ( argc == 4 )
 			{
 				result = ShowPool( usb2, &reports[index] ) ? RETURN_OK : RETURN_FAIL;
 			}

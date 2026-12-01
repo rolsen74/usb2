@@ -52,6 +52,7 @@ USB2Gamepads PID
 USB2Gamepads PID GET INDEX FILE
 USB2Gamepads PID SET INDEX FILE
 USB2Gamepads PID POOL INDEX
+USB2Gamepads PID GAIN INDEX [VALUE]
 ```
 
 The first command lists report indices, interface IDs, report types,
@@ -71,6 +72,20 @@ advertised RAM pool size, simultaneous effect count, and management
 and sharing flags. Fields are shown when the descriptor defines them.
 Native clients can query `USB2Tag_Attr_PIDPools` on the interface ID for
 the field locations, keyed by report ID.
+
+`PID GAIN INDEX` reads the device-wide force-feedback gain and its
+logical range from the selected Device Gain Feature report. Append a
+decimal value in that range to set the gain and read it back. A write
+requires a report whose sole data field is the gain. The stack preserves
+report padding and verifies the value before reporting success.
+Native clients call `USB2_Attr_Set` with `USB2Tag_Attr_PIDGain`, the
+interface ID, and a `struct USB2_PIDGain`. Set `ReportID` from the
+chosen Feature report and zero the reserved bytes. Set `Write` to 0
+to read, or to 1 with the requested `Value`. Success returns the
+structure size and fills `Value`, `Minimum`, and `Maximum`. A failed
+write verification can leave the new value active. Query the gain again
+to confirm its state.
+
 The calling application manages effect allocation, timing, and cleanup.
 AmigaInput force-feedback integration and hardware validation are pending.
 

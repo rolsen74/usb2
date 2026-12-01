@@ -71,6 +71,7 @@ S32 error;
 			HID_DEBUG( usbbase->usb_IExec->DebugPrintF( "Global - Logical Minimum (%ld)\n", pi->sval ); )
 
 			cur->MinLogical = pi->sval;
+			cur->LogicalBounds |= 1;
 			break;
 		}
 
@@ -79,6 +80,7 @@ S32 error;
 			HID_DEBUG( usbbase->usb_IExec->DebugPrintF( "Global - Logical Maximum (%ld)\n", pi->sval ); )
 
 			cur->MaxLogical = ( cur->MinLogical < 0 ) ? (S64) pi->sval : (S64) pi->uval;
+			cur->LogicalBounds |= 2;
 			break;
 		}
 
