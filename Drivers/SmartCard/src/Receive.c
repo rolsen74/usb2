@@ -65,9 +65,22 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 		*length = CCID_Read32( buffer + 1 );
 		status = buffer[7] >> 6;
 
-		if ( ( buffer[0] != expected ) || ( ( buffer[7] & 0x03 ) == 3 ) ||
-			( status == 3 ) || ( *length != actual - CCID_HEADER ) )
+		if ( ( buffer[0] != expected ) || ( ( buffer[7] & 0x03 ) == 3 ) || ( status == 3 ) )
 		{
+			return ( USB2SC_ProtocolError );
+		}
+
+		if ( *length != actual - CCID_HEADER )
+		{
+			if ( ( expected == 0x82 ) && ( actual < reader->ReceiveSize ) && ( *length > actual - CCID_HEADER ) )
+			{
+				// A short packet ended an interrupted Parameters reply (CCID 6.2.7).
+				*length = 0;
+				buffer[8] = 0xff;
+
+				return ( USB2SC_ReaderError );
+			}
+
 			return ( USB2SC_ProtocolError );
 		}
 

@@ -107,6 +107,12 @@ SmartCard_Recover( struct SmartCardReader *reader, struct USB2_EPResource *endpo
 		return ( ( result == USB2SC_Okay ) && ( ! length ) );
 	}
 
+	if ( expected == 0x82 )
+	{
+		// A complete matching Parameters message drains the command.
+		return ( ( result == USB2SC_Okay ) || ( result == USB2SC_ReaderError ) );
+	}
+
 	return ( ( ( result == USB2SC_Okay ) || ( result == USB2SC_ReaderError ) ) && ( ! length ) );
 }
 

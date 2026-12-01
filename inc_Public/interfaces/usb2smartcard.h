@@ -164,4 +164,30 @@ struct USB2SmartCardCapabilitiesIFace
 		ULONG instance, enum USB2SmartCardValueList list, ULONG *values, ULONG capacity, ULONG *count );
 };
 
+#define USB2SMARTCARD_PARAMETERS_INTERFACE "ccid-parameters"
+#define USB2SMARTCARD_PARAMETERS_VERSION 1
+#define USB2SMARTCARD_PARAMETERS_MAX 7
+
+struct USB2SmartCardParameters
+{
+	UBYTE Protocol; // 0 for T=0, 1 for T=1.
+	UBYTE Length; // Five bytes for T=0, seven for T=1.
+	UBYTE Data[USB2SMARTCARD_PARAMETERS_MAX]; // CCID parameter bytes, in wire order.
+};
+
+struct USB2SmartCardParametersIFace
+{
+	struct InterfaceData Data;
+	ULONG APICALL (*Obtain)( struct USB2SmartCardParametersIFace *Self );
+	ULONG APICALL (*Release)( struct USB2SmartCardParametersIFace *Self );
+	void APICALL (*Expunge)( struct USB2SmartCardParametersIFace *Self );
+	struct Interface *APICALL (*Clone)( struct USB2SmartCardParametersIFace *Self );
+
+	// Obtain instance with ccid-instance. This command never activates the card.
+	// On USB2SC_Okay, reply->Length is sizeof( *parameters ); parameters->Length
+	// gives the wire byte count. reply also provides the card state and reader error.
+	LONG APICALL (*GetParameters)( struct USB2SmartCardParametersIFace *Self, ULONG unit,
+		ULONG instance, ULONG slot, struct USB2SmartCardParameters *parameters, struct USB2SmartCardReply *reply );
+};
+
 #endif

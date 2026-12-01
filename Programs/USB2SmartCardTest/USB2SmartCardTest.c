@@ -178,6 +178,76 @@ Capabilities( struct Library *driver, struct USB2SmartCardIFace *card, ULONG uni
 // --
 
 static int
+Parameters( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit, ULONG slot )
+{
+	struct USB2SmartCardParametersIFace *parameters;
+	struct USB2SmartCardParameters data;
+	struct USB2SmartCardReply reply;
+	struct USB2SmartCardInfo info;
+
+	ULONG instance;
+	LONG result;
+
+	result = card->GetInstance( unit, &info, &instance );
+
+	if ( result != USB2SC_Okay )
+	{
+		printf( "Unit %lu is unavailable (%ld).\n", unit, result );
+
+		return ( RETURN_WARN );
+	}
+
+	parameters = (APTR) IExec->GetInterface( driver, USB2SMARTCARD_PARAMETERS_INTERFACE,
+		USB2SMARTCARD_PARAMETERS_VERSION, NULL );
+
+	if ( ! parameters )
+	{
+		puts( "The active CCID driver does not expose slot parameters." );
+
+		return ( RETURN_WARN );
+	}
+
+	result = parameters->GetParameters( unit, instance, slot, &data, &reply );
+
+	IExec->DropInterface( (APTR) parameters );
+
+	if ( result != USB2SC_Okay )
+	{
+		if ( ( result == USB2SC_ReaderError ) && ( reply.State == USB2SC_NoCard ) && ( reply.ReaderError == 0xfe ) )
+		{
+			printf( "Unit %lu slot %lu: no card.\n", unit, slot );
+		}
+		else
+		{
+			printf( "Unit %lu slot %lu parameters unavailable (%ld, reader error $%02X).\n",
+				unit, slot, result, (unsigned) reply.ReaderError );
+		}
+
+		return ( RETURN_WARN );
+	}
+
+	printf( "Unit %lu slot %lu T=%u (%s), FI index %u, DI index %u, %s convention, guard time %u, clock stop %u.\n",
+		unit, slot, (unsigned) data.Protocol, reply.State == USB2SC_Active ? "active" : "inactive",
+		(unsigned) ( data.Data[0] >> 4 ), (unsigned) ( data.Data[0] & 15 ),
+		( data.Data[1] & 2 ) ? "inverse" : "direct", (unsigned) data.Data[2], (unsigned) data.Data[4] );
+
+	if ( data.Protocol )
+	{
+		printf( "%s checksum, BWI %u, CWI %u, IFSC %u, NAD $%02X.\n",
+			( data.Data[1] & 1 ) ? "CRC" : "LRC", (unsigned) ( data.Data[3] >> 4 ),
+			(unsigned) ( data.Data[3] & 15 ), (unsigned) data.Data[5], (unsigned) data.Data[6] );
+	}
+	else
+	{
+		printf( "Waiting-time integer %u.\n", (unsigned) data.Data[3] );
+	}
+
+	return ( RETURN_OK );
+}
+
+// --
+
+static int
 Watch( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit )
 {
 	struct USB2SmartCardEventIFace *events;
@@ -275,7 +345,7 @@ main( void )
 	struct USB2SmartCardIFace *card;
 	struct USB2SmartCardInfo info;
 
-	LONG values[5];
+	LONG values[6];
 	LONG unit;
 	LONG slot;
 	ULONG found;
@@ -287,10 +357,11 @@ main( void )
 	values[2] = 0;
 	values[3] = 0;
 	values[4] = 0;
+	values[5] = 0;
 	found = 0;
 	result = RETURN_OK;
 
-	args = IDOS->ReadArgs( "UNIT/N,SLOT/N,ATR/S,WATCH/S,CAPABILITIES/S", values, NULL );
+	args = IDOS->ReadArgs( "UNIT/N,SLOT/N,ATR/S,WATCH/S,CAPABILITIES/S,PARAMETERS/S", values, NULL );
 
 	if ( ! args )
 	{
@@ -306,9 +377,10 @@ main( void )
 		( ( values[1] ) && ( ( unit < 0 ) || ( slot < 0 ) || ( slot > 255 ) ) ) ||
 		( ( values[2] ) && ( unit < 0 ) ) ||
 		( ( ( values[3] ) || ( values[4] ) ) && ( ( unit < 0 ) || ( values[1] ) || ( values[2] ) ) ) ||
-		( ( values[3] ) && ( values[4] ) ) )
+		( ( values[3] ) && ( values[4] ) ) ||
+		( ( values[5] ) && ( ( unit < 0 ) || ( values[2] ) || ( values[3] ) || ( values[4] ) ) ) )
 	{
-		puts( "Choose UNIT (0-31) for SLOT (0-255), ATR, WATCH, or CAPABILITIES. Use WATCH and CAPABILITIES separately from slot options." );
+		puts( "Choose UNIT (0-31) for SLOT (0-255), ATR, WATCH, CAPABILITIES, or PARAMETERS. Use one operation at a time." );
 		result = RETURN_ERROR;
 		goto done;
 	}
@@ -333,6 +405,10 @@ main( void )
 		else if ( values[4] )
 		{
 			result = Capabilities( driver, card, unit );
+		}
+		else if ( values[5] )
+		{
+			result = Parameters( driver, card, unit, slot );
 		}
 		else if ( unit >= 0 )
 		{

@@ -18,7 +18,7 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 	struct USB2SmartCardReply *reply;
 	struct USB2_EPResource *endpoint;
 
-	static const U8 opcodes[] = { 0x65, 0x62, 0x63, 0x6f };
+	static const U8 opcodes[] = { 0x65, 0x62, 0x63, 0x6f, 0x6c };
 	U8 *buffer;
 	U32 size;
 	U32 actual;
@@ -55,6 +55,12 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 	sequence = reader->Sequence++;
 	abortable = ( command->Operation == USB2SCC_PowerOn ) || ( command->Operation == USB2SCC_Exchange );
 	expected = abortable ? 0x80 : 0x81;
+
+	if ( command->Operation == CCID_OP_PARAMETERS )
+	{
+		expected = 0x82;
+	}
+
 	buffer[0] = opcodes[command->Operation];
 	buffer[1] = (U8) size;
 	buffer[2] = (U8) ( size >> 8 );
@@ -125,6 +131,33 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 	if ( result == USB2SC_ReaderError )
 	{
 		return ( result );
+	}
+
+	if ( command->Operation == CCID_OP_PARAMETERS )
+	{
+		struct USB2SmartCardParameters parameters;
+
+		if ( buffer[9] > 1 )
+		{
+			return ( USB2SC_Unsupported );
+		}
+
+		if ( ( reply->State == USB2SC_NoCard ) || ( length != ( buffer[9] ? 7U : 5U ) ) )
+		{
+			return ( USB2SC_ProtocolError );
+		}
+
+		parameters = (struct USB2SmartCardParameters) { 0 };
+		parameters.Protocol = buffer[9];
+		parameters.Length = length;
+
+		IExec->CopyMem( buffer + CCID_HEADER, parameters.Data, length );
+
+		IExec->CopyMem( &parameters, command->Output, sizeof( parameters ) );
+
+		reply->Length = sizeof( parameters );
+
+		return ( USB2SC_Okay );
 	}
 
 	if ( ( expected == 0x80 ) && ( buffer[9] ) )

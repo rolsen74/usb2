@@ -16,6 +16,7 @@ USB2SmartCardTest UNIT=0 SLOT=0
 USB2SmartCardTest UNIT=0 SLOT=0 ATR
 USB2SmartCardTest UNIT=0 WATCH
 USB2SmartCardTest UNIT=0 CAPABILITIES
+USB2SmartCardTest UNIT=0 SLOT=0 PARAMETERS
 ```
 
 The first command lists readers. The second checks whether a card is
@@ -72,6 +73,17 @@ buffer yields `USB2SC_BufferTooSmall` and the required count before any
 USB request. Each list has a separate result and a failed transfer leaves
 its output buffer untouched. Queries use the reader's command queue.
 [USB-IF CCID §5.1 and §5.3](https://www.usb.org/sites/default/files/DWG_Smart-Card_CCID_Rev110.pdf#page=24)
+
+`PARAMETERS` displays the reader's current T=0 or T=1 communication
+settings for one slot. It does not activate the card or change settings.
+The command reports an empty slot or a reader error if parameters are
+unavailable.
+
+Native callers use `ccid-parameters` version 1. Pass the reader instance
+from `GetInstance` and the slot to `GetParameters`. A successful call
+reports the protocol and its five or seven parameter bytes. The reply
+also gives the slot state, and the output parameters remain untouched
+on failure. [USB-IF CCID request](https://www.usb.org/sites/default/files/DWG_Smart-Card_CCID_Rev110.pdf#page=31) · [USB-IF CCID response](https://www.usb.org/sites/default/files/DWG_Smart-Card_CCID_Rev110.pdf#page=51)
 
 The driver is experimental. PC/SC integration, PIN-pad commands, TPDU or
 character-level exchanges and extended APDUs are outside this implementation.

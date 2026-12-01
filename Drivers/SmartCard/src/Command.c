@@ -97,11 +97,10 @@ IsShortAPDU( const U8 *data, ULONG size )
 // --
 
 static LONG
-Command( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot,
-	enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
+Command( struct SmartCardDriver *base, ULONG unit, ULONG instance, ULONG slot,
+	U32 operation, CONST_APTR input, ULONG inputSize,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply, BOOL checkInstance )
 {
-	struct SmartCardDriver *base;
 	struct SmartCardReader *reader;
 	struct SmartCardCommand *command;
 	struct MsgPort *port;
@@ -119,7 +118,7 @@ Command( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot
 	reply->State = USB2SC_Unknown;
 	reply->ReaderError = 0;
 
-	if ( ( unit >= USB2SMARTCARD_UNITS ) || ( (U32) operation > USB2SCC_Exchange ) ||
+	if ( ( unit >= USB2SMARTCARD_UNITS ) || ( operation > CCID_OP_PARAMETERS ) ||
 		( ( checkInstance ) && ( ! instance ) ) ||
 		( ( outputSize ) && ( ! output ) ) || ( ( operation != USB2SCC_Exchange ) && ( inputSize ) ) ||
 		( ( operation == USB2SCC_Exchange ) && ( ! IsShortAPDU( input, inputSize ) ) ) )
@@ -136,6 +135,10 @@ Command( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot
 	else if ( operation == USB2SCC_Exchange )
 	{
 		required = USB2SMARTCARD_APDU_RESPONSE_MAX;
+	}
+	else if ( operation == CCID_OP_PARAMETERS )
+	{
+		required = sizeof( struct USB2SmartCardParameters );
 	}
 
 	if ( outputSize < required )
@@ -174,8 +177,6 @@ Command( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot
 	{
 		IExec->CopyMem( input, command->Input, inputSize );
 	}
-
-	base = (PTR) Self->Data.LibBase;
 
 	IExec->ObtainSemaphore( & base->Lock );
 
@@ -227,7 +228,8 @@ SmartCard_Command( struct USB2SmartCardIFace *Self, ULONG unit, ULONG slot,
 	enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply )
 {
-	return ( Command( Self, unit, 0, slot, operation, input, inputSize, output, outputSize, reply, FALSE ) );
+	return ( Command( (PTR) Self->Data.LibBase, unit, 0, slot, (U32) operation <= USB2SCC_Exchange ? (U32) operation : ~0U,
+		input, inputSize, output, outputSize, reply, FALSE ) );
 }
 
 // --
@@ -237,7 +239,17 @@ SmartCard_CommandInstance( struct USB2SmartCardIFace *Self, ULONG unit, ULONG in
 	enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply )
 {
-	return ( Command( Self, unit, instance, slot, operation, input, inputSize, output, outputSize, reply, TRUE ) );
+	return ( Command( (PTR) Self->Data.LibBase, unit, instance, slot, (U32) operation <= USB2SCC_Exchange ? (U32) operation : ~0U,
+		input, inputSize, output, outputSize, reply, TRUE ) );
+}
+
+// --
+LONG
+SmartCard_GetParameters( struct USB2SmartCardParametersIFace *Self, ULONG unit, ULONG instance,
+	ULONG slot, struct USB2SmartCardParameters *parameters, struct USB2SmartCardReply *reply )
+{
+	return ( Command( (PTR) Self->Data.LibBase, unit, instance, slot, CCID_OP_PARAMETERS,
+		NULL, 0, parameters, sizeof( *parameters ), reply, TRUE ) );
 }
 
 // --

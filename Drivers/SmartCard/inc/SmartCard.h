@@ -28,6 +28,7 @@
 #define CCID_RECOVERY_US 5000000U
 #define CCID_TIME_UNIT_US 1000000U
 #define CCID_EVENT_HISTORY 16U
+#define CCID_OP_PARAMETERS ( USB2SCC_Exchange + 1U )
 
 struct SmartCardReader
 {
@@ -74,7 +75,7 @@ struct SmartCardCommand
 	ULONG Slot;
 	ULONG ValueCount;
 	enum USB2SmartCardValueList ValueList;
-	enum USB2SmartCardOperation Operation;
+	U32 Operation;
 	LONG Result;
 };
 
@@ -89,6 +90,8 @@ LONG SmartCard_GetInstance( struct USB2SmartCardIFace *Self, ULONG unit,
 LONG SmartCard_CommandInstance( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot,
 	enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply );
+LONG SmartCard_GetParameters( struct USB2SmartCardParametersIFace *Self, ULONG unit, ULONG instance,
+	ULONG slot, struct USB2SmartCardParameters *parameters, struct USB2SmartCardReply *reply );
 void SmartCard_Notice( struct SmartCardReader *reader, U32 signals );
 void SmartCard_OpenEvents( struct SmartCardReader *reader );
 void SmartCard_PollEvents( struct SmartCardReader *reader );
