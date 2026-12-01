@@ -17,6 +17,7 @@ USB2AV get-next 0 ENTITY SELECTOR RAM:reply.bin RAM:request.bin --address INPUT-
 USB2AV set 0 ENTITY SELECTOR RAM:request.bin
 USB2AV set 0 ENTITY SELECTOR RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV set-next 0 ENTITY SELECTOR RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
+USB2AV commit 0
 USB2AV capture 0 INTERFACE ALTERNATE 1024 RAM:packets.bin
 ```
 
@@ -36,9 +37,11 @@ property from the device description.
 `get`. Use a control that supports NEXT in the device description. The
 command leaves the staged and current values in place.
 Use `set-next` with the same arguments as `set` to write a writable
-NEXT property. This stages the value on the device. Applying the value
-to the current property requires a separate Commit, which applies staged
-values across the AVFunction.
+NEXT property. This stages the value on the device. Run `commit DEVICE`
+to apply the staged values immediately across the entire AVFunction.
+Commit is required on functions that expose at least one NEXT property.
+If the acknowledgment is lost, the command returns an error because
+the current values could not be confirmed.
 
 Payloads use the binary layout for the chosen control. That includes the
 payloads of Video over Bulk framebuffer controls on devices that expose them.
