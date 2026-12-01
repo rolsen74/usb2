@@ -24,6 +24,7 @@
 #define UVC_GET_DEF 0x87
 #define UVC_BRIGHTNESS_SELECTOR 0x0200
 #define UVC_CONTRAST_SELECTOR 0x0300
+#define UVC_GAIN_SELECTOR 0x0400
 #define UVC_INFO_GET 0x01
 #define UVC_INFO_SET 0x02
 #define UVC_INFO_SET_DISABLED 0x24
@@ -34,7 +35,7 @@
 // --
 
 static S32
-ControlSupported( const U8 *data, U32 size, U32 unit, U8 mask )
+ControlSupported( const U8 *data, U32 size, U32 unit, U8 bit )
 {
 	const U8 *desc;
 	U32 offset;
@@ -73,8 +74,9 @@ ControlSupported( const U8 *data, U32 size, U32 unit, U8 mask )
 		// Unit and terminal IDs are unique within a VideoControl interface.
 		if ( ( length >= 4 ) && ( desc[2] >= 2 ) && ( desc[2] <= 7 ) && ( desc[3] == unit ) )
 		{
-			if ( ( supported ) || ( desc[2] != UVC_PROCESSING_UNIT ) || ( length <= minimum ) || ( ! desc[7] ) ||
-				( desc[7] > length - minimum ) || ( ! ( desc[8] & mask ) ) )
+			if ( ( supported ) || ( desc[2] != UVC_PROCESSING_UNIT ) || ( length <= minimum ) ||
+				( desc[7] > length - minimum ) || ( bit / 8 >= desc[7] ) ||
+				( ! ( desc[8 + bit / 8] & ( 1U << ( bit % 8 ) ) ) ) )
 			{
 				return ( FALSE );
 			}
@@ -89,7 +91,7 @@ ControlSupported( const U8 *data, U32 size, U32 unit, U8 mask )
 // --
 
 static S32
-HasControl( const struct LegacyTarget *target, U32 unit, U8 mask )
+HasControl( const struct LegacyTarget *target, U32 unit, U8 bit )
 {
 	const U8 *desc;
 	U8 *config;
@@ -120,7 +122,7 @@ HasControl( const struct LegacyTarget *target, U32 unit, U8 mask )
 		if ( ( length >= 9 ) && ( desc[1] == DSCTYPE_Interface ) && ( desc[2] == target->Interface.IFC_Num ) &&
 			( ! desc[3] ) && ( desc[5] == USBCLASS_Video ) && ( desc[6] == UVC_CONTROL_SUBCLASS ) )
 		{
-			supported = ControlSupported( desc + length, size - offset - length, unit, mask );
+			supported = ControlSupported( desc + length, size - offset - length, unit, bit );
 
 			break;
 		}
@@ -291,7 +293,7 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 	U16 index;
 	U16 selector;
 	U8 info;
-	U8 mask;
+	U8 bit;
 	S32 contrast;
 	S32 show_info;
 	S32 value;
@@ -303,8 +305,22 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 
 	name = contrast ? "contrast" : "brightness";
 	selector = contrast ? UVC_CONTRAST_SELECTOR : UVC_BRIGHTNESS_SELECTOR;
-	mask = contrast ? 2 : 1;
+	bit = contrast ? 1 : 0;
 	value = 0;
+
+	if ( ( ! strcmp( command, "gain" ) ) || ( ! strcmp( command, "gain-info" ) ) )
+	{
+		name = "gain";
+		selector = UVC_GAIN_SELECTOR;
+		bit = 9;
+
+		show_info = ! strcmp( command, "gain-info" );
+
+		if ( set_text )
+		{
+			return ( FALSE );
+		}
+	}
 
 	if ( ( set_text ) && ( ! ParseControlValue( set_text, contrast, &value ) ) )
 	{
@@ -321,7 +337,7 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 		return ( FALSE );
 	}
 
-	if ( ! HasControl( target, unit, mask ) )
+	if ( ! HasControl( target, unit, bit ) )
 	{
 		fprintf( stderr, "Selected UVC Processing Unit does not advertise %s.\n", name );
 
