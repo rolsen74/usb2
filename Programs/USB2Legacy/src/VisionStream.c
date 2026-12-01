@@ -381,6 +381,7 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 	U32 idx;
 	U32 length;
 	U32 declared;
+	U16 status;
 	S32 actual;
 
 	actual = ReadTransfer( in, header, layout->Leader );
@@ -450,9 +451,9 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 		return ( FALSE );
 	}
 
-	if ( ( actual < 28 ) || ( memcmp( header, "U3VT", 4 ) ) || ( Legacy_VisionLE( header + 16, 2 ) ) )
+	if ( ( actual < 28 ) || ( memcmp( header, "U3VT", 4 ) ) )
 	{
-		fputs( "Invalid USB3 Vision block trailer or status.\n", stderr );
+		fputs( "Invalid USB3 Vision block trailer.\n", stderr );
 
 		return ( FALSE );
 	}
@@ -469,11 +470,28 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 
 	declared = Legacy_VisionLE( header + 6, 2 );
 
+	if ( ( declared < 28 ) || ( declared > (U32) actual ) )
+	{
+		fputs( "Invalid USB3 Vision trailer size.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	status = Legacy_VisionLE( header + 16, 2 );
+
+	if ( status )
+	{
+		fprintf( stderr, "USB3 Vision block %llu failed with trailer status 0x%04X.\n",
+			(unsigned long long) trailer_block, (unsigned) status );
+
+		return ( FALSE );
+	}
+
 	bytes = Legacy_VisionLE( header + 20, 8 );
 
-	if ( ( declared < 28 ) || ( declared > (U32) actual ) || ( ! bytes ) || ( bytes > received ) )
+	if ( ( ! bytes ) || ( bytes > received ) )
 	{
-		fputs( "Invalid USB3 Vision trailer size or payload length.\n", stderr );
+		fputs( "Invalid USB3 Vision payload length.\n", stderr );
 
 		return ( FALSE );
 	}

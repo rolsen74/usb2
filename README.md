@@ -122,7 +122,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x04` | `0x07` | Partial (Untested) | RNDIS over GPRS. Control and capability queries, plus link state, speed, physical medium, frame limits, and hardware status when supported, plus station addresses on 802.3 devices. [USB2Legacy](Doc/USB2Legacy.md#rndis-media-control) |
 | `0xEF` | `0x05` | `0x00` | Supported (Untested) | USB3 Vision GenCP memory control. Register reads, acknowledged writes, and stacked operations on cameras that advertise them. [USB2Legacy](Doc/USB2Legacy.md#usb3-vision-control) |
 | `0xEF` | `0x05` | `0x01` | Partial (Untested) | USB3 Vision legacy and MultiEvent capture of enabled event notifications without acknowledgments. [USB2Legacy](Doc/USB2Legacy.md#usb3-vision-events) |
-| `0xEF` | `0x05` | `0x02` | Partial (Untested) | USB3 Vision single-frame and counted sequence capture from a configured stream, with image leader and trailer metadata reporting. [USB2Legacy](Doc/USB2Legacy.md#usb3-vision-stream) |
+| `0xEF` | `0x05` | `0x02` | Partial (Untested) | USB3 Vision single-frame and counted sequence capture from a configured stream, with image leader and trailer metadata and failed-frame status reporting. [USB2Legacy](Doc/USB2Legacy.md#usb3-vision-stream) |
 | `0xEF` | `0x06` | `0x01` | Not implemented | Stream Transport Efficient Protocol (STEP) for content protection. |
 | `0xEF` | `0x06` | `0x02` | Not implemented | STEP RAW content-protection transport. |
 | `0xEF` | `0x07` | `0x01` | Supported (Untested) | DVB Common Interface function discovery. Lists the command interface with its associated media and CDC EEM interfaces when present. [USB2Legacy](Doc/USB2Legacy.md#dvb-common-interface-discovery) |

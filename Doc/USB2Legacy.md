@@ -587,6 +587,10 @@ report the pixel format, dimensions, image offsets, and X padding when
 present. A complete image trailer can also report its actual height and,
 for image-with-chunk payloads, its chunk layout ID. The raw output file
 contains the captured payload bytes.
+
+A valid matching trailer with a nonzero status reports the block ID and
+raw status. The tool discards the failed block and ends capture.
+
 Use `--count` with 1 to 65,535 to save a sequence. Files are named
 `PREFIX-00001.raw`, `PREFIX-00002.raw`, and so on, in capture order.
 The tool reports block IDs that differ from the expected next ID and
