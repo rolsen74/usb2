@@ -34,6 +34,7 @@ message per line on receive.
 USB2MIDI UMP
 USB2MIDI UMP GROUPS DEVICE 0
 USB2MIDI UMP INFO DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
+USB2MIDI UMP NAME DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP RECEIVE DEVICE 0
 USB2MIDI UMP RECEIVE DEVICE 0 ENDPOINT=0x82
 USB2MIDI UMP SEND "40903C00 FFFF0000"
@@ -60,6 +61,11 @@ IN endpoint and leaves the stream's protocol unchanged. Devices that use
 the original UMP 1.0 specification may not answer within the five-second
 discovery window.
 [MIDI Association UMP specification](https://midi.org/universal-midi-packet-ump-and-midi-2-0-protocol-specification)
+
+`UMP NAME` uses the same endpoint pair and alternate setting. It requests
+the UMP Endpoint Name and assembles up to 98 UTF-8 bytes within the
+five-second discovery window. It displays the name in quotes and escapes
+non-ASCII bytes, controls, quotes, and backslashes as `\xHH`.
 
 USB2MIDI supports UMP over
 bulk or interrupt endpoints. It exposes packet I/O to the Shell. MIDI-CI

@@ -17,7 +17,10 @@
 #define UMP_STREAM_SIZE 16U
 #define UMP_STREAM_COMPLETE 0xf0
 #define UMP_ENDPOINT_INFO 1U
-#define MIDI_INFO_TIMEOUT_SECONDS 5U
+#define UMP_ENDPOINT_NAME 3U
+#define UMP_FILTER_INFO 0x01
+#define UMP_FILTER_NAME 0x04
+#define MIDI_DISCOVERY_TIMEOUT_SECONDS 5U
 
 // --
 
@@ -32,7 +35,7 @@ Stopped( struct USB2_Register *reg, struct TimeRequest *timer, BOOL *detached )
 // --
 
 static BOOL
-TransferInfo( struct USB2_Register *reg, struct USB2_EPResource *resource, struct TimeRequest *timer, BOOL *detached )
+TransferDiscovery( struct USB2_Register *reg, struct USB2_EPResource *resource, struct TimeRequest *timer, BOOL *detached )
 {
 	struct USB2_IORequest *io;
 
@@ -80,14 +83,17 @@ TransferInfo( struct USB2_Register *reg, struct USB2_EPResource *resource, struc
 // --
 
 static BOOL
-ReadEndpointInfo( struct USB2_Register *reg, struct USB2_EPResource *in, struct TimeRequest *timer, U8 *info, BOOL *detached )
+ReadEndpoint( struct USB2_Register *reg, struct USB2_EPResource *in, struct TimeRequest *timer,
+	U8 *packet, struct MIDIEndpointName *name, BOOL *detached )
 {
 	struct USB2_IORequest *io;
+	enum MIDINameResult result;
 
 	U8 *buffer;
 	U32 offset;
 	U32 used;
 	U32 length;
+	U32 chunk;
 
 	io = in->IORequests[0];
 	buffer = in->Buffers[0];
@@ -97,39 +103,63 @@ ReadEndpointInfo( struct USB2_Register *reg, struct USB2_EPResource *in, struct 
 	io->io_AllowShortPackets = TRUE;
 	io->io_TimeOut = 0;
 	used = 0;
-	length = 0;
+	length = MIDI_PACKET;
 
-	while( TransferInfo( reg, in, timer, detached ) )
+	while( TransferDiscovery( reg, in, timer, detached ) )
 	{
-		if ( ( io->io_Actual > io->io_Length ) || ( io->io_Actual % MIDI_PACKET ) )
+		if ( io->io_Actual > io->io_Length )
 		{
 			break;
 		}
 
-		for ( offset = 0 ; offset < io->io_Actual ; offset += MIDI_PACKET )
+		offset = 0;
+
+		while ( offset < io->io_Actual )
 		{
-			if ( ! used )
+			chunk = length - used;
+
+			if ( chunk > io->io_Actual - offset )
 			{
-				length = MIDI_UMPSize( buffer[offset + 3] );
+				chunk = io->io_Actual - offset;
 			}
 
-			memcpy( info + used, buffer + offset, MIDI_PACKET );
+			memcpy( packet + used, buffer + offset, chunk );
 
-			used += MIDI_PACKET;
+			used += chunk;
+			offset += chunk;
+
+			if ( ( used == length ) && ( length == MIDI_PACKET ) )
+			{
+				length = MIDI_UMPSize( packet[3] );
+			}
 
 			if ( used == length )
 			{
-				if ( ( length == UMP_STREAM_SIZE ) && ( info[3] == UMP_STREAM_COMPLETE ) && ( info[2] == UMP_ENDPOINT_INFO ) )
+				if ( ( name ) && ( length == UMP_STREAM_SIZE ) &&
+					( ( packet[3] & 0xf3 ) == UMP_STREAM_COMPLETE ) && ( packet[2] == UMP_ENDPOINT_NAME ) )
 				{
-					MIDI_SwapWords( info, UMP_STREAM_SIZE );
+					MIDI_SwapWords( packet, UMP_STREAM_SIZE );
 
-					if ( ( info[2] ) && ( ( info[4] & 0x7f ) <= 32 ) )
+					result = MIDI_AppendEndpointName( name, packet );
+
+					if ( result != MIDI_NAME_MORE )
+					{
+						return ( ( result == MIDI_NAME_COMPLETE ) && ( ! Stopped( reg, timer, detached ) ) );
+					}
+				}
+				else if ( ( ! name ) && ( length == UMP_STREAM_SIZE ) &&
+					( packet[3] == UMP_STREAM_COMPLETE ) && ( packet[2] == UMP_ENDPOINT_INFO ) )
+				{
+					MIDI_SwapWords( packet, UMP_STREAM_SIZE );
+
+					if ( ( packet[2] ) && ( ( packet[4] & 0x7f ) <= 32 ) )
 					{
 						return ( ! Stopped( reg, timer, detached ) );
 					}
 				}
 
 				used = 0;
+				length = MIDI_PACKET;
 			}
 		}
 	}
@@ -140,14 +170,14 @@ ReadEndpointInfo( struct USB2_Register *reg, struct USB2_EPResource *in, struct 
 // --
 
 static S32
-Discover( struct USB2_Register *reg, struct USB2_EPResource *out, struct USB2_EPResource *in, BOOL *detached )
+Discover( struct USB2_Register *reg, struct USB2_EPResource *out, struct USB2_EPResource *in,
+	U8 *info, struct MIDIEndpointName *name, BOOL *detached )
 {
 	struct MsgPort *port;
 	struct TimeRequest *timer;
 	struct USB2_IORequest *io;
 
-	static const U8 request[UMP_STREAM_SIZE] = { UMP_STREAM_COMPLETE, 0, 1, 1, 0, 0, 0, UMP_ENDPOINT_INFO };
-	U8 info[UMP_STREAM_SIZE];
+	U8 request[UMP_STREAM_SIZE];
 	S32 result;
 
 	result = RETURN_FAIL;
@@ -177,31 +207,32 @@ Discover( struct USB2_Register *reg, struct USB2_EPResource *out, struct USB2_EP
 	io->io_Length = sizeof( request );
 	io->io_TimeOut = 0;
 
+	memset( request, 0, sizeof( request ) );
+
+	request[0] = UMP_STREAM_COMPLETE;
+	request[2] = 1;
+	request[3] = 1;
+	request[7] = name ? UMP_FILTER_NAME : UMP_FILTER_INFO;
+
 	memcpy( io->io_Data, request, sizeof( request ) );
 
 	MIDI_SwapWords( io->io_Data, sizeof( request ) );
 
 	timer->Request.io_Command = TR_ADDREQUEST;
-	timer->Time.Seconds = MIDI_INFO_TIMEOUT_SECONDS;
+	timer->Time.Seconds = MIDI_DISCOVERY_TIMEOUT_SECONDS;
 	timer->Time.Microseconds = 0;
 
 	SendIO( &timer->Request );
 
-	if ( ( TransferInfo( reg, out, timer, detached ) ) && ( io->io_Actual == sizeof( request ) ) &&
-		( ReadEndpointInfo( reg, in, timer, info, detached ) ) )
+	if ( ( TransferDiscovery( reg, out, timer, detached ) ) && ( io->io_Actual == sizeof( request ) ) &&
+		( ReadEndpoint( reg, in, timer, info, name, detached ) ) )
 	{
-		Printf( "UMP version %lu.%lu, %lu %s Function Blocks\n", (U32) info[2], (U32) info[3],
-			(U32) ( info[4] & 0x7f ), ( info[4] & 0x80 ) ? "static" : "dynamic" );
-
-		Printf( "MIDI 1.0: %s, MIDI 2.0: %s, JR timestamp receive: %s, transmit: %s\n",
-			( info[6] & 1 ) ? "yes" : "no", ( info[6] & 2 ) ? "yes" : "no",
-			( info[7] & 2 ) ? "yes" : "no", ( info[7] & 1 ) ? "yes" : "no" );
-
 		result = RETURN_OK;
 	}
 	else
 	{
-		FPrintf( ErrorOutput(), *detached ? "USB MIDI device disconnected.\n" : "Could not read MIDI Endpoint Info.\n" );
+		FPrintf( ErrorOutput(), *detached ? "USB MIDI device disconnected.\n" :
+			name ? "Could not read MIDI Endpoint Name.\n" : "Could not read MIDI Endpoint Info.\n" );
 	}
 
 	if ( ! CheckIO( &timer->Request ) )
@@ -224,6 +255,19 @@ free_port:
 
 // --
 
+static void
+ShowEndpointInfo( const U8 *info )
+{
+	Printf( "UMP version %lu.%lu, %lu %s Function Blocks\n", (U32) info[2], (U32) info[3],
+		(U32) ( info[4] & 0x7f ), ( info[4] & 0x80 ) ? "static" : "dynamic" );
+
+	Printf( "MIDI 1.0: %s, MIDI 2.0: %s, JR timestamp receive: %s, transmit: %s\n",
+		( info[6] & 1 ) ? "yes" : "no", ( info[6] & 2 ) ? "yes" : "no",
+		( info[7] & 2 ) ? "yes" : "no", ( info[7] & 1 ) ? "yes" : "no" );
+}
+
+// --
+
 static struct USB2_EPResource *
 OpenEndpoint( struct USB2_Register *reg, U32 interface, U8 address, U8 type )
 {
@@ -235,13 +279,15 @@ OpenEndpoint( struct USB2_Register *reg, U32 interface, U8 address, U8 type )
 // --
 
 S32
-MIDI_EndpointInfo( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inAddress )
+MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inAddress, BOOL read_name )
 {
 	struct USB2_Register *reg;
 	struct USB2_Interface *live;
 	struct USB2_EPResource *out;
 	struct USB2_EPResource *in;
+	struct MIDIEndpointName name;
 
+	U8 info[UMP_STREAM_SIZE];
 	S32 result;
 	BOOL detached;
 	U8 outType;
@@ -249,7 +295,7 @@ MIDI_EndpointInfo( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inAddre
 	U8 previous;
 
 	reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &ifc->IFC_ID,
-		USB2Tag_Reg_Title, "USB2MIDI endpoint info", TAG_END );
+		USB2Tag_Reg_Title, read_name ? "USB2MIDI endpoint name" : "USB2MIDI endpoint info", TAG_END );
 
 	if ( ! reg )
 	{
@@ -260,6 +306,7 @@ MIDI_EndpointInfo( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inAddre
 
 	result = RETURN_FAIL;
 	detached = FALSE;
+	name.Length = 0;
 
 	if ( ! MIDI_CheckEndpointPair( ifc, reg, alt, outAddress, inAddress, &outType, &inType ) )
 	{
@@ -293,10 +340,11 @@ MIDI_EndpointInfo( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inAddre
 	}
 
 	if ( ( out ) && ( in ) && ( out->EndPointMax >= MIDI_PACKET ) &&
-		( ! ( out->EndPointMax % MIDI_PACKET ) ) && ( out->BufferSize >= UMP_STREAM_SIZE ) &&
+		( ( out->EndPointMax >= UMP_STREAM_SIZE ) || ( ! ( out->EndPointMax % MIDI_PACKET ) ) ) &&
+		( out->BufferSize >= UMP_STREAM_SIZE ) &&
 		( in->EndPointMax >= MIDI_PACKET ) && ( in->EndPointMax <= in->BufferSize ) )
 	{
-		result = Discover( reg, out, in, &detached );
+		result = Discover( reg, out, in, info, read_name ? &name : NULL, &detached );
 	}
 	else
 	{
@@ -334,6 +382,18 @@ bailout:
 	}
 
 	USB2_Reg_Unregister( reg );
+
+	if ( result == RETURN_OK )
+	{
+		if ( read_name )
+		{
+			MIDI_ShowEndpointName( &name );
+		}
+		else
+		{
+			ShowEndpointInfo( info );
+		}
+	}
 
 	return ( result );
 }

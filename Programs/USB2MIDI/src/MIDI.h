@@ -10,6 +10,21 @@
 #define MIDI_PACKET 4U
 #define MIDI_BUFFER 1024U
 
+#define MIDI_ENDPOINT_NAME_MAX 98U
+
+enum MIDINameResult
+{
+	MIDI_NAME_MORE,
+	MIDI_NAME_COMPLETE,
+	MIDI_NAME_INVALID
+};
+
+struct MIDIEndpointName
+{
+	U8 Bytes[MIDI_ENDPOINT_NAME_MAX];
+	U32 Length;
+};
+
 struct MIDIGroupEndpoint
 {
 	const U8 *IDs;
@@ -29,7 +44,9 @@ BOOL MIDI_CheckEndpointPair( struct USB2_Interface *ifc, struct USB2_Register *r
 	U8 out, U8 in, U8 *outType, U8 *inType );
 struct USB2_Interface *MIDI_LiveInterface( const struct USB2_Interface *ifc );
 BOOL MIDI_Detached( struct USB2_Register *reg );
-S32 MIDI_EndpointInfo( struct USB2_Interface *ifc, U8 alt, U8 out, U8 in );
+S32 MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 out, U8 in, BOOL read_name );
+enum MIDINameResult MIDI_AppendEndpointName( struct MIDIEndpointName *name, const U8 *packet );
+void MIDI_ShowEndpointName( const struct MIDIEndpointName *name );
 S32 MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 alt, U8 address );
 S32 MIDI_Groups( struct USB2_Interface *ifc, U8 alt );
 S32 MIDI_Transfer( struct USB2_Register *reg, struct USB2_EPResource *ep, const U8 *data, U32 size, U8 version );
