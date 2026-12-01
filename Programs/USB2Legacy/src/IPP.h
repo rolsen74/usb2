@@ -15,6 +15,7 @@
 #define IPP_RESPONSE_MAX ( 256U * 1024 )
 #define IPP_JOB_ID_MAX 0x7fffffffU
 #define IPP_COPIES_MAX 0x7fffffffU
+#define IPP_NUMBER_UP_MAX 0x7fffffffU
 #define IPP_JOB_LIST_MAX 64U
 
 enum IPPOperation
@@ -45,6 +46,7 @@ struct IPPRequest
 	U32 JobID;
 	U32 Copies;
 	U32 Quality;
+	U32 NumberUp;
 	U32 Resolution[2];
 	U8 ResolutionUnit;
 	S32 CompletedJobs;

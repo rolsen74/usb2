@@ -75,10 +75,12 @@ struct IPPPrinter
 	const U8 *MediaReady;
 	const U8 *QualitySupported;
 	const U8 *ResolutionSupported;
+	const U8 *NumberUpSupported;
 	S32 MediaDefaultShown;
 	S32 QualityDefaultShown;
 	S32 ResolutionDefaultShown;
 	S32 ColorModeDefaultShown;
+	S32 NumberUpDefaultShown;
 };
 
 static const char * const QualityNames[] = { "draft", "normal", "high" };
@@ -542,6 +544,47 @@ ShowResolution( const struct IPPAttribute *attribute, const U8 *name, U32 length
 
 // --
 
+static S32
+ShowNumberUp( const struct IPPAttribute *attribute, S32 supported )
+{
+	U32 lower;
+	U32 upper;
+
+	if ( ( attribute->Tag == IPP_TAG_INTEGER ) && ( attribute->ValueLength == 4 ) )
+	{
+		lower = Integer( attribute->Value );
+
+		if ( ( ! lower ) || ( lower > IPP_NUMBER_UP_MAX ) )
+		{
+			return ( FALSE );
+		}
+
+		printf( "%s %u\n", supported ? "number-up-supported" : "number-up-default", (unsigned) lower );
+
+		return ( TRUE );
+	}
+
+	if ( ( ! supported ) || ( attribute->Tag != IPP_TAG_RANGE ) || ( attribute->ValueLength != 8 ) )
+	{
+		return ( FALSE );
+	}
+
+	lower = Integer( attribute->Value );
+
+	upper = Integer( attribute->Value + 4 );
+
+	if ( ( ! lower ) || ( lower > upper ) || ( upper > IPP_NUMBER_UP_MAX ) )
+	{
+		return ( FALSE );
+	}
+
+	printf( "number-up-supported %u-%u\n", (unsigned) lower, (unsigned) upper );
+
+	return ( TRUE );
+}
+
+// --
+
 static void
 ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U8 group, struct IPPPrinter *printer )
 {
@@ -580,6 +623,16 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 		return;
 	}
 
+	if ( Named( name, length, "number-up-default" ) )
+	{
+		if ( ( group == IPP_PRINTER_GROUP ) && ( attribute->NameLength ) && ( ! printer->NumberUpDefaultShown ) )
+		{
+			printer->NumberUpDefaultShown = ShowNumberUp( attribute, FALSE );
+		}
+
+		return;
+	}
+
 	first = NULL;
 
 	if ( Named( name, length, "media-supported" ) )
@@ -597,6 +650,10 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 	else if ( Named( name, length, "printer-resolution-supported" ) )
 	{
 		first = &printer->ResolutionSupported;
+	}
+	else if ( Named( name, length, "number-up-supported" ) )
+	{
+		first = &printer->NumberUpSupported;
 	}
 
 	if ( first )
@@ -618,6 +675,10 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 				else if ( first == &printer->ResolutionSupported )
 				{
 					ShowResolution( attribute, name, length );
+				}
+				else if ( first == &printer->NumberUpSupported )
+				{
+					ShowNumberUp( attribute, TRUE );
 				}
 				else
 				{
@@ -918,7 +979,8 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 	operation_reply = ( validate ) || ( list_jobs ) || ( request->Operation == IPP_IDENTIFY_PRINTER ) ||
 		( IPP_JobAction( request->Operation ) != NULL );
-	job_options = ( request->Sides ) || ( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode );
+	job_options = ( request->Sides ) || ( request->Media ) || ( request->Quality ) ||
+		( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp );
 
 	unsupported = FALSE;
 

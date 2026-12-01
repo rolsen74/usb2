@@ -35,6 +35,8 @@ static const char *const PrinterAttributes[] =
 	"print-quality-default",
 	"print-color-mode-supported",
 	"print-color-mode-default",
+	"number-up-supported",
+	"number-up-default",
 	"printer-resolution-supported",
 	"printer-resolution-default"
 };
@@ -116,7 +118,8 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 	}
 
 	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) ||
-		( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode ) )
+		( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode ) ||
+		( request->NumberUp ) )
 	{
 		fidelity = TRUE;
 
@@ -167,7 +170,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 	}
 
 	if ( ( request->Copies ) || ( request->Sides ) || ( request->Media ) ||
-		( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode ) )
+		( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp ) )
 	{
 		*data++ = 2; // Job Template attributes
 	}
@@ -207,6 +210,16 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x44, "print-color-mode", request->ColorMode );
 	}
 
+	if ( request->NumberUp )
+	{
+		number[0] = request->NumberUp >> 24;
+		number[1] = request->NumberUp >> 16;
+		number[2] = request->NumberUp >> 8;
+		number[3] = request->NumberUp;
+
+		data = Attribute( data, 0x21, "number-up", number, sizeof( number ) );
+	}
+
 	if ( request->ResolutionUnit )
 	{
 		for ( idx = 0; idx < 2; idx++ )
@@ -233,8 +246,8 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
-	// Validate with a 255-byte MIME type and all job options needs 873 body bytes.
-	U8 body[873];
+	// Validate with a 255-byte MIME type and all job options needs 891 body bytes.
+	U8 body[891];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -588,6 +601,16 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 
 			request->ColorMode = value;
 		}
+		else if ( ! strcmp( option, "--number-up" ) )
+		{
+			if ( ( request->NumberUp ) || ( value[strspn( value, "0123456789" )] ) ||
+				( ! Legacy_Number( value, IPP_NUMBER_UP_MAX, &request->NumberUp ) ) || ( ! request->NumberUp ) )
+			{
+				fputs( "Specify --number-up once with a decimal integer from 1 to 2147483647.\n", stderr );
+
+				return ( 0 );
+			}
+		}
 		else
 		{
 			break;
@@ -680,7 +703,8 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 
 	if ( ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) ||
 		( ! strcmp( argv[1], "--media" ) ) || ( ! strcmp( argv[1], "--quality" ) ) ||
-		( ! strcmp( argv[1], "--resolution" ) ) || ( ! strcmp( argv[1], "--color-mode" ) ) )
+		( ! strcmp( argv[1], "--resolution" ) ) || ( ! strcmp( argv[1], "--color-mode" ) ) ||
+		( ! strcmp( argv[1], "--number-up" ) ) )
 	{
 		fputs( "Print requires a file path before the job options.\n", stderr );
 

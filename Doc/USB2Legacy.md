@@ -795,12 +795,14 @@ USB2Legacy ipp 0 validate application/pdf --resolution 600 1200 dpi
 USB2Legacy ipp 0 validate application/pdf --sides two-sided-long-edge
 USB2Legacy ipp 0 validate application/pdf --media iso_a4_210x297mm
 USB2Legacy ipp 0 validate application/pdf --color-mode monochrome
+USB2Legacy ipp 0 validate application/pdf --number-up 2
 USB2Legacy ipp 0 print WORK:document.pdf
 USB2Legacy ipp 0 print WORK:document.pwg image/pwg-raster
 USB2Legacy ipp 0 print WORK:document.pdf --copies 2
 USB2Legacy ipp 0 print WORK:document.pdf --sides two-sided-long-edge --copies 2
 USB2Legacy ipp 0 print WORK:document.pdf --media iso_a4_210x297mm
 USB2Legacy ipp 0 print WORK:document.pdf --color-mode color
+USB2Legacy ipp 0 print WORK:document.pdf --number-up 2
 USB2Legacy ipp 0 status JOB-ID
 USB2Legacy ipp 0 cancel JOB-ID
 USB2Legacy ipp 0 hold JOB-ID
@@ -882,6 +884,12 @@ fidelity, embedded document precedence, and queue guidance apply.
 `print` with strict attribute fidelity. Use `info` to see the modes the
 printer advertises. The printer handles color processing.
 [PWG 5100.13 print color mode](https://ftp.pwg.org/pub/pwg/candidates/cs-ippnodriver20-20230301-5100.13.pdf#page=33)
+
+`--number-up COUNT` requests how many input pages the printer places
+on each impression. Both `validate` and `print` accept decimal values
+from 1 through 2147483647 and request strict attribute fidelity. Use
+`info` to see the printer's supported counts or ranges and its default.
+[IPP number-up attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.9)
 
 Use each job option once, in any order. For `validate`, put the options
 after the required MIME type. For `print`, put them after the file path
