@@ -280,6 +280,7 @@ USB2Legacy i3c
 USB2Legacy i3c INDEX capabilities FILE
 USB2Legacy i3c INDEX targets
 USB2Legacy i3c INDEX targets FILE
+USB2Legacy i3c INDEX target-details
 USB2Legacy i3c INDEX init
 USB2Legacy i3c INDEX notify
 USB2Legacy i3c INDEX exchange INPUT OUTPUT LIMIT
@@ -288,8 +289,11 @@ USB2Legacy i3c INDEX write ADDRESS INPUT
 USB2Legacy i3c INDEX transfer ADDRESS write INPUT read LENGTH OUTPUT
 ```
 
-The table commands save the raw USB I3C capability or target table.
+`capabilities FILE` and `targets FILE` save the raw USB I3C tables.
 `targets` without a file lists the current addresses and device types.
+`target-details` also reports the Bus and Device Characteristic Registers
+for I3C targets and the Legacy Virtual Register for I2C targets. Run it
+after the controller is initialized and active.
 `init` starts dynamic address assignment on an uninitialized primary
 controller that already knows its targets and waits for its result.
 `notify` reads an interrupt notification. `exchange` sends and receives

@@ -104,11 +104,13 @@ SaveTable( struct USB2_Register *reg, U16 number, U8 request, const char *path )
 // --
 
 static S32
-ListTargets( struct USB2_Register *reg, U16 number )
+ListTargets( struct USB2_Register *reg, U16 number, S32 details )
 {
 	U8 *data;
+	const U8 *entry;
 	U32 length;
 	U32 offset;
+	U8 type;
 
 	data = Legacy_I3CReadTable( reg, number, I3C_GET_TARGETS, &length );
 
@@ -126,8 +128,26 @@ ListTargets( struct USB2_Register *reg, U16 number )
 
 	for ( offset = 4; offset < length; offset += I3C_TARGET_ENTRY_SIZE )
 	{
-		printf( "0x%02X  %s\n", (unsigned) data[offset],
-			( data[offset + 2] >> 4 ) == 0 ? "I3C" : ( data[offset + 2] >> 4 ) == 1 ? "I2C" : "unknown type" );
+		entry = data + offset;
+		type = entry[2] >> 4;
+
+		if ( ! details )
+		{
+			printf( "0x%02X  %s\n", (unsigned) entry[0], type == 0 ? "I3C" : type == 1 ? "I2C" : "unknown type" );
+		}
+		else if ( type == 0 )
+		{
+			printf( "0x%02X  I3C  BCR 0x%02X  DCR 0x%02X\n",
+				(unsigned) entry[0], (unsigned) entry[8], (unsigned) entry[9] );
+		}
+		else if ( type == 1 )
+		{
+			printf( "0x%02X  I2C  LVR 0x%02X\n", (unsigned) entry[0], (unsigned) entry[9] );
+		}
+		else
+		{
+			printf( "0x%02X  unknown type 0x%X\n", (unsigned) entry[0], (unsigned) type );
+		}
 	}
 
 	free( data );
@@ -231,7 +251,12 @@ Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int ar
 		}
 		if ( ! strcmp( argv[0], "targets" ) )
 		{
-			return ( ListTargets( reg, number ) );
+			return ( ListTargets( reg, number, FALSE ) );
+		}
+
+		if ( ! strcmp( argv[0], "target-details" ) )
+		{
+			return ( ListTargets( reg, number, TRUE ) );
 		}
 	}
 	else if ( argc == 2 )

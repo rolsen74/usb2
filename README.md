@@ -86,7 +86,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x14` | `0x00` | `0x02` |  | Reserved for MCTP 2.x management-controller and managed-device endpoints. [DMTF DSP0283](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.1.0.pdf) |
 | `0x14` | `0x01` | `0x01` | Partial (Untested) | MCTP 1.x host interface endpoint. High-speed packet transport and direct bus-owner discovery, EID assignment, endpoint UUID, message type inventory, and base or message-type version queries, and hot-plug monitoring. [USB2Legacy](Doc/USB2Legacy.md#mctp-over-usb-14-00-01-and-14-01-01) |
 | `0x14` | `0x01` | `0x02` |  | Reserved for MCTP 2.x host interface endpoints. [DMTF DSP0283](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.1.0.pdf) |
-| `0x3C` | `0x00` | `0x00` | Partial (Untested) | I3C Device Class over USB. Primary controller initialization, target and capability queries, SDR private reads and writes, notifications, and raw bulk exchange. [USB2Legacy](Doc/USB2Legacy.md#usb-i3c-3c-00-00) |
+| `0x3C` | `0x00` | `0x00` | Partial (Untested) | I3C Device Class over USB. Primary controller initialization, target details and capability queries, SDR private reads and writes, notifications, and raw bulk exchange. [USB2Legacy](Doc/USB2Legacy.md#usb-i3c-3c-00-00) |
 | `0xDC` | `0x01` | `0x01` | Partial (Untested) | USB 2.0 compliance fixture single-step Device Descriptor read for `1A0A:0107`. [USB2Legacy](Doc/USB2Legacy.md#usb-20-compliance-fixture) |
 | `0xDC` | `0x02` | `0x00` | Not implemented | Vendor-defined debug target. |
 | `0xDC` | `0x02` | `0x01` | Partial (Untested) | GNU remote debugging capability query over DbC. [USB2Legacy](Doc/USB2Legacy.md) |
