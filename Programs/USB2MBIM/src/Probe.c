@@ -19,6 +19,7 @@
 #define MBIM_CID_RADIO_STATE 3U
 #define MBIM_CID_PIN 4U
 #define MBIM_CID_PIN_LIST 5U
+#define MBIM_CID_HOME_PROVIDER 6U
 #define MBIM_CID_REGISTER_STATE 9U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
@@ -411,6 +412,119 @@ ShowRegisterState( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
+ValidProviderString( U32 offset, U32 length, U32 size )
+{
+	if ( ! length )
+	{
+		return ( ! offset );
+	}
+
+	return ( ( offset >= MBIM_PROVIDER_INFO_SIZE ) && ( ! ( offset & 3 ) ) &&
+		( ! ( length & 1 ) ) && ( offset <= size ) && ( length <= size - offset ) );
+}
+
+// --
+
+static void
+ShowProviderString( const char *label, const U8 *data, U32 size )
+{
+	static const char hex[] = "0123456789ABCDEF";
+
+	char escaped[7];
+	U32 idx;
+	U32 value;
+
+	escaped[0] = '\\';
+	escaped[1] = 'u';
+	escaped[6] = 0;
+
+	Printf( "%s: ", label );
+
+	if ( ! size )
+	{
+		Printf( "unavailable" );
+	}
+
+	for ( idx = 0; idx < size; idx += 2 )
+	{
+		value = data[idx] | ( (U32) data[idx + 1] << 8 );
+
+		if ( ( value >= 0x20 ) && ( value <= 0x7e ) && ( value != '\\' ) )
+		{
+			Printf( "%c", value );
+		}
+		else
+		{
+			escaped[2] = hex[ value >> 12 ];
+			escaped[3] = hex[ ( value >> 8 ) & 15 ];
+			escaped[4] = hex[ ( value >> 4 ) & 15 ];
+			escaped[5] = hex[ value & 15 ];
+
+			Printf( "%s", escaped );
+		}
+	}
+
+	Printf( "\n" );
+}
+
+// --
+
+static BOOL
+ShowHomeProvider( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+	U32 size;
+	U32 id_offset;
+	U32 id_length;
+	U32 name_offset;
+	U32 name_length;
+
+	if ( length < MBIM_COMMAND_HEADER + MBIM_PROVIDER_INFO_SIZE )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+
+	if ( size != length - MBIM_COMMAND_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	id_offset = Get32( info );
+
+	id_length = Get32( info + 4 );
+
+	name_offset = Get32( info + 12 );
+
+	name_length = Get32( info + 16 );
+
+	if ( ( ! ValidProviderString( id_offset, id_length, size ) ) ||
+		( ! ValidProviderString( name_offset, name_length, size ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( id_length ) && ( name_length ) &&
+		( id_offset < name_offset + name_length ) && ( name_offset < id_offset + id_length ) )
+	{
+		return ( FALSE );
+	}
+
+	Printf( "MBIM interface %lu, home provider\n", (U32) session->Interface );
+
+	ShowProviderString( "Provider ID", info + id_offset, id_length );
+
+	ShowProviderString( "Provider name", info + name_offset, name_length );
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
 ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 {
 	U32 length;
@@ -451,6 +565,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_PIN_LIST );
 
 			return ( ShowPinList( session, buffer, length ) );
+
+		case MBIM_PROBE_HOME_PROVIDER:
+			length = BasicQuery( session, buffer, MBIM_CID_HOME_PROVIDER );
+
+			return ( ShowHomeProvider( session, buffer, length ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );

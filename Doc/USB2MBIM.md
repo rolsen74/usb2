@@ -102,5 +102,14 @@ state. The query requires at least 208 bytes of control-message capacity
 and accepts no credentials.
 [Microsoft MBIM PIN operations](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-pin-operations#mbim_cid_pin_list)
 
+Run `Tools/USB2MBIM home-provider` on an idle, unclaimed native MBIM
+modem to query the subscription's home operator ID and name. The modem
+must accept a control message of at least 80 bytes. The fixed fields
+and both strings must fit in one response fragment. Empty fields are shown as
+unavailable. The Shell displays non-ASCII and control units as
+`\uXXXX` escapes. The command uses a Query without starting a network
+scan or changing the operator.
+[USB-IF MBIM compliance tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=20)
+
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.
