@@ -23,12 +23,38 @@
 #define RNDIS_OID_SUPPORTED_LIST 0x00010101U
 #define RNDIS_OID_LINK_SPEED 0x00010107U
 #define RNDIS_OID_MEDIA_STATE 0x00010114U
+#define RNDIS_OID_PHYSICAL_MEDIUM 0x00010202U
 
 enum RNDISQueryResult
 {
 	RNDIS_QUERY_FAILED,
 	RNDIS_QUERY_OK,
 	RNDIS_QUERY_UNSUPPORTED
+};
+
+static const char * const PhysicalMedia[] =
+{
+	[0] = "unspecified",
+	[1] = "wireless LAN",
+	[2] = "cable modem",
+	[3] = "phone line",
+	[4] = "power line",
+	[5] = "DSL",
+	[6] = "Fibre Channel",
+	[7] = "IEEE 1394",
+	[8] = "wireless WAN",
+	[9] = "native 802.11",
+	[10] = "Bluetooth",
+	[11] = "InfiniBand",
+	[12] = "WiMAX",
+	[13] = "ultra-wideband",
+	[14] = "Ethernet (802.3)",
+	[15] = "Token Ring",
+	[16] = "IrDA",
+	[17] = "wired WAN",
+	[18] = "wired connection-oriented WAN",
+	[19] = "other",
+	[20] = "native 802.15.4"
 };
 
 // --
@@ -186,7 +212,7 @@ Query( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U3
 // --
 
 static S32
-ShowLinkValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U32 *id, U8 *reply,
+ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U32 *id, U8 *reply,
 	U32 oid, const char *label, S32 advertised )
 {
 	enum RNDISQueryResult status;
@@ -224,6 +250,14 @@ ShowLinkValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 nu
 	{
 		printf( "%s %llu bps\n", label, (unsigned long long) value * 100 );
 	}
+	else if ( oid == RNDIS_OID_PHYSICAL_MEDIUM )
+	{
+		const char *medium;
+
+		medium = value < sizeof( PhysicalMedia ) / sizeof( *PhysicalMedia ) ? PhysicalMedia[value] : NULL;
+
+		printf( "%s %s (0x%08X)\n", label, medium ? medium : "unknown", (unsigned) value );
+	}
 	else
 	{
 		switch ( value )
@@ -251,7 +285,7 @@ ShowLinkValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 nu
 // --
 
 static S32
-Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U8 *reply, U32 *id, S32 link )
+Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U8 *reply, U32 *id, enum LegacyRNDISMode mode )
 {
 	const U8 *info;
 	U32 status;
@@ -261,9 +295,11 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	U32 oid;
 	S32 media_state;
 	S32 link_speed;
+	S32 physical_medium;
 
 	media_state = FALSE;
 	link_speed = FALSE;
+	physical_medium = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -289,9 +325,10 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	printf( "RNDIS %u.%u, medium %u, maximum transfer %u bytes\n", (unsigned) Read32( reply + 16 ),
 		(unsigned) Read32( reply + 20 ), (unsigned) Read32( reply + 28 ), (unsigned) Read32( reply + 36 ) );
 
-	if ( ( link ) && ( Read32( reply + 24 ) != RNDIS_DEVICE_CONNECTIONLESS ) )
+	if ( ( mode != LEGACY_RNDIS_OIDS ) && ( Read32( reply + 24 ) != RNDIS_DEVICE_CONNECTIONLESS ) )
 	{
-		fputs( "RNDIS link diagnostics require a connectionless device.\n", stderr );
+		fputs( mode == LEGACY_RNDIS_LINK ? "RNDIS link diagnostics require a connectionless device.\n" :
+			"RNDIS physical medium diagnostics require a connectionless device.\n", stderr );
 
 		return ( FALSE );
 	}
@@ -308,10 +345,14 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	{
 		oid = Read32( info + idx );
 
-		if ( link )
+		if ( mode == LEGACY_RNDIS_LINK )
 		{
 			media_state |= oid == RNDIS_OID_MEDIA_STATE;
 			link_speed |= oid == RNDIS_OID_LINK_SPEED;
+		}
+		else if ( mode == LEGACY_RNDIS_PHYSICAL_MEDIUM )
+		{
+			physical_medium |= oid == RNDIS_OID_PHYSICAL_MEDIUM;
 		}
 		else
 		{
@@ -319,10 +360,15 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		}
 	}
 
-	if ( link )
+	if ( mode == LEGACY_RNDIS_LINK )
 	{
-		return ( ( ShowLinkValue( reg, events, number, id, reply, RNDIS_OID_MEDIA_STATE, "Media state", media_state ) ) &&
-			( ShowLinkValue( reg, events, number, id, reply, RNDIS_OID_LINK_SPEED, "Maximum link speed", link_speed ) ) );
+		return ( ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_MEDIA_STATE, "Media state", media_state ) ) &&
+			( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_LINK_SPEED, "Maximum link speed", link_speed ) ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_PHYSICAL_MEDIUM )
+	{
+		return ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_PHYSICAL_MEDIUM, "Physical medium", physical_medium ) );
 	}
 
 	return ( TRUE );
@@ -331,7 +377,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 // --
 
 S32
-Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target, S32 link )
+Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target, enum LegacyRNDISMode mode )
 {
 	struct USB2_EPResource *events;
 
@@ -367,7 +413,7 @@ Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target, S32 
 
 		if ( Send( reg, number, RNDIS_INIT, 1, init, sizeof( init ) ) )
 		{
-			result = Describe( reg, events, number, reply, &id, link );
+			result = Describe( reg, events, number, reply, &id, mode );
 
 			stopped = Send( reg, number, RNDIS_HALT, id, halt, sizeof( halt ) );
 

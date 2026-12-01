@@ -225,7 +225,16 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_RNDIS )
 			{
-				result = Legacy_RNDIS( reg, &target, argc == 4 );
+				enum LegacyRNDISMode query;
+
+				query = LEGACY_RNDIS_OIDS;
+
+				if ( argc == 4 )
+				{
+					query = ! strcmp( argv[3], "link" ) ? LEGACY_RNDIS_LINK : LEGACY_RNDIS_PHYSICAL_MEDIUM;
+				}
+
+				result = Legacy_RNDIS( reg, &target, query );
 			}
 			else if ( mode == LEGACY_GDB )
 			{
@@ -411,7 +420,8 @@ Mode( int argc, char **argv )
 	}
 
 	if ( ( ! strcmp( argv[1], "rndis" ) ) &&
-		( ( argc <= 3 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "link" ) ) ) ) )
+		( ( argc <= 3 ) || ( ( argc == 4 ) &&
+			( ( ! strcmp( argv[3], "link" ) ) || ( ! strcmp( argv[3], "physical-medium" ) ) ) ) ) )
 	{
 		return ( LEGACY_RNDIS );
 	}
@@ -524,7 +534,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbci [INDEX (profile | application-info | ca-info | send FILE | receive FILE)]"
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
-			"\nUSB2Legacy rndis [INDEX [link]]"
+			"\nUSB2Legacy rndis [INDEX [link|physical-medium]]"
 			"\nUSB2Legacy ehset arm"
 			"\nUSB2Legacy ipp [INDEX [info | identify | jobs [completed]]]"
 			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES]"
