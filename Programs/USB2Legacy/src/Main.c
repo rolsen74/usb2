@@ -284,7 +284,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_UVC )
 			{
-				result = Legacy_UVCBrightness( reg, &target, argv[4] );
+				result = Legacy_UVCBrightness( reg, &target, argv[4], ! strcmp( argv[3], "brightness-info" ) );
 			}
 			else if ( mode == LEGACY_OBMF )
 			{
@@ -420,7 +420,8 @@ Mode( int argc, char **argv )
 		return ( LEGACY_VISION_STREAM );
 	}
 
-	if ( ( ! strcmp( argv[1], "uvc" ) ) && ( ( argc == 2 ) || ( ( argc == 5 ) && ( ! strcmp( argv[3], "brightness" ) ) ) ) )
+	if ( ( ! strcmp( argv[1], "uvc" ) ) && ( ( argc == 2 ) || ( ( argc == 5 ) &&
+		( ( ! strcmp( argv[3], "brightness" ) ) || ( ! strcmp( argv[3], "brightness-info" ) ) ) ) ) )
 	{
 		return ( LEGACY_UVC );
 	}
@@ -563,7 +564,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision INDEX write-stack ADDRESS FILE ADDRESS FILE [ADDRESS FILE ...]"
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
 			"\nUSB2Legacy vision-event INDEX --count COUNT [FILE]"
-			"\nUSB2Legacy uvc [INDEX brightness UNIT]"
+			"\nUSB2Legacy uvc [INDEX brightness|brightness-info UNIT]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"
 			"\nUSB2Legacy amp [INDEX]"

@@ -511,13 +511,15 @@ testing is pending.
 ```text
 USB2Legacy uvc
 USB2Legacy uvc INDEX brightness UNIT
+USB2Legacy uvc INDEX brightness-info UNIT
 ```
 
 The list shows unclaimed VideoControl interfaces. Choose an idle camera. Use the
 Processing Unit ID shown for that interface in USB2Analyzer. The tool
 checks that the descriptor advertises brightness and that the unit
 permits a GET request, then displays the current signed brightness
-value. Its scale is defined by the camera.
+value. Its scale is defined by the camera. `brightness-info` queries
+the minimum, maximum, resolution, and default for the same unit.
 [USB-IF UVC 1.5 document set, §4.2.2.3.2](https://www.usb.org/document-library/video-class-v15-document-set)
 
 ## USB3 Vision Events

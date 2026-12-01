@@ -101,7 +101,7 @@ S32 Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc
 S32 Legacy_BulkTransfer( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read );
 U64 Legacy_VisionLE( const U8 *bytes, U32 count );
 S32 Legacy_VisionStream( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
-S32 Legacy_UVCBrightness( struct USB2_Register *reg, const struct LegacyTarget *target, const char *unit_text );
+S32 Legacy_UVCBrightness( struct USB2_Register *reg, const struct LegacyTarget *target, const char *unit_text, S32 show_info );
 S32 Legacy_VisionEvent( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_Vision( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_OBMF( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
