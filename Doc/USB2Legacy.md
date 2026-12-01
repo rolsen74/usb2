@@ -145,6 +145,7 @@ USB2Legacy bridge INDEX status CONNECTOR
 USB2Legacy bridge INDEX source-pdo CONNECTOR
 USB2Legacy bridge INDEX source-pdo CONNECTOR OFFSET COUNT
 USB2Legacy bridge INDEX sink-pdo CONNECTOR
+USB2Legacy bridge INDEX sink-pdo CONNECTOR OFFSET COUNT
 ```
 
 The descriptor lists the bridge version and connector mask. Each set bit
@@ -160,8 +161,8 @@ when the bridge advertises Power Delivery and the connector can supply
 power. `sink-pdo` reads the first local Sink Power Data Object when the
 bridge advertises Power Delivery and the connector can consume power.
 Both commands report the raw 32-bit value or an empty result.
-Pass `OFFSET COUNT` to `source-pdo` to request one page of current local
-Source PDOs. The offset is zero-based (0–255) and the count is 1–14.
+Pass `OFFSET COUNT` to either command to request one page of local PDOs.
+The offset is zero-based (0–255) and the count is 1–14.
 The bridge may return fewer entries or none. The command prints each
 returned PDO with its zero-based index and raw 32-bit value.
 
