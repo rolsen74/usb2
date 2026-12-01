@@ -16,6 +16,8 @@
 #define RECOVERY_IDENTITY 35
 #define RECOVERY_DEVICE_STATUS 36
 #define RECOVERY_STATUS 39
+#define RECOVERY_HW_STATUS 40
+#define RECOVERY_CAP_HW_STATUS ( 1U << 9 )
 
 // --
 
@@ -65,6 +67,93 @@ DescribeRecoveryStatus( const U8 *data, U32 size )
 // --
 
 static S32
+ValidCapabilities( const U8 *data, S32 size )
+{
+	return ( ( size == 15 ) && ( memcmp( data, "OCP RECV", 8 ) == 0 ) );
+}
+
+// --
+
+static void
+ShowTemperature( U8 temperature )
+{
+	if ( temperature <= 0x7e )
+	{
+		printf( "Composite temperature %u C\n", (unsigned) temperature );
+	}
+	else if ( temperature == 0x7f )
+	{
+		puts( "Composite temperature 127 C or higher" );
+	}
+	else if ( temperature == 0x80 )
+	{
+		puts( "Composite temperature unavailable or stale" );
+	}
+	else if ( temperature == 0x81 )
+	{
+		puts( "Composite temperature sensor failed" );
+	}
+	else if ( temperature < 0xc4 )
+	{
+		printf( "Composite temperature reserved encoding 0x%02X\n", (unsigned) temperature );
+	}
+	else if ( temperature == 0xc4 )
+	{
+		puts( "Composite temperature -60 C or lower" );
+	}
+	else
+	{
+		printf( "Composite temperature %d C\n", (int) temperature - 256 );
+	}
+}
+
+// --
+
+static S32
+DescribeHardwareStatus( const U8 *data, U32 size )
+{
+	U32 idx;
+
+	if ( ( size < 4 ) || ( size > 255 ) )
+	{
+		fprintf( stderr, "Invalid HW_STATUS reply length (%lu bytes).\n", (unsigned long) size );
+
+		return ( FALSE );
+	}
+
+	if ( data[3] != size - 4 )
+	{
+		fprintf( stderr, "HW_STATUS declares %u vendor bytes but returned %lu.\n",
+			(unsigned) data[3], (unsigned long) ( size - 4 ) );
+
+		return ( FALSE );
+	}
+
+	printf( "Hardware status 0x%02X%s%s%s, vendor flags 0x%02X\n", (unsigned) data[0],
+		( data[0] & 1 ) ? ", critical temperature" : "",
+		( data[0] & 2 ) ? ", soft error" : "",
+		( data[0] & 4 ) ? ", fatal error" : "", (unsigned) data[1] );
+
+	ShowTemperature( data[2] );
+
+	if ( size > 4 )
+	{
+		fputs( "Vendor hardware status:", stdout );
+
+		for ( idx = 4; idx < size; idx++ )
+		{
+			printf( " %02X", (unsigned) data[idx] );
+		}
+
+		putchar( '\n' );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 Describe( U16 command, const U8 *data, U32 size )
 {
 	U32 minimum;
@@ -77,7 +166,7 @@ Describe( U16 command, const U8 *data, U32 size )
 
 	if ( command == RECOVERY_CAPABILITIES )
 	{
-		if ( ( size != 15 ) || ( memcmp( data, "OCP RECV", 8 ) ) )
+		if ( ! ValidCapabilities( data, size ) )
 		{
 			return ( FALSE );
 		}
@@ -116,6 +205,15 @@ Describe( U16 command, const U8 *data, U32 size )
 
 // --
 
+static S32
+ReadCommand( struct USB2_Register *reg, const struct LegacyTarget *target, U16 command, U8 *data, U16 limit )
+{
+	return ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface, 0,
+		command, target->Interface.IFC_Num, data, limit ) );
+}
+
+// --
+
 S32
 Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
 {
@@ -141,6 +239,10 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 		else if ( ! strcmp( argv[0], "recovery-status" ) )
 		{
 			command = RECOVERY_STATUS;
+		}
+		else if ( ! strcmp( argv[0], "hardware-status" ) )
+		{
+			command = RECOVERY_HW_STATUS;
 		}
 		else if ( strcmp( argv[0], "capabilities" ) )
 		{
@@ -171,12 +273,41 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 		return ( FALSE );
 	}
 
-	actual = Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface, 0,
-		command, target->Interface.IFC_Num, data, limit );
-
 	result = FALSE;
 
-	if ( ( command == RECOVERY_STATUS ) && ( actual < 0 ) )
+	if ( command == RECOVERY_HW_STATUS )
+	{
+		actual = ReadCommand( reg, target, RECOVERY_CAPABILITIES, data, limit );
+
+		if ( ! ValidCapabilities( data, actual ) )
+		{
+			fputs( "Could not read valid OCP recovery capabilities.\n", stderr );
+
+			goto bailout;
+		}
+
+		if ( ! ( Read16( data + 10 ) & RECOVERY_CAP_HW_STATUS ) )
+		{
+			fputs( "The device does not advertise HW_STATUS support.\n", stderr );
+
+			goto bailout;
+		}
+	}
+
+	actual = ReadCommand( reg, target, command, data, limit );
+
+	if ( command == RECOVERY_HW_STATUS )
+	{
+		if ( actual < 0 )
+		{
+			fputs( "HW_STATUS control read failed.\n", stderr );
+		}
+		else
+		{
+			result = DescribeHardwareStatus( data, actual );
+		}
+	}
+	else if ( ( command == RECOVERY_STATUS ) && ( actual < 0 ) )
 	{
 		fputs( "RECOVERY_STATUS control read failed.\n", stderr );
 	}
@@ -184,6 +315,8 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 	{
 		result = Describe( command, data, actual );
 	}
+
+bailout:
 
 	free( data );
 

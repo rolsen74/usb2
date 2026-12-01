@@ -312,13 +312,21 @@ USB2Legacy recovery 0 capabilities
 USB2Legacy recovery 0 identity
 USB2Legacy recovery 0 status
 USB2Legacy recovery 0 recovery-status
+USB2Legacy recovery 0 hardware-status
 ```
 
 The tool lists recovery interfaces. Queries use endpoint zero and the
 interface's advertised read limit. `status` reads `DEVICE_STATUS`, whose
 protocol error field clears on read. On devices that implement
 `RECOVERY_STATUS`, `recovery-status` reports the recovery phase, image index,
-and vendor status. [OCP Secure Firmware Recovery 1.1](https://www.opencompute.org/documents/ocp-recovery-document-1p1-final-pdf/)
+and vendor status.
+
+When the recovery interface is active, `hardware-status` reports hardware
+fault flags, composite temperature, and any vendor status bytes. It checks
+`PROT_CAP` for advertised support before requesting `HW_STATUS`. It leaves
+the clear-on-read `DEVICE_STATUS` register unread. Physical device testing
+is pending.
+[OCP Secure Firmware Recovery 1.1](https://www.opencompute.org/documents/ocp-recovery-document-1p1-final-pdf/)
 
 ## OCP OBMF-ICP
 

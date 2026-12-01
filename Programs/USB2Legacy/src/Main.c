@@ -476,7 +476,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy i3c INDEX transfer ADDRESS COMMAND [COMMAND ...]"
 			"\n  COMMAND is read LENGTH OUTPUT or write INPUT"
 			"\nUSB2Legacy irda [INDEX [receiving | check-busy | sniff 0|1 | unicast [FILE] | receive FILE | send FILE [SPEED [BOFS]]]]"
-			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status|recovery-status]]"
+			"\nUSB2Legacy recovery [INDEX [capabilities|identity|status|recovery-status|hardware-status]]"
 			"\nUSB2Legacy obmf [INDEX [exchange REQUEST RESPONSE]]"
 			"\nUSB2Legacy obmf INDEX send|receive|interrupt-send|interrupt-receive FILE"
 			"\nUSB2Legacy vision [INDEX [read ADDRESS LENGTH FILE | write ADDRESS FILE]]"
