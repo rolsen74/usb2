@@ -17,8 +17,7 @@
 #define VPD_LIMIT 1024U
 #define VPD_HEADER 4U
 #define VPD_SUPPORTED 0x00
-#define VPD_SERIAL 0x80
-#define VPD_DESIGNATORS 0x83
+#define VPD_BLOCK_LIMITS_MIN 12U
 
 enum VPDResult
 {
@@ -271,23 +270,88 @@ ShowDesignators( const U8 *data, U32 size, U32 unit )
 
 // --
 
+static U32
+ReadBE32( const U8 *data )
+{
+	return ( ( (U32) data[0] << 24 ) | ( (U32) data[1] << 16 ) | ( (U32) data[2] << 8 ) | data[3] );
+}
+
+// --
+
 static S32
-ShowVPD( struct IOStdReq *request, U32 unit, U8 page )
+ShowBlockLimits( const U8 *data, U32 size, U32 unit )
+{
+	U32 maximum;
+	U32 optimal;
+	U16 granularity;
+
+	if ( size < VPD_BLOCK_LIMITS_MIN )
+	{
+		fputs( "Truncated SCSI Block Limits VPD page.\n", stderr );
+
+		return ( RETURN_FAIL );
+	}
+
+	granularity = ( (U16) data[2] << 8 ) | data[3];
+
+	maximum = ReadBE32( data + 4 );
+
+	optimal = ReadBE32( data + 8 );
+
+	printf( "Unit %lu SCSI block limits\n", (unsigned long) unit );
+
+	if ( granularity )
+	{
+		printf( "  Optimal transfer length granularity %u blocks\n", (unsigned) granularity );
+	}
+	else
+	{
+		puts( "  Optimal transfer length granularity not reported" );
+	}
+
+	if ( maximum )
+	{
+		printf( "  Maximum transfer length %lu blocks\n", (unsigned long) maximum );
+	}
+	else
+	{
+		puts( "  Maximum transfer length has no reported limit" );
+	}
+
+	if ( optimal )
+	{
+		printf( "  Optimal transfer length %lu blocks\n", (unsigned long) optimal );
+	}
+	else
+	{
+		puts( "  Optimal transfer length not reported" );
+	}
+
+	return ( RETURN_OK );
+}
+
+// --
+
+static S32
+ShowVPD( struct IOStdReq *request, U32 unit, enum LegacySCSIVPD page, const char *label )
 {
 	enum VPDResult result;
 
 	U16 buffer[( VPD_LIMIT + 1 ) / 2];
+	const U8 *header;
 	const U8 *data;
 	U32 size;
 	S32 shown;
 
-	data = (const U8 *) buffer + VPD_HEADER;
+	header = (const U8 *) buffer;
+	data = header + VPD_HEADER;
 
 	result = ReadPage( request, buffer, VPD_SUPPORTED, &size );
 
 	if ( result == VPD_OK )
 	{
-		if ( memchr( data, page, size ) )
+		if ( ( ( page != LEGACY_SCSI_BLOCK_LIMITS ) || ( ! ( header[0] & 0x1f ) ) ) &&
+			( memchr( data, page, size ) ) )
 		{
 			result = ReadPage( request, buffer, page, &size );
 		}
@@ -302,11 +366,23 @@ ShowVPD( struct IOStdReq *request, U32 unit, U8 page )
 		return ( RETURN_FAIL );
 	}
 
+	if ( ( result == VPD_OK ) && ( page == LEGACY_SCSI_BLOCK_LIMITS ) )
+	{
+		if ( header[0] & 0x1f )
+		{
+			fputs( "Unexpected peripheral type in SCSI Block Limits VPD reply.\n", stderr );
+
+			return ( RETURN_FAIL );
+		}
+
+		return ( ShowBlockLimits( data, size, unit ) );
+	}
+
 	shown = RETURN_WARN;
 
 	if ( ( result == VPD_OK ) && ( size ) )
 	{
-		if ( page == VPD_SERIAL )
+		if ( page == LEGACY_SCSI_SERIAL )
 		{
 			printf( "Unit %lu SCSI serial \"", (unsigned long) unit );
 
@@ -324,7 +400,7 @@ ShowVPD( struct IOStdReq *request, U32 unit, U8 page )
 
 	if ( shown == RETURN_WARN )
 	{
-		printf( "Unit %lu SCSI %s unavailable\n", (unsigned long) unit, page == VPD_SERIAL ? "serial" : "designators" );
+		printf( "Unit %lu SCSI %s unavailable\n", (unsigned long) unit, label );
 	}
 
 	return ( shown );
@@ -333,19 +409,22 @@ ShowVPD( struct IOStdReq *request, U32 unit, U8 page )
 // --
 
 S32
-Legacy_SCSIVPD( const char *unit_text, S32 designators )
+Legacy_SCSIVPD( const char *unit_text, enum LegacySCSIVPD page )
 {
 	struct IOStdReq *request;
 	struct MsgPort *port;
 
+	const char *label;
 	U32 unit;
 	S32 result;
 	S32 error;
 
+	label = page == LEGACY_SCSI_BLOCK_LIMITS ? "block-limits" :
+		page == LEGACY_SCSI_DESIGNATORS ? "designators" : "serial";
+
 	if ( ! Legacy_Number( unit_text, LEGACY_LIMIT, &unit ) )
 	{
-		fprintf( stderr, "USB2Legacy %s requires a usb2disk.device unit number.\n",
-			designators ? "scsi-designators" : "scsi-serial" );
+		fprintf( stderr, "USB2Legacy scsi-%s requires a usb2disk.device unit number.\n", label );
 
 		return ( RETURN_WARN );
 	}
@@ -372,7 +451,7 @@ Legacy_SCSIVPD( const char *unit_text, S32 designators )
 
 	if ( ! error )
 	{
-		result = ShowVPD( request, unit, designators ? VPD_DESIGNATORS : VPD_SERIAL );
+		result = ShowVPD( request, unit, page, label );
 
 		CloseDevice( (PTR) request );
 	}

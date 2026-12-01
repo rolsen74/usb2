@@ -39,6 +39,14 @@ supported-page query and 1,024-byte reply limit as `scsi-serial`.
 The result includes only logical-unit identifiers. An empty result
 returns a warning, and a truncated descriptor fails the query.
 
+Run `USB2Legacy scsi-block-limits UNIT` to read Block Limits VPD page
+0xB0 from a direct-access LUN that advertises it. The diagnostic reports
+maximum and optimal transfer lengths and optimal transfer granularity
+in logical blocks. A maximum of zero means the LUN reports no limit.
+A zero optimal length or granularity means the LUN supplies no value.
+This query does not change the driver's request sizing.
+[T10 Block Limits VPD](https://www.t10.org/ftp/t10/document.03/03-028r2.pdf#page=3) · [Block Limits zero values](https://www.seagate.com/files/staticfiles/support/docs/manual/Interface%20manuals/100293068h.pdf#page=354)
+
 ## UFI floppy geometry
 
 For UFI drives on CB, CBI, and Bulk-Only Transport, `TD_GETGEOMETRY`
