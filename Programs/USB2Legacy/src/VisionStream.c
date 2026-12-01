@@ -41,11 +41,15 @@ struct VisionFrameMetadata
 	U32 Height;
 	U32 OffsetX;
 	U32 OffsetY;
+	U32 ActualHeight;
+	U32 ChunkLayout;
 	U16 PaddingX;
 	U16 Type;
 	S32 HasTimestamp;
 	S32 HasImage;
 	S32 HasImageRegion;
+	S32 HasActualHeight;
+	S32 HasChunkLayout;
 };
 
 // --
@@ -352,6 +356,16 @@ ShowFrameMetadata( const struct VisionFrameMetadata *metadata )
 			(unsigned) metadata->OffsetY, (unsigned) metadata->PaddingX );
 	}
 
+	if ( metadata->HasActualHeight )
+	{
+		printf( ", trailer height %u", (unsigned) metadata->ActualHeight );
+	}
+
+	if ( metadata->HasChunkLayout )
+	{
+		printf( ", chunk layout ID 0x%08X", (unsigned) metadata->ChunkLayout );
+	}
+
 	putchar( '\n' );
 }
 
@@ -462,6 +476,21 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 		fputs( "Invalid USB3 Vision trailer size or payload length.\n", stderr );
 
 		return ( FALSE );
+	}
+
+	if ( ( declared >= 32 ) && ( ( metadata->Type == VISION_PAYLOAD_IMAGE ) ||
+		( metadata->Type == VISION_PAYLOAD_IMAGE_CHUNK ) ) )
+	{
+		metadata->ActualHeight = Legacy_VisionLE( header + 28, 4 );
+
+		metadata->HasActualHeight = TRUE;
+	}
+
+	if ( ( declared >= 36 ) && ( metadata->Type == VISION_PAYLOAD_IMAGE_CHUNK ) )
+	{
+		metadata->ChunkLayout = Legacy_VisionLE( header + 32, 4 );
+
+		metadata->HasChunkLayout = TRUE;
 	}
 
 	*valid = bytes;

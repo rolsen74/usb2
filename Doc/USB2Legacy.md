@@ -560,7 +560,9 @@ the camera, then saves the payload of one complete block after checking
 its leader, trailer, status, and block ID. The payload can be up to 16 MiB.
 For each saved block the tool reports its payload type and, when available
 in the recognized leader, the raw device timestamp. Image leaders also
-report the pixel format, dimensions, image offsets, and X padding when present. The raw output file
+report the pixel format, dimensions, image offsets, and X padding when
+present. A complete image trailer can also report its actual height and,
+for image-with-chunk payloads, its chunk layout ID. The raw output file
 contains the captured payload bytes.
 Use `--count` with 1 to 65,535 to save a sequence. Files are named
 `PREFIX-00001.raw`, `PREFIX-00002.raw`, and so on, in capture order.
