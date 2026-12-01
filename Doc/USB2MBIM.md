@@ -121,5 +121,11 @@ The complete inventory, including Basic Connect, must fit in one
 response fragment within the tool's 4096-byte control message limit.
 [USB-IF MBIM service inventory tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=63)
 
+Run `Tools/USB2MBIM preferred-providers` on an idle, unclaimed native
+MBIM modem to list the provider IDs and names from its configured
+preferred list. A modem can return an empty list. The query requires
+one complete response fragment and starts no network scan.
+[MBIM Basic Connect Preferred Providers layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
+
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.

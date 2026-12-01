@@ -52,6 +52,10 @@ FindModem( struct USB2_Interface *ifc, enum MBIMProbeMode mode )
 		minimum = MBIM_COMMAND_HEADER + MBIM_DEVICE_SERVICES_HEADER +
 			MBIM_DEVICE_SERVICE_REF_SIZE + MBIM_DEVICE_SERVICE_SIZE;
 	}
+	else if ( mode == MBIM_PROBE_PREFERRED_PROVIDERS )
+	{
+		minimum = MBIM_COMMAND_HEADER + MBIM_PROVIDER_LIST_HEADER;
+	}
 
 	for ( index = 0; USB2_Ifc_FindTags( USB2Tag_Find_Class, USBCLASS_CDC_Control,
 		USB2Tag_Find_SubClass, MBIM_SUBCLASS, USB2Tag_Find_SeeClaimed, FALSE,
@@ -118,9 +122,13 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_DEVICE_SERVICES;
 	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "preferred-providers" ) ) )
+	{
+		mode = MBIM_PROBE_PREFERRED_PROVIDERS;
+	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers]\n" );
 
 		return ( RETURN_FAIL );
 	}

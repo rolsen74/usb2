@@ -20,6 +20,7 @@
 #define MBIM_CID_PIN 4U
 #define MBIM_CID_PIN_LIST 5U
 #define MBIM_CID_HOME_PROVIDER 6U
+#define MBIM_CID_PREFERRED_PROVIDERS 7U
 #define MBIM_CID_REGISTER_STATE 9U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
@@ -28,6 +29,7 @@
 #define MBIM_PIN_INFO_SIZE 12U
 #define MBIM_PIN_ATTEMPTS_UNKNOWN 0xffffffffU
 #define MBIM_PIN_LENGTH_UNKNOWN 0xffffffffU
+#define MBIM_PROVIDER_REF_SIZE 8U
 
 // --
 
@@ -517,28 +519,17 @@ ShowProviderString( const char *label, const U8 *data, U32 size )
 // --
 
 static BOOL
-ShowHomeProvider( struct Session *session, const U8 *buffer, U32 length )
+ValidProvider( const U8 *info, U32 size )
 {
-	const U8 *info;
-	U32 size;
 	U32 id_offset;
 	U32 id_length;
 	U32 name_offset;
 	U32 name_length;
 
-	if ( length < MBIM_COMMAND_HEADER + MBIM_PROVIDER_INFO_SIZE )
+	if ( size < MBIM_PROVIDER_INFO_SIZE )
 	{
 		return ( FALSE );
 	}
-
-	size = Get32( buffer + 44 );
-
-	if ( size != length - MBIM_COMMAND_HEADER )
-	{
-		return ( FALSE );
-	}
-
-	info = buffer + MBIM_COMMAND_HEADER;
 
 	id_offset = Get32( info );
 
@@ -560,11 +551,146 @@ ShowHomeProvider( struct Session *session, const U8 *buffer, U32 length )
 		return ( FALSE );
 	}
 
+	return ( TRUE );
+}
+
+// --
+
+static void
+ShowProvider( const U8 *info )
+{
+	ShowProviderString( "Provider ID", info + Get32( info ), Get32( info + 4 ) );
+
+	ShowProviderString( "Provider name", info + Get32( info + 12 ), Get32( info + 16 ) );
+}
+
+// --
+
+static BOOL
+ShowHomeProvider( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+	U32 size;
+
+	if ( length < MBIM_COMMAND_HEADER + MBIM_PROVIDER_INFO_SIZE )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	if ( ( size != length - MBIM_COMMAND_HEADER ) || ( ! ValidProvider( info, size ) ) )
+	{
+		return ( FALSE );
+	}
+
 	Printf( "MBIM interface %lu, home provider\n", (U32) session->Interface );
 
-	ShowProviderString( "Provider ID", info + id_offset, id_length );
+	ShowProvider( info );
 
-	ShowProviderString( "Provider name", info + name_offset, name_length );
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
+ValidProviderList( const U8 *info, U32 size, U32 count )
+{
+	const U8 *ref;
+	const U8 *other;
+	U32 table_end;
+	U32 index;
+	U32 prior;
+	U32 offset;
+	U32 length;
+	U32 prior_offset;
+	U32 prior_length;
+
+	if ( ! count )
+	{
+		return ( size == MBIM_PROVIDER_LIST_HEADER );
+	}
+
+	if ( count > ( size - MBIM_PROVIDER_LIST_HEADER ) / MBIM_PROVIDER_REF_SIZE )
+	{
+		return ( FALSE );
+	}
+
+	table_end = MBIM_PROVIDER_LIST_HEADER + count * MBIM_PROVIDER_REF_SIZE;
+	ref = info + MBIM_PROVIDER_LIST_HEADER;
+
+	for ( index = 0; index < count; index++, ref += MBIM_PROVIDER_REF_SIZE )
+	{
+		offset = Get32( ref );
+
+		length = Get32( ref + 4 );
+
+		if ( ( offset < table_end ) || ( offset > size ) || ( offset & 3 ) ||
+			( length > size - offset ) || ( ! ValidProvider( info + offset, length ) ) )
+		{
+			return ( FALSE );
+		}
+
+		other = info + MBIM_PROVIDER_LIST_HEADER;
+
+		for ( prior = 0; prior < index; prior++, other += MBIM_PROVIDER_REF_SIZE )
+		{
+			prior_offset = Get32( other );
+
+			prior_length = Get32( other + 4 );
+
+			if ( ( offset < prior_offset + prior_length ) && ( prior_offset < offset + length ) )
+			{
+				return ( FALSE );
+			}
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
+ShowPreferredProviders( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+	const U8 *ref;
+	U32 size;
+	U32 count;
+	U32 index;
+
+	if ( length < MBIM_COMMAND_HEADER + MBIM_PROVIDER_LIST_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+
+	if ( size != length - MBIM_COMMAND_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	count = Get32( info );
+
+	if ( ! ValidProviderList( info, size, count ) )
+	{
+		return ( FALSE );
+	}
+
+	Printf( "MBIM interface %lu, preferred providers %lu\n", (U32) session->Interface, count );
+
+	ref = info + MBIM_PROVIDER_LIST_HEADER;
+
+	for ( index = 0; index < count; index++, ref += MBIM_PROVIDER_REF_SIZE )
+	{
+		ShowProvider( info + Get32( ref ) );
+	}
 
 	return ( TRUE );
 }
@@ -760,6 +886,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_SERVICES );
 
 			return ( ShowDeviceServices( session, buffer, length ) );
+
+		case MBIM_PROBE_PREFERRED_PROVIDERS:
+			length = BasicQuery( session, buffer, MBIM_CID_PREFERRED_PROVIDERS );
+
+			return ( ShowPreferredProviders( session, buffer, length ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );
