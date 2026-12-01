@@ -21,6 +21,7 @@
 #define RNDIS_STATUS_NOT_SUPPORTED 0xC00000BBU
 #define RNDIS_STATUS_INVALID_OID 0xC0010017U
 #define RNDIS_OID_SUPPORTED_LIST 0x00010101U
+#define RNDIS_OID_HARDWARE_STATUS 0x00010102U
 #define RNDIS_OID_MAXIMUM_FRAME_SIZE 0x00010106U
 #define RNDIS_OID_LINK_SPEED 0x00010107U
 #define RNDIS_OID_MAXIMUM_TOTAL_SIZE 0x00010111U
@@ -63,7 +64,13 @@ static const char * const DiagnosticNames[] =
 {
 	[LEGACY_RNDIS_LINK] = "link",
 	[LEGACY_RNDIS_PHYSICAL_MEDIUM] = "physical medium",
-	[LEGACY_RNDIS_FRAME_LIMITS] = "frame limit"
+	[LEGACY_RNDIS_FRAME_LIMITS] = "frame limit",
+	[LEGACY_RNDIS_HARDWARE_STATUS] = "hardware status"
+};
+
+static const char * const HardwareStates[] =
+{
+	"ready", "initializing", "resetting", "closing", "not ready"
 };
 
 // --
@@ -271,6 +278,12 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	{
 		printf( "%s %u bytes\n", label, (unsigned) value );
 	}
+	else if ( oid == RNDIS_OID_HARDWARE_STATUS )
+	{
+		printf( "%s %s (0x%08X)\n", label,
+			value < sizeof( HardwareStates ) / sizeof( *HardwareStates ) ? HardwareStates[value] : "unknown",
+			(unsigned) value );
+	}
 	else
 	{
 		switch ( value )
@@ -311,12 +324,14 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 physical_medium;
 	S32 frame_size;
 	S32 total_size;
+	S32 hardware_status;
 
 	media_state = FALSE;
 	link_speed = FALSE;
 	physical_medium = FALSE;
 	frame_size = FALSE;
 	total_size = FALSE;
+	hardware_status = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -375,6 +390,10 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 			frame_size |= oid == RNDIS_OID_MAXIMUM_FRAME_SIZE;
 			total_size |= oid == RNDIS_OID_MAXIMUM_TOTAL_SIZE;
 		}
+		else if ( mode == LEGACY_RNDIS_HARDWARE_STATUS )
+		{
+			hardware_status |= oid == RNDIS_OID_HARDWARE_STATUS;
+		}
 		else
 		{
 			printf( "OID 0x%08X\n", (unsigned) oid );
@@ -397,6 +416,12 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		return ( ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_MAXIMUM_FRAME_SIZE,
 			"Maximum frame size", frame_size ) ) && ( ShowOIDValue( reg, events, number, id, reply,
 			RNDIS_OID_MAXIMUM_TOTAL_SIZE, "Maximum total packet size", total_size ) ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_HARDWARE_STATUS )
+	{
+		return ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_HARDWARE_STATUS,
+			"Hardware status", hardware_status ) );
 	}
 
 	return ( TRUE );

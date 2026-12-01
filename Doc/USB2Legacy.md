@@ -623,6 +623,7 @@ USB2Legacy rndis 0
 USB2Legacy rndis 0 link
 USB2Legacy rndis 0 physical-medium
 USB2Legacy rndis 0 frame-limits
+USB2Legacy rndis 0 hardware-status
 ```
 
 The tool lists RNDIS control interfaces with USB protocol codes 02 through
@@ -636,6 +637,8 @@ and its raw code separately from the medium reported by initialization.
 packet sizes in bytes, separately from the RNDIS transfer size. The
 frame size excludes the medium's link header and the total size includes
 it where one is present. The tool displays the reported values directly.
+`rndis INDEX hardware-status` reports the advertised NIC hardware state
+and raw code. Use `link` to see the media connection state.
 An absent OID or an unsupported reply is reported as unavailable. A failed
 transfer, malformed reply, or other device error ends the diagnostics.
 The queries attempt to close the control channel after sending initialization.
@@ -645,6 +648,7 @@ diagnostic tool.
 [Microsoft link speed OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-link-speed)
 [Microsoft physical medium OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-physical-medium)
 [Microsoft Remote NDIS General OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/general-oids2)
+[Microsoft hardware status OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-hardware-status)
 
 ## IPP over USB
 
