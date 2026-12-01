@@ -12,6 +12,8 @@ USB2AV description 0 RAM:av-description.xml
 USB2AV get 0 ENTITY SELECTOR RAM:reply.bin
 USB2AV get 0 ENTITY SELECTOR RAM:reply.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV get 0 ENTITY SELECTOR RAM:reply.bin RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
+USB2AV get-next 0 ENTITY SELECTOR RAM:reply.bin
+USB2AV get-next 0 ENTITY SELECTOR RAM:reply.bin RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV set 0 ENTITY SELECTOR RAM:request.bin
 USB2AV set 0 ENTITY SELECTOR RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV capture 0 INTERFACE ALTERNATE 1024 RAM:packets.bin
@@ -28,6 +30,10 @@ channel from the device description. Each value may be 0 through 65535.
 For `get`, place it after the output file or optional request payload file.
 For `set`, place it after the required payload file and select a writable
 property from the device description.
+
+`get-next` reads the staged NEXT property with the same arguments as
+`get`. Use a control that supports NEXT in the device description. The
+command leaves the staged and current values in place.
 Payloads use the binary layout for the chosen control. That includes the
 payloads of Video over Bulk framebuffer controls on devices that expose them.
 The SDK interface also supports the next property.

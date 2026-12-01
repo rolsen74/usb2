@@ -63,6 +63,7 @@ Usage( void )
 	puts( "USB2AV list\n"
 		"USB2AV description DEVICE FILE\n"
 		"USB2AV get DEVICE ENTITY SELECTOR FILE [REQUESTFILE] [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
+		"USB2AV get-next DEVICE ENTITY SELECTOR FILE [REQUESTFILE] [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
 		"USB2AV set DEVICE ENTITY SELECTOR FILE [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
 		"USB2AV capture DEVICE INTERFACE ALTERNATE PACKETS FILE" );
 }
@@ -211,7 +212,7 @@ ReadDescription( struct USB2AVIFace *av, const struct USB2_AVInfo *target, const
 // --
 
 static S32
-RunControl( struct USB2AVIFace *av, const struct USB2_AVInfo *target, int argc, char **argv, S32 get )
+RunControl( struct USB2AVIFace *av, const struct USB2_AVInfo *target, int argc, char **argv, S32 get, U8 property )
 {
 	struct USB2_AVCommand command;
 
@@ -257,7 +258,7 @@ RunControl( struct USB2AVIFace *av, const struct USB2_AVInfo *target, int argc, 
 
 	command = (struct USB2_AVCommand) { .Entity = entity, .Selector = selector,
 		.InputPin = input_pin, .InputChannel = input_channel, .OutputChannel = output_channel,
-		.Type = get ? USB2_AV_GET : USB2_AV_SET, .Property = USB2_AV_CURRENT };
+		.Type = get ? USB2_AV_GET : USB2_AV_SET, .Property = property };
 	size = 0;
 	input = NULL;
 
@@ -398,7 +399,13 @@ Run( struct USB2AVIFace *av, int argc, char **argv )
 
 	if ( ( ! strcmp( argv[1], "get" ) ) || ( ! strcmp( argv[1], "set" ) ) )
 	{
-		return ( RunControl( av, &entries[index], argc, argv, ! strcmp( argv[1], "get" ) ) ? RETURN_FAIL : RETURN_OK );
+		return ( RunControl( av, &entries[index], argc, argv, ! strcmp( argv[1], "get" ),
+			USB2_AV_CURRENT ) ? RETURN_FAIL : RETURN_OK );
+	}
+
+	if ( ! strcmp( argv[1], "get-next" ) )
+	{
+		return ( RunControl( av, &entries[index], argc, argv, TRUE, USB2_AV_NEXT ) ? RETURN_FAIL : RETURN_OK );
 	}
 
 	if ( ! strcmp( argv[1], "capture" ) )
