@@ -323,7 +323,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_ICCD_B )
 			{
-				result = Legacy_ICCDPowerOffStatus( reg, &target );
+				result = ! strcmp( argv[3], "atr" ) ? Legacy_ICCDBAtr( reg, &target ) :
+					Legacy_ICCDPowerOffStatus( reg, &target );
 			}
 			else if ( mode == LEGACY_OBMF )
 			{
@@ -491,7 +492,7 @@ Mode( int argc, char **argv )
 	}
 
 	if ( ( ! strcmp( argv[1], "iccd-b" ) ) &&
-		( ( argc == 2 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "power-off-status" ) ) ) ) )
+		( ( argc == 2 ) || ( ( argc == 4 ) && ( ( ! strcmp( argv[3], "power-off-status" ) ) || ( ! strcmp( argv[3], "atr" ) ) ) ) ) )
 	{
 		return ( LEGACY_ICCD_B );
 	}
@@ -644,7 +645,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy uvc INDEX set-autofocus TERMINAL on|off"
 			"\nUSB2Legacy uvc INDEX set-brightness UNIT VALUE"
 			"\nUSB2Legacy iccd [INDEX status|atr]"
-			"\nUSB2Legacy iccd-b [INDEX power-off-status]"
+			"\nUSB2Legacy iccd-b [INDEX power-off-status|atr]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"
 			"\nUSB2Legacy amp [INDEX]"

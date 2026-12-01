@@ -570,13 +570,22 @@ testing is pending.
 ```text
 USB2Legacy iccd-b
 USB2Legacy iccd-b 0 power-off-status
+USB2Legacy iccd-b 0 atr
 ```
 
 The first command lists unclaimed Version B interfaces with their own
 indices. The second claims the selected interface and sends
 `ICC_POWER_OFF` followed by `SLOT_STATUS`. A successful power-off leaves
 the ICC virtually absent. The command displays the returned ICC state,
-command result, and raw error code. Physical reader testing is pending.
+command result, and raw error code.
+
+`atr` confirms the initial power-off state, activates the card, and
+reads and validates its Answer to Reset. When the card reports busy, the
+tool follows its polling delay within a five-second window and a fixed
+attempt limit. It attempts power-off and verifies the virtually absent
+state after every activation attempt. It prints a valid ATR if available
+and returns failure if cleanup remains unconfirmed. Physical reader
+testing is pending.
 [USB-IF ICCD Rev 1.0, §6.2.2](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=35)
 
 ## UVC brightness

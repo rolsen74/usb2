@@ -13,7 +13,8 @@
 // --
 
 S32
-Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index, U8 *bytes, U16 length )
+Legacy_ControlTimeout( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index,
+	U8 *bytes, U16 length, U32 timeout )
 {
 	struct USB2_EPResource *resource;
 	struct USB2_IORequest *io;
@@ -43,7 +44,7 @@ Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 inde
 	io->io_SetupData = setup;
 	io->io_SetupLength = sizeof( *setup );
 	io->io_AllowShortPackets = read;
-	io->io_TimeOut = LEGACY_TIMEOUT;
+	io->io_TimeOut = timeout;
 
 	error = DoIO( (PTR) io );
 
@@ -60,6 +61,14 @@ Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 inde
 	}
 
 	return ( io->io_Actual );
+}
+
+// --
+
+S32
+Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index, U8 *bytes, U16 length )
+{
+	return ( Legacy_ControlTimeout( reg, type, code, value, index, bytes, length, LEGACY_TIMEOUT ) );
 }
 
 // --

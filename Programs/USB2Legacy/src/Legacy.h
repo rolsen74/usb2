@@ -98,8 +98,11 @@ S32 Legacy_FunctionDescriptor( const struct LegacyTarget *target, U8 *buffer, U3
 U8 *Legacy_Config( const USB2_ID *id, U32 *size );
 S32 Legacy_Number( const char *text, U32 limit, U32 *number );
 S32 Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index, U8 *bytes, U16 length );
+S32 Legacy_ControlTimeout( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index,
+	U8 *bytes, U16 length, U32 timeout );
 S32 Legacy_ICCDStatus( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDAtr( struct USB2_Register *reg, const struct LegacyTarget *target );
+S32 Legacy_ICCDBAtr( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDPowerOffStatus( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

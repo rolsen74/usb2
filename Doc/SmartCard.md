@@ -82,5 +82,5 @@ APDU exchange in QEMU, and physical reader testing are pending.
 The [USB2Legacy ICCD Version A diagnostic](USB2Legacy.md#iccd-version-a-0b-00-01)
 reports ICC command execution status and can activate the card to read
 its ATR before powering it off.
-The [Version B diagnostic](USB2Legacy.md#iccd-version-b-0b-00-02) reports
-slot status after an explicit power-off.
+The [Version B diagnostic](USB2Legacy.md#iccd-version-b-0b-00-02) also
+supports ATR retrieval and verifies the slot state after power-off.
