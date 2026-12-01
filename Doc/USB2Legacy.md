@@ -151,9 +151,16 @@ count and raw attribute flags. `connector-capabilities` reports supported
 modes, power roles, and role swaps for an advertised connector. `status`
 reports the connector's current attachment and power state.
 
-Live queries set the bridge's Platform Policy Manager notification mask
-to command completion only. Run them when USB2 owns host-side policy
-for the bridge. Authentication, firmware update, and ongoing policy
+Live queries set the bridge's Platform Policy Manager (PPM) notification
+mask to command completion only. Once the bridge confirms the acknowledgment
+of a failed command, USB2Legacy requests the saved error status. It prints
+the error flags and raw vendor bytes to standard error or reports that the
+details are unavailable. Acknowledging the error status clears the saved
+error on the bridge. USB2Legacy reports an unconfirmed acknowledgment
+alongside any details it received. The original command still fails.
+
+Run live queries when USB2 owns host-side policy for the bridge.
+Authentication, firmware update, and ongoing policy
 management are outside this tool.
 Physical bridge testing is pending.
 [USB Type-C Bridge Class Specification v1.1](https://www.usb.org/document-library/usb-type-cr-bridge-specification-v11)

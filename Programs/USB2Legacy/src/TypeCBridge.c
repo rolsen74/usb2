@@ -21,8 +21,20 @@
 #define PPM_CAPABILITY 0x06
 #define PPM_CONNECTOR_CAPABILITY 0x07
 #define PPM_STATUS 0x12
+#define PPM_GET_ERROR_STATUS 0x13
+#define PPM_BUSY 0x10
 #define PPM_ACKNOWLEDGED 0x20
+#define PPM_ERROR 0x40
 #define PPM_COMPLETED 0x80
+#define PPM_ERROR_STATUS_LENGTH 16
+
+enum PPMQueryResult
+{
+	PPM_QUERY_FAILED,
+	PPM_QUERY_OK,
+	PPM_QUERY_ERROR,
+	PPM_QUERY_UNACKNOWLEDGED
+};
 
 // --
 
@@ -117,6 +129,8 @@ ReadPPM( struct USB2_EPResource *resource, U8 *reply, U8 wanted )
 
 		error = DoIO( (PTR) io );
 
+		io->io_Data = NULL;
+
 		if ( error == USB2Err_Host_Stall )
 		{
 			USB2_EPRes_Destall( resource );
@@ -149,29 +163,150 @@ ReadPPM( struct USB2_EPResource *resource, U8 *reply, U8 wanted )
 
 // --
 
-static S32
+static enum PPMQueryResult
 Query( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U8 command, U8 parameter,
-	U8 expected, U8 *data )
+	U8 expected, U8 *data, U32 connectors )
 {
+	enum PPMQueryResult result;
+
 	U8 reply[64];
+	U8 connector;
+	U8 status;
 	U8 ack;
-	S32 valid;
 
 	if ( ( ! SendPPM( reg, number, command, parameter ) ) || ( ! ReadPPM( resource, reply, PPM_COMPLETED ) ) )
 	{
-		return ( FALSE );
+		return ( PPM_QUERY_FAILED );
 	}
 
-	valid = ( reply[7] == PPM_COMPLETED ) && ( reply[5] == expected );
-	ack = ( reply[4] & 0xfe ) ? 3 : 2;
+	result = PPM_QUERY_FAILED;
+	connector = reply[4] >> 1;
+	status = reply[7] & ~PPM_BUSY;
+	ack = 2;
 
-	if ( ( valid ) && ( expected ) )
+	if ( ( ! ( reply[4] & 1 ) ) && ( ! reply[6] ) &&
+		( ( ! connector ) || ( ( connector < 16 ) && ( connectors & ( 1U << connector ) ) ) ) )
 	{
-		memcpy( data, reply + 8, expected );
+		ack = connector ? 3 : 2;
+
+		if ( ( status == PPM_COMPLETED ) && ( reply[5] == expected ) )
+		{
+			result = PPM_QUERY_OK;
+
+			if ( expected )
+			{
+				memcpy( data, reply + 8, expected );
+			}
+		}
+		else if ( ( status == ( PPM_COMPLETED | PPM_ERROR ) ) && ( ! reply[5] ) )
+		{
+			result = PPM_QUERY_ERROR;
+		}
 	}
 
-	return ( ( SendPPM( reg, number, PPM_ACK, ack ) ) && ( ReadPPM( resource, reply, PPM_ACKNOWLEDGED ) ) &&
-		( reply[7] == PPM_ACKNOWLEDGED ) && ( ! reply[5] ) && ( valid ) );
+	// Acknowledging GET_ERROR_STATUS can clear the only copy of the saved error.
+	if ( ( command == PPM_GET_ERROR_STATUS ) && ( result == PPM_QUERY_FAILED ) )
+	{
+		return ( PPM_QUERY_FAILED );
+	}
+
+	if ( ( ! SendPPM( reg, number, PPM_ACK, ack ) ) || ( ! ReadPPM( resource, reply, PPM_ACKNOWLEDGED ) ) ||
+		( reply[4] ) || ( reply[5] ) || ( reply[6] ) || ( ( reply[7] & ~PPM_BUSY ) != PPM_ACKNOWLEDGED ) )
+	{
+		if ( result == PPM_QUERY_OK )
+		{
+			return ( PPM_QUERY_UNACKNOWLEDGED );
+		}
+
+		return ( PPM_QUERY_FAILED );
+	}
+
+	return ( result );
+}
+
+// --
+
+// Bit order from Bridge 1.1 Table 4-29.
+static const char * const PPMErrorReasons[] =
+{
+	"unrecognized PPM command",
+	"nonexistent connector number",
+	"invalid PPM command parameters",
+	"incompatible connector partner",
+	"CC communication error",
+	"dead battery condition",
+	"contract negotiation failure",
+	"overcurrent",
+	"undefined or unknown error",
+	"port partner rejected swap",
+	"partner sent hard reset",
+	"PPM policy conflict",
+	"swap rejected"
+};
+
+// --
+
+static void
+ShowPPMError( U8 command, const U8 data[PPM_ERROR_STATUS_LENGTH] )
+{
+	U32 flags;
+	U32 i;
+
+	flags = data[0] | ( (U32) data[1] << 8 );
+
+	fprintf( stderr, "PPM command 0x%02X failed (error information 0x%04X)\n", (unsigned) command, (unsigned) flags );
+
+	for ( i = 0; i < sizeof( PPMErrorReasons ) / sizeof( PPMErrorReasons[0] ); i++ )
+	{
+		if ( flags & ( 1UL << i ) )
+		{
+			fprintf( stderr, "  %s\n", PPMErrorReasons[i] );
+		}
+	}
+
+	fputs( "  Vendor error data", stderr );
+
+	for ( i = 2; i < PPM_ERROR_STATUS_LENGTH; i++ )
+	{
+		fprintf( stderr, " %02X", (unsigned) data[i] );
+	}
+
+	fputc( '\n', stderr );
+}
+
+// --
+
+static S32
+QueryWithErrors( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U8 command, U8 parameter,
+	U8 expected, U8 *data, U32 connectors )
+{
+	enum PPMQueryResult result;
+	enum PPMQueryResult diagnostic;
+
+	U8 details[PPM_ERROR_STATUS_LENGTH];
+
+	result = Query( reg, resource, number, command, parameter, expected, data, connectors );
+
+	if ( result == PPM_QUERY_ERROR )
+	{
+		diagnostic = Query( reg, resource, number, PPM_GET_ERROR_STATUS, 0, sizeof( details ), details, connectors );
+
+		if ( ( diagnostic == PPM_QUERY_OK ) || ( diagnostic == PPM_QUERY_UNACKNOWLEDGED ) )
+		{
+			ShowPPMError( command, details );
+
+			if ( diagnostic == PPM_QUERY_UNACKNOWLEDGED )
+			{
+				fputs( "  Error status acknowledgment unconfirmed\n", stderr );
+			}
+		}
+		else
+		{
+			fprintf( stderr, "PPM command 0x%02X failed (error details unavailable)\n", (unsigned) command );
+		}
+	}
+
+	return ( result == PPM_QUERY_OK );
 }
 
 // --
@@ -297,8 +432,8 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	}
 
 	result = ( resource->EndPointMax == 64 ) &&
-		( Query( reg, resource, target->Interface.IFC_Num, PPM_ENABLE, 1, 0, NULL ) ) &&
-		( Query( reg, resource, target->Interface.IFC_Num, command, connector, expected, data ) );
+		( QueryWithErrors( reg, resource, target->Interface.IFC_Num, PPM_ENABLE, 1, 0, NULL, connectors ) ) &&
+		( QueryWithErrors( reg, resource, target->Interface.IFC_Num, command, connector, expected, data, connectors ) );
 
 	USB2_EPRes_Release( resource );
 
