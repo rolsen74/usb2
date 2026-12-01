@@ -101,7 +101,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x42, "requesting-user-name", "anonymous" );
 	}
 
-	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) )
+	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) )
 	{
 		fidelity = TRUE;
 
@@ -145,15 +145,24 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		}
 	}
 
-	if ( request->Copies )
+	if ( ( request->Copies ) || ( request->Sides ) )
 	{
 		*data++ = 2; // Job Template attributes
+	}
+
+	if ( request->Copies )
+	{
 		number[0] = request->Copies >> 24;
 		number[1] = request->Copies >> 16;
 		number[2] = request->Copies >> 8;
 		number[3] = request->Copies;
 
 		data = Attribute( data, 0x21, "copies", number, sizeof( number ) );
+	}
+
+	if ( request->Sides )
+	{
+		data = TextAttribute( data, 0x44, "sides", request->Sides );
 	}
 
 	// Hold-Job uses the common attributes. Omitting job-hold-until requests an indefinite hold.
@@ -167,7 +176,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
-	U8 body[512];
+	U8 body[576];
 	U8 header[768];
 	U8 *chunk;
 	U32 file_size;
@@ -418,6 +427,51 @@ JobOperation( const char *name )
 
 // --
 
+static S32
+ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
+{
+	const char *option;
+	const char *value;
+
+	while ( argc >= 4 )
+	{
+		option = argv[argc - 2];
+		value = argv[argc - 1];
+
+		if ( ! strcmp( option, "--copies" ) )
+		{
+			if ( ( request->Copies ) || ( ! Legacy_Number( value, IPP_COPIES_MAX, &request->Copies ) ) || ( ! request->Copies ) )
+			{
+				fputs( "Specify --copies once with an integer from 1 to 2147483647.\n", stderr );
+
+				return ( 0 );
+			}
+		}
+		else if ( ! strcmp( option, "--sides" ) )
+		{
+			if ( ( request->Sides ) || ( ( strcmp( value, "one-sided" ) ) &&
+				( strcmp( value, "two-sided-long-edge" ) ) && ( strcmp( value, "two-sided-short-edge" ) ) ) )
+			{
+				fputs( "Specify --sides once with one-sided, two-sided-long-edge, or two-sided-short-edge.\n", stderr );
+
+				return ( 0 );
+			}
+
+			request->Sides = value;
+		}
+		else
+		{
+			break;
+		}
+
+		argc -= 2;
+	}
+
+	return ( argc );
+}
+
+// --
+
 S32
 Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
 {
@@ -468,17 +522,9 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		return ( RunIPP( reg, target, &request ) );
 	}
 
-	if ( ( argc >= 4 ) && ( ! strcmp( argv[argc - 2], "--copies" ) ) &&
-		( ( ! strcmp( argv[0], "print" ) ) || ( ! strcmp( argv[0], "validate" ) ) ) )
+	if ( ( argc >= 4 ) && ( ( ! strcmp( argv[0], "print" ) ) || ( ! strcmp( argv[0], "validate" ) ) ) )
 	{
-		if ( ( ! Legacy_Number( argv[argc - 1], IPP_COPIES_MAX, &request.Copies ) ) || ( ! request.Copies ) )
-		{
-			fputs( "IPP copies must be an integer from 1 to 2147483647.\n", stderr );
-
-			return ( FALSE );
-		}
-
-		argc -= 2;
+		argc = ReadJobOptions( &request, argc, argv );
 	}
 
 	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "validate" ) ) )
@@ -503,9 +549,16 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		return ( FALSE );
 	}
 
+	if ( ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) )
+	{
+		fputs( "Print requires a file path before the job options.\n", stderr );
+
+		return ( FALSE );
+	}
+
 	format = argc == 3 ? argv[2] : "application/pdf";
 
-	if ( ( ! strchr( format, '/' ) ) || ( strlen( format ) > 127 ) )
+	if ( ( ! ValidMediaType( format ) ) || ( strlen( format ) > 127 ) )
 	{
 		return ( FALSE );
 	}

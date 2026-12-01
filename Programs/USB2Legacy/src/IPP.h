@@ -48,6 +48,7 @@ struct IPPRequest
 	FILE *File;
 	U32 FileSize;
 	const char *Format;
+	const char *Sides;
 };
 
 S32 IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity, U32 request_id );

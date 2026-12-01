@@ -609,9 +609,11 @@ USB2Legacy ipp 0 jobs
 USB2Legacy ipp 0 jobs completed
 USB2Legacy ipp 0 validate application/pdf
 USB2Legacy ipp 0 validate application/pdf --copies 2
+USB2Legacy ipp 0 validate application/pdf --sides two-sided-long-edge
 USB2Legacy ipp 0 print WORK:document.pdf
 USB2Legacy ipp 0 print WORK:document.pwg image/pwg-raster
 USB2Legacy ipp 0 print WORK:document.pdf --copies 2
+USB2Legacy ipp 0 print WORK:document.pdf --sides two-sided-long-edge --copies 2
 USB2Legacy ipp 0 status JOB-ID
 USB2Legacy ipp 0 cancel JOB-ID
 USB2Legacy ipp 0 hold JOB-ID
@@ -649,6 +651,14 @@ precedence. If a printer accepts the job but the tool reports an
 unconfirmed copy count, check the printer queue before retrying.
 [IPP copies attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.5) ·
 [IPP embedded document instructions](https://www.rfc-editor.org/rfc/rfc8011.html#appendix-C.2)
+
+`--sides` accepts `one-sided`, `two-sided-long-edge`, or
+`two-sided-short-edge` on both `validate` and `print`. It can appear
+before or after `--copies`. Put the file path first. For a file named
+`--sides` or `--copies`, use a path such as `WORK:--sides`. The printer
+must support the requested option with the document format. The same
+strict fidelity, embedded document precedence, and queue guidance apply.
+[IPP sides attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.8)
 
 `cancel` asks the printer to cancel the specified job. A successful reply
 confirms acceptance. Use `status` to check when the job reaches `canceled`.
