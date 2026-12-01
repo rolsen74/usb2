@@ -776,6 +776,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	S32 validate;
 	S32 operation_reply;
 	S32 unsupported;
+	S32 job_options;
 
 	if ( ( size < 10 ) || ( ( data[0] != 1 ) && ( data[0] != 2 ) ) ||
 		( Integer( data + 4 ) != request->RequestID ) || ( data[8] != IPP_OPERATION_GROUP ) )
@@ -826,6 +827,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 	operation_reply = ( validate ) || ( list_jobs ) || ( request->Operation == IPP_IDENTIFY_PRINTER ) ||
 		( IPP_JobAction( request->Operation ) != NULL );
+	job_options = ( request->Sides ) || ( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit );
 
 	unsupported = FALSE;
 
@@ -852,7 +854,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			{
 				ShowJobs( jobs, job_count );
 			}
-			else if ( ( validate ) || ( request->Copies ) || ( request->Sides ) || ( request->Media ) || ( request->Quality ) )
+			else if ( ( validate ) || ( request->Copies ) || ( job_options ) )
 			{
 				if ( ( status == IPP_STATUS_SUBSTITUTED ) || ( status == IPP_STATUS_CONFLICTING ) || ( unsupported ) )
 				{
@@ -864,7 +866,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 						return ( IPP_REPLY_REJECTED );
 					}
 
-					fputs( ( request->Sides ) || ( request->Media ) || ( request->Quality ) ?
+					fputs( job_options ?
 						"Printer accepted the job, but the requested job options were not confirmed. Check the printer queue before retrying.\n" :
 						"Printer accepted the job, but the requested copy count was not confirmed. Check the printer queue before retrying.\n", stderr );
 
@@ -873,7 +875,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 				if ( validate )
 				{
-					puts( ( request->Sides ) || ( request->Media ) || ( request->Quality ) ? "Printer validated the requested document format and job options." :
+					puts( job_options ? "Printer validated the requested document format and job options." :
 						request->Copies ? "Printer validated the requested document format and copy count." :
 						"Printer validated the requested document format." );
 				}

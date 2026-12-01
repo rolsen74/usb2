@@ -693,6 +693,7 @@ USB2Legacy ipp 0 jobs completed
 USB2Legacy ipp 0 validate application/pdf
 USB2Legacy ipp 0 validate application/pdf --copies 2
 USB2Legacy ipp 0 validate application/pdf --quality high
+USB2Legacy ipp 0 validate application/pdf --resolution 600 1200 dpi
 USB2Legacy ipp 0 validate application/pdf --sides two-sided-long-edge
 USB2Legacy ipp 0 validate application/pdf --media iso_a4_210x297mm
 USB2Legacy ipp 0 print WORK:document.pdf
@@ -757,6 +758,14 @@ options, check the queue before retrying.
 `print`. Use a value listed under `print-quality-supported` for the
 printer. The tool requests strict attribute fidelity.
 [IPP print-quality attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.13)
+
+`--resolution X Y dpi|dpcm` requests the printer resolution on both
+`validate` and `print` with strict attribute fidelity. Enter 1 through
+2147483647 for each dimension in cross-feed then feed order. Choose
+values listed by `printer-resolution-supported`. You can combine this
+option with `--quality`. IPP recommends that printers prefer print
+quality if the requested values conflict.
+[IPP resolution and print-quality attributes](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.12)
 
 `--sides` accepts `one-sided`, `two-sided-long-edge`, or
 `two-sided-short-edge` on both `validate` and `print`. The printer must

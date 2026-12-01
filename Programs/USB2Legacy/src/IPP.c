@@ -78,6 +78,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 {
 	U8 *data;
 	U8 number[4];
+	U8 resolution[9];
 	U8 fidelity;
 	U32 idx;
 
@@ -112,7 +113,8 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x42, "requesting-user-name", "anonymous" );
 	}
 
-	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) || ( request->Media ) || ( request->Quality ) )
+	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) ||
+		( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit ) )
 	{
 		fidelity = TRUE;
 
@@ -156,7 +158,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		}
 	}
 
-	if ( ( request->Copies ) || ( request->Sides ) || ( request->Media ) || ( request->Quality ) )
+	if ( ( request->Copies ) || ( request->Sides ) || ( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit ) )
 	{
 		*data++ = 2; // Job Template attributes
 	}
@@ -191,6 +193,21 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = Attribute( data, 0x23, "print-quality", number, sizeof( number ) );
 	}
 
+	if ( request->ResolutionUnit )
+	{
+		for ( idx = 0; idx < 2; idx++ )
+		{
+			resolution[ idx * 4 ] = request->Resolution[idx] >> 24;
+			resolution[ idx * 4 + 1 ] = request->Resolution[idx] >> 16;
+			resolution[ idx * 4 + 2 ] = request->Resolution[idx] >> 8;
+			resolution[ idx * 4 + 3 ] = request->Resolution[idx];
+		}
+
+		resolution[8] = request->ResolutionUnit;
+
+		data = Attribute( data, 0x32, "printer-resolution", resolution, sizeof( resolution ) );
+	}
+
 	// Hold-Job uses the common attributes. Omitting job-hold-until requests an indefinite hold.
 	*data++ = 3;
 
@@ -202,8 +219,8 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
-	// Validate with a 255-byte MIME type and all job options needs 810 body bytes.
-	U8 body[810];
+	// Validate with a 255-byte MIME type and all job options needs 842 body bytes.
+	U8 body[842];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -462,6 +479,27 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 
 	while ( argc >= 4 )
 	{
+		if ( ( argc >= 6 ) && ( ! strcmp( argv[argc - 4], "--resolution" ) ) )
+		{
+			value = argv[argc - 1];
+
+			if ( ( request->ResolutionUnit ) ||
+				( ! Legacy_Number( argv[argc - 3], 0x7fffffffU, &request->Resolution[0] ) ) ||
+				( ! Legacy_Number( argv[argc - 2], 0x7fffffffU, &request->Resolution[1] ) ) ||
+				( ! request->Resolution[0] ) || ( ! request->Resolution[1] ) ||
+				( ( strcmp( value, "dpi" ) ) && ( strcmp( value, "dpcm" ) ) ) )
+			{
+				fputs( "Specify --resolution once with two positive integers and dpi or dpcm.\n", stderr );
+
+				return ( 0 );
+			}
+
+			request->ResolutionUnit = ! strcmp( value, "dpi" ) ? 3 : 4;
+			argc -= 4;
+
+			continue;
+		}
+
 		option = argv[argc - 2];
 		value = argv[argc - 1];
 
@@ -616,7 +654,8 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 	}
 
 	if ( ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) ||
-		( ! strcmp( argv[1], "--media" ) ) || ( ! strcmp( argv[1], "--quality" ) ) )
+		( ! strcmp( argv[1], "--media" ) ) || ( ! strcmp( argv[1], "--quality" ) ) ||
+		( ! strcmp( argv[1], "--resolution" ) ) )
 	{
 		fputs( "Print requires a file path before the job options.\n", stderr );
 
