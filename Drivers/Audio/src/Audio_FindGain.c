@@ -18,13 +18,17 @@ enum AudioCaptureRole
 	CAPTURE_INPUT,
 	CAPTURE_OUTPUT,
 	CAPTURE_FEATURE,
-	CAPTURE_LINK
+	CAPTURE_LINK,
+	PLAYBACK_INPUT,
+	PLAYBACK_OUTPUT
 };
 
 // --
 
 struct AudioGainEntity
 {
+	const U8 *Descriptor;
+	U8 ChannelMuteMask;
 	U8 Source;
 	U8 VolumeChannel;
 	U8 MasterMute;
@@ -90,6 +94,227 @@ CaptureMute( const struct AudioGainEntity *entities, U32 entity, U32 channels )
 
 // --
 
+SEC_CODE static S32
+ChannelMutePath( const struct AudioGainEntity *entities, U32 entity, U32 streaming_input, U32 channels, U8 mask, U8 *feature )
+{
+	U32 idx;
+	S32 valid;
+
+	*feature = 0;
+	valid = TRUE;
+
+	for ( idx = 0; ( idx < 255 ) && ( entity ); idx++ )
+	{
+		if ( entities[entity].Seen != 1 )
+		{
+			break;
+		}
+
+		if ( ( entities[entity].CaptureRole == CAPTURE_INPUT ) || ( entities[entity].CaptureRole == PLAYBACK_INPUT ) )
+		{
+			if ( streaming_input )
+			{
+				if ( entity != streaming_input )
+				{
+					return ( 0 );
+				}
+
+				return ( valid ? 1 : -1 );
+			}
+
+			return ( ( valid ) && ( entities[entity].CaptureRole == CAPTURE_INPUT ) &&
+				( entities[entity].CaptureChannels == channels ) );
+		}
+
+		if ( entities[entity].CaptureRole == CAPTURE_FEATURE )
+		{
+			valid &= entities[entity].CaptureChannels == channels;
+
+			if ( entities[entity].ChannelMuteMask & mask )
+			{
+				valid &= ! *feature;
+				*feature = entity;
+			}
+		}
+		else if ( entities[entity].CaptureRole != CAPTURE_LINK )
+		{
+			break;
+		}
+
+		entity = entities[entity].Source;
+	}
+
+	return ( -1 );
+}
+
+// --
+
+SEC_CODE static S32
+MayReachInput( const struct AudioGainEntity *entities, U8 source, U8 target )
+{
+	const U8 *desc;
+	U8 queued[256];
+	U8 visited[256];
+	U32 count;
+	U32 cursor;
+	U32 offset;
+	U32 pins;
+	U32 idx;
+	U8 entity;
+
+	for ( idx = 0; idx < sizeof( visited ); idx++ )
+	{
+		visited[idx] = FALSE;
+	}
+
+	queued[0] = source;
+	visited[source] = TRUE;
+	count = 1;
+
+	for ( cursor = 0; cursor < count; cursor++ )
+	{
+		entity = queued[cursor];
+		desc = entities[entity].Descriptor;
+
+		if ( ( ! entity ) || ( entity == target ) || ( entities[entity].Seen != 1 ) )
+		{
+			return ( TRUE );
+		}
+
+		// Follow signal sources only. A malformed or unknown unit may lead to the stream.
+		switch ( desc[2] )
+		{
+			case 2: // Input Terminal
+				continue;
+
+			case 4: // Mixer Unit
+			case 5: // Selector Unit
+				offset = 5;
+				break;
+
+			case 6: // Feature Unit
+			case 0x0d: // Sample Rate Converter
+				offset = 4;
+				break;
+
+			case 7: // Effect Unit
+				offset = 6;
+				break;
+
+			case 8: // Processing Unit
+			case 9: // Extension Unit
+				offset = 7;
+				break;
+
+			default:
+				return ( TRUE );
+		}
+
+		if ( desc[0] <= offset )
+		{
+			return ( TRUE );
+		}
+
+		pins = ( ( offset == 5 ) || ( offset == 7 ) ) ? desc[offset - 1] : 1;
+
+		if ( ( ! pins ) || ( pins > desc[0] - offset ) )
+		{
+			return ( TRUE );
+		}
+
+		for ( idx = 0; idx < pins; idx++ )
+		{
+			entity = desc[offset + idx];
+
+			if ( ! visited[entity] )
+			{
+				visited[entity] = TRUE;
+				queued[count++] = entity;
+			}
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+SEC_CODE static U8
+ChannelMuteEntity( const struct AudioGainEntity *entities, const struct AudioUnit *unit, U8 mask )
+{
+	U32 terminal;
+	U32 output;
+	U32 channels;
+	S32 path;
+	U8 feature;
+	U8 selected;
+
+	terminal = unit->TerminalLink;
+	channels = unit->Format.Channels;
+	selected = 0;
+
+	if ( ( ! channels ) || ( entities[terminal].Seen != 1 ) )
+	{
+		return ( 0 );
+	}
+
+	if ( unit->EndPoint & EPADR_Dir_Mask )
+	{
+		if ( entities[terminal].CaptureRole == CAPTURE_OUTPUT )
+		{
+			path = ChannelMutePath( entities, entities[terminal].Source, 0, channels, mask, &feature );
+
+			return ( path == 1 ? feature : 0 );
+		}
+
+		return ( 0 );
+	}
+
+	if ( ( entities[terminal].CaptureRole != PLAYBACK_INPUT ) || ( entities[terminal].CaptureChannels != channels ) )
+	{
+		return ( 0 );
+	}
+
+	for ( output = 1; output < 256; output++ )
+	{
+		if ( ( ! entities[output].Output ) || ( entities[output].StreamingOutput ) )
+		{
+			continue;
+		}
+
+		if ( ( entities[output].Seen != 1 ) || ( entities[output].CaptureRole != PLAYBACK_OUTPUT ) )
+		{
+			return ( 0 );
+		}
+
+		path = ChannelMutePath( entities, entities[output].Source, terminal, channels, mask, &feature );
+
+		if ( path < 0 )
+		{
+			if ( MayReachInput( entities, entities[output].Source, terminal ) )
+			{
+				return ( 0 );
+			}
+
+			continue;
+		}
+
+		if ( ( path ) && ( ( ! feature ) || ( ( selected ) && ( selected != feature ) ) ) )
+		{
+			return ( 0 );
+		}
+
+		if ( path )
+		{
+			selected = feature;
+		}
+	}
+
+	return ( selected );
+}
+
+// --
+
 SEC_CODE void
 Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 {
@@ -105,6 +330,7 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 	U32 gain;
 	U32 mute;
 	U32 mute_candidate;
+	U32 channel;
 	U8 interface;
 	U8 controlSize;
 	S32 control;
@@ -123,6 +349,8 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 
 	for ( index = 0; index < 256; index++ )
 	{
+		entities[index].Descriptor = NULL;
+		entities[index].ChannelMuteMask = 0;
 		entities[index].Source = 0;
 		entities[index].VolumeChannel = 0;
 		entities[index].MasterMute = 0;
@@ -173,6 +401,7 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 			else if ( ( associated ) && ( data[2] >= 2 ) )
 			{
 				entities[entity].Seen = entities[entity].Seen ? 2 : 1;
+				entities[entity].Descriptor = data;
 
 				if ( ( data[2] == 2 ) && ( length >= ( uac2 ? 17U : 12U ) ) )
 				{
@@ -182,6 +411,11 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 					{
 						entities[entity].CaptureRole = CAPTURE_INPUT;
 						entities[entity].CaptureChannels = data[uac2 ? 8 : 7];
+					}
+					else if ( ( uac2 ) && ( data[4] == 1 ) && ( data[5] == 1 ) )
+					{
+						entities[entity].CaptureRole = PLAYBACK_INPUT;
+						entities[entity].CaptureChannels = data[8];
 					}
 				}
 				else if ( ( data[2] == 3 ) && ( length >= 9 ) )
@@ -193,6 +427,10 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 					if ( ( entities[entity].StreamingOutput ) && ( length >= ( uac2 ? 12U : 9U ) ) )
 					{
 						entities[entity].CaptureRole = CAPTURE_OUTPUT;
+					}
+					else if ( ( uac2 ) && ( length >= 12 ) )
+					{
+						entities[entity].CaptureRole = PLAYBACK_OUTPUT;
 					}
 				}
 				else if ( ( data[2] == 5 ) && ( length >= 7 ) && ( data[4] == 1 ) )
@@ -219,6 +457,14 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 							if ( data[5] & 1 )
 							{
 								entities[entity].MasterMute = data[5] & 3;
+							}
+
+							for ( channel = 1; ( channel <= entities[entity].CaptureChannels ) && ( channel <= AUDIO_UAC2_PCM_CHANNELS ); channel++ )
+							{
+								if ( data[5 + 4 * channel] & 1 )
+								{
+									entities[entity].ChannelMuteMask |= 1U << ( channel - 1 );
+								}
 							}
 						}
 
@@ -340,6 +586,16 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 			{
 				mute_valid = FALSE;
 			}
+		}
+	}
+
+	if ( ( uac2 ) && ( unit->Format.Channels <= AUDIO_UAC2_PCM_CHANNELS ) )
+	{
+		unit->ChannelMuteInterface = interface;
+
+		for ( channel = 0; channel < unit->Format.Channels; channel++ )
+		{
+			unit->ChannelMuteEntity[channel] = ChannelMuteEntity( entities, unit, 1U << channel );
 		}
 	}
 

@@ -63,6 +63,9 @@
 #define AUDIO_CMD_GET_GAIN_RANGES 0x800e
 // On an idle UAC2 stream, return its selected Clock Source CUR as a native U32 in Hz.
 #define AUDIO_CMD_GET_CLOCK_RATE 0x800f
+// On an idle UAC2 unit, io_Offset selects a PCM channel (1-based), and
+// io_Data points to one U8 receiving 0 (unmuted) or 1 (muted).
+#define AUDIO_CMD_GET_CHANNEL_MUTE 0x8010
 #define AUDIO_GAIN_MAX_RANGES 32U
 #define AUDIO_GAIN_SILENCE (-32768)
 #define AUDIO_ENDPOINT_VERSION 1

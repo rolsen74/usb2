@@ -235,3 +235,18 @@ During live monitoring, 44.1 kHz stereo PCM16 used one split per 1 ms USB
 frame and had far fewer short writes than 48 kHz. The remaining logged
 misses each dropped one packet. Use the rate chooser in
 [USB2VideoTest](Video.md) to compare both rates.
+
+## UAC2 channel mute
+
+`USB2AudioTest CHANNELMUTE INPUT|OUTPUT ID CHANNEL` reads hardware mute
+on one PCM channel of an idle UAC2 endpoint. Use `USB2AudioTest LIST`
+to find endpoint IDs. Channel numbering starts at 1. The endpoint must
+have an unambiguous Feature Unit on the signal path for that channel.
+The diagnostic supports single-source paths and checks that playback
+outputs fed by the stream identify the same control.
+
+Applications can set `io_Offset` to the channel and issue
+`AUDIO_CMD_GET_CHANNEL_MUTE` with space for one byte. Successful reads
+return 0 for unmuted and 1 for muted. The existing `MUTE` command
+continues to use the master control.
+[USB-IF UAC2 Feature Unit](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=59)

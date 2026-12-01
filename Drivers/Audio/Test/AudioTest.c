@@ -15,6 +15,7 @@
 #include <exec/execbase.h>
 #include <interfaces/ahi.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include "../inc/AudioDevice.h"
@@ -1020,6 +1021,47 @@ Audio_TestClock( struct IOStdReq *ioreq, S32 frequency )
 // --
 
 static S32
+Audio_TestChannelMute( struct IOStdReq *ioreq, U32 channel )
+{
+	S32 error;
+	U8 value;
+
+	ioreq->io_Command = AUDIO_CMD_GET_CHANNEL_MUTE;
+	ioreq->io_Offset = channel;
+	ioreq->io_Data = &value;
+	ioreq->io_Length = sizeof( value );
+
+	error = DoIO( (PTR) ioreq );
+
+	if ( error == IOERR_NOCMD )
+	{
+		Printf( "UAC2 hardware mute is unavailable on channel %lu.\n", channel );
+
+		return ( RETURN_WARN );
+	}
+
+	if ( error == IOERR_BADADDRESS )
+	{
+		Printf( "The selected endpoint has no PCM channel %lu.\n", channel );
+
+		return ( RETURN_WARN );
+	}
+
+	if ( ( error ) || ( ioreq->io_Actual != sizeof( value ) ) || ( value > 1 ) )
+	{
+		Printf( "Hardware mute readback for channel %lu failed (error %ld).\n", channel, error );
+
+		return ( RETURN_FAIL );
+	}
+
+	Printf( "USB audio hardware mute on channel %lu is %s.\n", channel, value ? "on" : "off" );
+
+	return ( RETURN_OK );
+}
+
+// --
+
+static S32
 Audio_TestMute( struct IOStdReq *ioreq, const char *state )
 {
 	struct AudioMute mute;
@@ -1157,6 +1199,7 @@ U32 unit;
 U32 length;
 U32 headerBytes;
 U32 openFlags;
+U32 mute_channel;
 U32 encoding;
 U32 bytes;
 U32 peak;
@@ -1181,6 +1224,7 @@ S32 error;
 	list = FALSE;
 	clock = FALSE;
 	mute = FALSE;
+	mute_channel = 0;
 	gain_ranges = FALSE;
 	openFlags = 0;
 	encoding = 0;
@@ -1198,6 +1242,27 @@ S32 error;
 		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
 	{
 		gain_ranges = TRUE;
+		playback = ! strcasecmp( argv[2], "OUTPUT" );
+		endpoint = argv[3];
+		openFlags = AUDIO_OPEN_NATIVE_PCM;
+	}
+	else if ( ( argc == 5 ) && ( ! strcasecmp( argv[1], "CHANNELMUTE" ) ) &&
+		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
+	{
+		char *end;
+		unsigned long channel;
+
+		channel = strtoul( argv[4], &end, 10 );
+
+		if ( ( ! channel ) || ( channel > 2 ) || ( *end ) ||
+			( argv[4][strspn( argv[4], "0123456789" )] ) )
+		{
+			Printf( "Choose a hardware mute channel from 1 to 2.\n" );
+
+			return ( result );
+		}
+
+		mute_channel = channel;
 		playback = ! strcasecmp( argv[2], "OUTPUT" );
 		endpoint = argv[3];
 		openFlags = AUDIO_OPEN_NATIVE_PCM;
@@ -1310,6 +1375,7 @@ S32 error;
 		Printf( "       USB2AudioTest NATIVE INPUT|OUTPUT ID [S8|U8|S16|S24|S24_32|S32]\n" );
 		Printf( "       USB2AudioTest CLOCK|CLOCKRATE INPUT|OUTPUT ID\n" );
 		Printf( "       USB2AudioTest MUTE INPUT|OUTPUT ID [ON|OFF]\n" );
+		Printf( "       USB2AudioTest CHANNELMUTE INPUT|OUTPUT ID CHANNEL\n" );
 		Printf( "       USB2AudioTest GAINRANGES INPUT|OUTPUT ID\n" );
 
 		return ( result );
@@ -1381,6 +1447,13 @@ S32 error;
 	if ( clock )
 	{
 		result = Audio_TestClock( ioreq, clock == 2 );
+
+		goto close_device;
+	}
+
+	if ( mute_channel )
+	{
+		result = Audio_TestChannelMute( ioreq, mute_channel );
 
 		goto close_device;
 	}

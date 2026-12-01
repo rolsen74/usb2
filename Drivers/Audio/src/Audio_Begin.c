@@ -252,6 +252,10 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			Audio_GainCommand( unit, ioreq );
 		}
+		else if ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_MUTE )
+		{
+			Audio_QueryChannelMute( unit, ioreq );
+		}
 		else if ( ( ioreq->io_Command == AUDIO_CMD_GET_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_SET_MUTE ) )
 		{
 			Audio_MuteCommand( unit, ioreq );
@@ -354,7 +358,8 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			ioreq->io_Error = IOERR_ABORTED;
 
-			if ( ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES ) || ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_RATE ) )
+			if ( ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES ) || ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_RATE ) ||
+				( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_MUTE ) )
 			{
 				ioreq->io_Actual = 0;
 			}

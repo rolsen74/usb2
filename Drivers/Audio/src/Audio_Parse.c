@@ -543,7 +543,7 @@ U8 asynchronous;
 					terminal = data[3];
 					channels = data[10];
 					if ( ( data[5] == 1 ) && ( ( data[6] == 1 ) || ( data[6] == 2 ) ) &&
-						( ! data[7] ) && ( ! data[8] ) && ( ! data[9] ) && ( channels >= 1 ) && ( channels <= 2 ) )
+						( ! data[7] ) && ( ! data[8] ) && ( ! data[9] ) && ( channels >= 1 ) && ( channels <= AUDIO_UAC2_PCM_CHANNELS ) )
 					{
 						pcm = data[6];
 					}
@@ -665,6 +665,9 @@ U8 asynchronous;
 	unit->GainValid = FALSE;
 	unit->MuteEntity = 0;
 	unit->MuteWritable = FALSE;
+	unit->ChannelMuteInterface = 0;
+	unit->ChannelMuteEntity[0] = 0;
+	unit->ChannelMuteEntity[1] = 0;
 	unit->FrequencyControl = frequency;
 	unit->RateDescriptor = uac2 ? NULL : format;
 	unit->Format.Encoding = encoding;

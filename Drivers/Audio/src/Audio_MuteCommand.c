@@ -78,3 +78,74 @@ Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 }
 
 // --
+
+SEC_CODE void
+Audio_QueryChannelMute( struct AudioUnit *unit, struct IOStdReq *ioreq )
+{
+	struct USB2_IORequest *control;
+
+	U32 channel;
+	U8 feature;
+	U8 value;
+
+	channel = ioreq->io_Offset;
+	ioreq->io_Actual = 0;
+
+	if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < sizeof( value ) ) )
+	{
+		ioreq->io_Error = IOERR_BADLENGTH;
+
+		return;
+	}
+
+	if ( unit->Detached )
+	{
+		ioreq->io_Error = USB2Err_Device_Detached;
+
+		return;
+	}
+
+	if ( ( ! channel ) || ( channel > unit->Format.Channels ) || ( channel > AUDIO_UAC2_PCM_CHANNELS ) )
+	{
+		ioreq->io_Error = IOERR_BADADDRESS;
+
+		return;
+	}
+
+	feature = unit->ChannelMuteEntity[channel - 1];
+
+	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! feature ) )
+	{
+		ioreq->io_Error = IOERR_NOCMD;
+
+		return;
+	}
+
+	if ( ( ! unit->Stream ) || ( unit->ReadActive ) || ( unit->ReadCount ) || ( unit->WriteCount ) )
+	{
+		ioreq->io_Error = IOERR_UNITBUSY;
+
+		return;
+	}
+
+	if ( ( Audio_EntityControl( unit, unit->ChannelMuteInterface, feature,
+		0x0100 | channel, 1, TRUE, &value, sizeof( value ) ) != sizeof( value ) ) || ( value > 1 ) )
+	{
+		control = unit->Register->Res_Control->IORequests[0];
+		ioreq->io_Error = control->io_Error == USB2Err_Device_Detached ? USB2Err_Device_Detached : AUDIO_ERR_MUTE_CONTROL;
+
+		return;
+	}
+
+	if ( ioreq->io_Flags & AUDIO_IO_ABORT )
+	{
+		ioreq->io_Error = IOERR_ABORTED;
+
+		return;
+	}
+
+	*(U8 *) ioreq->io_Data = value;
+	ioreq->io_Actual = sizeof( value );
+}
+
+// --
