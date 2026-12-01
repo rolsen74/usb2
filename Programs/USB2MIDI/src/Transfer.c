@@ -13,7 +13,7 @@
 
 // --
 
-static BOOL
+BOOL
 MIDI_Detached( struct USB2_Register *reg )
 {
 	struct USB2_NotifyMessage *message;

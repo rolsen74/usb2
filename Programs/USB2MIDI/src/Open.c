@@ -69,10 +69,24 @@ MIDI_Find( U32 index, struct USB2_Interface *ifc, U8 version, U8 *alt )
 
 // --
 
+struct USB2_Interface *
+MIDI_LiveInterface( const struct USB2_Interface *ifc )
+{
+	struct USB2_Interface *live;
+
+	live = USB2_Ifc_FindTags( USB2Tag_Find_FunctionID, &ifc->FKT_ID,
+		USB2Tag_Find_InterfaceNumber, ifc->IFC_Num, USB2Tag_Find_SeeClaimed, TRUE, TAG_END );
+
+	return ( ( live && live->IFC_ID == ifc->IFC_ID ) ? live : NULL );
+}
+
+// --
+
 S32
 MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 alt, U8 address )
 {
 	struct USB2_Register *reg;
+	struct USB2_Interface *live;
 	struct USB2_EPResource *ep;
 	struct Message *message;
 
@@ -113,7 +127,9 @@ MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 a
 		}
 	}
 
-	if ( ! USB2_Ifc_SetAlt( reg, ifc, alt ) )
+	live = MIDI_LiveInterface( ifc );
+
+	if ( ( ! live ) || ( ! USB2_Ifc_SetAlt( reg, live, alt ) ) )
 	{
 		FPrintf( ErrorOutput(), "Could not select MIDI alternate setting %lu.\n", (U32) alt );
 
@@ -143,7 +159,7 @@ MIDI_Run( struct USB2_Interface *ifc, const U8 *data, U32 size, U8 version, U8 a
 		FPrintf( ErrorOutput(), "The MIDI interface has no usable %s endpoint.\n", data ? "OUT" : "IN" );
 	}
 
-	if ( ( previous != alt ) && ( ! USB2_Ifc_SetAlt( reg, ifc, previous ) ) )
+	if ( ( previous != alt ) && ( ! USB2_Ifc_SetAlt( reg, live, previous ) ) )
 	{
 		FPrintf( ErrorOutput(), "Could not restore MIDI alternate setting %lu.\n", (U32) previous );
 

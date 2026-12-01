@@ -114,8 +114,38 @@ ValidateGroups( const struct MIDIGroupEndpoint *endpoints, const U8 **blocks, U8
 
 // --
 
+static BOOL
+SharedBlock( const struct MIDIGroupEndpoint *out, const struct MIDIGroupEndpoint *in, const U8 **blocks )
+{
+	U32 first;
+	U32 second;
+	U8 id;
+
+	for ( first = 0 ; first < out->Count ; first++ )
+	{
+		id = out->IDs[first];
+
+		if ( blocks[id][4] )
+		{
+			continue;
+		}
+
+		for ( second = 0 ; second < in->Count ; second++ )
+		{
+			if ( in->IDs[second] == id )
+			{
+				return ( TRUE );
+			}
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 static U8
-InspectGroups( struct USB2_Interface *ifc, struct USB2_Register *claimed, U8 alt, U8 address )
+InspectGroups( struct USB2_Interface *ifc, struct USB2_Register *claimed, U8 alt, U8 address, U8 peer, U8 *peerType )
 {
 	struct MIDIGroupEndpoint endpoints[32];
 	struct USB2_Register *reg;
@@ -129,6 +159,7 @@ InspectGroups( struct USB2_Interface *ifc, struct USB2_Register *claimed, U8 alt
 	U32 size;
 	U32 length;
 	U32 slot;
+	U32 peerSlot;
 	U16 value;
 	U8 result;
 
@@ -143,7 +174,7 @@ InspectGroups( struct USB2_Interface *ifc, struct USB2_Register *claimed, U8 alt
 		goto bailout;
 	}
 
-	setting = MIDI_FindSetting( config, size, ifc->IFC_Num, 2 );
+	setting = MIDI_FindSettingAlt( config, size, ifc->IFC_Num, 2, alt );
 
 	memset( endpoints, 0, sizeof( endpoints ) );
 
@@ -153,8 +184,10 @@ InspectGroups( struct USB2_Interface *ifc, struct USB2_Register *claimed, U8 alt
 	}
 
 	slot = ( address & 15 ) + ( address & EPADR_Dir_In ? 16 : 0 );
+	peerSlot = ( peer & 15 ) + 16;
 
-	if ( ( address ) && ( endpoints[slot].Address != address ) )
+	if ( ( ( address ) && ( endpoints[slot].Address != address ) ) ||
+		( ( peer ) && ( endpoints[peerSlot].Address != peer ) ) )
 	{
 		goto bailout;
 	}
@@ -200,7 +233,15 @@ InspectGroups( struct USB2_Interface *ifc, struct USB2_Register *claimed, U8 alt
 		( ! memcmp( header, data, sizeof( header ) ) ) && ( GroupBlockMap( data, length, blocks ) ) &&
 		( ValidateGroups( endpoints, blocks, address ) ) )
 	{
-		result = address ? endpoints[slot].Type : TRUE;
+		if ( ( ! peer ) || ( SharedBlock( &endpoints[slot], &endpoints[peerSlot], blocks ) ) )
+		{
+			result = address ? endpoints[slot].Type : TRUE;
+
+			if ( peerType )
+			{
+				*peerType = endpoints[peerSlot].Type;
+			}
+		}
 	}
 
 bailout:
@@ -226,7 +267,18 @@ bailout:
 U8
 MIDI_CheckEndpoint( struct USB2_Interface *ifc, struct USB2_Register *reg, U8 alt, U8 address )
 {
-	return ( InspectGroups( ifc, reg, alt, address ) );
+	return ( InspectGroups( ifc, reg, alt, address, 0, NULL ) );
+}
+
+// --
+
+BOOL
+MIDI_CheckEndpointPair( struct USB2_Interface *ifc, struct USB2_Register *reg, U8 alt,
+	U8 out, U8 in, U8 *outType, U8 *inType )
+{
+	*outType = InspectGroups( ifc, reg, alt, out, in, inType );
+
+	return ( *outType != 0 );
 }
 
 // --
@@ -234,7 +286,7 @@ MIDI_CheckEndpoint( struct USB2_Interface *ifc, struct USB2_Register *reg, U8 al
 S32
 MIDI_Groups( struct USB2_Interface *ifc, U8 alt )
 {
-	if ( ! InspectGroups( ifc, NULL, alt, 0 ) )
+	if ( ! InspectGroups( ifc, NULL, alt, 0, 0, NULL ) )
 	{
 		FPrintf( ErrorOutput(), "Could not read MIDI 2.0 Group Terminal Blocks.\n" );
 

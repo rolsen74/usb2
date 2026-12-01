@@ -48,7 +48,7 @@ MIDI_LoadConfig( struct USB2_Interface *ifc, U32 *size )
 // --
 
 const U8 *
-MIDI_FindSetting( const U8 *config, U32 size, U32 number, U8 version )
+MIDI_FindSettingAlt( const U8 *config, U32 size, U32 number, U8 version, S32 alternate )
 {
 	const U8 *header;
 
@@ -64,7 +64,8 @@ MIDI_FindSetting( const U8 *config, U32 size, U32 number, U8 version )
 		}
 
 		if ( ( length >= sizeof( struct USB2_Interface_Desc ) ) && ( config[1] == DSCTYPE_Interface ) &&
-			( config[2] == number ) && ( config[5] == USBCLASS_Audio ) &&
+			( config[2] == number ) && ( ( alternate < 0 ) || ( config[3] == alternate ) ) &&
+			( config[5] == USBCLASS_Audio ) &&
 			( config[6] == MIDI_SUBCLASS ) && ( ! config[7] ) && ( size - length >= 7 ) )
 		{
 			header = config + length;
@@ -82,6 +83,14 @@ MIDI_FindSetting( const U8 *config, U32 size, U32 number, U8 version )
 	}
 
 	return ( NULL );
+}
+
+// --
+
+const U8 *
+MIDI_FindSetting( const U8 *config, U32 size, U32 number, U8 version )
+{
+	return ( MIDI_FindSettingAlt( config, size, number, version, -1 ) );
 }
 
 // --

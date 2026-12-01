@@ -33,6 +33,7 @@ message per line on receive.
 ```text
 USB2MIDI UMP
 USB2MIDI UMP GROUPS DEVICE 0
+USB2MIDI UMP INFO DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP RECEIVE DEVICE 0
 USB2MIDI UMP RECEIVE DEVICE 0 ENDPOINT=0x82
 USB2MIDI UMP SEND "40903C00 FFFF0000"
@@ -49,6 +50,17 @@ from `GROUPS`. Use an OUT address for `SEND` and an IN address for
 `RECEIVE`. Use UMP groups associated with that endpoint. The tool validates
 the block mapping during the exclusive claim and uses the selected address.
 Explicit endpoint sessions restore the previous alternate setting afterward.
+`UMP INFO` reports the endpoint's UMP version, available MIDI protocols,
+JR timestamp capabilities, and Function Block count. Use `UMP GROUPS` to
+choose an OUT and IN endpoint that share a bidirectional Group Terminal
+Block on the same streaming alternate. Both commands use the first
+MIDI 2.0 alternate by default and accept `ALTERNATE=number` to choose another.
+The query reads through unrelated UMP traffic on its exclusively opened
+IN endpoint and leaves the stream's protocol unchanged. Devices that use
+the original UMP 1.0 specification may not answer within the five-second
+discovery window.
+[MIDI Association UMP specification](https://midi.org/universal-midi-packet-ump-and-midi-2-0-protocol-specification)
+
 USB2MIDI supports UMP over
 bulk or interrupt endpoints. It exposes packet I/O to the Shell. MIDI-CI
 negotiation is outside the tool. Physical validation is pending.
