@@ -663,6 +663,8 @@ U8 asynchronous;
 	unit->SingleSplitRate = 0;
 	unit->GainEntity = 0;
 	unit->GainValid = FALSE;
+	unit->MuteEntity = 0;
+	unit->MuteWritable = FALSE;
 	unit->FrequencyControl = frequency;
 	unit->RateDescriptor = uac2 ? NULL : format;
 	unit->Format.Encoding = encoding;

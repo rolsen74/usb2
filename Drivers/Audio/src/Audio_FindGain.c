@@ -16,6 +16,8 @@ struct AudioGainEntity
 {
 	U8 Source;
 	U8 VolumeChannel;
+	U8 MasterMute;
+	U8 Input;
 	U8 Output;
 	U8 StreamingOutput;
 };
@@ -35,11 +37,16 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 	U32 output;
 	U32 candidate;
 	U32 gain;
+	U32 mute;
+	U32 mute_candidate;
 	U8 interface;
 	U8 controlSize;
 	S32 control;
 	S32 associated;
 	S32 uac2;
+	S32 gain_valid;
+	S32 mute_valid;
+	S32 mute_path;
 
 	data = (PTR) unit->StartMsg->ConfigDescriptors;
 	remaining = configSize;
@@ -52,6 +59,8 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 	{
 		entities[index].Source = 0;
 		entities[index].VolumeChannel = 0;
+		entities[index].MasterMute = 0;
+		entities[index].Input = FALSE;
 		entities[index].Output = FALSE;
 		entities[index].StreamingOutput = FALSE;
 	}
@@ -94,7 +103,11 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 			}
 			else if ( associated )
 			{
-				if ( ( data[2] == 3 ) && ( length >= 9 ) )
+				if ( ( data[2] == 2 ) && ( length >= ( uac2 ? 17U : 12U ) ) )
+				{
+					entities[entity].Input = TRUE;
+				}
+				else if ( ( data[2] == 3 ) && ( length >= 9 ) )
 				{
 					entities[entity].Source = data[7];
 					entities[entity].Output = TRUE;
@@ -111,6 +124,11 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 
 					if ( uac2 )
 					{
+						if ( ( length >= 10 ) && ( ! ( ( length - 6 ) % 4 ) ) && ( data[5] & 1 ) )
+						{
+							entities[entity].MasterMute = data[5] & 3;
+						}
+
 						// Two bits per control. Require both read and write access.
 						if ( ( length >= 10 ) && ( ( data[5] & 12 ) == 12 ) )
 						{
@@ -130,6 +148,12 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 					{
 						entities[entity].VolumeChannel = 2;
 					}
+
+					if ( ( ! uac2 ) && ( controlSize ) && ( length >= 7U + controlSize ) &&
+						( ! ( ( length - 7 ) % controlSize ) ) && ( data[6] & 1 ) )
+					{
+						entities[entity].MasterMute = 3;
+					}
 				}
 			}
 		}
@@ -146,6 +170,9 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 	}
 
 	gain = 0;
+	mute = 0;
+	gain_valid = TRUE;
+	mute_valid = TRUE;
 
 	if ( unit->EndPoint & EPADR_Dir_Mask )
 	{
@@ -176,6 +203,8 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 			}
 
 			candidate = 0;
+			mute_candidate = 0;
+			mute_path = TRUE;
 			entity = output;
 
 			for( index = 0; ( index < 255 ) && ( entity ) && ( entity != unit->TerminalLink ); index++ )
@@ -185,26 +214,46 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 					candidate = entity;
 				}
 
+				if ( entities[entity].MasterMute )
+				{
+					mute_path &= ! mute_candidate;
+					mute_candidate = entity;
+				}
+
+				if ( ( ! entities[entity].Source ) && ( ! entities[entity].Input ) )
+				{
+					mute_valid = FALSE;
+				}
+
 				entity = entities[entity].Source;
 			}
 
 			if ( entity == unit->TerminalLink )
 			{
-				if ( ( ! candidate ) || ( ( gain ) && ( gain != candidate ) ) )
-				{
-					return;
-				}
-
+				gain_valid &= ( candidate ) && ( ( ! gain ) || ( gain == candidate ) );
 				gain = candidate;
+				mute_valid &= ( mute_path ) && ( mute_candidate ) && ( ( ! mute ) || ( mute == mute_candidate ) );
+				mute = mute_candidate;
+			}
+			else if ( entity )
+			{
+				mute_valid = FALSE;
 			}
 		}
 	}
 
-	if ( gain )
+	if ( ( gain ) && ( gain_valid ) )
 	{
 		unit->GainInterface = interface;
 		unit->GainEntity = gain;
 		unit->GainChannel = entities[gain].VolumeChannel - 1;
+	}
+
+	if ( ( mute ) && ( mute_valid ) )
+	{
+		unit->MuteInterface = interface;
+		unit->MuteEntity = mute;
+		unit->MuteWritable = entities[mute].MasterMute == 3;
 	}
 }
 

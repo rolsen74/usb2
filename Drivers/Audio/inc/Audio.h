@@ -166,6 +166,9 @@ struct AudioUnit
 	U8 GainEntity;
 	U8 GainChannel;
 	U8 GainValid;
+	U8 MuteInterface;
+	U8 MuteEntity;
+	U8 MuteWritable;
 };
 
 SEC_CODE U32 Audio_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg );
@@ -197,6 +200,7 @@ SEC_CODE void Audio_EndpointRates( struct AudioUnit *unit );
 SEC_CODE S32 Audio_Rate_Valid( struct AudioUnit *unit, U32 sample_rate );
 SEC_CODE void Audio_FindGain( struct AudioUnit *unit, U32 configSize );
 SEC_CODE void Audio_GainCommand( struct AudioUnit *unit, struct IOStdReq *ioreq );
+SEC_CODE void Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE void Audio_Read_Start( struct AudioUnit *unit );
 SEC_CODE void Audio_Read_Done( struct AudioUnit *unit );
 SEC_CODE S8 Audio_Read_Reply( struct AudioUnit *unit, S8 error );

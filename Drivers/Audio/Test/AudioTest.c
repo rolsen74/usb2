@@ -1009,6 +1009,72 @@ Audio_TestClock( struct IOStdReq *ioreq )
 
 // --
 
+static S32
+Audio_TestMute( struct IOStdReq *ioreq, const char *state )
+{
+	struct AudioMute mute;
+
+	S32 error;
+	U8 value;
+
+	if ( state )
+	{
+		value = ! strcasecmp( state, "ON" );
+		ioreq->io_Command = AUDIO_CMD_SET_MUTE;
+		ioreq->io_Data = &value;
+		ioreq->io_Length = sizeof( value );
+
+		error = DoIO( (PTR) ioreq );
+
+		if ( error == IOERR_NOCMD )
+		{
+			Printf( "Writable hardware mute is unavailable on this output.\n" );
+
+			return ( RETURN_WARN );
+		}
+
+		if ( ( error ) || ( ioreq->io_Actual != sizeof( value ) ) )
+		{
+			Printf( "Hardware mute change could not be confirmed (error %ld).\n", error );
+
+			return ( RETURN_FAIL );
+		}
+	}
+
+	ioreq->io_Command = AUDIO_CMD_GET_MUTE;
+	ioreq->io_Data = &mute;
+	ioreq->io_Length = sizeof( mute );
+
+	error = DoIO( (PTR) ioreq );
+
+	if ( ( ! state ) && ( error == IOERR_NOCMD ) )
+	{
+		Printf( "Hardware mute is unavailable on this output.\n" );
+
+		return ( RETURN_WARN );
+	}
+
+	if ( ( error ) || ( ioreq->io_Actual != sizeof( mute ) ) || ( mute.Muted > 1 ) || ( mute.Writable > 1 ) )
+	{
+		Printf( "Hardware mute readback failed (error %ld).\n", error );
+
+		return ( RETURN_FAIL );
+	}
+
+	if ( ( state ) && ( mute.Muted != value ) )
+	{
+		Printf( "Hardware mute change did not match readback.\n" );
+
+		return ( RETURN_FAIL );
+	}
+
+	Printf( "USB audio hardware mute is %s%s.\n", mute.Muted ? "on" : "off", mute.Writable ? "" : " (read-only)" );
+
+	return ( RETURN_OK );
+}
+
+// --
+
 int
 main( int argc, char **argv )
 {
@@ -1021,6 +1087,7 @@ U8 header[AUDIO_WAV_MAX_HEADER_SIZE];
 U8 *samples;
 const char *endpoint;
 const char *wav;
+const char *mute_state;
 U32 unit;
 U32 length;
 U32 headerBytes;
@@ -1036,15 +1103,18 @@ S32 playback;
 S32 check;
 S32 list;
 S32 clock;
+S32 mute;
 S32 error;
 
 	result = RETURN_FAIL;
 	endpoint = NULL;
 	wav = NULL;
+	mute_state = NULL;
 	playback = FALSE;
 	check = FALSE;
 	list = FALSE;
 	clock = FALSE;
+	mute = FALSE;
 	openFlags = 0;
 	encoding = 0;
 	padding = 0;
@@ -1055,6 +1125,22 @@ S32 error;
 		clock = TRUE;
 		playback = ! strcasecmp( argv[2], "OUTPUT" );
 		endpoint = argv[3];
+		openFlags = AUDIO_OPEN_NATIVE_PCM;
+	}
+	else if ( ( ( argc == 4 ) || ( argc == 5 ) ) && ( ! strcasecmp( argv[1], "MUTE" ) ) &&
+		( ! strcasecmp( argv[2], "OUTPUT" ) ) )
+	{
+		if ( ( argc == 5 ) && ( strcasecmp( argv[4], "ON" ) ) && ( strcasecmp( argv[4], "OFF" ) ) )
+		{
+			Printf( "Hardware mute expects ON or OFF.\n" );
+
+			return ( result );
+		}
+
+		mute = TRUE;
+		playback = TRUE;
+		endpoint = argv[3];
+		mute_state = argc == 5 ? argv[4] : NULL;
 		openFlags = AUDIO_OPEN_NATIVE_PCM;
 	}
 	else if ( ( ( argc == 4 ) || ( argc == 5 ) ) && ( ! strcasecmp( argv[1], "NATIVE" ) ) &&
@@ -1148,6 +1234,7 @@ S32 error;
 		Printf( "Usage: USB2AudioTest [LIST|PLAY [WAV file]|AHI [STEREO|VOLUME [8|16|24|32]|RECORD|DUPLEX]|CHECK|INPUT ID|OUTPUT ID [WAV file]]\n" );
 		Printf( "       USB2AudioTest NATIVE INPUT|OUTPUT ID [S8|U8|S16|S24|S24_32|S32]\n" );
 		Printf( "       USB2AudioTest CLOCK INPUT|OUTPUT ID\n" );
+		Printf( "       USB2AudioTest MUTE OUTPUT ID [ON|OFF]\n" );
 
 		return ( result );
 	}
@@ -1218,6 +1305,13 @@ S32 error;
 	if ( clock )
 	{
 		result = Audio_TestClock( ioreq );
+
+		goto close_device;
+	}
+
+	if ( mute )
+	{
+		result = Audio_TestMute( ioreq, mute_state );
 
 		goto close_device;
 	}

@@ -244,6 +244,10 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			Audio_GainCommand( unit, ioreq );
 		}
+		else if ( ( ioreq->io_Command == AUDIO_CMD_GET_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_SET_MUTE ) )
+		{
+			Audio_MuteCommand( unit, ioreq );
+		}
 		else if ( ( unit->EndPoint & EPADR_Dir_Mask ) &&
 			( ( ioreq->io_Command == CMD_READ ) || ( ioreq->io_Command == AUDIO_CMD_READ_TIMED ) ) )
 		{

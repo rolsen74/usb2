@@ -53,6 +53,9 @@
 #define AUDIO_CMD_SET_ENCODING 0x800a
 // On an open UAC2 stream, return native U32 0 (invalid) or 1 (valid).
 #define AUDIO_CMD_GET_CLOCK_VALIDITY 0x800b
+// On an idle output, GET_MUTE returns AudioMute. SET_MUTE takes one U8 (0 or 1).
+#define AUDIO_CMD_GET_MUTE 0x800c
+#define AUDIO_CMD_SET_MUTE 0x800d
 #define AUDIO_ENDPOINT_VERSION 1
 // Enumeration version 2 includes native-only interfaces. Record size is unchanged.
 #define AUDIO_ENDPOINT_NATIVE_VERSION 2
@@ -85,6 +88,7 @@
 #define AUDIO_ERR_SHORT_READ (-44)
 #define AUDIO_ERR_FEEDBACK (-45)
 #define AUDIO_ERR_CLOCK_QUERY (-46)
+#define AUDIO_ERR_MUTE_CONTROL (-47)
 
 struct AudioFormat
 {
@@ -103,6 +107,12 @@ struct AudioPlaybackInfo
 	U32 IntervalUS;
 	U32 PacketsPerWrite;
 	U32 MaxQueuedWrites;
+};
+
+struct AudioMute
+{
+	U8 Muted;
+	U8 Writable;
 };
 
 struct AudioGain
