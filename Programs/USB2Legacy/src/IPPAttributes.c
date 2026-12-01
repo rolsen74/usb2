@@ -35,6 +35,8 @@
 #define IPP_TAG_TEXT 0x41
 #define IPP_TAG_NAME 0x42
 #define IPP_TAG_KEYWORD 0x44
+#define IPP_TAG_MEMBER_NAME 0x4a
+#define IPP_MEDIA_DEPTH_MAX 16
 #define IPP_TAG_EXTENSION 0x7f
 #define IPP_STATUS_SUBSTITUTED 0x0001
 #define IPP_STATUS_CONFLICTING 0x0002
@@ -96,7 +98,10 @@ struct IPPJob
 struct IPPPrinter
 {
 	const U8 *MediaSupported;
-	const U8 *MediaReady;
+	const U8 *MediaReadyName;
+	const U8 *LoadedMediaName;
+	struct IPPValueList MediaReady;
+	struct IPPValueList LoadedMedia;
 	const U8 *QualitySupported;
 	const U8 *ResolutionSupported;
 	const U8 *NumberUpSupported;
@@ -107,6 +112,34 @@ struct IPPPrinter
 	S32 ColorModeDefaultShown;
 	S32 NumberUpDefaultShown;
 	S32 OrientationDefaultShown;
+};
+
+enum IPPMediaMember
+{
+	IPP_MEDIA_UNKNOWN,
+	IPP_MEDIA_ROOT,
+	IPP_MEDIA_SIZE,
+	IPP_MEDIA_SIZE_NAME,
+	IPP_MEDIA_SOURCE,
+	IPP_MEDIA_TYPE,
+	IPP_MEDIA_X,
+	IPP_MEDIA_Y
+};
+
+struct IPPMediaDimension
+{
+	U32 Lower;
+	U32 Upper;
+	S32 Present;
+};
+
+struct IPPLoadedMedia
+{
+	struct IPPAttribute SizeName;
+	struct IPPAttribute Source;
+	struct IPPAttribute Type;
+	struct IPPMediaDimension X;
+	struct IPPMediaDimension Y;
 };
 
 static const char * const QualityNames[] = { "draft", "normal", "high" };
@@ -994,6 +1027,458 @@ ShowMedia( const struct IPPAttribute *attribute, const U8 *name, U32 length, S32
 
 // --
 
+static enum IPPMediaMember
+MediaMember( const struct IPPAttribute *attribute, enum IPPMediaMember scope )
+{
+	const U8 *name;
+	U32 length;
+
+	name = attribute->Value;
+	length = attribute->ValueLength;
+
+	if ( scope == IPP_MEDIA_ROOT )
+	{
+		if ( Named( name, length, "media-size" ) )
+		{
+			return ( IPP_MEDIA_SIZE );
+		}
+
+		if ( Named( name, length, "media-size-name" ) )
+		{
+			return ( IPP_MEDIA_SIZE_NAME );
+		}
+
+		if ( Named( name, length, "media-source" ) )
+		{
+			return ( IPP_MEDIA_SOURCE );
+		}
+
+		if ( Named( name, length, "media-type" ) )
+		{
+			return ( IPP_MEDIA_TYPE );
+		}
+	}
+	else if ( scope == IPP_MEDIA_SIZE )
+	{
+		if ( Named( name, length, "x-dimension" ) )
+		{
+			return ( IPP_MEDIA_X );
+		}
+
+		if ( Named( name, length, "y-dimension" ) )
+		{
+			return ( IPP_MEDIA_Y );
+		}
+	}
+
+	return ( IPP_MEDIA_UNKNOWN );
+}
+
+// --
+
+static void
+RecordMediaName( struct IPPAttribute *field, struct IPPAttribute value )
+{
+	if ( ( field->Value ) || ( ! value.ValueLength ) )
+	{
+		return;
+	}
+
+	switch ( value.Tag )
+	{
+		case IPP_TAG_KEYWORD:
+			if ( ! IPP_Keyword( value.Value, value.ValueLength ) )
+			{
+				return;
+			}
+			break;
+
+		case IPP_TAG_LOCALIZED_NAME:
+			if ( ! ReadLocalizedValue( &value, 255 ) )
+			{
+				return;
+			}
+			break;
+
+		case IPP_TAG_NAME:
+			break;
+
+		default:
+			return;
+	}
+
+	if ( ( value.ValueLength ) && ( IPP_ValidJobName( value.Value, value.ValueLength ) ) )
+	{
+		*field = value;
+	}
+}
+
+// --
+
+static void
+RecordMediaDimension( struct IPPMediaDimension *dimension, const struct IPPAttribute *attribute, U32 minimum )
+{
+	U32 lower;
+	U32 upper;
+
+	if ( dimension->Present )
+	{
+		return;
+	}
+
+	if ( ( attribute->Tag == IPP_TAG_INTEGER ) && ( attribute->ValueLength == 4 ) )
+	{
+		lower = Integer( attribute->Value );
+		upper = lower;
+	}
+	else if ( ( attribute->Tag == IPP_TAG_RANGE ) && ( attribute->ValueLength == 8 ) )
+	{
+		minimum = 1;
+
+		lower = Integer( attribute->Value );
+
+		upper = Integer( attribute->Value + 4 );
+	}
+	else
+	{
+		return;
+	}
+
+	if ( ( lower >= minimum ) && ( lower <= upper ) && ( upper <= 0x7fffffffU ) )
+	{
+		dimension->Lower = lower;
+		dimension->Upper = upper;
+		dimension->Present = TRUE;
+	}
+}
+
+// --
+
+static const U8 *
+LoadedMedia( const U8 *data, const U8 *limit, struct IPPLoadedMedia *media, enum IPPMediaMember scope, U32 depth )
+{
+	struct IPPAttribute attribute;
+	enum IPPMediaMember member;
+
+	U32 seen;
+	S32 haveMember;
+	S32 needValue;
+
+	if ( depth == IPP_MEDIA_DEPTH_MAX )
+	{
+		return ( NULL );
+	}
+
+	member = IPP_MEDIA_UNKNOWN;
+	seen = 0;
+	haveMember = FALSE;
+	needValue = FALSE;
+
+	while ( ( data < limit ) && ( *data >= 0x10 ) )
+	{
+		data = Attribute( data, limit, &attribute );
+
+		if ( ( ! data ) || ( attribute.NameLength ) )
+		{
+			return ( NULL );
+		}
+
+		if ( attribute.Tag == IPP_TAG_END_COLLECTION )
+		{
+			return ( ( ! attribute.ValueLength && ! needValue ) ? data : NULL );
+		}
+
+		if ( attribute.Tag == IPP_TAG_MEMBER_NAME )
+		{
+			if ( ( needValue ) || ( ( ! attribute.ValueLength ) && ( ! haveMember ) ) ||
+				( ( attribute.ValueLength ) && ( ! IPP_Keyword( attribute.Value, attribute.ValueLength ) ) ) )
+			{
+				return ( NULL );
+			}
+
+			member = attribute.ValueLength ? MediaMember( &attribute, scope ) : IPP_MEDIA_UNKNOWN;
+
+			if ( member != IPP_MEDIA_UNKNOWN )
+			{
+				if ( seen & ( 1U << member ) )
+				{
+					return ( NULL );
+				}
+
+				seen |= 1U << member;
+			}
+
+			haveMember = TRUE;
+			needValue = TRUE;
+
+			continue;
+		}
+
+		if ( ! haveMember )
+		{
+			return ( NULL );
+		}
+
+		needValue = FALSE;
+
+		if ( attribute.Tag == IPP_TAG_BEGIN_COLLECTION )
+		{
+			if ( attribute.ValueLength )
+			{
+				return ( NULL );
+			}
+
+			data = LoadedMedia( data, limit, media,
+				member == IPP_MEDIA_SIZE ? IPP_MEDIA_SIZE : IPP_MEDIA_UNKNOWN, depth + 1 );
+
+			if ( ! data )
+			{
+				return ( NULL );
+			}
+		}
+		else
+		{
+			switch ( member )
+			{
+				case IPP_MEDIA_SIZE_NAME: RecordMediaName( &media->SizeName, attribute ); break;
+				case IPP_MEDIA_SOURCE: RecordMediaName( &media->Source, attribute ); break;
+				case IPP_MEDIA_TYPE: RecordMediaName( &media->Type, attribute ); break;
+				case IPP_MEDIA_X: RecordMediaDimension( &media->X, &attribute, 1 ); break;
+				case IPP_MEDIA_Y: RecordMediaDimension( &media->Y, &attribute, 0 ); break;
+				default: break;
+			}
+		}
+
+		// Read one value per recognized single-valued media member.
+		member = IPP_MEDIA_UNKNOWN;
+	}
+
+	return ( NULL );
+}
+
+// --
+
+static void
+ShowMediaName( const char *label, const struct IPPAttribute *value )
+{
+	U32 index;
+	U8 byte;
+
+	if ( ! value->Value )
+	{
+		return;
+	}
+
+	printf( " %s=", label );
+
+	for ( index = 0 ; index < value->ValueLength ; index++ )
+	{
+		byte = value->Value[index];
+
+		if ( ( byte <= ' ' ) || ( byte >= 127 ) || ( byte == '\\' ) )
+		{
+			printf( "\\x%02X", (unsigned) byte );
+		}
+		else
+		{
+			putchar( byte );
+		}
+	}
+}
+
+// --
+
+static void
+ShowDimension( const struct IPPMediaDimension *dimension )
+{
+	printf( "%u.%02u", (unsigned) ( dimension->Lower / 100 ), (unsigned) ( dimension->Lower % 100 ) );
+
+	if ( dimension->Upper != dimension->Lower )
+	{
+		printf( "-%u.%02u", (unsigned) ( dimension->Upper / 100 ), (unsigned) ( dimension->Upper % 100 ) );
+	}
+}
+
+// --
+
+static void
+ShowLoadedMedia( const struct IPPPrinter *printer )
+{
+	struct IPPLoadedMedia media;
+	struct IPPAttribute attribute;
+
+	const U8 *data;
+	U32 depth;
+	S32 haveSize;
+	S32 missingSize;
+
+	data = printer->LoadedMedia.Start;
+	haveSize = FALSE;
+	missingSize = FALSE;
+
+	while ( ( data ) && ( data < printer->LoadedMedia.End ) )
+	{
+		data = Attribute( data, printer->LoadedMedia.End, &attribute );
+
+		if ( ( ! data ) || ( attribute.Tag != IPP_TAG_BEGIN_COLLECTION ) )
+		{
+			continue;
+		}
+
+		memset( &media, 0, sizeof( media ) );
+
+		data = LoadedMedia( data, printer->LoadedMedia.End, &media, IPP_MEDIA_ROOT, 0 );
+
+		if ( ! data )
+		{
+			break;
+		}
+
+		missingSize |= ( ! media.SizeName.Value ) && ( ! ( media.X.Present && media.Y.Present ) );
+
+		if ( ( ! media.SizeName.Value ) && ( ! ( media.X.Present && media.Y.Present ) ) &&
+			( ! media.Source.Value ) && ( ! media.Type.Value ) )
+		{
+			continue;
+		}
+
+		fputs( "media-col-ready", stdout );
+
+		if ( media.SizeName.Value )
+		{
+			ShowMediaName( "size", &media.SizeName );
+
+			haveSize = TRUE;
+		}
+		else if ( ( media.X.Present ) && ( media.Y.Present ) )
+		{
+			fputs( " size=", stdout );
+
+			ShowDimension( &media.X );
+
+			if ( media.Y.Upper )
+			{
+				putchar( 'x' );
+
+				ShowDimension( &media.Y );
+
+				fputs( " mm", stdout );
+			}
+			else
+			{
+				fputs( " mm wide, length unknown", stdout );
+			}
+
+			haveSize = TRUE;
+		}
+
+		ShowMediaName( "source", &media.Source );
+
+		ShowMediaName( "type", &media.Type );
+
+		putchar( '\n' );
+	}
+
+	if ( ( ! haveSize ) || ( missingSize ) )
+	{
+		data = printer->MediaReady.Start;
+		depth = 0;
+
+		while ( ( data ) && ( data < printer->MediaReady.End ) )
+		{
+			data = Attribute( data, printer->MediaReady.End, &attribute );
+
+			if ( ! data )
+			{
+				break;
+			}
+
+			if ( attribute.Tag == IPP_TAG_BEGIN_COLLECTION )
+			{
+				depth++;
+			}
+			else if ( attribute.Tag == IPP_TAG_END_COLLECTION )
+			{
+				depth--;
+			}
+			else if ( ! depth )
+			{
+				ShowMedia( &attribute, (const U8 *) "media-ready", sizeof( "media-ready" ) - 1, FALSE );
+			}
+		}
+	}
+}
+
+// --
+
+static S32
+RecordLoadedMedia( struct IPPPrinter *printer, struct IPPAttribute *attribute, const U8 *name,
+	U32 length, const U8 *start, const U8 **data, const U8 *limit )
+{
+	struct IPPLoadedMedia media;
+
+	if ( attribute->Tag == IPP_TAG_MEMBER_NAME )
+	{
+		return ( FALSE );
+	}
+
+	if ( Named( name, length, "media-ready" ) )
+	{
+		if ( ! printer->MediaReadyName )
+		{
+			printer->MediaReadyName = name;
+		}
+
+		if ( name == printer->MediaReadyName )
+		{
+			if ( ! printer->MediaReady.Start )
+			{
+				printer->MediaReady.Start = start;
+			}
+
+			printer->MediaReady.End = *data;
+		}
+
+		return ( TRUE );
+	}
+
+	if ( ! printer->LoadedMediaName )
+	{
+		printer->LoadedMediaName = name;
+	}
+
+	if ( attribute->Tag == IPP_TAG_BEGIN_COLLECTION )
+	{
+		if ( attribute->ValueLength )
+		{
+			return ( FALSE );
+		}
+
+		memset( &media, 0, sizeof( media ) );
+
+		*data = LoadedMedia( *data, limit, &media, IPP_MEDIA_ROOT, 0 );
+
+		if ( ! *data )
+		{
+			return ( FALSE );
+		}
+
+		if ( name == printer->LoadedMediaName )
+		{
+			if ( ! printer->LoadedMedia.Start )
+			{
+				printer->LoadedMedia.Start = start;
+			}
+
+			printer->LoadedMedia.End = *data;
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
 static S32
 ShowQuality( const struct IPPAttribute *attribute, const U8 *name, U32 length )
 {
@@ -1189,10 +1674,6 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 	if ( Named( name, length, "media-supported" ) )
 	{
 		first = &printer->MediaSupported;
-	}
-	else if ( Named( name, length, "media-ready" ) )
-	{
-		first = &printer->MediaReady;
 	}
 	else if ( Named( name, length, "print-quality-supported" ) )
 	{
@@ -1574,6 +2055,10 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			{
 				ShowSupplies( &supplies, &descriptions );
 			}
+			else if ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES )
+			{
+				ShowLoadedMedia( &printer );
+			}
 			else if ( list_jobs )
 			{
 				ShowJobs( jobs, job_count );
@@ -1697,7 +2182,26 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			{
 				if ( ! request->Supplies )
 				{
-					ShowPrinter( &attribute, name, name_length, group, &printer );
+					if ( ( Named( name, name_length, "media-ready" ) ) || ( Named( name, name_length, "media-col-ready" ) ) )
+					{
+						if ( group == IPP_PRINTER_GROUP )
+						{
+							if ( ! RecordLoadedMedia( &printer, &attribute, name, name_length, start, &data, limit ) )
+							{
+								return ( IPP_REPLY_INVALID );
+							}
+
+							if ( ( attribute.Tag != IPP_TAG_BEGIN_COLLECTION ) ||
+								( Named( name, name_length, "media-col-ready" ) ) )
+							{
+								continue;
+							}
+						}
+					}
+					else
+					{
+						ShowPrinter( &attribute, name, name_length, group, &printer );
+					}
 				}
 				else if ( group == IPP_PRINTER_GROUP )
 				{

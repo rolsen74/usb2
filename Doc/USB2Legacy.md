@@ -913,6 +913,12 @@ USB2Legacy ipp 0 hold JOB-ID
 USB2Legacy ipp 0 release JOB-ID
 ```
 
+The `info` command displays each loaded-media collection on one line with
+the reported paper size, source, and type. It uses the size name when
+available and otherwise shows the dimensions in millimetres. Printers
+without usable collection size information still show the flat
+`media-ready` list. [PWG IPP Everywhere loaded media](https://ftp.pwg.org/pub/pwg/candidates/cs-ippeve11-20200515-5100.14.pdf#page=33)
+
 `ipp INDEX supplies` queries available consumable and fillable supply status.
 It reports the printer's level, capacity, and units when supplied. Zero is
 reported as a value, and missing and unknown levels are shown separately.

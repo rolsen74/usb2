@@ -35,6 +35,7 @@ static const char *const PrinterAttributes[] =
 	"sides-default",
 	"media-supported",
 	"media-ready",
+	"media-col-ready",
 	"media-default",
 	"print-quality-supported",
 	"print-quality-default",
