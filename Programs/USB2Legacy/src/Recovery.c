@@ -297,6 +297,23 @@ DescribeConfiguration( const U8 *data, U32 size )
 static S32
 Describe( U16 command, const U8 *data, U32 size )
 {
+	static const char *const states[16] =
+	{
+		[0x0] = "status pending",
+		[0x1] = "healthy",
+		[0x2] = "device error",
+		[0x3] = "ready for recovery image",
+		[0x4] = "recovery pending",
+		[0x5] = "running recovery image",
+		[0xe] = "boot failure",
+		[0xf] = "fatal error"
+	};
+	static const char *const errors[] =
+	{
+		"none", "unsupported command or write", "unsupported parameter", "write length error", "CRC error"
+	};
+	const char *state;
+	const char *error;
 	U32 minimum;
 	U32 idx;
 
@@ -324,8 +341,25 @@ Describe( U16 command, const U8 *data, U32 size )
 	}
 	else
 	{
-		printf( "State 0x%02X, protocol error 0x%02X, recovery reason 0x%04X, heartbeat %u\n",
-			(unsigned) data[0], (unsigned) data[1], (unsigned) Read16( data + 2 ), (unsigned) Read16( data + 4 ) );
+		state = data[0] < sizeof( states ) / sizeof( *states ) ? states[data[0]] : NULL;
+		error = data[1] < sizeof( errors ) / sizeof( *errors ) ? errors[data[1]] : NULL;
+
+		printf( "State 0x%02X", (unsigned) data[0] );
+
+		if ( state )
+		{
+			printf( " (%s)", state );
+		}
+
+		printf( ", protocol error 0x%02X", (unsigned) data[1] );
+
+		if ( error )
+		{
+			printf( " (%s)", error );
+		}
+
+		printf( ", recovery reason 0x%04X, heartbeat %u\n",
+			(unsigned) Read16( data + 2 ), (unsigned) Read16( data + 4 ) );
 	}
 
 	for ( idx = command == RECOVERY_IDENTITY ? 2 : minimum; idx < size; idx++ )

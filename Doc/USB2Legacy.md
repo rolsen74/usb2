@@ -440,8 +440,9 @@ mask and component memory region count. For recognized replies it also
 names the advertised capabilities and displays response and heartbeat
 timing as powers of two in microseconds.
 
-`status` reads `DEVICE_STATUS`, whose
-protocol error field clears on read. On devices that implement
+`status` reads `DEVICE_STATUS` once. It names device states and protocol
+errors shared by OCP Recovery 1.0 and 1.1 and displays their numeric
+values. The protocol error field clears on read. On devices that implement
 `RECOVERY_STATUS`, `recovery-status` reports the recovery phase, image index,
 and vendor status.
 
