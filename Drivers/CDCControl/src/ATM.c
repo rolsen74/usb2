@@ -240,22 +240,3 @@ CDC_ATMValidData( const struct CDCInterface *cdc, const U8 *data, U32 length )
 }
 
 // --
-
-S32
-CDC_ATMNoticeHeader( const U8 *data, U32 payload )
-{
-	if ( data[3] )
-	{
-		return ( FALSE );
-	}
-
-	switch ( data[1] )
-	{
-		case 0x00: return ( ( data[2] <= 1 ) && ( ! payload ) );
-		case 0x01: return ( ( ! data[2] ) && ( ! payload ) );
-		case 0x2a: return ( ( ! data[2] ) && ( payload == 8 ) );
-		default: return ( FALSE );
-	}
-}
-
-// --

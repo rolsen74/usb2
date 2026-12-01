@@ -515,7 +515,7 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		if ( argc == 5 )
 		{
 			if ( ( ( interfaces[index].SubClass != 0x01 ) && ( interfaces[index].SubClass != 0x03 ) &&
-				( interfaces[index].SubClass != 0x07 ) ) ||
+				( interfaces[index].SubClass != 0x04 ) && ( interfaces[index].SubClass != 0x07 ) ) ||
 				( ! Number( argv[4], 0x8f, &value ) ) || ( value < 0x81 ) )
 			{
 				Report( USB2_CDC_BAD_ARGUMENT );

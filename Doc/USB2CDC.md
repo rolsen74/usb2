@@ -88,8 +88,12 @@ and `0x39` restores its default without a payload.
 The low byte of VALUE is the unit's entity ID and the high byte is the
 parameter index. For example, `0x0207` selects parameter 2 on unit 7.
 The unit's protocol or vendor specification defines its parameter indices
-and payload format. `notify` uses the common CDC notification reader
-when the control interface has an interrupt endpoint.
+and payload format. `USB2CDC notify DEVICE FILE [ENDPOINT]` saves one
+complete Network Connection, Response Available, or Connection Speed
+Change notification over Interrupt IN on the default control alternate.
+If it has multiple eligible endpoints, specify an address from the
+control interface's endpoint descriptors. SDK callers can retry on the
+same endpoint with the required length to retrieve a buffered notification.
 
 ```text
 USB2CDC send DEVICE INTERFACE ALTERNATE FILE

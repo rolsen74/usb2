@@ -145,7 +145,6 @@ S32 CDC_ATMPrepareFormat( struct CDCInterface *cdc, U8 format );
 S32 CDC_ATMFinishFormat( struct CDCInterface *cdc, U8 format );
 U32 CDC_ATMLimit( const struct CDCInterface *cdc );
 S32 CDC_ATMValidData( const struct CDCInterface *cdc, const U8 *data, U32 length );
-S32 CDC_ATMNoticeHeader( const U8 *data, U32 payload );
 S32 CDC_ReadATM( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request );
 S32 CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request );
 S32 CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request );

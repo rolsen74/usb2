@@ -17,6 +17,25 @@
 // --
 
 static S32
+CommonNoticeHeader( const U8 *data, U32 payload )
+{
+	if ( data[3] )
+	{
+		return ( FALSE );
+	}
+
+	switch ( data[1] )
+	{
+		case 0x00: return ( ( data[2] <= 1 ) && ( ! payload ) );
+		case 0x01: return ( ( ! data[2] ) && ( ! payload ) );
+		case 0x2a: return ( ( ! data[2] ) && ( payload == 8 ) );
+		default: return ( FALSE );
+	}
+}
+
+// --
+
+static S32
 ReadNotice( struct CDCInterface *cdc, struct USB2_EPResource *resource, struct CDCNotice *notice, U32 limit )
 {
 	struct USB2_IORequest *io;
@@ -36,7 +55,8 @@ ReadNotice( struct CDCInterface *cdc, struct USB2_EPResource *resource, struct C
 	length = notice->Size;
 	actual = notice->Received;
 	leading_zlp = FALSE;
-	accept_timeout_packet = ( cdc->Info.SubClass == 0x07 ) || ( cdc->Info.SubClass == 0x0a );
+	accept_timeout_packet = ( cdc->Info.SubClass == 0x04 ) || ( cdc->Info.SubClass == 0x07 ) ||
+		( cdc->Info.SubClass == 0x0a );
 	notice->Received = 0;
 	notice->Size = 0;
 
@@ -107,7 +127,8 @@ ReadNotice( struct CDCInterface *cdc, struct USB2_EPResource *resource, struct C
 					break;
 				}
 			}
-			else if ( cdc->Info.SubClass == 0x07 ? ! CDC_ATMNoticeHeader( data, payload ) : ! CDC_PSTNNoticeHeader( cdc, data, payload ) )
+			else if ( cdc->Info.SubClass == 0x03 ? ! CDC_PSTNNoticeHeader( cdc, data, payload ) :
+				! CommonNoticeHeader( data, payload ) )
 			{
 				break;
 			}

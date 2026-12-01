@@ -42,7 +42,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x02` | `0x01` | `--` | Supported (Untested) | Direct Line Control. Hook state, ring notifications, and optional pulse dialing and auxiliary-jack controls. [USB2CDC](Doc/USB2CDC.md#direct-line-control-02-01) |
 | `0x02` | `0x02` | `--` | Partial (Untested) | Abstract Control Model (ACM). Serial transport on compatible interfaces and RNDIS on matching variants. [CDC ACM serial](Doc/PL2303.md), [RNDIS](Doc/CDC_ECM.md) |
 | `0x02` | `0x03` | `--` | Supported (Untested) | Telephone Control. PSTN line and ringer controls, call and line notifications, and Wireless Mobile encapsulated AT commands. [USB2CDC](Doc/USB2CDC.md) |
-| `0x02` | `0x04` | `--` | Partial (Untested) | ISDN Multi-Channel Control. Terminal and unit topology, capability-gated parameter requests, and raw bulk data channels. [USB2CDC](Doc/USB2CDC.md#multi-channel-control-02-04) |
+| `0x02` | `0x04` | `--` | Partial (Untested) | ISDN Multi-Channel Control. Terminal and unit topology, capability-gated parameter requests, framed CDC notifications, and raw bulk data channels. [USB2CDC](Doc/USB2CDC.md#multi-channel-control-02-04) |
 | `0x02` | `0x05` | `0x00` | Supported (Untested) | CAPI Control. CAPI 2.0 profile reads and framed USB message transport with inline `DATA_B3` data. [USB2CDC](Doc/USB2CDC.md#capi-control-02-05) |
 | `0x02` | `0x06` | `0x00` | Supported (Untested) | Ethernet Networking Control Model (ECM) through `usb2ethernet.device`. [CDC Ethernet](Doc/CDC_ECM.md) |
 | `0x02` | `0x07` | `0x00` | Supported (Untested) | ATM Networking Control over bulk. Type 1 cell streams, advertised Type 2 and 3 segments, statistics, and link notifications. [USB2CDC](Doc/USB2CDC.md#atm-networking-control-02-07) |

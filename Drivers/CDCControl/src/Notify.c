@@ -13,7 +13,6 @@
 // --
 
 #define CDC_NOTICE_HEADER_SIZE 8
-#define CDC_NOTICE_BUFFER_SIZE 256
 
 S32
 CDC_NoticeEndpoint( const struct CDCInterface *cdc, U16 *endpoint, S32 interrupt_only, S32 unique )
@@ -60,7 +59,8 @@ CDC_NoticeEndpoint( const struct CDCInterface *cdc, U16 *endpoint, S32 interrupt
 				continue;
 			}
 
-			if ( ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x07 ) || ( cdc->Info.SubClass == 0x0a ) ) &&
+			if ( ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x04 ) ||
+				( cdc->Info.SubClass == 0x07 ) || ( cdc->Info.SubClass == 0x0a ) ) &&
 				( ( desc[2] < 0x81 ) || ( desc[2] > 0x8f ) ||
 				( ! ( desc[4] | ( desc[5] & 7 ) ) ) ) )
 			{
@@ -133,13 +133,13 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	struct USB2_IORequest *io;
 
 	U8 *data;
-	U32 size;
 	U32 length;
 	U16 endpoint;
 	S32 type;
 	S32 error;
 	S32 result;
 	S32 telephone;
+	S32 isdn;
 	S32 atm;
 
 	if ( ( cdc->Info.SubClass != 0x01 ) && ( cdc->Info.SubClass != 0x03 ) &&
@@ -150,18 +150,16 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( USB2_CDC_UNSUPPORTED );
 	}
 
-	// Request only the header so a single eight-byte packet completes the read.
 	telephone = cdc->Info.SubClass == 0x03;
+	isdn = cdc->Info.SubClass == 0x04;
 	atm = cdc->Info.SubClass == 0x07;
-	size = ( ( cdc->Info.SubClass == 0x01 ) || ( telephone ) || ( cdc->Info.SubClass == 0x09 ) ) ?
-		CDC_NOTICE_HEADER_SIZE : CDC_NOTICE_BUFFER_SIZE;
 
 	type = EPATT_Type_Interrupt;
 	endpoint = 0;
 
 	if ( request->Command.Operation == USB2_CDC_NOTIFY_ENDPOINT )
 	{
-		if ( ( cdc->Info.SubClass != 0x01 ) && ( ! telephone ) && ( ! atm ) )
+		if ( ( cdc->Info.SubClass != 0x01 ) && ( ! telephone ) && ( ! isdn ) && ( ! atm ) )
 		{
 			return ( USB2_CDC_UNSUPPORTED );
 		}
@@ -174,7 +172,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 		}
 	}
 
-	if ( cdc->Info.SubClass == 0x0a )
+	if ( ( isdn ) || ( cdc->Info.SubClass == 0x0a ) )
 	{
 		type = CDC_NoticeEndpoint( cdc, &endpoint, TRUE, TRUE );
 
@@ -183,7 +181,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 			return ( USB2_CDC_UNSUPPORTED );
 		}
 
-		return ( CDC_FramedNotice( cdc, request, endpoint, type, USB2_CDC_MAX_MDLM_NOTICE ) );
+		return ( CDC_FramedNotice( cdc, request, endpoint, type, isdn ? 16 : USB2_CDC_MAX_MDLM_NOTICE ) );
 	}
 
 	if ( ( cdc->Info.SubClass == 0x01 ) || ( telephone ) || ( atm ) )
@@ -205,9 +203,9 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 			return ( CDC_FramedNotice( cdc, request, endpoint, type, USB2_CDC_MAX_TRANSFER ) );
 		}
 
-		if ( request->Length < size )
+		if ( request->Length < CDC_NOTICE_HEADER_SIZE )
 		{
-			request->Actual = size;
+			request->Actual = CDC_NOTICE_HEADER_SIZE;
 
 			return ( USB2_CDC_SHORT_BUFFER );
 		}
@@ -216,7 +214,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	resource = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, cdc->Info.InterfaceNumber,
 		USB2Tag_EPRes_EPType, type, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
 		endpoint ? USB2Tag_EPRes_EndPointNr : TAG_IGNORE, endpoint,
-		USB2Tag_EPRes_BufferSize, size, USB2Tag_EPRes_AllowShortPackets, TRUE, TAG_END );
+		USB2Tag_EPRes_BufferSize, CDC_NOTICE_HEADER_SIZE, USB2Tag_EPRes_AllowShortPackets, TRUE, TAG_END );
 
 	if ( ! resource )
 	{
@@ -227,7 +225,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	data = resource->Buffers[0];
 	io->io_Command = CMD_READ;
 	io->io_Data = data;
-	io->io_Length = size;
+	io->io_Length = CDC_NOTICE_HEADER_SIZE;
 	io->io_TimeOut = CDC_TIMEOUT;
 	result = USB2_CDC_IO_ERROR;
 
@@ -239,7 +237,7 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 	}
 
 	if ( ( ! error ) && ( io->io_Actual >= CDC_NOTICE_HEADER_SIZE ) &&
-		( io->io_Actual <= size ) &&
+		( io->io_Actual <= CDC_NOTICE_HEADER_SIZE ) &&
 		( data[0] == 0xa1 ) && ( data[4] == cdc->Info.InterfaceNumber ) && ( ! data[5] ) )
 	{
 		length = CDC_NOTICE_HEADER_SIZE + ( data[6] | ( (U32) data[7] << 8 ) );
