@@ -184,6 +184,77 @@ Legacy_Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 proto
 
 // --
 
+S32
+Legacy_ICCDMatch( struct LegacyTarget *target )
+{
+	U8 *config;
+	const U8 *desc;
+	U32 size;
+	U32 offset;
+	U32 length;
+	S32 found;
+	S32 selected;
+
+	found = FALSE;
+	selected = FALSE;
+
+	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, &target->Device, sizeof( target->Device ) ) !=
+		sizeof( target->Device ) )
+	{
+		return ( FALSE );
+	}
+
+	config = Legacy_Config( &target->Interface.FKT_ID, &size );
+
+	if ( ! config )
+	{
+		return ( FALSE );
+	}
+
+	for ( offset = 0; offset + 2 <= size; offset += length )
+	{
+		desc = config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > size - offset ) )
+		{
+			break;
+		}
+
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			if ( length < 9 )
+			{
+				break;
+			}
+
+			selected = desc[2] == target->Interface.IFC_Num;
+
+			if ( selected )
+			{
+				if ( ( found ) || ( desc[3] ) || ( desc[4] ) ||
+					( desc[5] != USBCLASS_Smart_Card ) || ( desc[6] ) || ( desc[7] != 1 ) )
+				{
+					break;
+				}
+
+				found = TRUE;
+				target->Protocol = desc[7];
+			}
+		}
+		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
+		{
+			break;
+		}
+	}
+
+	free( config );
+
+	return ( ( offset == size ) && ( found ) );
+}
+
+// --
+
 // A negative return means the USB descriptors could not be read.
 S32
 Legacy_MCTPMatch( struct LegacyTarget *target )

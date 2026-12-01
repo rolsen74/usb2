@@ -68,6 +68,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_VISION_EVENT] = { "USB3 Vision Event", USBCLASS_Miscellaneous, 5, 1 },
 		[LEGACY_VISION_STREAM] = { "USB3 Vision Stream", USBCLASS_Miscellaneous, 5, 2 },
 		[LEGACY_UVC] = { "UVC VideoControl", USBCLASS_Video, 1, -1 },
+		[LEGACY_ICCD] = { "ICCD Version A", USBCLASS_Smart_Card, 0, 1 },
 		[LEGACY_AMP] = { "Bluetooth AMP Controller", USBCLASS_Wireless_Controller, 1, 4 },
 		[LEGACY_DVBCI] = { "DVB Common Interface Command", USBCLASS_Miscellaneous, 7, 1 },
 		[LEGACY_DVBMEDIA] = { "DVB Common Interface Media", USBCLASS_Miscellaneous, 7, 2 },
@@ -109,15 +110,22 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		memset( &target, 0, sizeof( target ) );
 
 		if ( ! USB2_Ifc_FindTags( USB2Tag_Find_Index, index, USB2Tag_Find_Copy, &target.Interface,
-			mode == LEGACY_UVC ? USB2Tag_Find_SeeClaimed : TAG_IGNORE, FALSE, TAG_END ) )
+			( ( mode == LEGACY_UVC ) || ( mode == LEGACY_ICCD ) ) ? USB2Tag_Find_SeeClaimed : TAG_IGNORE, FALSE, TAG_END ) )
 		{
 			break;
 		}
 
-		matched = ( mode == LEGACY_MCTP ) ? ( Legacy_MCTPMatch( &target ) > 0 ) :
-			Legacy_Match( &target, base_class, subclass, protocol,
-			( mode <= LEGACY_WAMP ) || ( mode == LEGACY_HEALTHCARE ),
-			( mode == LEGACY_IPP ) || ( mode == LEGACY_HEALTHCARE ) ? -1 : 0 );
+		if ( mode == LEGACY_ICCD )
+		{
+			matched = Legacy_ICCDMatch( &target );
+		}
+		else
+		{
+			matched = ( mode == LEGACY_MCTP ) ? ( Legacy_MCTPMatch( &target ) > 0 ) :
+				Legacy_Match( &target, base_class, subclass, protocol,
+				( mode <= LEGACY_WAMP ) || ( mode == LEGACY_HEALTHCARE ),
+				( mode == LEGACY_IPP ) || ( mode == LEGACY_HEALTHCARE ) ? -1 : 0 );
+		}
 
 		if ( ( ! matched ) && ( mode == LEGACY_GDB ) )
 		{
@@ -295,6 +303,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				result = Legacy_UVCProcessing( reg, &target, argv[3], argv[4],
 					argc == 6 ? argv[5] : NULL );
 			}
+			else if ( mode == LEGACY_ICCD )
+			{
+				result = Legacy_ICCDStatus( reg, &target );
+			}
 			else if ( mode == LEGACY_OBMF )
 			{
 				result = Legacy_OBMF( reg, &target, argc - 3, argv + 3 );
@@ -449,6 +461,12 @@ Mode( int argc, char **argv )
 		return ( LEGACY_AMP );
 	}
 
+	if ( ( ! strcmp( argv[1], "iccd" ) ) &&
+		( ( argc == 2 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "status" ) ) ) ) )
+	{
+		return ( LEGACY_ICCD );
+	}
+
 	if ( ( ! strcmp( argv[1], "dvbci" ) ) &&
 		( ( argc == 2 ) || ( argc == 5 ) || ( ( argc == 4 ) &&
 			( ( ! strcmp( argv[3], "profile" ) ) || ( ! strcmp( argv[3], "application-info" ) ) ||
@@ -590,6 +608,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy uvc INDEX contrast|contrast-info UNIT"
 			"\nUSB2Legacy uvc INDEX set-contrast UNIT VALUE"
 			"\nUSB2Legacy uvc INDEX set-brightness UNIT VALUE"
+			"\nUSB2Legacy iccd [INDEX status]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"
 			"\nUSB2Legacy amp [INDEX]"

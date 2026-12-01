@@ -531,6 +531,20 @@ testing is pending.
 [EMVA GenCP specification](https://www.emva.org/wp-content/uploads/GenICam_GenCP_1.3.1.pdf)
 [A3 USB3 Vision standard](https://www.automate.org/vision/vision-standards/usb3-vision-standard)
 
+## ICCD Version A (0B 00 01)
+
+```text
+USB2Legacy iccd
+USB2Legacy iccd 0 status
+```
+
+The first command lists unclaimed ICCD Version A interfaces. The second
+claims the selected interface for one `GET_ICC_STATUS` request and releases
+it after the reply. It shows the raw execution status byte and labels defined states,
+including the busy counter. The command scope is status only. Physical
+reader testing is pending.
+[USB-IF ICCD Rev 1.0, §§4.3 and 6.2.1](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=26)
+
 ## UVC brightness
 
 ```text
