@@ -58,6 +58,8 @@ struct IPPJob
 	const U8 *ReasonsEnd;
 	U32 ID;
 	U32 State;
+	U32 Counters[2];
+	U32 CounterMask;
 };
 
 struct IPPPrinter
@@ -72,6 +74,7 @@ struct IPPPrinter
 };
 
 static const char * const QualityNames[] = { "draft", "normal", "high" };
+static const char *const JobCounters[] = { "job-impressions-completed", "job-media-sheets-completed" };
 
 // --
 
@@ -168,9 +171,54 @@ IPP_Keyword( const U8 *text, size_t length )
 
 // --
 
+static void
+RecordJobCounter( struct IPPJob *job, const struct IPPAttribute *attribute, S32 unknown )
+{
+	U32 idx;
+	U32 value;
+
+	if ( ! attribute->NameLength )
+	{
+		return;
+	}
+
+	for ( idx = 0; idx < sizeof( JobCounters ) / sizeof( *JobCounters ); idx++ )
+	{
+		if ( ( job->CounterMask & ( 1U << idx ) ) || ( ! Named( attribute->Name, attribute->NameLength, JobCounters[idx] ) ) )
+		{
+			continue;
+		}
+
+		if ( unknown )
+		{
+			value = IPP_VALUE_UNKNOWN;
+		}
+		else if ( ( attribute->Tag == IPP_TAG_INTEGER ) && ( attribute->ValueLength == 4 ) )
+		{
+			value = Integer( attribute->Value );
+
+			if ( value > 0x7fffffffU )
+			{
+				return;
+			}
+		}
+		else
+		{
+			return;
+		}
+
+		job->Counters[idx] = value;
+		job->CounterMask |= 1U << idx;
+
+		return;
+	}
+}
+
+// --
+
 static S32
 RecordJob( struct IPPJob *job, const struct IPPAttribute *attribute, const U8 *name,
-	U32 name_length, const U8 *start, const U8 *end )
+	U32 name_length, const U8 *start, const U8 *end, S32 progress )
 {
 	U32 value;
 	S32 unknown;
@@ -260,6 +308,10 @@ RecordJob( struct IPPJob *job, const struct IPPAttribute *attribute, const U8 *n
 
 		job->ReasonsEnd = end;
 	}
+	else if ( progress )
+	{
+		RecordJobCounter( job, attribute, unknown );
+	}
 
 	return ( TRUE );
 }
@@ -278,6 +330,7 @@ ShowJob( const struct IPPJob *job )
 	};
 
 	const U8 *cursor;
+	U32 idx;
 
 	if ( ( job->State >= 3 ) && ( job->State <= 9 ) )
 	{
@@ -312,6 +365,21 @@ ShowJob( const struct IPPJob *job )
 			PrintText( attribute.Value, attribute.ValueLength );
 
 			putchar( '\n' );
+		}
+	}
+
+	for ( idx = 0; idx < sizeof( JobCounters ) / sizeof( *JobCounters ); idx++ )
+	{
+		if ( job->CounterMask & ( 1U << idx ) )
+		{
+			if ( job->Counters[idx] == IPP_VALUE_UNKNOWN )
+			{
+				printf( "%s unknown\n", JobCounters[idx] );
+			}
+			else
+			{
+				printf( "%s %u\n", JobCounters[idx], (unsigned) job->Counters[idx] );
+			}
 		}
 	}
 }
@@ -777,6 +845,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	S32 operation_reply;
 	S32 unsupported;
 	S32 job_options;
+	S32 progress;
 
 	if ( ( size < 10 ) || ( ( data[0] != 1 ) && ( data[0] != 2 ) ) ||
 		( Integer( data + 4 ) != request->RequestID ) || ( data[8] != IPP_OPERATION_GROUP ) )
@@ -823,6 +892,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	job_group = FALSE;
 	job_count = 0;
 	list_jobs = request->Operation == IPP_GET_JOBS;
+	progress = ( list_jobs ) || ( request->Operation == IPP_GET_JOB_ATTRIBUTES );
 	validate = request->Operation == IPP_VALIDATE_JOB;
 
 	operation_reply = ( validate ) || ( list_jobs ) || ( request->Operation == IPP_IDENTIFY_PRINTER ) ||
@@ -967,7 +1037,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			{
 				ShowPrinter( &attribute, name, name_length, group, &printer );
 			}
-			else if ( ( group == IPP_JOB_GROUP ) && ( ! RecordJob( job, &attribute, name, name_length, start, data ) ) )
+			else if ( ( group == IPP_JOB_GROUP ) && ( ! RecordJob( job, &attribute, name, name_length, start, data, progress ) ) )
 			{
 				return ( IPP_REPLY_INVALID );
 			}

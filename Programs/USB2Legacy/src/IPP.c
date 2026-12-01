@@ -149,6 +149,10 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x44, "", "job-state" );
 
 		data = TextAttribute( data, 0x44, "", "job-state-reasons" );
+
+		data = TextAttribute( data, 0x44, "", "job-impressions-completed" );
+
+		data = TextAttribute( data, 0x44, "", "job-media-sheets-completed" );
 	}
 	else if ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES )
 	{

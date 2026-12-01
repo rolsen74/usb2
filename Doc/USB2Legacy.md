@@ -767,9 +767,12 @@ handles document rendering.
 `jobs` lists up to 64 visible jobs that have yet to finish, in the order
 returned by the printer. It shows each available ID, state, and state
 reasons. `jobs completed` lists up to 64 visible completed, canceled, or
-aborted jobs the printer has retained. `validate` asks the printer to
-check the specified MIME type with strict attribute fidelity. It sends
-no document data and creates no print job.
+aborted jobs the printer has retained. The lists and `status JOB-ID`
+show completed impressions and media sheets when reported by the
+printer, including zero and explicitly unknown values.
+
+`validate` asks the printer to check the specified MIME type with strict
+attribute fidelity. It sends no document data and creates no print job.
 
 `--copies COUNT` accepts values from 1 to 2147483647 on both `validate`
 and `print`. The tool sends the count as a job attribute with strict
