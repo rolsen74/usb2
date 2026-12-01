@@ -44,6 +44,8 @@
 #define PPM_PARTNER_PDOS ( 1U << 7 )
 #define PPM_PDO_OFFSET_SHIFT 8
 #define PPM_SOURCE_PDOS ( 1U << 18 )
+#define PPM_ADVERTISED_SOURCE_PDOS ( 1U << 19 )
+#define PPM_MAXIMUM_SOURCE_PDOS ( 2U << 19 )
 #define PPM_PDO_COUNT_SHIFT 21
 
 enum PPMQueryResult
@@ -530,6 +532,21 @@ ReadLocalPDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 n
 		return ( FALSE );
 	}
 
+	if ( parameters & PPM_ADVERTISED_SOURCE_PDOS )
+	{
+		if ( ! QueryWithErrors( reg, resource, number, PPM_STATUS, connector, PPM_STATUS_SIZE, data, connectors, NULL ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ! ( data[2] & PPM_STATUS_CONNECTED ) )
+		{
+			fprintf( stderr, "Connector %u must have a port partner to query advertised Source PDOs.\n", (unsigned) connector );
+
+			return ( FALSE );
+		}
+	}
+
 	return ( QueryWithErrors( reg, resource, number, PPM_GET_PDOS, parameters, expected, data, connectors, actual ) );
 }
 
@@ -671,6 +688,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	U32 connector;
 	U32 pdo_offset;
 	U32 pdo_count;
+	U32 source_caps;
 	U32 parameters;
 	U8 command;
 	U8 expected;
@@ -705,6 +723,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	partner = FALSE;
 	pdo_offset = 0;
 	pdo_count = 1;
+	source_caps = 0;
 
 	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "capabilities" ) ) )
 	{
@@ -726,13 +745,23 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 			expected = PPM_STATUS_SIZE;
 		}
 		else if ( ( ! strcmp( argv[0], "source-pdo" ) ) || ( ! strcmp( argv[0], "sink-pdo" ) ) ||
+			( ! strcmp( argv[0], "source-pdo-advertised" ) ) || ( ! strcmp( argv[0], "source-pdo-maximum" ) ) ||
 			( ! strcmp( argv[0], "partner-source-pdo" ) ) || ( ! strcmp( argv[0], "partner-sink-pdo" ) ) )
 		{
 			command = PPM_GET_PDOS;
 
 			partner = ! strncmp( argv[0], "partner-", 8 );
 
-			source = ( ! strcmp( argv[0], "source-pdo" ) ) || ( ! strcmp( argv[0], "partner-source-pdo" ) );
+			if ( ! strcmp( argv[0], "source-pdo-advertised" ) )
+			{
+				source_caps = PPM_ADVERTISED_SOURCE_PDOS;
+			}
+			else if ( ! strcmp( argv[0], "source-pdo-maximum" ) )
+			{
+				source_caps = PPM_MAXIMUM_SOURCE_PDOS;
+			}
+
+			source = ( source_caps ) || ( ! strcmp( argv[0], "source-pdo" ) ) || ( ! strcmp( argv[0], "partner-source-pdo" ) );
 
 			if ( ( argc == 4 ) && ( ( ! Legacy_Number( argv[2], 255, &pdo_offset ) ) ||
 				( ! Legacy_Number( argv[3], PPM_MAX_DATA / PPM_PDO_SIZE, &pdo_count ) ) || ( ! pdo_count ) ) )
@@ -765,9 +794,8 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	{
 		if ( command == PPM_GET_PDOS )
 		{
-			// A zero Source Capabilities Type selects current local Source capabilities.
 			parameters = connector | ( pdo_offset << PPM_PDO_OFFSET_SHIFT ) |
-				( ( pdo_count - 1 ) << PPM_PDO_COUNT_SHIFT ) | ( source ? PPM_SOURCE_PDOS : 0 );
+				( ( pdo_count - 1 ) << PPM_PDO_COUNT_SHIFT ) | ( source ? PPM_SOURCE_PDOS : 0 ) | source_caps;
 			expected = pdo_count * PPM_PDO_SIZE;
 
 			if ( partner )
@@ -805,7 +833,15 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 
 			kind = source ? "partner Source" : "partner Sink";
 
-			if ( ! partner )
+			if ( source_caps == PPM_ADVERTISED_SOURCE_PDOS )
+			{
+				kind = "advertised local Source";
+			}
+			else if ( source_caps == PPM_MAXIMUM_SOURCE_PDOS )
+			{
+				kind = "maximum local Source";
+			}
+			else if ( ! partner )
 			{
 				kind = source ? "current local Source" : "local Sink";
 			}

@@ -355,17 +355,19 @@ Mode( int argc, char **argv )
 
 	if ( ! strcmp( argv[1], "bridge" ) )
 	{
+		S32 pdo;
+
+		pdo = ( argc >= 4 ) && ( ( ! strcmp( argv[3], "source-pdo" ) ) ||
+			( ! strcmp( argv[3], "source-pdo-advertised" ) ) || ( ! strcmp( argv[3], "source-pdo-maximum" ) ) ||
+			( ! strcmp( argv[3], "sink-pdo" ) ) || ( ! strcmp( argv[3], "partner-source-pdo" ) ) ||
+			( ! strcmp( argv[3], "partner-sink-pdo" ) ) );
+
 		if ( argc > 5 )
 		{
-			return ( ( ( argc == 7 ) && ( ( ! strcmp( argv[3], "source-pdo" ) ) ||
-				( ! strcmp( argv[3], "sink-pdo" ) ) || ( ! strcmp( argv[3], "partner-source-pdo" ) ) ||
-				( ! strcmp( argv[3], "partner-sink-pdo" ) ) ) ) ? LEGACY_BRIDGE : 0 );
+			return ( ( ( argc == 7 ) && ( pdo ) ) ? LEGACY_BRIDGE : 0 );
 		}
 
-		if ( ( argc == 4 ) &&
-			( ( ! strcmp( argv[3], "connector-capabilities" ) ) || ( ! strcmp( argv[3], "source-pdo" ) ) ||
-			( ! strcmp( argv[3], "sink-pdo" ) ) || ( ! strcmp( argv[3], "partner-source-pdo" ) ) ||
-				( ! strcmp( argv[3], "partner-sink-pdo" ) ) ) )
+		if ( ( argc == 4 ) && ( ( pdo ) || ( ! strcmp( argv[3], "connector-capabilities" ) ) ) )
 		{
 			return ( 0 );
 		}
@@ -554,6 +556,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy phdc INDEX receive ENDPOINT LIMIT PREFIX [LENGTH ...]"
 			"\nUSB2Legacy phdc INDEX interrupt ENDPOINT LIMIT OUTPUT"
 			"\nUSB2Legacy bridge [INDEX [capabilities | connector-capabilities CONNECTOR | status CONNECTOR | source-pdo CONNECTOR [OFFSET COUNT] | sink-pdo CONNECTOR [OFFSET COUNT] | partner-source-pdo CONNECTOR [OFFSET COUNT] | partner-sink-pdo CONNECTOR [OFFSET COUNT]]]"
+			"\nUSB2Legacy bridge INDEX source-pdo-advertised|source-pdo-maximum CONNECTOR [OFFSET COUNT]"
 			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
 			"\nUSB2Legacy mctp INDEX get-uuid OWNER EID"

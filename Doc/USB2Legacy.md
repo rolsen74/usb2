@@ -144,6 +144,8 @@ USB2Legacy bridge INDEX connector-capabilities CONNECTOR
 USB2Legacy bridge INDEX status CONNECTOR
 USB2Legacy bridge INDEX source-pdo CONNECTOR
 USB2Legacy bridge INDEX source-pdo CONNECTOR OFFSET COUNT
+USB2Legacy bridge INDEX source-pdo-advertised CONNECTOR [OFFSET COUNT]
+USB2Legacy bridge INDEX source-pdo-maximum CONNECTOR [OFFSET COUNT]
 USB2Legacy bridge INDEX sink-pdo CONNECTOR
 USB2Legacy bridge INDEX sink-pdo CONNECTOR OFFSET COUNT
 USB2Legacy bridge INDEX partner-source-pdo CONNECTOR
@@ -172,6 +174,11 @@ The offset is zero-based (0–255) and the count is 1–14.
 The bridge may return fewer entries or none. The command prints each
 returned PDO with its zero-based index and raw 32-bit value.
 
+`source-pdo-advertised` reads the local Source capabilities advertised
+during negotiation. It checks for a connected port partner first.
+`source-pdo-maximum` reads the connector's maximum supported Source
+capabilities. Both accept the same optional page parameters as `source-pdo`.
+
 `partner-source-pdo` reads the first Source PDO from the attached
 partner. It checks live status first and proceeds when the local
 connector is consuming power from a USB PD partner. It prints one
@@ -184,7 +191,7 @@ change between the status check and the PDO read.
 power to an attached USB PD partner. It accepts the same first-PDO and
 page forms.
 
-All four PDO commands show the raw word. Fixed and Variable Supply
+All PDO commands show the raw word. Fixed and Variable Supply
 objects report voltage in mV and current in mA. Battery objects report
 the voltage range in mV and power in mW. Source PDOs report maximum
 current or power. Sink PDOs report operating current or power.
