@@ -352,7 +352,11 @@ I3C bulk requests and responses, in bytes. It takes a snapshot without
 initializing the controller or starting an I3C transfer.
 `init` starts dynamic address assignment on an uninitialized primary
 controller that already knows its targets and waits for its result.
-`notify` reads an interrupt notification. `exchange` sends and receives
+`notify` reads an interrupt notification. The tool names initialization,
+address-change and bus-error notifications and displays their numeric
+codes. During `init` it waits for the initialization result within the
+existing notification limit and stops on a malformed known notification.
+`exchange` sends and receives
 caller-supplied I3C command blocks once the bus is initialized.
 
 Use the listed I3C address in decimal or hexadecimal for SDR private

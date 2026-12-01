@@ -16,6 +16,8 @@
 #define I3C_INITIALIZE_BUS 0x05
 #define I3C_CLASS_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
 #define I3C_BUS_INITIALIZATION_STATUS 1
+#define I3C_ADDRESS_CHANGE_STATUS 2
+#define I3C_BUS_ERROR 3
 #define I3C_CAP_HANDOFF 0x10
 #define I3C_CAP_HOT_JOIN 0x20
 #define I3C_CAP_IBI 0x40
@@ -296,6 +298,57 @@ ListTargets( struct USB2_Register *reg, U16 number, S32 details )
 // --
 
 static S32
+ShowNotification( const U8 *event, U32 size )
+{
+	static const char *const types[] =
+	{
+		[I3C_BUS_INITIALIZATION_STATUS] = "bus initialization",
+		[I3C_ADDRESS_CHANGE_STATUS] = "address change",
+		[I3C_BUS_ERROR] = "bus error"
+	};
+	static const char *const codes[][5] =
+	{
+		[I3C_BUS_INITIALIZATION_STATUS] = { "successful", "could not enable bus",
+			"discovery or address assignment failed", "target table update failed" },
+		[I3C_ADDRESS_CHANGE_STATUS] = { "all addresses changed", "address change failed",
+			"Hot-Join address assigned", "Hot-Join address assignment failed" },
+		[I3C_BUS_ERROR] = { NULL, "incorrect CCC format", "incorrect transmitted data",
+			"broadcast address NACK", "new controller failed to drive the bus" }
+	};
+	const char *type;
+	const char *description;
+	U8 kind;
+	U32 code;
+
+	kind = event[0];
+	type = kind < sizeof( types ) / sizeof( *types ) ? types[kind] : NULL;
+
+	if ( ( type ) && ( size != 4 ) )
+	{
+		fprintf( stderr, "Malformed I3C %s notification.\n", type );
+
+		return ( FALSE );
+	}
+
+	code = Word( event + 1 );
+
+	printf( "I3C notification %02X code %04X", (unsigned) kind, (unsigned) code );
+
+	if ( type )
+	{
+		description = code < sizeof( codes[kind] ) / sizeof( *codes[kind] ) ? codes[kind][code] : NULL;
+
+		printf( " (%s: %s)", type, description ? description : "reserved code" );
+	}
+
+	putchar( '\n' );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 Notify( struct USB2_Register *reg, U16 number, S32 initialize )
 {
 	struct USB2_EPResource *resource;
@@ -341,6 +394,8 @@ Notify( struct USB2_Register *reg, U16 number, S32 initialize )
 
 			error = DoIO( (PTR) io );
 
+			io->io_Data = NULL;
+
 			if ( error == USB2Err_Host_Stall )
 			{
 				USB2_EPRes_Destall( resource );
@@ -351,7 +406,10 @@ Notify( struct USB2_Register *reg, U16 number, S32 initialize )
 				break;
 			}
 
-			printf( "I3C notification %02X code %04X\n", event[0], (unsigned) Word( event + 1 ) );
+			if ( ! ShowNotification( event, io->io_Actual ) )
+			{
+				break;
+			}
 
 			if ( ( ! initialize ) || ( event[0] == I3C_BUS_INITIALIZATION_STATUS ) )
 			{
