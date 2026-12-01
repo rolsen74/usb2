@@ -621,9 +621,9 @@ main( int argc, char **argv )
 		return ( Legacy_PrinterID( argv[2] ) );
 	}
 
-	if ( ( argc == 3 ) && ( ! strcmp( argv[1], "scsi-serial" ) ) )
+	if ( ( argc == 3 ) && ( ( ! strcmp( argv[1], "scsi-serial" ) ) || ( ! strcmp( argv[1], "scsi-designators" ) ) ) )
 	{
-		return ( Legacy_SCSISerial( argv[2] ) );
+		return ( Legacy_SCSIVPD( argv[2], ! strcmp( argv[1], "scsi-designators" ) ) );
 	}
 
 	mode = Mode( argc, argv );
@@ -691,6 +691,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy ehset arm"
 			"\nUSB2Legacy printer-id UNIT"
 			"\nUSB2Legacy scsi-serial UNIT"
+			"\nUSB2Legacy scsi-designators UNIT"
 			"\nUSB2Legacy ipp [INDEX [info | supplies | identify | jobs [completed]]]"
 			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]"
 			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]"

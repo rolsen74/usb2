@@ -18,6 +18,7 @@
 #define VPD_HEADER 4U
 #define VPD_SUPPORTED 0x00
 #define VPD_SERIAL 0x80
+#define VPD_DESIGNATORS 0x83
 
 enum VPDResult
 {
@@ -179,52 +180,21 @@ ReadPage( struct IOStdReq *request, U16 *buffer, U8 page, U32 *size )
 
 // --
 
-static S32
-ShowSerial( struct IOStdReq *request, U32 unit )
+static void
+PrintIdentifier( const U8 *data, U32 size, S32 text )
 {
-	enum VPDResult result;
-
-	U16 buffer[( VPD_LIMIT + 1 ) / 2];
-	const U8 *serial;
-	U32 size;
 	U32 idx;
 	U8 byte;
 
-	serial = (const U8 *) buffer + VPD_HEADER;
-
-	result = ReadPage( request, buffer, VPD_SUPPORTED, &size );
-
-	if ( result == VPD_OK )
-	{
-		if ( memchr( serial, VPD_SERIAL, size ) )
-		{
-			result = ReadPage( request, buffer, VPD_SERIAL, &size );
-		}
-		else
-		{
-			result = VPD_UNAVAILABLE;
-		}
-	}
-
-	if ( ( result == VPD_UNAVAILABLE ) || ( ( result == VPD_OK ) && ( ! size ) ) )
-	{
-		printf( "Unit %lu SCSI serial unavailable\n", (unsigned long) unit );
-
-		return ( RETURN_WARN );
-	}
-
-	if ( result != VPD_OK )
-	{
-		return ( RETURN_FAIL );
-	}
-
-	printf( "Unit %lu SCSI serial \"", (unsigned long) unit );
-
 	for ( idx = 0; idx < size; idx++ )
 	{
-		byte = serial[idx];
+		byte = data[idx];
 
-		if ( ( byte < 32 ) || ( byte >= 127 ) || ( byte == '\\' ) || ( byte == '"' ) )
+		if ( ! text )
+		{
+			printf( "%02X", (unsigned) byte );
+		}
+		else if ( ( byte < 32 ) || ( byte >= 127 ) || ( byte == '\\' ) || ( byte == '"' ) )
 		{
 			printf( "\\x%02X", (unsigned) byte );
 		}
@@ -233,16 +203,137 @@ ShowSerial( struct IOStdReq *request, U32 unit )
 			putchar( byte );
 		}
 	}
+}
 
-	puts( "\"" );
+// --
 
-	return ( RETURN_OK );
+static S32
+ShowDesignators( const U8 *data, U32 size, U32 unit )
+{
+	static const char *const types[] =
+	{
+		"vendor-specific", "T10 vendor ID", "EUI-64-based", "NAA", "relative target port",
+		"target port group", "logical unit group", "MD5 logical unit ID", "SCSI name string",
+		"protocol-specific port ID", "UUID"
+	};
+
+	const U8 *descriptor;
+	const char *label;
+	U32 offset;
+	U32 length;
+	U8 type;
+	U8 code_set;
+	S32 shown;
+
+	offset = 0;
+	shown = FALSE;
+
+	while ( offset < size )
+	{
+		descriptor = data + offset;
+
+		if ( ( size - offset < 4 ) || ( descriptor[3] > size - offset - 4 ) )
+		{
+			fputs( "Truncated SCSI identification descriptor.\n", stderr );
+
+			return ( RETURN_FAIL );
+		}
+
+		offset += 4 + descriptor[3];
+	}
+
+	for ( offset = 0; offset < size; offset += 4 + length )
+	{
+		descriptor = data + offset;
+		length = descriptor[3];
+
+		if ( ( descriptor[1] & 0x30 ) || ( ! length ) )
+		{
+			continue;
+		}
+
+		type = descriptor[1] & 15;
+		code_set = descriptor[0] & 15;
+		label = type < sizeof( types ) / sizeof( *types ) ? types[type] : "unrecognized";
+
+		printf( "Unit %lu SCSI designator %s (type %u, code set %u) \"", (unsigned long) unit,
+			label, (unsigned) type, (unsigned) code_set );
+
+		PrintIdentifier( descriptor + 4, length, ( code_set == 2 ) || ( code_set == 3 ) );
+
+		puts( "\"" );
+
+		shown = TRUE;
+	}
+
+	return ( shown ? RETURN_OK : RETURN_WARN );
+}
+
+// --
+
+static S32
+ShowVPD( struct IOStdReq *request, U32 unit, U8 page )
+{
+	enum VPDResult result;
+
+	U16 buffer[( VPD_LIMIT + 1 ) / 2];
+	const U8 *data;
+	U32 size;
+	S32 shown;
+
+	data = (const U8 *) buffer + VPD_HEADER;
+
+	result = ReadPage( request, buffer, VPD_SUPPORTED, &size );
+
+	if ( result == VPD_OK )
+	{
+		if ( memchr( data, page, size ) )
+		{
+			result = ReadPage( request, buffer, page, &size );
+		}
+		else
+		{
+			result = VPD_UNAVAILABLE;
+		}
+	}
+
+	if ( result == VPD_FAILED )
+	{
+		return ( RETURN_FAIL );
+	}
+
+	shown = RETURN_WARN;
+
+	if ( ( result == VPD_OK ) && ( size ) )
+	{
+		if ( page == VPD_SERIAL )
+		{
+			printf( "Unit %lu SCSI serial \"", (unsigned long) unit );
+
+			PrintIdentifier( data, size, TRUE );
+
+			puts( "\"" );
+
+			shown = RETURN_OK;
+		}
+		else
+		{
+			shown = ShowDesignators( data, size, unit );
+		}
+	}
+
+	if ( shown == RETURN_WARN )
+	{
+		printf( "Unit %lu SCSI %s unavailable\n", (unsigned long) unit, page == VPD_SERIAL ? "serial" : "designators" );
+	}
+
+	return ( shown );
 }
 
 // --
 
 S32
-Legacy_SCSISerial( const char *unit_text )
+Legacy_SCSIVPD( const char *unit_text, S32 designators )
 {
 	struct IOStdReq *request;
 	struct MsgPort *port;
@@ -253,7 +344,8 @@ Legacy_SCSISerial( const char *unit_text )
 
 	if ( ! Legacy_Number( unit_text, LEGACY_LIMIT, &unit ) )
 	{
-		fputs( "USB2Legacy scsi-serial requires a usb2disk.device unit number.\n", stderr );
+		fprintf( stderr, "USB2Legacy %s requires a usb2disk.device unit number.\n",
+			designators ? "scsi-designators" : "scsi-serial" );
 
 		return ( RETURN_WARN );
 	}
@@ -280,7 +372,7 @@ Legacy_SCSISerial( const char *unit_text )
 
 	if ( ! error )
 	{
-		result = ShowSerial( request, unit );
+		result = ShowVPD( request, unit, designators ? VPD_DESIGNATORS : VPD_SERIAL );
 
 		CloseDevice( (PTR) request );
 	}

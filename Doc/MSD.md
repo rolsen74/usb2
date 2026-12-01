@@ -19,7 +19,7 @@ up to the maximum reported by the device and uses LUN 0 if the query fails.
 - CD-ROM media is reported as write-protected. `CMD_UPDATE` synchronizes the
   cache on supported writable devices.
 
-## SCSI unit serial number
+## SCSI unit identification
 
 Run `USB2Legacy scsi-serial UNIT` to read the optional SCSI Unit Serial
 Number from a bound `usb2disk.device` unit. Use the Amiga device unit from
@@ -30,6 +30,14 @@ The reported SCSI serial
 belongs to that logical unit. It can differ from the enclosure's USB
 serial number. The command reports an unavailable page separately from
 a malformed reply or an I/O failure.
+
+Run `USB2Legacy scsi-designators UNIT` to list logical-unit identifiers
+from Device Identification VPD page 0x83. The command labels each
+identifier by designator type and code set. It prints binary data in
+hexadecimal and escapes non-printing text bytes. It uses the same
+supported-page query and 1,024-byte reply limit as `scsi-serial`.
+The result includes only logical-unit identifiers. An empty result
+returns a warning, and a truncated descriptor fails the query.
 
 ## UFI floppy geometry
 
