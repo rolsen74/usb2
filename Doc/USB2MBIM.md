@@ -79,6 +79,13 @@ size of at least 76 bytes for one base MBIM 1.0 response fragment.
 The query sends no packet-service settings.
 [MBIM Basic Connect Packet Service](https://www.freedesktop.org/software/libmbim/libmbim-glib/1.34.0/libmbim-glib-Basic-Connect.html#mbim-message-packet-service-query-new)
 
+Run `Tools/USB2MBIM packet-statistics` on an idle, unclaimed native MBIM
+modem to query its received and sent byte, packet, discard, and error
+counters. This uses a single base MBIM response and requires a control
+message size of at least 96 bytes. If the modem rejects the query or
+returns incomplete statistics, the probe fails without printing counters.
+[MBIM Basic Connect Packet Statistics](https://www.freedesktop.org/software/libmbim/libmbim-glib/1.34.0/libmbim-glib-Basic-Connect.html#mbim-message-packet-statistics-response-parse)
+
 Run `Tools/USB2MBIM subscriber-ready` on an idle, unclaimed native MBIM
 modem to see whether its subscriber service is initialized, missing a SIM,
 locked, or in another MBIM 1.0 ready state. The probe requires at least a

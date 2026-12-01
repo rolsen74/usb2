@@ -31,6 +31,10 @@ FindModem( struct USB2_Interface *ifc, enum MBIMProbeMode mode )
 	{
 		minimum = MBIM_COMMAND_HEADER + MBIM_PACKET_SERVICE_INFO_SIZE;
 	}
+	else if ( mode == MBIM_PROBE_PACKET_STATISTICS )
+	{
+		minimum = MBIM_COMMAND_HEADER + MBIM_PACKET_STATISTICS_INFO_SIZE;
+	}
 	else if ( mode == MBIM_PROBE_SUBSCRIBER_READY )
 	{
 		minimum = MBIM_COMMAND_HEADER + MBIM_SUBSCRIBER_READY_INFO_SIZE;
@@ -98,6 +102,10 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_PACKET_SERVICE;
 	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "packet-statistics" ) ) )
+	{
+		mode = MBIM_PROBE_PACKET_STATISTICS;
+	}
 	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "subscriber-ready" ) ) )
 	{
 		mode = MBIM_PROBE_SUBSCRIBER_READY;
@@ -128,7 +136,7 @@ main( int argc, char **argv )
 	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers]\n" );
 
 		return ( RETURN_FAIL );
 	}

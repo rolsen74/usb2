@@ -25,6 +25,7 @@
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
 #define MBIM_CID_DEVICE_SERVICES 16U
+#define MBIM_CID_PACKET_STATISTICS 20U
 #define MBIM_DEVICE_CAPS_INFO_SIZE 64U
 #define MBIM_SIGNAL_UNKNOWN 99U
 #define MBIM_PIN_INFO_SIZE 12U
@@ -290,6 +291,43 @@ ShowPacketService( struct Session *session, const U8 *buffer, U32 length )
 		(unsigned) session->Interface, states[state], (unsigned) Get32( info ), (unsigned) Get32( info + 8 ) );
 
 	printf( "Uplink %llu bps, downlink %llu bps\n", (unsigned long long) uplink, (unsigned long long) downlink );
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
+ShowPacketStatistics( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+	U64 in_octets;
+	U64 in_packets;
+	U64 out_octets;
+	U64 out_packets;
+
+	if ( ( length != MBIM_COMMAND_HEADER + MBIM_PACKET_STATISTICS_INFO_SIZE ) ||
+		( Get32( buffer + 44 ) != MBIM_PACKET_STATISTICS_INFO_SIZE ) )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	in_octets = Get32( info + 8 ) | ( (U64) Get32( info + 12 ) << 32 );
+	in_packets = Get32( info + 16 ) | ( (U64) Get32( info + 20 ) << 32 );
+	out_octets = Get32( info + 24 ) | ( (U64) Get32( info + 28 ) << 32 );
+	out_packets = Get32( info + 32 ) | ( (U64) Get32( info + 36 ) << 32 );
+
+	printf( "MBIM interface %u packet statistics\n", (unsigned) session->Interface );
+
+	printf( "Received %llu bytes, %llu packets, %u discards, %u errors\n",
+		(unsigned long long) in_octets, (unsigned long long) in_packets,
+		(unsigned) Get32( info ), (unsigned) Get32( info + 4 ) );
+
+	printf( "Sent %llu bytes, %llu packets, %u discards, %u errors\n",
+		(unsigned long long) out_octets, (unsigned long long) out_packets,
+		(unsigned) Get32( info + 44 ), (unsigned) Get32( info + 40 ) );
 
 	return ( TRUE );
 }
@@ -926,6 +964,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_PACKET_SERVICE );
 
 			return ( ShowPacketService( session, buffer, length ) );
+
+		case MBIM_PROBE_PACKET_STATISTICS:
+			length = BasicQuery( session, buffer, MBIM_CID_PACKET_STATISTICS );
+
+			return ( ShowPacketStatistics( session, buffer, length ) );
 
 		case MBIM_PROBE_SUBSCRIBER_READY:
 			length = BasicQuery( session, buffer, MBIM_CID_SUBSCRIBER_READY );
