@@ -77,6 +77,106 @@ Probe( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, BOOL atr )
 
 // --
 
+static BOOL
+PrintValues( struct USB2SmartCardCapabilitiesIFace *caps, ULONG unit, ULONG instance,
+	enum USB2SmartCardValueList list, const char *label, const char *units )
+{
+	ULONG values[USB2SMARTCARD_VALUES_MAX];
+	ULONG count;
+	ULONG index;
+	LONG result;
+
+	result = caps->GetValues( unit, instance, list, values, USB2SMARTCARD_VALUES_MAX, &count );
+
+	if ( result != USB2SC_Okay )
+	{
+		printf( "%s unavailable (%ld).\n", label, result );
+
+		return ( FALSE );
+	}
+
+	if ( ! count )
+	{
+		printf( "%s: see descriptor limits above.\n", label );
+
+		return ( TRUE );
+	}
+
+	printf( "%s (%s):", label, units );
+
+	for ( index = 0; index < count; index++ )
+	{
+		printf( " %lu", values[index] );
+	}
+
+	puts( "" );
+
+	return ( TRUE );
+}
+
+// --
+
+static int
+Capabilities( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit )
+{
+	struct USB2SmartCardInfo info;
+	struct USB2SmartCardCapabilities capabilities;
+	struct USB2SmartCardCapabilitiesIFace *caps;
+
+	ULONG instance;
+	LONG result;
+	BOOL clocks;
+	BOOL rates;
+	int status;
+
+	result = card->GetInstance( unit, &info, &instance );
+
+	if ( result != USB2SC_Okay )
+	{
+		printf( "Unit %lu is unavailable (%ld).\n", unit, result );
+
+		return ( RETURN_WARN );
+	}
+
+	caps = (APTR) IExec->GetInterface( driver, USB2SMARTCARD_CAPABILITIES_INTERFACE,
+		USB2SMARTCARD_CAPABILITIES_VERSION, NULL );
+
+	if ( ! caps )
+	{
+		puts( "The active CCID driver does not expose reader capabilities." );
+
+		return ( RETURN_WARN );
+	}
+
+	result = caps->GetCapabilities( unit, instance, &capabilities );
+
+	if ( result == USB2SC_Okay )
+	{
+		printf( "Unit %lu clock: default %lu kHz, maximum %lu kHz.\n",
+			unit, capabilities.DefaultClockKHz, capabilities.MaximumClockKHz );
+
+		printf( "Unit %lu data rate: default %lu bps, maximum %lu bps.\n",
+			unit, capabilities.DefaultRateBps, capabilities.MaximumRateBps );
+
+		clocks = PrintValues( caps, unit, instance, USB2SC_ClockFrequencies, "Selectable clocks", "kHz" );
+
+		rates = PrintValues( caps, unit, instance, USB2SC_DataRates, "Selectable data rates", "bps" );
+
+		status = ( clocks && rates ) ? RETURN_OK : RETURN_WARN;
+	}
+	else
+	{
+		printf( "Unit %lu capabilities unavailable (%ld).\n", unit, result );
+		status = RETURN_WARN;
+	}
+
+	IExec->DropInterface( (APTR) caps );
+
+	return ( status );
+}
+
+// --
+
 static int
 Watch( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit )
 {
@@ -175,7 +275,7 @@ main( void )
 	struct USB2SmartCardIFace *card;
 	struct USB2SmartCardInfo info;
 
-	LONG values[4];
+	LONG values[5];
 	LONG unit;
 	LONG slot;
 	ULONG found;
@@ -186,10 +286,11 @@ main( void )
 	values[1] = 0;
 	values[2] = 0;
 	values[3] = 0;
+	values[4] = 0;
 	found = 0;
 	result = RETURN_OK;
 
-	args = IDOS->ReadArgs( "UNIT/N,SLOT/N,ATR/S,WATCH/S", values, NULL );
+	args = IDOS->ReadArgs( "UNIT/N,SLOT/N,ATR/S,WATCH/S,CAPABILITIES/S", values, NULL );
 
 	if ( ! args )
 	{
@@ -204,9 +305,10 @@ main( void )
 	if ( ( ( values[0] ) && ( ( unit < 0 ) || ( unit >= USB2SMARTCARD_UNITS ) ) ) ||
 		( ( values[1] ) && ( ( unit < 0 ) || ( slot < 0 ) || ( slot > 255 ) ) ) ||
 		( ( values[2] ) && ( unit < 0 ) ) ||
-		( ( values[3] ) && ( ( unit < 0 ) || ( values[1] ) || ( values[2] ) ) ) )
+		( ( ( values[3] ) || ( values[4] ) ) && ( ( unit < 0 ) || ( values[1] ) || ( values[2] ) ) ) ||
+		( ( values[3] ) && ( values[4] ) ) )
 	{
-		puts( "Choose UNIT (0-31) for SLOT (0-255), ATR, or WATCH. WATCH monitors all slots." );
+		puts( "Choose UNIT (0-31) for SLOT (0-255), ATR, WATCH, or CAPABILITIES. Use WATCH and CAPABILITIES separately from slot options." );
 		result = RETURN_ERROR;
 		goto done;
 	}
@@ -227,6 +329,10 @@ main( void )
 		if ( values[3] )
 		{
 			result = Watch( driver, card, unit );
+		}
+		else if ( values[4] )
+		{
+			result = Capabilities( driver, card, unit );
 		}
 		else if ( unit >= 0 )
 		{

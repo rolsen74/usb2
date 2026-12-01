@@ -23,6 +23,9 @@
 #define USB2SMARTCARD_INSTANCE_VERSION 2
 #define USB2SMARTCARD_EVENTS_INTERFACE "ccid-events"
 #define USB2SMARTCARD_EVENTS_VERSION 1
+#define USB2SMARTCARD_CAPABILITIES_INTERFACE "ccid-capabilities"
+#define USB2SMARTCARD_CAPABILITIES_VERSION 1
+#define USB2SMARTCARD_VALUES_MAX 255
 #define USB2SMARTCARD_EVENT_BYTES 64
 #define USB2SMARTCARD_UNITS 32
 #define USB2SMARTCARD_APDU_MAX 261
@@ -126,6 +129,39 @@ struct USB2SmartCardEventIFace
 	// Poll without blocking. Overflow moves the cursor to the oldest retained event.
 	LONG APICALL (*ReadEvent)( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance,
 		uint64_t *cursor, struct USB2SmartCardEvent *event );
+};
+
+enum USB2SmartCardValueList
+{
+	USB2SC_ClockFrequencies = 2,
+	USB2SC_DataRates = 3
+};
+
+struct USB2SmartCardCapabilities
+{
+	ULONG DefaultClockKHz;
+	ULONG MaximumClockKHz;
+	ULONG DefaultRateBps;
+	ULONG MaximumRateBps;
+	ULONG ClockCount;
+	ULONG RateCount;
+};
+
+struct USB2SmartCardCapabilitiesIFace
+{
+	struct InterfaceData Data;
+	ULONG APICALL (*Obtain)( struct USB2SmartCardCapabilitiesIFace *Self );
+	ULONG APICALL (*Release)( struct USB2SmartCardCapabilitiesIFace *Self );
+	void APICALL (*Expunge)( struct USB2SmartCardCapabilitiesIFace *Self );
+	struct Interface *APICALL (*Clone)( struct USB2SmartCardCapabilitiesIFace *Self );
+
+	// Obtain the instance with ccid-instance. Counts come from the descriptor.
+	LONG APICALL (*GetCapabilities)( struct USB2SmartCardCapabilitiesIFace *Self, ULONG unit,
+		ULONG instance, struct USB2SmartCardCapabilities *capabilities );
+	// Capacity and count are in ULONGs. Native values are kHz or bps.
+	// BufferTooSmall gives the required count. Other failures set count to zero.
+	LONG APICALL (*GetValues)( struct USB2SmartCardCapabilitiesIFace *Self, ULONG unit,
+		ULONG instance, enum USB2SmartCardValueList list, ULONG *values, ULONG capacity, ULONG *count );
 };
 
 #endif

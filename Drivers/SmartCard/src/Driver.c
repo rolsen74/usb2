@@ -12,8 +12,8 @@
 
 // --
 
-#define DRIVER_REVISION 3
-#define DRIVER_ID USB2SMARTCARD_DRIVER " 1.3 (1.12.2026)\r\n"
+#define DRIVER_REVISION 4
+#define DRIVER_ID USB2SMARTCARD_DRIVER " 1.4 (1.12.2026)\r\n"
 
 struct Library *SysBase;
 struct ExecIFace *IExec;
@@ -140,9 +140,24 @@ static const struct TagItem EventTags[] =
 	{ TAG_END, 0 }
 };
 
+static const PTR CapabilitiesVectors[] =
+{
+	(PTR) Obtain, (PTR) Release, NULL, NULL,
+	(PTR) SmartCard_GetCapabilities, (PTR) SmartCard_GetValues, (PTR) -1
+};
+
+static const struct TagItem CapabilitiesTags[] =
+{
+	{ MIT_Name, (Tag) USB2SMARTCARD_CAPABILITIES_INTERFACE },
+	{ MIT_VectorTable, (Tag) CapabilitiesVectors },
+	{ MIT_Version, USB2SMARTCARD_CAPABILITIES_VERSION },
+	{ TAG_END, 0 }
+};
+
 static const PTR Interfaces[] =
 {
-	(PTR) ManagerTags, (PTR) DriverTags, (PTR) ClientTags, (PTR) InstanceTags, (PTR) EventTags, NULL
+	(PTR) ManagerTags, (PTR) DriverTags, (PTR) ClientTags, (PTR) InstanceTags, (PTR) EventTags,
+	(PTR) CapabilitiesTags, NULL
 };
 
 // --

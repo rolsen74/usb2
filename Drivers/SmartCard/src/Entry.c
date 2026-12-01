@@ -49,7 +49,14 @@ Run( struct SmartCardReader *reader )
 			continue;
 		}
 
-		command->Result = SmartCard_Exchange( reader, command );
+		if ( command->ValueList )
+		{
+			command->Result = SmartCard_QueryValues( reader, command );
+		}
+		else
+		{
+			command->Result = SmartCard_Exchange( reader, command );
+		}
 
 		if ( ( reader->Stopped ) || ( reader->Faulted ) )
 		{
@@ -147,7 +154,7 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	reader->Interface = interface;
 	success = FALSE;
 
-	if ( ! SmartCard_Parse( msg, & reader->Info ) )
+	if ( ! SmartCard_Parse( msg, reader ) )
 	{
 		goto bailout;
 	}

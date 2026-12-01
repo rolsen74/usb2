@@ -13,7 +13,7 @@
 // --
 
 S32
-SmartCard_Parse( struct USB2_DriverMessage *msg, struct USB2SmartCardInfo *info )
+SmartCard_Parse( struct USB2_DriverMessage *msg, struct SmartCardReader *reader )
 {
 	struct USB2IFace *usb;
 	const U8 *desc;
@@ -57,13 +57,24 @@ SmartCard_Parse( struct USB2_DriverMessage *msg, struct USB2SmartCardInfo *info 
 				break;
 			}
 
-			info->MaxMessage = maximum;
+			reader->Info.MaxMessage = maximum;
 
-			info->Features = CCID_Read32( desc + 40 );
+			reader->Info.Features = CCID_Read32( desc + 40 );
 
-			info->Vendor = msg->VendorID;
-			info->Product = msg->DeviceID;
-			info->Slots = (UWORD) desc[4] + 1;
+			reader->Info.Vendor = msg->VendorID;
+			reader->Info.Product = msg->DeviceID;
+			reader->Info.Slots = (UWORD) desc[4] + 1;
+
+			reader->Capabilities.DefaultClockKHz = CCID_Read32( desc + 10 );
+
+			reader->Capabilities.MaximumClockKHz = CCID_Read32( desc + 14 );
+
+			reader->Capabilities.DefaultRateBps = CCID_Read32( desc + 19 );
+
+			reader->Capabilities.MaximumRateBps = CCID_Read32( desc + 23 );
+
+			reader->Capabilities.ClockCount = desc[18];
+			reader->Capabilities.RateCount = desc[27];
 
 			return ( TRUE );
 		}

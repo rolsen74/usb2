@@ -15,6 +15,7 @@ USB2SmartCardTest
 USB2SmartCardTest UNIT=0 SLOT=0
 USB2SmartCardTest UNIT=0 SLOT=0 ATR
 USB2SmartCardTest UNIT=0 WATCH
+USB2SmartCardTest UNIT=0 CAPABILITIES
 ```
 
 The first command lists readers. The second checks whether a card is
@@ -55,6 +56,22 @@ bitmap. `USB2SC_NoEvent` means the cursor is current. The driver retains
 retained frame. A detached or replaced reader returns `USB2SC_NoReader`.
 An interrupt transfer failure stops event capture with `USB2SC_USBError`
 until the reader is reconnected. Bulk commands remain available.
+
+`CAPABILITIES` reports the descriptor's default and maximum clocks in
+kHz and data rates in bps. It queries discrete entries only when the
+reader advertises a nonzero count. A zero clock count denotes just the
+default and maximum clocks, which can coincide. A zero data-rate count
+denotes the interval from the default through the maximum data rate. The tool reports failure
+of either list separately.
+
+Native callers use `ccid-capabilities` version 1 with the reader
+instance from `GetInstance`. `GetCapabilities` returns the fixed values
+and advertised list counts. `GetValues` accepts a caller-owned buffer
+with capacity in `ULONG` entries and returns its result count. A small
+buffer yields `USB2SC_BufferTooSmall` and the required count before any
+USB request. Each list has a separate result and a failed transfer leaves
+its output buffer untouched. Queries use the reader's command queue.
+[USB-IF CCID §5.1 and §5.3](https://www.usb.org/sites/default/files/DWG_Smart-Card_CCID_Rev110.pdf#page=24)
 
 The driver is experimental. PC/SC integration, PIN-pad commands, TPDU or
 character-level exchanges and extended APDUs are outside this implementation.
