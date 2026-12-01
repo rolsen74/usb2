@@ -17,15 +17,26 @@
 #define MBIM_CID_DEVICE_CAPS 1U
 #define MBIM_CID_SUBSCRIBER_READY 2U
 #define MBIM_CID_RADIO_STATE 3U
+#define MBIM_CID_PIN 4U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
 #define MBIM_SIGNAL_UNKNOWN 99U
+#define MBIM_PIN_INFO_SIZE 12U
+#define MBIM_PIN_ATTEMPTS_UNKNOWN 0xffffffffU
 
 // --
 
 static const U8 BasicConnect[] =
 {
 	0xa2, 0x89, 0xcc, 0x33, 0xbc, 0xbb, 0x8b, 0x4f, 0xb6, 0xb0, 0x13, 0x3e, 0xc2, 0xaa, 0xe6, 0xdf
+};
+
+static const char * const PinTypes[] =
+{
+	"unknown", "custom", "PIN1", "PIN2", "device SIM PIN", "first SIM PIN",
+	"network PIN", "network subset PIN", "service provider PIN", "corporate PIN",
+	"subsidy PIN", "PUK1", "PUK2", "first SIM PUK", "network PUK",
+	"network subset PUK", "service provider PUK", "corporate PUK"
 };
 
 // --
@@ -250,6 +261,51 @@ ShowSubscriberReady( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
+ShowPinState( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+	U32 type;
+	U32 state;
+	U32 attempts;
+
+	if ( ( length != MBIM_COMMAND_HEADER + MBIM_PIN_INFO_SIZE ) ||
+		( Get32( buffer + 44 ) != MBIM_PIN_INFO_SIZE ) )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	type = Get32( info );
+
+	state = Get32( info + 4 );
+
+	attempts = Get32( info + 8 );
+
+	if ( state > 1 )
+	{
+		return ( FALSE );
+	}
+
+	Printf( "MBIM interface %lu, PIN state %s, type %s (%lu)",
+		(U32) session->Interface, state ? "locked" : "unlocked",
+		type < sizeof( PinTypes ) / sizeof( *PinTypes ) ? PinTypes[type] : "unknown", type );
+
+	if ( attempts == MBIM_PIN_ATTEMPTS_UNKNOWN )
+	{
+		Printf( ", remaining attempts unavailable\n" );
+	}
+	else
+	{
+		Printf( ", remaining attempts %lu\n", attempts );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
 ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 {
 	U32 length;
@@ -275,6 +331,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_SUBSCRIBER_READY );
 
 			return ( ShowSubscriberReady( session, buffer, length ) );
+
+		case MBIM_PROBE_PIN:
+			length = BasicQuery( session, buffer, MBIM_CID_PIN );
+
+			return ( ShowPinState( session, buffer, length ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );

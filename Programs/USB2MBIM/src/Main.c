@@ -81,9 +81,13 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_SUBSCRIBER_READY;
 	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "pin-state" ) ) )
+	{
+		mode = MBIM_PROBE_PIN;
+	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service | subscriber-ready]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service | subscriber-ready | pin-state]\n" );
 
 		return ( RETURN_FAIL );
 	}

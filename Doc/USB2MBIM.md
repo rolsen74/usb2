@@ -82,5 +82,11 @@ SIM ICCIDs, and telephone numbers stay out of the output. The query accepts
 no PIN or PUK and sends no settings.
 [USB-IF MBIM compliance §10.5.2 assertions](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=22)
 
+Run `Tools/USB2MBIM pin-state` on an idle, unclaimed native MBIM modem
+to report its PIN type, whether it is locked, and the number of attempts
+remaining. A modem-reported unknown count appears as unavailable. The
+query accepts no credentials and sends no PIN settings.
+[MBIM Basic Connect PIN layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
+
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.
