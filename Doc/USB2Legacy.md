@@ -359,6 +359,7 @@ USB2Legacy recovery 0 capabilities
 USB2Legacy recovery 0 identity
 USB2Legacy recovery 0 status
 USB2Legacy recovery 0 recovery-status
+USB2Legacy recovery 0 configuration
 USB2Legacy recovery 0 hardware-status
 ```
 
@@ -367,6 +368,10 @@ interface's advertised read limit. `status` reads `DEVICE_STATUS`, whose
 protocol error field clears on read. On devices that implement
 `RECOVERY_STATUS`, `recovery-status` reports the recovery phase, image index,
 and vendor status.
+
+`configuration` reads the component memory space and recovery image
+selector from `RECOVERY_CTRL`. This query leaves the existing selection
+in place and sends no activation request.
 
 When the recovery interface is active, `hardware-status` reports hardware
 fault flags, composite temperature, and any vendor status bytes. It checks

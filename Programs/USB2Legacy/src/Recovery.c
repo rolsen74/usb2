@@ -15,6 +15,7 @@
 #define RECOVERY_CAPABILITIES 34
 #define RECOVERY_IDENTITY 35
 #define RECOVERY_DEVICE_STATUS 36
+#define RECOVERY_CONFIGURATION 38
 #define RECOVERY_STATUS 39
 #define RECOVERY_HW_STATUS 40
 #define RECOVERY_CAP_HW_STATUS ( 1U << 9 )
@@ -31,6 +32,13 @@ static const char * const RecoveryPhases[16] =
 	[0xd] = "Recovery image authentication failed",
 	[0xe] = "Could not enter recovery mode",
 	[0xf] = "Invalid component address space"
+};
+
+static const char * const RecoveryImages[] =
+{
+	"no operation",
+	"memory window",
+	"on-device C-image"
 };
 
 // --
@@ -154,6 +162,24 @@ DescribeHardwareStatus( const U8 *data, U32 size )
 // --
 
 static S32
+DescribeConfiguration( const U8 *data, U32 size )
+{
+	if ( size != 3 )
+	{
+		fprintf( stderr, "RECOVERY_CTRL returned %lu bytes, expected 3.\n", (unsigned long) size );
+
+		return ( FALSE );
+	}
+
+	printf( "Recovery component memory space %u, image selector 0x%02X (%s)\n", (unsigned) data[0],
+		(unsigned) data[1], data[1] < sizeof( RecoveryImages ) / sizeof( *RecoveryImages ) ? RecoveryImages[data[1]] : "reserved" );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 Describe( U16 command, const U8 *data, U32 size )
 {
 	U32 minimum;
@@ -236,6 +262,10 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 		{
 			command = RECOVERY_DEVICE_STATUS;
 		}
+		else if ( ! strcmp( argv[0], "configuration" ) )
+		{
+			command = RECOVERY_CONFIGURATION;
+		}
 		else if ( ! strcmp( argv[0], "recovery-status" ) )
 		{
 			command = RECOVERY_STATUS;
@@ -296,7 +326,18 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 
 	actual = ReadCommand( reg, target, command, data, limit );
 
-	if ( command == RECOVERY_HW_STATUS )
+	if ( command == RECOVERY_CONFIGURATION )
+	{
+		if ( actual < 0 )
+		{
+			fputs( "RECOVERY_CTRL control read failed.\n", stderr );
+		}
+		else
+		{
+			result = DescribeConfiguration( data, actual );
+		}
+	}
+	else if ( command == RECOVERY_HW_STATUS )
 	{
 		if ( actual < 0 )
 		{
