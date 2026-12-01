@@ -19,6 +19,8 @@
 #define VISION_STREAM_MAX ( 16U * 1024 * 1024 )
 #define VISION_STAGE_DIR ".tmp"
 #define VISION_STAGE_FILE VISION_STAGE_DIR "/frame.raw"
+#define VISION_PAYLOAD_IMAGE 0x0001
+#define VISION_PAYLOAD_IMAGE_CHUNK 0x4001
 
 struct VisionStream
 {
@@ -28,6 +30,18 @@ struct VisionStream
 	U32 Final1;
 	U32 Final2;
 	U32 Trailer;
+};
+
+struct VisionFrameMetadata
+{
+	const char *Name;
+	U64 Timestamp;
+	U32 PixelFormat;
+	U32 Width;
+	U32 Height;
+	U16 Type;
+	S32 HasTimestamp;
+	S32 HasImage;
 };
 
 // --
@@ -255,9 +269,76 @@ ReadTransfer( struct USB2_EPResource *in, U8 *data, U32 length )
 
 // --
 
+static void
+ReadFrameMetadata( struct VisionFrameMetadata *metadata, const U8 *leader, U32 length )
+{
+	*metadata = (struct VisionFrameMetadata) { 0 };
+
+	metadata->Type = Legacy_VisionLE( leader + 18, 2 );
+
+	switch ( metadata->Type )
+	{
+		case VISION_PAYLOAD_IMAGE:
+			metadata->Name = "image";
+			break;
+		case VISION_PAYLOAD_IMAGE_CHUNK:
+			metadata->Name = "image with chunk data";
+			break;
+		case 0x4000:
+			metadata->Name = "chunk data";
+			break;
+		case 0x1001:
+			metadata->Name = "GenDC container";
+			break;
+		case 0x1002:
+			metadata->Name = "GenDC component data";
+			break;
+		default:
+			return;
+	}
+
+	if ( length >= 28 )
+	{
+		metadata->Timestamp = Legacy_VisionLE( leader + 20, 8 );
+		metadata->HasTimestamp = TRUE;
+	}
+
+	if ( ( length >= 40 ) && ( ( metadata->Type == VISION_PAYLOAD_IMAGE ) ||
+		( metadata->Type == VISION_PAYLOAD_IMAGE_CHUNK ) ) )
+	{
+		metadata->PixelFormat = Legacy_VisionLE( leader + 28, 4 );
+		metadata->Width = Legacy_VisionLE( leader + 32, 4 );
+		metadata->Height = Legacy_VisionLE( leader + 36, 4 );
+		metadata->HasImage = TRUE;
+	}
+}
+
+// --
+
+static void
+ShowFrameMetadata( const struct VisionFrameMetadata *metadata )
+{
+	printf( "  Payload type 0x%04X (%s)", (unsigned) metadata->Type, metadata->Name ? metadata->Name : "unknown" );
+
+	if ( metadata->HasTimestamp )
+	{
+		printf( ", device timestamp %llu", (unsigned long long) metadata->Timestamp );
+	}
+
+	if ( metadata->HasImage )
+	{
+		printf( ", pixel format 0x%08X, %u x %u", (unsigned) metadata->PixelFormat,
+			(unsigned) metadata->Width, (unsigned) metadata->Height );
+	}
+
+	putchar( '\n' );
+}
+
+// --
+
 static S32
 ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *payload, U8 *header,
-	U32 *valid, U64 *block )
+	U32 *valid, U64 *block, struct VisionFrameMetadata *metadata )
 {
 	U64 trailer_block;
 	U64 bytes;
@@ -291,6 +372,8 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 	}
 
 	*block = Legacy_VisionLE( header + 8, 8 );
+
+	ReadFrameMetadata( metadata, header, declared );
 
 	received = 0;
 
@@ -431,6 +514,8 @@ SaveFrame( const char *path, const char *staging, const U8 *payload, U32 length 
 static S32
 Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const char *path, U32 count, S32 counted )
 {
+	struct VisionFrameMetadata metadata;
+
 	const char *output;
 	char *paths;
 	char *name;
@@ -534,7 +619,7 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 
 	while ( captured < count )
 	{
-		if ( ! ReadFrame( in, layout, buffer, buffer + payload_max, &valid, &block ) )
+		if ( ! ReadFrame( in, layout, buffer, buffer + payload_max, &valid, &block, &metadata ) )
 		{
 			break;
 		}
@@ -556,6 +641,8 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 		}
 
 		printf( "Block %llu, %u payload bytes\n", (unsigned long long) block, (unsigned) valid );
+
+		ShowFrameMetadata( &metadata );
 
 		expected = block + 1;
 		captured++;

@@ -469,6 +469,10 @@ Select a streaming interface on a camera with acquisition already configured
 and the stream enabled. The tool reads the configured transfer sizes from
 the camera, then saves the payload of one complete block after checking
 its leader, trailer, status, and block ID. The payload can be up to 16 MiB.
+For each saved block the tool reports its payload type and, when available
+in the recognized leader, the raw device timestamp. Image leaders also
+report the pixel format and dimensions when present. The raw output file
+contains the captured payload bytes.
 Use `--count` with 1 to 65,535 to save a sequence. Files are named
 `PREFIX-00001.raw`, `PREFIX-00002.raw`, and so on, in capture order.
 The tool reports block IDs that differ from the expected next ID and
