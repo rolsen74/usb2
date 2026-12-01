@@ -19,12 +19,15 @@
 #define IPP_UNSUPPORTED_GROUP 0x05
 #define IPP_FIRST_EXTENSION_GROUP 0x06
 #define IPP_TAG_UNKNOWN 0x12
+#define IPP_TAG_NO_VALUE 0x13
 #define IPP_TAG_INTEGER 0x21
 #define IPP_TAG_BOOLEAN 0x22
 #define IPP_TAG_ENUM 0x23
 #define IPP_TAG_RANGE 0x33
 #define IPP_TAG_BEGIN_COLLECTION 0x34
+#define IPP_TAG_LOCALIZED_NAME 0x36
 #define IPP_TAG_END_COLLECTION 0x37
+#define IPP_TAG_NAME 0x42
 #define IPP_TAG_KEYWORD 0x44
 #define IPP_TAG_EXTENSION 0x7f
 #define IPP_STATUS_SUBSTITUTED 0x0001
@@ -54,6 +57,13 @@ struct IPPJob
 	const U8 *ReasonsEnd;
 	U32 ID;
 	U32 State;
+};
+
+struct IPPMedia
+{
+	const U8 *Supported;
+	const U8 *Ready;
+	S32 DefaultShown;
 };
 
 // --
@@ -301,11 +311,141 @@ ShowJob( const struct IPPJob *job )
 
 // --
 
-static void
-ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U8 group )
+static S32
+ShowMedia( const struct IPPAttribute *attribute, const U8 *name, U32 length, S32 default_media )
 {
+	const U8 *value;
+	U32 size;
+	U32 language;
+
+	value = attribute->Value;
+	size = attribute->ValueLength;
+
+	switch ( attribute->Tag )
+	{
+		case IPP_TAG_NO_VALUE:
+		{
+			if ( ( ! default_media ) || ( size ) )
+			{
+				return ( FALSE );
+			}
+
+			puts( "media-default no-value" );
+
+			return ( TRUE );
+		}
+
+		case IPP_TAG_KEYWORD:
+		{
+			if ( ! Keyword( value, size ) )
+			{
+				return ( FALSE );
+			}
+
+			break;
+		}
+
+		case IPP_TAG_LOCALIZED_NAME:
+		{
+			if ( size < 4 )
+			{
+				return ( FALSE );
+			}
+
+			language = ( (U32) value[0] << 8 ) | value[1];
+
+			if ( ( ! language ) || ( language > 63 ) || ( language > size - 4 ) )
+			{
+				return ( FALSE );
+			}
+
+			value += 2 + language;
+			size -= 4 + language;
+
+			if ( size != ( ( (U32) value[0] << 8 ) | value[1] ) )
+			{
+				return ( FALSE );
+			}
+
+			value += 2;
+			break;
+		}
+
+		case IPP_TAG_NAME:
+		{
+			break;
+		}
+
+		default:
+		{
+			return ( FALSE );
+		}
+	}
+
+	if ( size > 255 )
+	{
+		return ( FALSE );
+	}
+
+	PrintText( name, length );
+
+	putchar( ' ' );
+
+	PrintText( value, size );
+
+	putchar( '\n' );
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U8 group, struct IPPMedia *media )
+{
+	const U8 **first;
 	U32 lower;
 	U32 upper;
+
+	if ( Named( name, length, "media-default" ) )
+	{
+		if ( ( group == IPP_PRINTER_GROUP ) && ( attribute->NameLength ) && ( ! media->DefaultShown ) )
+		{
+			media->DefaultShown = ShowMedia( attribute, name, length, TRUE );
+		}
+
+		return;
+	}
+
+	first = NULL;
+
+	if ( Named( name, length, "media-supported" ) )
+	{
+		first = &media->Supported;
+	}
+	else if ( Named( name, length, "media-ready" ) )
+	{
+		first = &media->Ready;
+	}
+
+	if ( first )
+	{
+		if ( group == IPP_PRINTER_GROUP )
+		{
+			// A continuation shares the original name pointer.
+			if ( ! *first )
+			{
+				*first = name;
+			}
+
+			if ( *first == name )
+			{
+				ShowMedia( attribute, name, length, FALSE );
+			}
+		}
+
+		return;
+	}
 
 	if ( Named( name, length, "copies-supported" ) )
 	{
@@ -512,6 +652,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	struct IPPAttribute attribute;
 	struct IPPJob jobs[IPP_JOB_LIST_MAX];
 	struct IPPJob *job;
+	struct IPPMedia media;
 	enum IPPReply result;
 
 	const U8 *limit;
@@ -539,6 +680,8 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	job = jobs;
 
 	memset( job, 0, sizeof( *job ) );
+
+	memset( &media, 0, sizeof( media ) );
 
 	status = ( (U32) data[2] << 8 ) | data[3];
 	limit = data + size;
@@ -714,7 +857,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			if ( ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES ) &&
 				( ( group == IPP_PRINTER_GROUP ) || ( group == IPP_JOB_GROUP ) ) )
 			{
-				ShowPrinter( &attribute, name, name_length, group );
+				ShowPrinter( &attribute, name, name_length, group, &media );
 			}
 			else if ( ( group == IPP_JOB_GROUP ) && ( ! RecordJob( job, &attribute, name, name_length, start, data ) ) )
 			{

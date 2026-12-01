@@ -27,7 +27,10 @@ static const char *const PrinterAttributes[] =
 	"copies-supported",
 	"copies-default",
 	"sides-supported",
-	"sides-default"
+	"sides-default",
+	"media-supported",
+	"media-ready",
+	"media-default"
 };
 
 // --
