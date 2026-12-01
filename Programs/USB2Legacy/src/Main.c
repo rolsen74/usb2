@@ -535,6 +535,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp INDEX get-types OWNER EID"
 			"\nUSB2Legacy mctp INDEX get-version OWNER EID [TYPE]"
 			"\nUSB2Legacy mctp INDEX get-rate-limit OWNER EID"
+			"\nUSB2Legacy mctp INDEX get-vendor-support OWNER EID"
 			"\nUSB2Legacy mctp INDEX discover OWNER EID"
 			"\nUSB2Legacy mctp owner OWNER FIRST LAST"
 			"\nUSB2Legacy i3c [INDEX [capabilities [FILE] | targets [FILE] | target-details | buffer-available | init | notify | exchange INPUT OUTPUT LIMIT]]"

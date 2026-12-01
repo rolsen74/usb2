@@ -19,6 +19,9 @@
 #define MCTP_POOL_STATUS 0x03
 #define MCTP_VERSION_SIZE 4U
 #define MCTP_RATE_LIMIT_SIZE 28U
+#define MCTP_VENDOR_PCI 0
+#define MCTP_VENDOR_IANA 1
+#define MCTP_VENDOR_LAST 0xff
 // DSP0236 section 11.6 limits the control packet payload to 64 bytes.
 #define MCTP_CONTROL_RESPONSE_MAX ( 64U - 3 )
 
@@ -27,7 +30,7 @@ struct MCTPControl
 	struct USB2_EPResource *In;
 	struct USB2_EPResource *Out;
 	U8 Owner;
-	U8 VersionType;
+	U8 Selector;
 	U8 Instance;
 	U8 Tag;
 	U8 Response[MCTP_CONTROL_RESPONSE_MAX];
@@ -104,7 +107,7 @@ Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endpoin
 	{
 		size += 2;
 	}
-	else if ( command == MCTP_GET_VERSION )
+	else if ( ( command == MCTP_GET_VERSION ) || ( command == MCTP_GET_VENDOR_SUPPORT ) )
 	{
 		size++;
 	}
@@ -124,9 +127,9 @@ Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endpoin
 		packet[11] = 0; // Set EID without forcing assignment
 		packet[12] = endpoint;
 	}
-	else if ( command == MCTP_GET_VERSION )
+	else if ( ( command == MCTP_GET_VERSION ) || ( command == MCTP_GET_VENDOR_SUPPORT ) )
 	{
-		packet[11] = MCTP_BASE_VERSION;
+		packet[11] = command == MCTP_GET_VERSION ? MCTP_BASE_VERSION : 0;
 	}
 
 	return ( size );
@@ -206,6 +209,10 @@ ValidResponse( U8 command, const U8 *data, U32 length, U8 expected )
 		case MCTP_GET_VERSION:
 			return ( ValidVersionList( data, length ) );
 
+		case MCTP_GET_VENDOR_SUPPORT:
+			return ( ( ( length == 7 ) && ( data[2] == MCTP_VENDOR_PCI ) && ( ( data[3] != 0xff ) || ( data[4] != 0xff ) ) ) ||
+				( ( length == 9 ) && ( data[2] == MCTP_VENDOR_IANA ) ) );
+
 		default:
 			return ( length == expected );
 	}
@@ -230,7 +237,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 	S32 assigned_query;
 
 	assigned_query = ( command == MCTP_GET_UUID ) || ( command == MCTP_GET_TYPES ) ||
-		( command == MCTP_GET_VERSION ) || ( command == MCTP_QUERY_RATE_LIMIT );
+		( command == MCTP_GET_VERSION ) || ( command == MCTP_QUERY_RATE_LIMIT ) || ( command == MCTP_GET_VENDOR_SUPPORT );
 
 	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
 	{
@@ -363,13 +370,18 @@ Request( struct MCTPControl *control, U8 command, U8 destination, U8 endpoint, U
 	S32 result;
 
 	control->Instance = ( control->Instance + 1 ) & MCTP_INSTANCE_MASK;
-	control->Tag = ( control->Tag + 1 ) & MCTP_TAG_MASK;
+
+	// Advance the tag on instance wrap so a vendor walk uses unique pairs.
+	if ( ( command != MCTP_GET_VENDOR_SUPPORT ) || ( ! control->Instance ) )
+	{
+		control->Tag = ( control->Tag + 1 ) & MCTP_TAG_MASK;
+	}
 
 	size = Legacy_MCTPRequest( packet, control->Owner, command, destination, endpoint, control->Instance, control->Tag );
 
-	if ( command == MCTP_GET_VERSION )
+	if ( ( command == MCTP_GET_VERSION ) || ( command == MCTP_GET_VENDOR_SUPPORT ) )
 	{
-		packet[MCTP_CONTROL_HEADER] = control->VersionType;
+		packet[MCTP_CONTROL_HEADER] = control->Selector;
 	}
 
 	for ( attempt = 0; attempt <= retries; attempt++ )
@@ -547,6 +559,61 @@ ReadBE32( const U8 *data )
 
 // --
 
+static S32
+ShowVendorSupport( struct MCTPControl *control, U8 endpoint )
+{
+	const U8 *vendor;
+	U32 id;
+	U32 value;
+	U8 next;
+
+	for ( control->Selector = 0; control->Selector < MCTP_VENDOR_LAST; control->Selector++ )
+	{
+		if ( ! ExpectResponse( control, MCTP_GET_VENDOR_SUPPORT, endpoint, endpoint, 0 ) )
+		{
+			return ( FALSE );
+		}
+
+		next = control->Response[1];
+
+		if ( ( next != MCTP_VENDOR_LAST ) && ( next != control->Selector + 1 ) )
+		{
+			fputs( "Invalid next MCTP vendor capability selector.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		vendor = control->Response + 3;
+
+		if ( control->Response[2] == MCTP_VENDOR_PCI )
+		{
+			id = ( (U32) vendor[0] << 8 ) | vendor[1];
+			value = ( (U32) vendor[2] << 8 ) | vendor[3];
+
+			printf( "MCTP endpoint ID %u, capability %u: PCI vendor 0x%04X, value 0x%04X\n",
+				(unsigned) endpoint, (unsigned) control->Selector, (unsigned) id, (unsigned) value );
+		}
+		else
+		{
+			id = ReadBE32( vendor );
+
+			value = ( (U32) vendor[4] << 8 ) | vendor[5];
+
+			printf( "MCTP endpoint ID %u, capability %u: IANA enterprise %u, value 0x%04X\n",
+				(unsigned) endpoint, (unsigned) control->Selector, (unsigned) id, (unsigned) value );
+		}
+
+		if ( next == MCTP_VENDOR_LAST )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 static void
 ShowRateLimit( U8 endpoint, const U8 *response )
 {
@@ -617,7 +684,7 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 	control.In = in;
 	control.Out = out;
 	control.Owner = owner;
-	control.VersionType = version_type;
+	control.Selector = version_type;
 	control.Instance = ( seed ^ ( seed >> 10 ) ) & MCTP_INSTANCE_MASK;
 	control.Tag = ( seed >> 7 ) & MCTP_TAG_MASK;
 
@@ -667,6 +734,11 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 		ShowRateLimit( endpoint, control.Response );
 
 		return ( TRUE );
+	}
+
+	if ( mode == MCTP_CONTROL_VENDOR_SUPPORT )
+	{
+		return ( ShowVendorSupport( &control, endpoint ) );
 	}
 
 	if ( ! endpoint )

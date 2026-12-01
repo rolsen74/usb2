@@ -211,6 +211,7 @@ USB2Legacy mctp INDEX get-uuid OWNER EID
 USB2Legacy mctp INDEX get-types OWNER EID
 USB2Legacy mctp INDEX get-version OWNER EID [TYPE]
 USB2Legacy mctp INDEX get-rate-limit OWNER EID
+USB2Legacy mctp INDEX get-vendor-support OWNER EID
 USB2Legacy mctp INDEX discover OWNER EID
 USB2Legacy mctp owner OWNER FIRST LAST
 USB2Legacy mctp INDEX send PACKET
@@ -257,6 +258,14 @@ transmit limiter capabilities, supported rates and burst size, and
 current transmit settings. This read-only control command leaves the
 endpoint's assignment and limiter settings in place.
 [DMTF DSP0236 §12.20](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=89)
+
+`get-vendor-support` lists the vendor-defined capability sets of an
+assigned endpoint on an unclaimed interface. It reports each PCI vendor
+ID or IANA enterprise number and its raw 16-bit capability value. The
+query follows the peer's selectors from zero and prints entries as they
+arrive. A failed later exchange leaves the earlier entries in the Shell
+output and returns failure.
+[DMTF DSP0236 §12.9](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=78)
 
 If this host owns the MCTP bus, use `discover` with an unused EID to
 prepare that interface for discovery, assign its ID with the standard

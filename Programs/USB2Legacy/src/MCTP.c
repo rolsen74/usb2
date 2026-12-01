@@ -267,6 +267,10 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 	{
 		mode = MCTP_CONTROL_RATE_LIMIT;
 	}
+	else if ( ! strcmp( argv[0], "get-vendor-support" ) )
+	{
+		mode = MCTP_CONTROL_VENDOR_SUPPORT;
+	}
 
 	needs_eid = ( discover ) || ( mode != MCTP_CONTROL_EID );
 
