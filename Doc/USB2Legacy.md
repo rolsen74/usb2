@@ -580,8 +580,10 @@ USB2Legacy ipp 0 identify
 USB2Legacy ipp 0 jobs
 USB2Legacy ipp 0 jobs completed
 USB2Legacy ipp 0 validate application/pdf
+USB2Legacy ipp 0 validate application/pdf --copies 2
 USB2Legacy ipp 0 print WORK:document.pdf
 USB2Legacy ipp 0 print WORK:document.pwg image/pwg-raster
+USB2Legacy ipp 0 print WORK:document.pdf --copies 2
 USB2Legacy ipp 0 status JOB-ID
 USB2Legacy ipp 0 cancel JOB-ID
 USB2Legacy ipp 0 hold JOB-ID
@@ -609,6 +611,16 @@ reasons. `jobs completed` lists up to 64 visible completed, canceled, or
 aborted jobs the printer has retained. `validate` asks the printer to
 check the specified MIME type with strict attribute fidelity. It sends
 no document data and creates no print job.
+
+`--copies COUNT` accepts values from 1 to 2147483647 on both `validate`
+and `print`. The tool sends the count as a job attribute with strict
+fidelity, so printers that cannot honor it with the document format
+should reject the request. The tool submits the document once and the
+printer handles copying. Embedded document instructions can take
+precedence. If a printer accepts the job but the tool reports an
+unconfirmed copy count, check the printer queue before retrying.
+[IPP copies attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.5) ·
+[IPP embedded document instructions](https://www.rfc-editor.org/rfc/rfc8011.html#appendix-C.2)
 
 `cancel` asks the printer to cancel the specified job. A successful reply
 confirms acceptance. Use `status` to check when the job reaches `canceled`.

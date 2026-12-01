@@ -101,7 +101,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x42, "requesting-user-name", "anonymous" );
 	}
 
-	if ( request->Operation == IPP_VALIDATE_JOB )
+	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) )
 	{
 		fidelity = TRUE;
 
@@ -143,6 +143,17 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		{
 			data = TextAttribute( data, 0x44, idx ? "" : "requested-attributes", PrinterAttributes[idx] );
 		}
+	}
+
+	if ( request->Copies )
+	{
+		*data++ = 2; // Job Template attributes
+		number[0] = request->Copies >> 24;
+		number[1] = request->Copies >> 16;
+		number[2] = request->Copies >> 8;
+		number[3] = request->Copies;
+
+		data = Attribute( data, 0x21, "copies", number, sizeof( number ) );
 	}
 
 	// Hold-Job uses the common attributes. Omitting job-hold-until requests an indefinite hold.
@@ -455,6 +466,19 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		}
 
 		return ( RunIPP( reg, target, &request ) );
+	}
+
+	if ( ( argc >= 4 ) && ( ! strcmp( argv[argc - 2], "--copies" ) ) &&
+		( ( ! strcmp( argv[0], "print" ) ) || ( ! strcmp( argv[0], "validate" ) ) ) )
+	{
+		if ( ( ! Legacy_Number( argv[argc - 1], IPP_COPIES_MAX, &request.Copies ) ) || ( ! request.Copies ) )
+		{
+			fputs( "IPP copies must be an integer from 1 to 2147483647.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		argc -= 2;
 	}
 
 	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "validate" ) ) )

@@ -561,16 +561,29 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			{
 				ShowJobs( jobs, job_count );
 			}
-			else if ( validate )
+			else if ( ( validate ) || ( request->Copies ) )
 			{
 				if ( ( status == IPP_STATUS_SUBSTITUTED ) || ( status == IPP_STATUS_CONFLICTING ) || ( unsupported ) )
 				{
-					fprintf( stderr, "Printer did not validate all requested attributes (IPP status 0x%04X).\n", (unsigned) status );
+					if ( validate )
+					{
+						fprintf( stderr, "Printer did not validate all requested attributes (IPP status 0x%04X).\n",
+							(unsigned) status );
 
-					return ( IPP_REPLY_REJECTED );
+						return ( IPP_REPLY_REJECTED );
+					}
+
+					fputs( "Printer accepted the job, but the requested copy count was not confirmed. Check the printer queue before retrying.\n",
+						stderr );
+
+					return ( IPP_REPLY_ACCEPTED_WITH_CHANGES );
 				}
 
-				puts( "Printer validated the requested document format." );
+				if ( validate )
+				{
+					puts( request->Copies ? "Printer validated the requested document format and copy count." :
+						"Printer validated the requested document format." );
+				}
 			}
 
 			return ( IPP_REPLY_OK );

@@ -14,6 +14,7 @@
 #define IPP_TIMEOUT 30000000U
 #define IPP_RESPONSE_MAX ( 256U * 1024 )
 #define IPP_JOB_ID_MAX 0x7fffffffU
+#define IPP_COPIES_MAX 0x7fffffffU
 #define IPP_JOB_LIST_MAX 64U
 
 enum IPPOperation
@@ -33,7 +34,8 @@ enum IPPReply
 {
 	IPP_REPLY_INVALID,
 	IPP_REPLY_OK,
-	IPP_REPLY_REJECTED
+	IPP_REPLY_REJECTED,
+	IPP_REPLY_ACCEPTED_WITH_CHANGES
 };
 
 struct IPPRequest
@@ -41,6 +43,7 @@ struct IPPRequest
 	enum IPPOperation Operation;
 	U32 RequestID;
 	U32 JobID;
+	U32 Copies;
 	S32 CompletedJobs;
 	FILE *File;
 	U32 FileSize;

@@ -413,8 +413,15 @@ Mode( int argc, char **argv )
 		return ( LEGACY_EHSET );
 	}
 
-	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 6 ) )
+	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 8 ) )
 	{
+		if ( argc >= 7 )
+		{
+			return ( ( ( ! strcmp( argv[argc - 2], "--copies" ) ) &&
+				( ( ! strcmp( argv[3], "print" ) ) ||
+					( ( argc == 7 ) && ( ! strcmp( argv[3], "validate" ) ) ) ) ) ? LEGACY_IPP : 0 );
+		}
+
 		if ( argc > 3 )
 		{
 			if ( ! strcmp( argv[3], "jobs" ) )
@@ -510,7 +517,9 @@ main( int argc, char **argv )
 			"\nUSB2Legacy gdb [INDEX]"
 			"\nUSB2Legacy rndis [INDEX [link]]"
 			"\nUSB2Legacy ehset arm"
-			"\nUSB2Legacy ipp [INDEX [info | identify | jobs [completed] | print FILE [MIME-TYPE] | validate MIME-TYPE]]"
+			"\nUSB2Legacy ipp [INDEX [info | identify | jobs [completed]]]"
+			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT]"
+			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT]"
 			"\nUSB2Legacy ipp INDEX (status | cancel | hold | release) JOB-ID" );
 
 		return ( RETURN_WARN );
