@@ -51,7 +51,8 @@ enum MBIMProbeMode
 	MBIM_PROBE_RADIO_OFF,
 	MBIM_PROBE_SMS_CONFIGURATION,
 	MBIM_PROBE_IPV4_CONFIGURATION,
-	MBIM_PROBE_IPV6_CONFIGURATION
+	MBIM_PROBE_IPV6_CONFIGURATION,
+	MBIM_PROBE_VISIBLE_PROVIDERS
 };
 
 struct Session
@@ -67,7 +68,7 @@ struct Session
 };
 
 U16 MBIM_ControlSize( struct USB2_Interface *ifc, BOOL native_only );
-U32 MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction );
+U32 MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction, BOOL scan );
 BOOL MBIM_Exchange( struct Session *session, U8 *buffer, U32 type, U16 size, U32 transaction );
 S32 MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode );
 

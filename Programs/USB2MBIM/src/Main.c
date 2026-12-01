@@ -14,7 +14,7 @@
 
 struct USB2IFace *IUSB2;
 
-static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.1 (1.12.2026)";
+static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.2 (1.12.2026)";
 
 // --
 
@@ -134,6 +134,10 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_PREFERRED_PROVIDERS;
 	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "visible-providers" ) ) )
+	{
+		mode = MBIM_PROBE_VISIBLE_PROVIDERS;
+	}
 	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "sms-configuration" ) ) )
 	{
 		mode = MBIM_PROBE_SMS_CONFIGURATION;
@@ -148,7 +152,7 @@ main( int argc, char **argv )
 	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers | sms-configuration | ipv4-configuration | ipv6-configuration]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers | visible-providers | sms-configuration | ipv4-configuration | ipv6-configuration]\n" );
 
 		return ( RETURN_FAIL );
 	}

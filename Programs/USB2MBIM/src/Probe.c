@@ -21,6 +21,8 @@
 #define MBIM_CID_PIN_LIST 5U
 #define MBIM_CID_HOME_PROVIDER 6U
 #define MBIM_CID_PREFERRED_PROVIDERS 7U
+#define MBIM_CID_VISIBLE_PROVIDERS 8U
+#define MBIM_VISIBLE_FULL_SCAN 0U
 #define MBIM_CID_REGISTER_STATE 9U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
@@ -113,7 +115,8 @@ ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid,
 		return ( 0 );
 	}
 
-	length = MBIM_Response( session, buffer, MBIM_COMMAND_DONE, transaction );
+	length = MBIM_Response( session, buffer, MBIM_COMMAND_DONE, transaction,
+		( service == BasicConnect ) && ( cid == MBIM_CID_VISIBLE_PROVIDERS ) );
 
 	if ( ( length < MBIM_COMMAND_HEADER ) || ( Get32( buffer + 12 ) != 1 ) || ( Get32( buffer + 16 ) ) ||
 		( memcmp( buffer + 20, service, MBIM_UUID_SIZE ) ) ||
@@ -853,9 +856,15 @@ ValidProviderList( const U8 *info, U32 size, U32 count )
 // --
 
 static BOOL
-ShowPreferredProviders( struct Session *session, const U8 *buffer, U32 length )
+ShowProviders( struct Session *session, const U8 *buffer, U32 length, BOOL visible )
 {
+	static const char *const states[] =
+	{
+		"home", "forbidden", "preferred", "visible", "registered", "preferred multicarrier"
+	};
+
 	const U8 *info;
+	const U8 *provider;
 	const U8 *ref;
 	U32 size;
 	U32 count;
@@ -882,16 +891,48 @@ ShowPreferredProviders( struct Session *session, const U8 *buffer, U32 length )
 		return ( FALSE );
 	}
 
-	Printf( "MBIM interface %lu, preferred providers %lu\n", (U32) session->Interface, count );
+	Printf( "MBIM interface %lu, %s providers %lu\n", (U32) session->Interface, visible ? "visible" : "preferred", count );
 
 	ref = info + MBIM_PROVIDER_LIST_HEADER;
 
 	for ( index = 0; index < count; index++, ref += MBIM_PROVIDER_REF_SIZE )
 	{
-		ShowProvider( info + Get32( ref ) );
+		provider = info + Get32( ref );
+
+		ShowProvider( provider );
+
+		if ( visible )
+		{
+			ShowCapabilityFlags( "Provider state", Get32( provider + 8 ), states, sizeof( states ) / sizeof( *states ) );
+		}
 	}
 
 	return ( TRUE );
+}
+
+// --
+
+static BOOL
+VisibleProviders( struct Session *session, U8 *buffer )
+{
+	U8 action[4];
+	U32 length;
+	U32 status;
+
+	status = 0;
+
+	Put32( action, MBIM_VISIBLE_FULL_SCAN );
+
+	length = ServiceCommand( session, buffer, BasicConnect, MBIM_CID_VISIBLE_PROVIDERS, 0, action, sizeof( action ), &status );
+
+	if ( status )
+	{
+		FPrintf( ErrorOutput(), "MBIM visible-provider scan returned status $%08lx.\n", status );
+
+		return ( FALSE );
+	}
+
+	return ( ShowProviders( session, buffer, length, TRUE ) );
 }
 
 // --
@@ -1403,7 +1444,10 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 		case MBIM_PROBE_PREFERRED_PROVIDERS:
 			length = BasicQuery( session, buffer, MBIM_CID_PREFERRED_PROVIDERS );
 
-			return ( ShowPreferredProviders( session, buffer, length ) );
+			return ( ShowProviders( session, buffer, length, FALSE ) );
+
+		case MBIM_PROBE_VISIBLE_PROVIDERS:
+			return ( VisibleProviders( session, buffer ) );
 
 		case MBIM_PROBE_SMS_CONFIGURATION:
 			length = ServiceCommand( session, buffer, SMSService, MBIM_CID_SMS_CONFIGURATION, 0, NULL, 0, NULL );
@@ -1502,7 +1546,7 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 			Put32( request + 12, session.Size );
 
 			opened = ( MBIM_Exchange( &session, request, 1, sizeof( request ), session.Transaction ) &&
-				( MBIM_Response( &session, buffer, 0x80000001U, session.Transaction ) >= 16 ) && ( ! Get32( buffer + 12 ) ) );
+				( MBIM_Response( &session, buffer, 0x80000001U, session.Transaction, FALSE ) >= 16 ) && ( ! Get32( buffer + 12 ) ) );
 
 			if ( opened )
 			{
@@ -1514,7 +1558,7 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 				transaction = ++session.Transaction;
 
 				if ( ! MBIM_Exchange( &session, request, 2, 12, transaction ) ||
-					( MBIM_Response( &session, buffer, 0x80000002U, transaction ) < 16 ) || ( Get32( buffer + 12 ) ) )
+					( MBIM_Response( &session, buffer, 0x80000002U, transaction, FALSE ) < 16 ) || ( Get32( buffer + 12 ) ) )
 				{
 					FPrintf( ErrorOutput(), "Could not confirm closure of the MBIM control session.\n" );
 

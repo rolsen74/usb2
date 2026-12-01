@@ -134,8 +134,8 @@ scan or changing the operator.
 [USB-IF MBIM compliance tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=20)
 
 The Shell probe reassembles solicited MBIM command replies up to 64 KiB
-using the modem's negotiated control transfer size. The `device-services`
-and `preferred-providers` commands can start with 64-byte control
+using the modem's negotiated control transfer size. The `device-services`,
+`preferred-providers`, and `visible-providers` commands can start with 64-byte control
 transfers. An incomplete or out-of-order reply fails the query, and the
 probe still attempts to close its control session.
 [USB-IF MBIM fragmentation tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=50)
@@ -144,15 +144,21 @@ Run `Tools/USB2MBIM device-services` on an idle, unclaimed native MBIM
 modem to list service UUIDs and the command IDs each service advertises.
 The query also shows the maximum number of Device Service Stream (DSS)
 sessions and each service's reported DSS payload value and instance limit.
-The complete inventory, including Basic Connect, must fit in one
-response fragment within the tool's 4096-byte control message limit.
+The complete inventory must include Basic Connect. Each fragment fits
+within the modem's negotiated control message size.
 [USB-IF MBIM service inventory tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=63)
 
 Run `Tools/USB2MBIM preferred-providers` on an idle, unclaimed native
 MBIM modem to list the provider IDs and names from its configured
-preferred list. A modem can return an empty list. The query requires
-one complete response fragment and starts no network scan.
+preferred list. A modem can return an empty list, and the query accepts
+a fragmented response.
 [MBIM Basic Connect Preferred Providers layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
+
+Run `Tools/USB2MBIM visible-providers` on an idle, unclaimed native
+modem to scan for mobile operators. It reports provider IDs, names, and
+state flags. The Basic Connect full-scan query allows up to 240 seconds
+for the complete response, including all fragments.
+[libmbim Basic Connect scan](https://github.com/linux-mobile-broadband/libmbim/blob/main/data/mbim-service-basic-connect.json)
 
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.

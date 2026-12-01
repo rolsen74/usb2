@@ -65,6 +65,7 @@ MBIM_ControlSize( struct USB2_Interface *ifc, BOOL native_only )
 
 #define MBIM_FRAGMENT_HEADER 20U
 #define MBIM_RESPONSE_US 12000000U
+#define MBIM_SCAN_US 240000000U
 #define MBIM_NOTIFY_US 2000000U
 #define MBIM_CONTROL_US 3000000U
 
@@ -170,19 +171,19 @@ Now( struct Session *session )
 // --
 
 static U32
-TimeRemaining( struct Session *session, U32 start, U32 limit )
+TimeRemaining( struct Session *session, U32 start, U32 timeout, U32 limit )
 {
 	U32 elapsed;
 	U32 remaining;
 
 	elapsed = Now( session ) - start;
 
-	if ( elapsed >= MBIM_RESPONSE_US )
+	if ( elapsed >= timeout )
 	{
 		return ( 0 );
 	}
 
-	remaining = MBIM_RESPONSE_US - elapsed;
+	remaining = timeout - elapsed;
 
 	return ( remaining < limit ? remaining : limit );
 }
@@ -190,7 +191,7 @@ TimeRemaining( struct Session *session, U32 start, U32 limit )
 // --
 
 U32
-MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction )
+MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction, BOOL scan )
 {
 	struct USB2_IORequest *io;
 
@@ -208,6 +209,8 @@ MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction )
 	U32 fragments;
 	U32 overhead;
 	U32 capacity;
+	U32 timeout;
+	U32 notify_limit;
 
 	io = session->Notify->IORequests[0];
 	notify = session->Notify->Buffers[0];
@@ -216,12 +219,14 @@ MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction )
 	next = 0;
 	length = 0;
 	expected = 0;
+	timeout = scan ? MBIM_SCAN_US : MBIM_RESPONSE_US;
+	notify_limit = scan ? timeout : MBIM_NOTIFY_US;
 
 	start = Now( session );
 
 	for( ;; )
 	{
-		remaining = TimeRemaining( session, start, MBIM_NOTIFY_US );
+		remaining = TimeRemaining( session, start, timeout, notify_limit );
 
 		if ( ! remaining )
 		{
@@ -243,7 +248,7 @@ MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction )
 			continue;
 		}
 
-		remaining = TimeRemaining( session, start, MBIM_CONTROL_US );
+		remaining = TimeRemaining( session, start, timeout, MBIM_CONTROL_US );
 
 		if ( ! remaining )
 		{
@@ -252,7 +257,7 @@ MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction )
 
 		actual = Control( session, fragment, session->Size, TRUE, remaining );
 
-		if ( ( actual < 12 ) || ( ! TimeRemaining( session, start, MBIM_RESPONSE_US ) ) )
+		if ( ( actual < 12 ) || ( ! TimeRemaining( session, start, timeout, timeout ) ) )
 		{
 			break;
 		}
