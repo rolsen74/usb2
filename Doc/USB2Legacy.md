@@ -768,6 +768,7 @@ USB2Legacy rndis 0 hardware-status
 USB2Legacy rndis 0 station-addresses
 USB2Legacy rndis 0 packet-counters
 USB2Legacy rndis 0 vendor-info
+USB2Legacy rndis 0 media
 ```
 
 The tool lists RNDIS control interfaces with USB protocol codes 02 through
@@ -807,6 +808,13 @@ advertise each queried OID. Unavailable counters are identified separately
 from reported zero values, and the tool accepts 32-bit and 64-bit counters.
 [Microsoft Remote NDIS statistics OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/general-statistic-oids)
 [Microsoft NDIS counter widths](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/ndis-general-statistics-oids)
+
+`rndis INDEX media` lists the media types a connectionless device supports
+and those it currently uses. It prints each advertised list independently
+and identifies unavailable lists. The command succeeds when at least one
+list is available and neither query fails. Use `physical-medium` for the
+underlying medium.
+[Microsoft Remote NDIS General OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/general-oids2)
 
 `rndis INDEX vendor-info` queries advertised vendor information on an
 idle, unclaimed connectionless device. It reports the IEEE vendor octets,

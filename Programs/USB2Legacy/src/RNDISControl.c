@@ -23,6 +23,8 @@
 #define RNDIS_STATUS_INVALID_OID 0xC0010017U
 #define RNDIS_OID_SUPPORTED_LIST 0x00010101U
 #define RNDIS_OID_HARDWARE_STATUS 0x00010102U
+#define RNDIS_OID_MEDIA_SUPPORTED 0x00010103U
+#define RNDIS_OID_MEDIA_IN_USE 0x00010104U
 #define RNDIS_OID_MAXIMUM_FRAME_SIZE 0x00010106U
 #define RNDIS_OID_LINK_SPEED 0x00010107U
 #define RNDIS_OID_VENDOR_ID 0x0001010cU
@@ -67,6 +69,14 @@ static const char * const PhysicalMedia[] =
 	[20] = "native 802.15.4"
 };
 
+static const char * const MediaNames[] =
+{
+	"Ethernet (802.3)", "Token Ring (802.5)", "FDDI", "WAN", "LocalTalk", "Ethernet (DIX)",
+	"ARCNET raw", "ARCNET 878.2", "ATM", "wireless WAN", "IrDA", "broadcast PC",
+	"connection-oriented WAN", "IEEE 1394", "InfiniBand", "tunnel", "native 802.11",
+	"loopback", "WiMAX", "IP"
+};
+
 static const char * const DiagnosticNames[] =
 {
 	[LEGACY_RNDIS_LINK] = "link",
@@ -75,7 +85,8 @@ static const char * const DiagnosticNames[] =
 	[LEGACY_RNDIS_HARDWARE_STATUS] = "hardware status",
 	[LEGACY_RNDIS_STATION_ADDRESSES] = "station address",
 	[LEGACY_RNDIS_PACKET_COUNTERS] = "packet counter",
-	[LEGACY_RNDIS_VENDOR_INFO] = "vendor information"
+	[LEGACY_RNDIS_VENDOR_INFO] = "vendor information",
+	[LEGACY_RNDIS_MEDIA] = "media"
 };
 
 static const char *const CounterNames[] =
@@ -242,6 +253,62 @@ Query( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U3
 
 // --
 
+static enum RNDISQueryResult
+ShowMediaList( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U32 *id, U8 *reply,
+	U32 oid, const char *label, S32 advertised )
+{
+	enum RNDISQueryResult status;
+
+	const U8 *info;
+	U32 size;
+	U32 offset;
+	U32 value;
+
+	status = RNDIS_QUERY_UNSUPPORTED;
+
+	if ( advertised )
+	{
+		status = Query( reg, events, number, ( *id )++, oid, reply, &info, &size );
+	}
+
+	if ( status == RNDIS_QUERY_UNSUPPORTED )
+	{
+		printf( "%s unavailable\n", label );
+
+		return ( status );
+	}
+
+	if ( ( status != RNDIS_QUERY_OK ) || ( size % 4 ) )
+	{
+		fprintf( stderr, "%s query failed.\n", label );
+
+		return ( RNDIS_QUERY_FAILED );
+	}
+
+	if ( ! size )
+	{
+		printf( "%s none\n", label );
+	}
+
+	for ( offset = 0; offset < size; offset += 4 )
+	{
+		value = Read32( info + offset );
+
+		if ( value < sizeof( MediaNames ) / sizeof( *MediaNames ) )
+		{
+			printf( "%s %s (0x%08X)\n", label, MediaNames[value], (unsigned) value );
+		}
+		else
+		{
+			printf( "%s 0x%08X\n", label, (unsigned) value );
+		}
+	}
+
+	return ( RNDIS_QUERY_OK );
+}
+
+// --
+
 static S32
 ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U32 *id, U8 *reply,
 	U32 oid, const char *label, S32 advertised )
@@ -384,6 +451,8 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 current_address;
 	S32 vendor_id;
 	S32 vendor_version;
+	S32 media_supported;
+	S32 media_in_use;
 
 	media_state = FALSE;
 	link_speed = FALSE;
@@ -396,6 +465,8 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	counters = 0;
 	vendor_id = FALSE;
 	vendor_version = FALSE;
+	media_supported = FALSE;
+	media_in_use = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -482,6 +553,11 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 			vendor_id |= oid == RNDIS_OID_VENDOR_ID;
 			vendor_version |= oid == RNDIS_OID_VENDOR_DRIVER_VERSION;
 		}
+		else if ( mode == LEGACY_RNDIS_MEDIA )
+		{
+			media_supported |= oid == RNDIS_OID_MEDIA_SUPPORTED;
+			media_in_use |= oid == RNDIS_OID_MEDIA_IN_USE;
+		}
 		else
 		{
 			printf( "OID 0x%08X\n", (unsigned) oid );
@@ -536,6 +612,21 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		return ( ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_VENDOR_ID,
 			"IEEE vendor code", vendor_id ) ) && ( ShowOIDValue( reg, events, number, id, reply,
 			RNDIS_OID_VENDOR_DRIVER_VERSION, "Vendor driver version", vendor_version ) ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_MEDIA )
+	{
+		enum RNDISQueryResult supported;
+		enum RNDISQueryResult in_use;
+
+		supported = ShowMediaList( reg, events, number, id, reply, RNDIS_OID_MEDIA_SUPPORTED,
+			"Media supported", media_supported );
+
+		in_use = ShowMediaList( reg, events, number, id, reply, RNDIS_OID_MEDIA_IN_USE,
+			"Media in use", media_in_use );
+
+		return ( ( supported != RNDIS_QUERY_FAILED ) && ( in_use != RNDIS_QUERY_FAILED ) &&
+			( ( supported == RNDIS_QUERY_OK ) || ( in_use == RNDIS_QUERY_OK ) ) );
 	}
 
 	return ( TRUE );
