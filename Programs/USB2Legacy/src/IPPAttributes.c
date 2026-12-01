@@ -76,11 +76,13 @@ struct IPPPrinter
 	const U8 *QualitySupported;
 	const U8 *ResolutionSupported;
 	const U8 *NumberUpSupported;
+	const U8 *OrientationSupported;
 	S32 MediaDefaultShown;
 	S32 QualityDefaultShown;
 	S32 ResolutionDefaultShown;
 	S32 ColorModeDefaultShown;
 	S32 NumberUpDefaultShown;
+	S32 OrientationDefaultShown;
 };
 
 static const char * const QualityNames[] = { "draft", "normal", "high" };
@@ -585,6 +587,37 @@ ShowNumberUp( const struct IPPAttribute *attribute, S32 supported )
 
 // --
 
+static S32
+ShowOrientation( const struct IPPAttribute *attribute, const U8 *name, U32 length )
+{
+	U32 orientation;
+
+	if ( ( attribute->Tag != IPP_TAG_ENUM ) || ( attribute->ValueLength != 4 ) )
+	{
+		return ( FALSE );
+	}
+
+	orientation = Integer( attribute->Value );
+
+	if ( ( ! orientation ) || ( orientation > 0x7fffffffU ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( orientation >= IPP_ORIENTATION_FIRST ) && ( orientation < IPP_ORIENTATION_FIRST + IPP_ORIENTATION_COUNT ) )
+	{
+		printf( "%.*s %s\n", (int) length, (const char *) name, IPP_OrientationNames[orientation - IPP_ORIENTATION_FIRST] );
+	}
+	else
+	{
+		printf( "%.*s %u\n", (int) length, (const char *) name, (unsigned) orientation );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
 static void
 ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U8 group, struct IPPPrinter *printer )
 {
@@ -633,6 +666,16 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 		return;
 	}
 
+	if ( Named( name, length, "orientation-requested-default" ) )
+	{
+		if ( ( group == IPP_PRINTER_GROUP ) && ( attribute->NameLength ) && ( ! printer->OrientationDefaultShown ) )
+		{
+			printer->OrientationDefaultShown = ShowOrientation( attribute, name, length );
+		}
+
+		return;
+	}
+
 	first = NULL;
 
 	if ( Named( name, length, "media-supported" ) )
@@ -654,6 +697,10 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 	else if ( Named( name, length, "number-up-supported" ) )
 	{
 		first = &printer->NumberUpSupported;
+	}
+	else if ( Named( name, length, "orientation-requested-supported" ) )
+	{
+		first = &printer->OrientationSupported;
 	}
 
 	if ( first )
@@ -679,6 +726,10 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 				else if ( first == &printer->NumberUpSupported )
 				{
 					ShowNumberUp( attribute, TRUE );
+				}
+				else if ( first == &printer->OrientationSupported )
+				{
+					ShowOrientation( attribute, name, length );
 				}
 				else
 				{
@@ -980,7 +1031,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	operation_reply = ( validate ) || ( list_jobs ) || ( request->Operation == IPP_IDENTIFY_PRINTER ) ||
 		( IPP_JobAction( request->Operation ) != NULL );
 	job_options = ( request->Sides ) || ( request->Media ) || ( request->Quality ) ||
-		( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp );
+		( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp ) || ( request->Orientation );
 
 	unsupported = FALSE;
 

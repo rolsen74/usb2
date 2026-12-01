@@ -14,6 +14,11 @@
 
 // --
 
+const char *const IPP_OrientationNames[IPP_ORIENTATION_COUNT] =
+{
+	"portrait", "landscape", "reverse-landscape", "reverse-portrait"
+};
+
 static const char *const PrinterAttributes[] =
 {
 	"printer-name",
@@ -37,6 +42,8 @@ static const char *const PrinterAttributes[] =
 	"print-color-mode-default",
 	"number-up-supported",
 	"number-up-default",
+	"orientation-requested-supported",
+	"orientation-requested-default",
 	"printer-resolution-supported",
 	"printer-resolution-default"
 };
@@ -119,7 +126,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 
 	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) ||
 		( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode ) ||
-		( request->NumberUp ) )
+		( request->NumberUp ) || ( request->Orientation ) )
 	{
 		fidelity = TRUE;
 
@@ -170,7 +177,8 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 	}
 
 	if ( ( request->Copies ) || ( request->Sides ) || ( request->Media ) ||
-		( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp ) )
+		( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode ) ||
+		( request->NumberUp ) || ( request->Orientation ) )
 	{
 		*data++ = 2; // Job Template attributes
 	}
@@ -220,6 +228,16 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = Attribute( data, 0x21, "number-up", number, sizeof( number ) );
 	}
 
+	if ( request->Orientation )
+	{
+		number[0] = 0;
+		number[1] = 0;
+		number[2] = 0;
+		number[3] = request->Orientation;
+
+		data = Attribute( data, 0x23, "orientation-requested", number, sizeof( number ) );
+	}
+
 	if ( request->ResolutionUnit )
 	{
 		for ( idx = 0; idx < 2; idx++ )
@@ -246,8 +264,8 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
-	// Validate with a 255-byte MIME type and all job options needs 891 body bytes.
-	U8 body[891];
+	// Validate with a 255-byte MIME type and all job options needs 921 body bytes.
+	U8 body[921];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -611,6 +629,27 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 				return ( 0 );
 			}
 		}
+		else if ( ! strcmp( option, "--orientation" ) )
+		{
+			U32 index;
+
+			for ( index = 0; index < IPP_ORIENTATION_COUNT; index++ )
+			{
+				if ( ! strcmp( value, IPP_OrientationNames[index] ) )
+				{
+					break;
+				}
+			}
+
+			if ( ( request->Orientation ) || ( index == IPP_ORIENTATION_COUNT ) )
+			{
+				fputs( "Specify --orientation once with portrait, landscape, reverse-landscape, or reverse-portrait.\n", stderr );
+
+				return ( 0 );
+			}
+
+			request->Orientation = IPP_ORIENTATION_FIRST + index;
+		}
 		else
 		{
 			break;
@@ -704,7 +743,7 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 	if ( ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) ||
 		( ! strcmp( argv[1], "--media" ) ) || ( ! strcmp( argv[1], "--quality" ) ) ||
 		( ! strcmp( argv[1], "--resolution" ) ) || ( ! strcmp( argv[1], "--color-mode" ) ) ||
-		( ! strcmp( argv[1], "--number-up" ) ) )
+		( ! strcmp( argv[1], "--number-up" ) ) || ( ! strcmp( argv[1], "--orientation" ) ) )
 	{
 		fputs( "Print requires a file path before the job options.\n", stderr );
 

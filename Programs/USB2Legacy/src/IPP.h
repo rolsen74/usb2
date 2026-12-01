@@ -17,6 +17,10 @@
 #define IPP_COPIES_MAX 0x7fffffffU
 #define IPP_NUMBER_UP_MAX 0x7fffffffU
 #define IPP_JOB_LIST_MAX 64U
+#define IPP_ORIENTATION_FIRST 3U
+#define IPP_ORIENTATION_COUNT 4U
+
+extern const char *const IPP_OrientationNames[IPP_ORIENTATION_COUNT];
 
 enum IPPOperation
 {
@@ -47,6 +51,7 @@ struct IPPRequest
 	U32 Copies;
 	U32 Quality;
 	U32 NumberUp;
+	U8 Orientation;
 	U32 Resolution[2];
 	U8 ResolutionUnit;
 	S32 CompletedJobs;

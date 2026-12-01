@@ -831,6 +831,7 @@ USB2Legacy ipp 0 validate application/pdf --sides two-sided-long-edge
 USB2Legacy ipp 0 validate application/pdf --media iso_a4_210x297mm
 USB2Legacy ipp 0 validate application/pdf --color-mode monochrome
 USB2Legacy ipp 0 validate application/pdf --number-up 2
+USB2Legacy ipp 0 validate application/pdf --orientation landscape
 USB2Legacy ipp 0 print WORK:document.pdf
 USB2Legacy ipp 0 print WORK:document.pwg image/pwg-raster
 USB2Legacy ipp 0 print WORK:document.pdf --copies 2
@@ -838,6 +839,7 @@ USB2Legacy ipp 0 print WORK:document.pdf --sides two-sided-long-edge --copies 2
 USB2Legacy ipp 0 print WORK:document.pdf --media iso_a4_210x297mm
 USB2Legacy ipp 0 print WORK:document.pdf --color-mode color
 USB2Legacy ipp 0 print WORK:document.pdf --number-up 2
+USB2Legacy ipp 0 print WORK:document.pdf --orientation landscape
 USB2Legacy ipp 0 status JOB-ID
 USB2Legacy ipp 0 cancel JOB-ID
 USB2Legacy ipp 0 hold JOB-ID
@@ -925,6 +927,12 @@ on each impression. Both `validate` and `print` accept decimal values
 from 1 through 2147483647 and request strict attribute fidelity. Use
 `info` to see the printer's supported counts or ranges and its default.
 [IPP number-up attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.9)
+
+`--orientation` accepts `portrait`, `landscape`, `reverse-landscape`,
+or `reverse-portrait` on both `validate` and `print`. Use `info` to see
+the advertised orientations and default. Support can depend on the document
+format. The option requests strict attribute fidelity.
+[IPP orientation-requested attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.10)
 
 Use each job option once, in any order. For `validate`, put the options
 after the required MIME type. For `print`, put them after the file path
