@@ -73,5 +73,14 @@ size of at least 76 bytes for one base MBIM 1.0 response fragment.
 The query sends no packet-service settings.
 [MBIM Basic Connect Packet Service](https://www.freedesktop.org/software/libmbim/libmbim-glib/1.34.0/libmbim-glib-Basic-Connect.html#mbim-message-packet-service-query-new)
 
+Run `Tools/USB2MBIM subscriber-ready` on an idle, unclaimed native MBIM
+modem to see whether its subscriber service is initialized, missing a SIM,
+locked, or in another MBIM 1.0 ready state. The probe requires at least a
+76-byte control message size and one complete response fragment.
+It prints only the ready state and interface number. Subscriber identifiers,
+SIM ICCIDs, and telephone numbers stay out of the output. The query accepts
+no PIN or PUK and sends no settings.
+[USB-IF MBIM compliance §10.5.2 assertions](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=22)
+
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.

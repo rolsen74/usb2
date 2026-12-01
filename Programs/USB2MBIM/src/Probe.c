@@ -15,6 +15,7 @@
 // --
 
 #define MBIM_CID_DEVICE_CAPS 1U
+#define MBIM_CID_SUBSCRIBER_READY 2U
 #define MBIM_CID_RADIO_STATE 3U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
@@ -201,6 +202,54 @@ ShowPacketService( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
+ShowSubscriberReady( struct Session *session, const U8 *buffer, U32 length )
+{
+	static const char * const states[] =
+	{
+		"not initialized",
+		"initialized",
+		"SIM not inserted",
+		"bad SIM",
+		"failure",
+		"not activated",
+		"device locked"
+	};
+
+	const U8 *info;
+	U32 size;
+	U32 state;
+
+	if ( length < MBIM_COMMAND_HEADER + MBIM_SUBSCRIBER_READY_INFO_SIZE )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+
+	if ( size != length - MBIM_COMMAND_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	state = Get32( info );
+
+	// Each telephone-number reference has a 32-bit offset and size.
+	if ( ( state >= sizeof( states ) / sizeof( *states ) ) ||
+		( Get32( info + 24 ) > ( size - MBIM_SUBSCRIBER_READY_INFO_SIZE ) / 8 ) )
+	{
+		return ( FALSE );
+	}
+
+	Printf( "MBIM interface %lu, subscriber ready state: %s\n", (U32) session->Interface, states[state] );
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
 ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 {
 	U32 length;
@@ -221,6 +270,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_PACKET_SERVICE );
 
 			return ( ShowPacketService( session, buffer, length ) );
+
+		case MBIM_PROBE_SUBSCRIBER_READY:
+			length = BasicQuery( session, buffer, MBIM_CID_SUBSCRIBER_READY );
+
+			return ( ShowSubscriberReady( session, buffer, length ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );
