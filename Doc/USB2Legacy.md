@@ -155,7 +155,9 @@ count, raw attributes, power sources, and the USB Type-C revision. It shows
 the Battery Charging and Power Delivery revisions when the bridge advertises
 those features. `connector-capabilities` reports supported
 modes, power roles, and role swaps for an advertised connector. `status`
-reports the connector's current attachment and power state.
+reports the connector's current attachment, named power mode, and
+reported partner type and flags. Attached PD connections include the raw
+Request Data Object. Attached providers include the power limitation flags.
 `source-pdo` reads the first current local Source Power Data Object
 when the bridge advertises Power Delivery and the connector can supply
 power. `sink-pdo` reads the first local Sink Power Data Object when the

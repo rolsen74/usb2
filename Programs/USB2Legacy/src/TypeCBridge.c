@@ -430,6 +430,61 @@ ShowConnectorCapability( U32 connector, const U8 *data )
 
 // --
 
+static void
+ShowConnectorStatus( U32 connector, const U8 *data )
+{
+	static const char * const power_modes[] =
+	{
+		"no consumer", "USB default current", "Battery Charging", "Power Delivery",
+		"Type-C 1.5 A", "Type-C 3 A", "reserved", "reserved"
+	};
+	static const char * const partners[] =
+	{
+		"reserved", "DFP", "UFP", "powered cable without UFP", "powered cable with UFP",
+		"debug accessory", "audio accessory", "reserved"
+	};
+
+	U8 mode;
+	U8 provider;
+	U8 flags;
+	U8 limit;
+
+	if ( ! ( data[2] & 8 ) )
+	{
+		printf( "Connector %u disconnected\n", (unsigned) connector );
+
+		return;
+	}
+
+	mode = data[2] & 7;
+	provider = data[2] & 16;
+	flags = ( data[2] >> 5 ) | ( ( data[3] & 31 ) << 3 );
+
+	printf( "Connector %u connected, power mode %u, %s\n",
+		(unsigned) connector, (unsigned) mode, provider ? "provider" : "consumer" );
+
+	printf( "  Power mode: %s\n", power_modes[mode] );
+
+	printf( "  Partner: %s, flags 0x%02X%s%s\n", partners[data[3] >> 5], (unsigned) flags,
+		( flags & 1 ) ? ", USB" : "", ( flags & 2 ) ? ", Alternate Mode" : "" );
+
+	if ( mode == 3 )
+	{
+		printf( "  Request Data Object: 0x%02X%02X%02X%02X\n", data[7], data[6], data[5], data[4] );
+	}
+
+	if ( provider )
+	{
+		limit = ( data[8] >> 2 ) & 15;
+
+		printf( "  Provider limitation flags: 0x%X%s%s\n", (unsigned) limit,
+			( limit & 1 ) ? ", power budget lowered" : "",
+			( limit & 2 ) ? ", reaching power budget limit" : "" );
+	}
+}
+
+// --
+
 static S32
 ReadLocalPDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U32 connectors,
 	U32 parameters, U8 expected, U8 *data, U8 *actual )
@@ -645,14 +700,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		}
 		else
 		{
-			printf( "Connector %u %s", (unsigned) connector, ( data[2] & 8 ) ? "connected" : "disconnected" );
-
-			if ( data[2] & 8 )
-			{
-				printf( ", power mode %u, %s", data[2] & 7, ( data[2] & 16 ) ? "provider" : "consumer" );
-			}
-
-			putchar( '\n' );
+			ShowConnectorStatus( connector, data );
 		}
 	}
 
