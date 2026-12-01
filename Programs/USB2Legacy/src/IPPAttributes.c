@@ -454,6 +454,10 @@ Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
 		printf( "%s for job %u accepted (IPP status 0x%04X). Check its state and reasons with status.\n",
 			action, (unsigned) request->JobID, (unsigned) status );
 	}
+	else if ( request->Operation == IPP_IDENTIFY_PRINTER )
+	{
+		printf( "Printer accepted the identification request (IPP status 0x%04X).\n", (unsigned) status );
+	}
 
 	return ( IPP_REPLY_OK );
 }
@@ -481,7 +485,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	S32 job_group;
 	S32 list_jobs;
 	S32 validate;
-	S32 job_action;
+	S32 operation_reply;
 	S32 unsupported;
 
 	if ( ( size < 10 ) || ( ( data[0] != 1 ) && ( data[0] != 2 ) ) ||
@@ -529,7 +533,8 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 	list_jobs = request->Operation == IPP_GET_JOBS;
 	validate = request->Operation == IPP_VALIDATE_JOB;
 
-	job_action = IPP_JobAction( request->Operation ) != NULL;
+	operation_reply = ( validate ) || ( list_jobs ) || ( request->Operation == IPP_IDENTIFY_PRINTER ) ||
+		( IPP_JobAction( request->Operation ) != NULL );
 
 	unsupported = FALSE;
 
@@ -590,7 +595,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 				memset( job, 0, sizeof( *job ) );
 			}
-			else if ( ( ( validate ) || ( list_jobs ) || ( job_action ) ) && ( tag < IPP_FIRST_EXTENSION_GROUP ) &&
+			else if ( ( operation_reply ) && ( tag < IPP_FIRST_EXTENSION_GROUP ) &&
 				( ( standard_group != IPP_OPERATION_GROUP ) || ( tag != IPP_UNSUPPORTED_GROUP ) ) )
 			{
 				return ( IPP_REPLY_INVALID );
@@ -628,7 +633,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			return ( IPP_REPLY_INVALID );
 		}
 
-		if ( ( ( list_jobs ) || ( validate ) || ( job_action ) ) && ( group == IPP_OPERATION_GROUP ) && ( ! depth ) &&
+		if ( ( operation_reply ) && ( group == IPP_OPERATION_GROUP ) && ( ! depth ) &&
 			( ( Named( name, name_length, "attributes-charset" ) ) || ( Named( name, name_length, "attributes-natural-language" ) ) ) )
 		{
 			return ( IPP_REPLY_INVALID );

@@ -250,6 +250,10 @@ Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, const struct 
 		fprintf( stderr, "%s for job %u could not be confirmed. Check its state and reasons with status before retrying.\n",
 			action, (unsigned) request->JobID );
 	}
+	else if ( ( request->Operation == IPP_IDENTIFY_PRINTER ) && ( result == IPP_REPLY_INVALID ) )
+	{
+		fputs( "Printer identification could not be confirmed. Check the printer before retrying.\n", stderr );
+	}
 
 	free( reply );
 
@@ -419,6 +423,13 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 	if ( ( ! argc ) || ( ( argc == 1 ) && ( ! strcmp( argv[0], "info" ) ) ) )
 	{
 		request.Operation = IPP_GET_PRINTER_ATTRIBUTES;
+
+		return ( RunIPP( reg, target, &request ) );
+	}
+
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "identify" ) ) )
+	{
+		request.Operation = IPP_IDENTIFY_PRINTER;
 
 		return ( RunIPP( reg, target, &request ) );
 	}

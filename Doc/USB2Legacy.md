@@ -561,6 +561,7 @@ diagnostic tool.
 ```text
 USB2Legacy ipp
 USB2Legacy ipp 0 info
+USB2Legacy ipp 0 identify
 USB2Legacy ipp 0 jobs
 USB2Legacy ipp 0 jobs completed
 USB2Legacy ipp 0 validate application/pdf
@@ -574,6 +575,12 @@ USB2Legacy ipp 0 release JOB-ID
 
 Select a printer interface by index. A printer may list more than one
 interface. Use `info` to see its state and supported document formats.
+`identify` asks the printer to identify itself using its configured
+defaults, such as flashing lights, making a sound, or displaying a
+message. The tool sends an anonymous request. Printers can require
+authentication for this operation.
+[PWG Identify-Printer](https://ftp.pwg.org/pub/pwg/candidates/cs-ippnodriver20-20230301-5100.13.pdf#page=24)
+
 The `print` command submits one file in a format the printer accepts,
 defaulting to `application/pdf`. It confirms acceptance and reports the job ID
 when the printer returns it. Pass that ID to `status` on the same printer to
