@@ -446,13 +446,15 @@ Mode( int argc, char **argv )
 		return ( LEGACY_EHSET );
 	}
 
-	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 10 ) )
+	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 12 ) )
 	{
 		if ( argc >= 7 )
 		{
-			return ( ( ( ( ! strcmp( argv[argc - 2], "--copies" ) ) || ( ! strcmp( argv[argc - 2], "--sides" ) ) ) &&
+			return ( ( ( ( ! strcmp( argv[argc - 2], "--copies" ) ) || ( ! strcmp( argv[argc - 2], "--sides" ) ) ||
+				( ! strcmp( argv[argc - 2], "--media" ) ) ) &&
 				( ( ! strcmp( argv[3], "print" ) ) ||
-					( ( ( argc == 7 ) || ( argc == 9 ) ) && ( ! strcmp( argv[3], "validate" ) ) ) ) ) ? LEGACY_IPP : 0 );
+					( ( ( argc == 7 ) || ( argc == 9 ) || ( argc == 11 ) ) &&
+						( ! strcmp( argv[3], "validate" ) ) ) ) ) ? LEGACY_IPP : 0 );
 		}
 
 		if ( argc > 3 )
@@ -552,8 +554,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy rndis [INDEX [link|physical-medium|frame-limits|hardware-status]]"
 			"\nUSB2Legacy ehset arm"
 			"\nUSB2Legacy ipp [INDEX [info | identify | jobs [completed]]]"
-			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES]"
-			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES]"
+			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD]"
+			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD]"
 			"\nUSB2Legacy ipp INDEX (status | cancel | hold | release) JOB-ID" );
 
 		return ( RETURN_WARN );

@@ -134,8 +134,8 @@ Named( const U8 *name, U32 length, const char *expected )
 
 // --
 
-static S32
-Keyword( const U8 *text, U32 length )
+S32
+IPP_Keyword( const U8 *text, size_t length )
 {
 	U32 idx;
 	U8 byte;
@@ -241,7 +241,7 @@ RecordJob( struct IPPJob *job, const struct IPPAttribute *attribute, const U8 *n
 		}
 
 		if ( ( ! unknown ) &&
-			( ( attribute->Tag != IPP_TAG_KEYWORD ) || ( ! Keyword( attribute->Value, attribute->ValueLength ) ) ) )
+			( ( attribute->Tag != IPP_TAG_KEYWORD ) || ( ! IPP_Keyword( attribute->Value, attribute->ValueLength ) ) ) )
 		{
 			return ( FALSE );
 		}
@@ -337,7 +337,7 @@ ShowMedia( const struct IPPAttribute *attribute, const U8 *name, U32 length, S32
 
 		case IPP_TAG_KEYWORD:
 		{
-			if ( ! Keyword( value, size ) )
+			if ( ! IPP_Keyword( value, size ) )
 			{
 				return ( FALSE );
 			}
@@ -480,7 +480,7 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 
 	if ( ( ( Named( name, length, "sides-supported" ) ) || ( Named( name, length, "sides-default" ) ) ) &&
 		( ( group != IPP_PRINTER_GROUP ) || ( attribute->Tag != IPP_TAG_KEYWORD ) ||
-			( ! Keyword( attribute->Value, attribute->ValueLength ) ) ) )
+			( ! IPP_Keyword( attribute->Value, attribute->ValueLength ) ) ) )
 	{
 		return;
 	}
@@ -746,7 +746,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			{
 				ShowJobs( jobs, job_count );
 			}
-			else if ( ( validate ) || ( request->Copies ) || ( request->Sides ) )
+			else if ( ( validate ) || ( request->Copies ) || ( request->Sides ) || ( request->Media ) )
 			{
 				if ( ( status == IPP_STATUS_SUBSTITUTED ) || ( status == IPP_STATUS_CONFLICTING ) || ( unsupported ) )
 				{
@@ -758,7 +758,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 						return ( IPP_REPLY_REJECTED );
 					}
 
-					fputs( request->Sides ?
+					fputs( ( request->Sides ) || ( request->Media ) ?
 						"Printer accepted the job, but the requested job options were not confirmed. Check the printer queue before retrying.\n" :
 						"Printer accepted the job, but the requested copy count was not confirmed. Check the printer queue before retrying.\n", stderr );
 
@@ -767,7 +767,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 				if ( validate )
 				{
-					puts( request->Sides ? "Printer validated the requested document format and job options." :
+					puts( ( request->Sides ) || ( request->Media ) ? "Printer validated the requested document format and job options." :
 						request->Copies ? "Printer validated the requested document format and copy count." :
 						"Printer validated the requested document format." );
 				}

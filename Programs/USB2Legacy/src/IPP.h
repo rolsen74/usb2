@@ -49,8 +49,10 @@ struct IPPRequest
 	U32 FileSize;
 	const char *Format;
 	const char *Sides;
+	const char *Media;
 };
 
+S32 IPP_Keyword( const U8 *text, size_t length );
 S32 IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity, U32 request_id );
 const char *IPP_JobAction( enum IPPOperation operation );
 enum IPPReply IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request );

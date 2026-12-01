@@ -108,7 +108,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x42, "requesting-user-name", "anonymous" );
 	}
 
-	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) )
+	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) || ( request->Media ) )
 	{
 		fidelity = TRUE;
 
@@ -152,7 +152,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		}
 	}
 
-	if ( ( request->Copies ) || ( request->Sides ) )
+	if ( ( request->Copies ) || ( request->Sides ) || ( request->Media ) )
 	{
 		*data++ = 2; // Job Template attributes
 	}
@@ -172,6 +172,11 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x44, "sides", request->Sides );
 	}
 
+	if ( request->Media )
+	{
+		data = TextAttribute( data, 0x44, "media", request->Media );
+	}
+
 	// Hold-Job uses the common attributes. Omitting job-hold-until requests an indefinite hold.
 	*data++ = 3;
 
@@ -183,8 +188,9 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
-	U8 body[576];
-	U8 header[768];
+	// Validate with a 255-byte MIME type and all job options needs 788 body bytes.
+	U8 body[800];
+	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
 	U32 ipp_size;
@@ -466,6 +472,17 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 
 			request->Sides = value;
 		}
+		else if ( ! strcmp( option, "--media" ) )
+		{
+			if ( ( request->Media ) || ( ! IPP_Keyword( (const U8 *) value, strlen( value ) ) ) )
+			{
+				fputs( "Specify --media once with a valid IPP media keyword (up to 255 bytes).\n", stderr );
+
+				return ( 0 );
+			}
+
+			request->Media = value;
+		}
 		else
 		{
 			break;
@@ -556,7 +573,8 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		return ( FALSE );
 	}
 
-	if ( ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) )
+	if ( ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) ||
+		( ! strcmp( argv[1], "--media" ) ) )
 	{
 		fputs( "Print requires a file path before the job options.\n", stderr );
 
