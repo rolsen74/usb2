@@ -124,7 +124,10 @@ signed brightness from an idle UVC camera. This command uses
 a single brightness-capable Processing Unit on the bound stream's control
 path. Applications can use `VIDEO_CMD_GET_BRIGHTNESS` with an open unit,
 an `IOStdReq`, and an `S32` output buffer. A full result sets `io_Actual`
-to four bytes.
+to four bytes. Use `USB2VideoTest UNIT 1 CONTRAST` to read unsigned
+contrast from a single contrast-capable Processing Unit on the same
+control path. `VIDEO_CMD_GET_CONTRAST` returns the value in a `U32`
+buffer with the same request and idle-unit requirements.
 
 Run `USB2VideoTest MODES` in a Shell to list resolutions and frame rates
 for the camera selected by [USB2Prefs](USB2Prefs.md), or unit 0 when the

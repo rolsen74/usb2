@@ -25,6 +25,7 @@
 #define UVC_GET_CUR 0x81
 #define UVC_GET_INFO 0x86
 #define UVC_BRIGHTNESS_SELECTOR 0x0200
+#define UVC_CONTRAST_SELECTOR 0x0300
 #define UVC_CONTROL_TIMEOUT 500000U
 
 // --
@@ -80,7 +81,7 @@ SourceID( const U8 *entity, U16 version )
 // --
 
 static U8
-ProcessingUnit( const U8 *header, U32 size, U8 terminal )
+ProcessingUnit( const U8 *header, U32 size, U8 terminal, U8 mask )
 {
 	const U8 *entities[256];
 	const U8 *desc;
@@ -148,7 +149,7 @@ ProcessingUnit( const U8 *header, U32 size, U8 terminal )
 				return ( 0 );
 			}
 
-			if ( ( desc[7] ) && ( desc[8] & 1 ) )
+			if ( ( desc[7] ) && ( desc[8] & mask ) )
 			{
 				if ( processing )
 				{
@@ -171,7 +172,7 @@ ProcessingUnit( const U8 *header, U32 size, U8 terminal )
 // --
 
 static U16
-BrightnessIndex( struct VideoUnit *unit )
+ProcessingIndex( struct VideoUnit *unit, U8 mask )
 {
 	const U8 *desc;
 	const U8 *header;
@@ -267,7 +268,7 @@ BrightnessIndex( struct VideoUnit *unit )
 		return ( 0 );
 	}
 
-	interface = ProcessingUnit( header, total, terminal );
+	interface = ProcessingUnit( header, total, terminal, mask );
 
 	return ( interface ? ( (U16) interface << 8 ) | entity : 0 );
 }
@@ -275,7 +276,7 @@ BrightnessIndex( struct VideoUnit *unit )
 // --
 
 static S8
-ReadBrightnessControl( struct VideoUnit *unit, U8 code, U16 index, U8 *data, U16 length )
+ReadProcessingControl( struct VideoUnit *unit, U8 code, U16 selector, U16 index, U8 *data, U16 length )
 {
 	struct USB2_IORequest *control;
 
@@ -285,7 +286,7 @@ ReadBrightnessControl( struct VideoUnit *unit, U8 code, U16 index, U8 *data, U16
 	error = 0;
 
 	if ( ! Video_Control_Index( unit, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
-		code, UVC_BRIGHTNESS_SELECTOR, index, data, length, UVC_CONTROL_TIMEOUT ) )
+		code, selector, index, data, length, UVC_CONTROL_TIMEOUT ) )
 	{
 		error = control->io_Error;
 
@@ -307,13 +308,15 @@ ReadBrightnessControl( struct VideoUnit *unit, U8 code, U16 index, U8 *data, U16
 // --
 
 SEC_CODE S8
-Video_Get_Brightness( struct VideoUnit *unit, struct IOStdReq *request )
+Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 {
 	struct USB2_Interface *interface;
 
 	S32 value;
+	S32 contrast;
 	S8 error;
 	U16 index;
+	U16 selector;
 	U8 info;
 	U8 data[2];
 
@@ -337,7 +340,10 @@ Video_Get_Brightness( struct VideoUnit *unit, struct IOStdReq *request )
 		return ( IOERR_NOCMD );
 	}
 
-	index = BrightnessIndex( unit );
+	contrast = request->io_Command == VIDEO_CMD_GET_CONTRAST;
+	selector = contrast ? UVC_CONTRAST_SELECTOR : UVC_BRIGHTNESS_SELECTOR;
+
+	index = ProcessingIndex( unit, contrast ? 2 : 1 );
 
 	if ( ! index )
 	{
@@ -353,7 +359,7 @@ Video_Get_Brightness( struct VideoUnit *unit, struct IOStdReq *request )
 		return ( IOERR_UNITBUSY );
 	}
 
-	error = ReadBrightnessControl( unit, UVC_GET_INFO, index, &info, sizeof( info ) );
+	error = ReadProcessingControl( unit, UVC_GET_INFO, selector, index, &info, sizeof( info ) );
 
 	if ( ! error )
 	{
@@ -367,7 +373,7 @@ Video_Get_Brightness( struct VideoUnit *unit, struct IOStdReq *request )
 		}
 		else
 		{
-			error = ReadBrightnessControl( unit, UVC_GET_CUR, index, data, sizeof( data ) );
+			error = ReadProcessingControl( unit, UVC_GET_CUR, selector, index, data, sizeof( data ) );
 		}
 	}
 
@@ -380,7 +386,7 @@ Video_Get_Brightness( struct VideoUnit *unit, struct IOStdReq *request )
 
 	value = Video_LE16( data );
 
-	if ( value >= 0x8000 )
+	if ( ( ! contrast ) && ( value >= 0x8000 ) )
 	{
 		value -= 0x10000;
 	}

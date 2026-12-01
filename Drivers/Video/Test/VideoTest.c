@@ -254,12 +254,14 @@ U64 captureStart;
 U64 captureEnd;
 	S32 written;
 	S32 closed;
-LONG options[7];
-S32 brightness;
+LONG options[8];
+U32 processing_value;
+STR processing_name;
 LONG mode;
 LONG unit;
 S32 setmode;
 S32 setunit;
+S32 query_control;
 S32 opened;
 U32 camera;
 
@@ -271,6 +273,7 @@ U32 camera;
 	options[4] = 0;
 	options[5] = 0;
 	options[6] = 0;
+	options[7] = 0;
 	mode = 0;
 	unit = 0;
 	setmode = FALSE;
@@ -282,7 +285,7 @@ U32 camera;
 
 	if ( argc )
 	{
-		args = ReadArgs( "SAVE/S,MODES/S,MODE/K/N,UNIT/K/N,CAMERAS/S,TRACE/S,BRIGHTNESS/S", options, NULL );
+		args = ReadArgs( "SAVE/S,MODES/S,MODE/K/N,UNIT/K/N,CAMERAS/S,TRACE/S,BRIGHTNESS/S,CONTRAST/S", options, NULL );
 
 		if ( ! args )
 		{
@@ -319,13 +322,16 @@ U32 camera;
 		}
 	}
 
+	query_control = options[6] || options[7];
+
 	if ( ( mode < 0 ) || ( ( unit < 0 ) && ( unit != USB2_UNIT_FIRST || options[3] ) ) || ( unit >= VIDEO_MAX_UNITS ) ||
 		( ( options[1] ) && ( ( options[0] ) || ( setmode ) ) ) ||
 		( ( options[4] ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( setunit ) ) ) ||
-		( ( options[6] ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( options[4] ) ) ) )
+		( ( options[6] ) && ( options[7] ) ) ||
+		( ( query_control ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( options[4] ) ) ) )
 	{
 		Printf( "Use USB2VideoTest CAMERAS, USB2VideoTest [UNIT number] MODES,\n"
-			"USB2VideoTest [UNIT number] BRIGHTNESS,\n"
+			"USB2VideoTest [UNIT number] BRIGHTNESS or CONTRAST,\n"
 			"or USB2VideoTest [UNIT number] [MODE number] [SAVE].\n" );
 
 		return ( result );
@@ -350,7 +356,7 @@ U32 camera;
 		return ( result );
 	}
 
-	if ( ( options[6] ) && ( ! setunit ) )
+	if ( ( query_control ) && ( ! setunit ) )
 	{
 		unit = USB2_UNIT_FIRST;
 	}
@@ -359,7 +365,7 @@ U32 camera;
 	{
 		unit = FindFirstCamera( ioreq );
 
-		if ( ( unit < 0 ) && ( ! options[0] ) && ( ! options[1] ) && ( ! options[6] ) && ( ! setmode ) )
+		if ( ( unit < 0 ) && ( ! options[0] ) && ( ! options[1] ) && ( ! query_control ) && ( ! setmode ) )
 		{
 			unit = 0;
 			setunit = FALSE;
@@ -372,7 +378,7 @@ U32 camera;
 		}
 	}
 
-	if ( ( options[4] ) || ( ( ! options[0] ) && ( ! options[1] ) && ( ! options[6] ) ) )
+	if ( ( options[4] ) || ( ( ! options[0] ) && ( ! options[1] ) && ( ! query_control ) ) )
 	{
 		FindCameras( ioreq, & cameras, unit );
 
@@ -421,7 +427,7 @@ U32 camera;
 
 	if ( error )
 	{
-		if ( ( ! options[0] ) && ( ! options[1] ) && ( ! options[3] ) && ( ! options[6] ) && ( ! setmode ) )
+		if ( ( ! options[0] ) && ( ! options[1] ) && ( ! options[3] ) && ( ! query_control ) && ( ! setmode ) )
 		{
 			cameras = (struct PreviewCameras) { 0 };
 			format = (struct VideoFormat) { 0 };
@@ -435,23 +441,31 @@ U32 camera;
 
 	opened = TRUE;
 
-	if ( options[6] )
+	if ( query_control )
 	{
-		ioreq->io_Command = VIDEO_CMD_GET_BRIGHTNESS;
-		ioreq->io_Data = &brightness;
-		ioreq->io_Length = sizeof( brightness );
+		processing_name = options[7] ? "contrast" : "brightness";
+		ioreq->io_Command = options[7] ? VIDEO_CMD_GET_CONTRAST : VIDEO_CMD_GET_BRIGHTNESS;
+		ioreq->io_Data = &processing_value;
+		ioreq->io_Length = sizeof( processing_value );
 
 		error = DoIO( (PTR) ioreq );
 
-		if ( ( ! error ) && ( ioreq->io_Actual == sizeof( brightness ) ) )
+		if ( ( ! error ) && ( ioreq->io_Actual == sizeof( processing_value ) ) )
 		{
-			Printf( "Unit %ld brightness %ld\n", unit, brightness );
+			if ( options[7] )
+			{
+				Printf( "Unit %ld contrast %lu\n", unit, processing_value );
+			}
+			else
+			{
+				Printf( "Unit %ld brightness %ld\n", unit, (S32) processing_value );
+			}
 
 			result = RETURN_OK;
 		}
 		else
 		{
-			Printf( "Could not read UVC brightness for unit %ld (error %ld).\n", unit, error );
+			Printf( "Could not read UVC %s for unit %ld (error %ld).\n", processing_name, unit, error );
 		}
 
 		goto close_device;

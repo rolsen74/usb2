@@ -182,9 +182,9 @@ S8 error;
 				ioreq->io_Actual = length;
 			}
 		}
-		else if ( ioreq->io_Command == VIDEO_CMD_GET_BRIGHTNESS )
+		else if ( ( ioreq->io_Command == VIDEO_CMD_GET_BRIGHTNESS ) || ( ioreq->io_Command == VIDEO_CMD_GET_CONTRAST ) )
 		{
-			ioreq->io_Error = Video_Get_Brightness( unit, ioreq );
+			ioreq->io_Error = Video_Get_Processing_Control( unit, ioreq );
 
 			ObtainSemaphore( &unit->Base->Semaphore );
 
