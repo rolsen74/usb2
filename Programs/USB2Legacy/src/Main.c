@@ -270,6 +270,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				{
 					query = LEGACY_RNDIS_VENDOR_INFO;
 				}
+				else if ( ( argc == 4 ) && ( ! strcmp( argv[3], "multicast-capacity" ) ) )
+				{
+					query = LEGACY_RNDIS_MULTICAST_CAPACITY;
+				}
 				else if ( ( argc == 4 ) && ( ! strcmp( argv[3], "media" ) ) )
 				{
 					query = LEGACY_RNDIS_MEDIA;
@@ -526,6 +530,7 @@ Mode( int argc, char **argv )
 			( ( ! strcmp( argv[3], "link" ) ) || ( ! strcmp( argv[3], "physical-medium" ) ) ||
 				( ! strcmp( argv[3], "frame-limits" ) ) || ( ! strcmp( argv[3], "hardware-status" ) ) ||
 				( ! strcmp( argv[3], "station-addresses" ) ) || ( ! strcmp( argv[3], "packet-counters" ) ) ||
+				( ! strcmp( argv[3], "multicast-capacity" ) ) ||
 				( ! strcmp( argv[3], "vendor-info" ) ) || ( ! strcmp( argv[3], "media" ) ) ) ) ) )
 	{
 		return ( LEGACY_RNDIS );
@@ -665,7 +670,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbci [INDEX (profile | application-info | ca-info | send FILE | receive FILE)]"
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
-			"\nUSB2Legacy rndis [INDEX [link|physical-medium|frame-limits|hardware-status|station-addresses|packet-counters|vendor-info|media]]"
+			"\nUSB2Legacy rndis [INDEX [link|physical-medium|frame-limits|hardware-status|station-addresses|multicast-capacity|packet-counters|vendor-info|media]]"
 			"\nUSB2Legacy ehset arm"
 			"\nUSB2Legacy printer-id UNIT"
 			"\nUSB2Legacy ipp [INDEX [info | supplies | identify | jobs [completed]]]"

@@ -37,6 +37,7 @@
 #define RNDIS_OID_COUNTER_LAST 0x00020105U
 #define RNDIS_OID_PERMANENT_ADDRESS 0x01010101U
 #define RNDIS_OID_CURRENT_ADDRESS 0x01010102U
+#define RNDIS_OID_MAXIMUM_LIST_SIZE 0x01010104U
 
 enum RNDISQueryResult
 {
@@ -87,7 +88,8 @@ static const char * const DiagnosticNames[] =
 	[LEGACY_RNDIS_STATION_ADDRESSES] = "station address",
 	[LEGACY_RNDIS_PACKET_COUNTERS] = "packet counter",
 	[LEGACY_RNDIS_VENDOR_INFO] = "vendor information",
-	[LEGACY_RNDIS_MEDIA] = "media"
+	[LEGACY_RNDIS_MEDIA] = "media",
+	[LEGACY_RNDIS_MULTICAST_CAPACITY] = "multicast capacity"
 };
 
 static const char *const CounterNames[] =
@@ -433,6 +435,10 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	{
 		printf( "%s %u bytes\n", label, (unsigned) value );
 	}
+	else if ( oid == RNDIS_OID_MAXIMUM_LIST_SIZE )
+	{
+		printf( "%s %u addresses\n", label, (unsigned) value );
+	}
 	else if ( oid == RNDIS_OID_HARDWARE_STATUS )
 	{
 		printf( "%s %s (0x%08X)\n", label,
@@ -492,6 +498,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 hardware_status;
 	S32 permanent_address;
 	S32 current_address;
+	S32 multicast_capacity;
 	S32 vendor_id;
 	S32 vendor_version;
 	S32 vendor_description;
@@ -506,6 +513,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	hardware_status = FALSE;
 	permanent_address = FALSE;
 	current_address = FALSE;
+	multicast_capacity = FALSE;
 	counters = 0;
 	vendor_id = FALSE;
 	vendor_version = FALSE;
@@ -544,9 +552,10 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		return ( FALSE );
 	}
 
-	if ( ( mode == LEGACY_RNDIS_STATION_ADDRESSES ) && ( Read32( reply + 28 ) != RNDIS_MEDIUM_802_3 ) )
+	if ( ( ( mode == LEGACY_RNDIS_STATION_ADDRESSES ) || ( mode == LEGACY_RNDIS_MULTICAST_CAPACITY ) ) &&
+		( Read32( reply + 28 ) != RNDIS_MEDIUM_802_3 ) )
 	{
-		fputs( "RNDIS station address diagnostics require the 802.3 medium.\n", stderr );
+		fprintf( stderr, "RNDIS %s diagnostics require the 802.3 medium.\n", DiagnosticNames[mode] );
 
 		return ( FALSE );
 	}
@@ -585,6 +594,10 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		{
 			permanent_address |= oid == RNDIS_OID_PERMANENT_ADDRESS;
 			current_address |= oid == RNDIS_OID_CURRENT_ADDRESS;
+		}
+		else if ( mode == LEGACY_RNDIS_MULTICAST_CAPACITY )
+		{
+			multicast_capacity |= oid == RNDIS_OID_MAXIMUM_LIST_SIZE;
 		}
 		else if ( mode == LEGACY_RNDIS_PACKET_COUNTERS )
 		{
@@ -639,6 +652,12 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		return ( ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_PERMANENT_ADDRESS,
 			"Permanent station address", permanent_address ) ) && ( ShowOIDValue( reg, events, number, id, reply,
 			RNDIS_OID_CURRENT_ADDRESS, "Current station address", current_address ) ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_MULTICAST_CAPACITY )
+	{
+		return ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_MAXIMUM_LIST_SIZE,
+			"Multicast capacity", multicast_capacity ) );
 	}
 
 	if ( mode == LEGACY_RNDIS_PACKET_COUNTERS )

@@ -836,6 +836,7 @@ USB2Legacy rndis 0 physical-medium
 USB2Legacy rndis 0 frame-limits
 USB2Legacy rndis 0 hardware-status
 USB2Legacy rndis 0 station-addresses
+USB2Legacy rndis 0 multicast-capacity
 USB2Legacy rndis 0 packet-counters
 USB2Legacy rndis 0 vendor-info
 USB2Legacy rndis 0 media
@@ -864,6 +865,12 @@ diagnostic tool.
 [Microsoft physical medium OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-physical-medium)
 [Microsoft Remote NDIS General OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/general-oids2)
 [Microsoft hardware status OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-hardware-status)
+
+`rndis INDEX multicast-capacity` reports the maximum number of addresses
+in the multicast filter list on connectionless 802.3 devices. It prints
+zero as a capacity and reports an absent or unsupported OID as unavailable.
+A malformed reply causes the query to fail.
+[Microsoft 802.3 OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/802-3-oids)
 
 `rndis INDEX station-addresses` reports permanent and current station
 addresses on connectionless devices that initialize with the 802.3
