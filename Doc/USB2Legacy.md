@@ -624,6 +624,19 @@ reported by the camera. It requires synchronous SET support, writes once,
 and reports the value only after a matching readback.
 [USB-IF UVC 1.5 §4.2.2.3.5](https://www.usb.org/document-library/video-class-v15-document-set)
 
+## UVC autofocus
+
+```text
+USB2Legacy uvc INDEX autofocus TERMINAL
+USB2Legacy uvc INDEX set-autofocus TERMINAL on|off
+```
+
+Use the Camera Terminal's `bTerminalID` shown in USB2Analyzer. The command
+selects an unclaimed VideoControl interface, checks that the terminal
+advertises autofocus, and reads the one-byte state. The write command
+requires synchronous SET support and checks the new state with GET_CUR.
+[USB-IF UVC 1.5, §4.2.2.1.9](https://www.usb.org/document-library/video-class-v15-document-set)
+
 ## USB3 Vision Events
 
 ```text

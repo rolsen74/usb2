@@ -9,39 +9,32 @@
 // --
 
 #include "Legacy.h"
+#include "UVCControls.h"
 
 // --
 
 #define UVC_CONTROL_SUBCLASS 1
 #define UVC_CS_INTERFACE 0x24
-#define UVC_PROCESSING_UNIT 5
-#define UVC_SET_CUR 0x01
-#define UVC_GET_CUR 0x81
+#define UVC_CAMERA_TERMINAL_TYPE 0x0201
 #define UVC_GET_MIN 0x82
 #define UVC_GET_MAX 0x83
 #define UVC_GET_RES 0x84
-#define UVC_GET_INFO 0x86
 #define UVC_GET_DEF 0x87
 #define UVC_BRIGHTNESS_SELECTOR 0x0200
 #define UVC_CONTRAST_SELECTOR 0x0300
 #define UVC_GAIN_SELECTOR 0x0400
-#define UVC_INFO_GET 0x01
-#define UVC_INFO_SET 0x02
-#define UVC_INFO_SET_DISABLED 0x24
-#define UVC_INFO_ASYNC 0x10
-#define UVC_CONTROL_IN ( REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface )
-#define UVC_CONTROL_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
 
 // --
 
 static S32
-ControlSupported( const U8 *data, U32 size, U32 unit, U8 bit )
+ControlSupported( const U8 *data, U32 size, U32 id, U8 type, U8 bit )
 {
 	const U8 *desc;
 	U32 offset;
 	U32 length;
 	U32 total;
 	U32 minimum;
+	U32 bitmap;
 	S32 supported;
 
 	if ( ( size < 12 ) || ( data[0] < 12 ) || ( data[0] > size ) ||
@@ -59,6 +52,7 @@ ControlSupported( const U8 *data, U32 size, U32 unit, U8 bit )
 
 	// UVC 1.1 added bmVideoStandards after iProcessing.
 	minimum = ( data[3] | ( (U32) data[4] << 8 ) ) >= 0x0110 ? 10 : 9;
+	bitmap = bit / 8;
 	supported = FALSE;
 
 	for ( offset = data[0]; offset + 3 <= total; offset += length )
@@ -72,11 +66,24 @@ ControlSupported( const U8 *data, U32 size, U32 unit, U8 bit )
 		}
 
 		// Unit and terminal IDs are unique within a VideoControl interface.
-		if ( ( length >= 4 ) && ( desc[2] >= 2 ) && ( desc[2] <= 7 ) && ( desc[3] == unit ) )
+		if ( ( length >= 4 ) && ( desc[2] >= 2 ) && ( desc[2] <= 7 ) && ( desc[3] == id ) )
 		{
-			if ( ( supported ) || ( desc[2] != UVC_PROCESSING_UNIT ) || ( length <= minimum ) ||
-				( desc[7] > length - minimum ) || ( bit / 8 >= desc[7] ) ||
-				( ! ( desc[8 + bit / 8] & ( 1U << ( bit % 8 ) ) ) ) )
+			if ( ( supported ) || ( desc[2] != type ) )
+			{
+				return ( FALSE );
+			}
+
+			if ( type == UVC_INPUT_TERMINAL )
+			{
+				if ( ( length < 15 ) || ( ( desc[4] | ( (U32) desc[5] << 8 ) ) != UVC_CAMERA_TERMINAL_TYPE ) ||
+					( desc[14] != length - 15 ) || ( bitmap >= desc[14] ) ||
+					( ! ( desc[15 + bitmap] & ( 1U << ( bit % 8 ) ) ) ) )
+				{
+					return ( FALSE );
+				}
+			}
+			else if ( ( length <= minimum ) || ( desc[7] > length - minimum ) ||
+				( bitmap >= desc[7] ) || ( ! ( desc[8 + bitmap] & ( 1U << ( bit % 8 ) ) ) ) )
 			{
 				return ( FALSE );
 			}
@@ -90,8 +97,8 @@ ControlSupported( const U8 *data, U32 size, U32 unit, U8 bit )
 
 // --
 
-static S32
-HasControl( const struct LegacyTarget *target, U32 unit, U8 bit )
+S32
+Legacy_UVCHasControl( const struct LegacyTarget *target, U32 id, U8 type, U8 bit )
 {
 	const U8 *desc;
 	U8 *config;
@@ -122,7 +129,7 @@ HasControl( const struct LegacyTarget *target, U32 unit, U8 bit )
 		if ( ( length >= 9 ) && ( desc[1] == DSCTYPE_Interface ) && ( desc[2] == target->Interface.IFC_Num ) &&
 			( ! desc[3] ) && ( desc[5] == USBCLASS_Video ) && ( desc[6] == UVC_CONTROL_SUBCLASS ) )
 		{
-			supported = ControlSupported( desc + length, size - offset - length, unit, bit );
+			supported = ControlSupported( desc + length, size - offset - length, id, type, bit );
 
 			break;
 		}
@@ -336,7 +343,7 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 		return ( FALSE );
 	}
 
-	if ( ! HasControl( target, unit, bit ) )
+	if ( ! Legacy_UVCHasControl( target, unit, UVC_PROCESSING_UNIT, bit ) )
 	{
 		fprintf( stderr, "Selected UVC Processing Unit does not advertise %s.\n", name );
 

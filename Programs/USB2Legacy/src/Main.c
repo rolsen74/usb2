@@ -307,8 +307,14 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_UVC )
 			{
-				result = Legacy_UVCProcessing( reg, &target, argv[3], argv[4],
-					argc == 6 ? argv[5] : NULL );
+				if ( ( ! strcmp( argv[3], "autofocus" ) ) || ( ! strcmp( argv[3], "set-autofocus" ) ) )
+				{
+					result = Legacy_UVCAutofocus( reg, &target, argv[4], argc == 6 ? argv[5] : NULL );
+				}
+				else
+				{
+					result = Legacy_UVCProcessing( reg, &target, argv[3], argv[4], argc == 6 ? argv[5] : NULL );
+				}
 			}
 			else if ( mode == LEGACY_ICCD )
 			{
@@ -460,9 +466,11 @@ Mode( int argc, char **argv )
 		if ( ( argc == 2 ) ||
 			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "brightness" ) ) || ( ! strcmp( argv[3], "brightness-info" ) ) ||
 				( ! strcmp( argv[3], "contrast" ) ) || ( ! strcmp( argv[3], "contrast-info" ) ) ||
-				( ! strcmp( argv[3], "gain" ) ) || ( ! strcmp( argv[3], "gain-info" ) ) ) ) ||
+				( ! strcmp( argv[3], "gain" ) ) || ( ! strcmp( argv[3], "gain-info" ) ) ||
+				( ! strcmp( argv[3], "autofocus" ) ) ) ) ||
 			( ( argc == 6 ) && ( ( ! strcmp( argv[3], "set-brightness" ) ) ||
-				( ! strcmp( argv[3], "set-contrast" ) ) || ( ! strcmp( argv[3], "set-gain" ) ) ) ) )
+				( ! strcmp( argv[3], "set-contrast" ) ) || ( ! strcmp( argv[3], "set-gain" ) ) ||
+				( ! strcmp( argv[3], "set-autofocus" ) ) ) ) )
 		{
 			return ( LEGACY_UVC );
 		}
@@ -632,6 +640,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy uvc INDEX gain|gain-info UNIT"
 			"\nUSB2Legacy uvc INDEX set-contrast UNIT VALUE"
 			"\nUSB2Legacy uvc INDEX set-gain UNIT VALUE"
+			"\nUSB2Legacy uvc INDEX autofocus TERMINAL"
+			"\nUSB2Legacy uvc INDEX set-autofocus TERMINAL on|off"
 			"\nUSB2Legacy uvc INDEX set-brightness UNIT VALUE"
 			"\nUSB2Legacy iccd [INDEX status|atr]"
 			"\nUSB2Legacy iccd-b [INDEX power-off-status]"
