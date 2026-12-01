@@ -16,6 +16,7 @@
 #define I3C_TARGET_ENTRY_SIZE 16U
 
 U8 *Legacy_I3CReadTable( struct USB2_Register *reg, U16 number, U8 request, U32 *size );
+S32 Legacy_I3CBufferAvailable( struct USB2_Register *reg, U16 number, U32 *size );
 S32 Legacy_I3CPrivate( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 
 #endif

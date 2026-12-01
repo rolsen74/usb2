@@ -68,6 +68,23 @@ DWord( const U8 *data )
 
 // --
 
+S32
+Legacy_I3CBufferAvailable( struct USB2_Register *reg, U16 number, U32 *size )
+{
+	U8 data[4];
+
+	if ( Legacy_Control( reg, I3C_CLASS_IN, I3C_GET_BUFFER_AVAILABLE, 0, number, data, sizeof( data ) ) != sizeof( data ) )
+	{
+		return ( FALSE );
+	}
+
+	*size = DWord( data );
+
+	return ( TRUE );
+}
+
+// --
+
 static void
 PutDWord( U8 *data, U32 value )
 {
@@ -729,7 +746,7 @@ Run( struct USB2_Register *reg, const struct LegacyTarget *target, struct I3CTra
 	struct USB2_EPResource *in;
 	struct USB2_EPResource *out;
 
-	U8 available[4];
+	U32 available;
 	U16 number;
 	S32 result;
 
@@ -740,8 +757,8 @@ Run( struct USB2_Register *reg, const struct LegacyTarget *target, struct I3CTra
 		return ( FALSE );
 	}
 
-	if ( ( Legacy_Control( reg, I3C_CLASS_IN, I3C_GET_BUFFER_AVAILABLE, 0, number, available, sizeof( available ) ) != sizeof( available ) ) ||
-		( DWord( available ) < transfer->RequestSize + transfer->ResponseSize ) )
+	if ( ( ! Legacy_I3CBufferAvailable( reg, number, &available ) ) ||
+		( available < transfer->RequestSize + transfer->ResponseSize ) )
 	{
 		fputs( "I3C controller buffer is unavailable or too small for this transfer.\n", stderr );
 

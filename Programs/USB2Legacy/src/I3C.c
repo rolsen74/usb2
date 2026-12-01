@@ -258,6 +258,20 @@ Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int ar
 		{
 			return ( ListTargets( reg, number, TRUE ) );
 		}
+
+		if ( ! strcmp( argv[0], "buffer-available" ) )
+		{
+			U32 size;
+
+			if ( ! Legacy_I3CBufferAvailable( reg, number, &size ) )
+			{
+				return ( FALSE );
+			}
+
+			printf( "I3C buffer available: %u bytes\n", (unsigned) size );
+
+			return ( TRUE );
+		}
 	}
 	else if ( argc == 2 )
 	{
