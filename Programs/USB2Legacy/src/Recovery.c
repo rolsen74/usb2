@@ -41,6 +41,23 @@ static const char * const RecoveryImages[] =
 	"on-device C-image"
 };
 
+static const char * const RecoveryCapabilities[] =
+{
+	"Device identification",
+	"Forced recovery",
+	"Management reset",
+	"Device reset",
+	"Device status",
+	"Recovery memory access",
+	"Local C-image",
+	"Push C-image",
+	"Interface isolation",
+	"Hardware status",
+	"Vendor command",
+	"Flashless boot",
+	"FIFO component memory space"
+};
+
 // --
 
 static U16
@@ -78,6 +95,54 @@ static S32
 ValidCapabilities( const U8 *data, S32 size )
 {
 	return ( ( size == 15 ) && ( memcmp( data, "OCP RECV", 8 ) == 0 ) );
+}
+
+// --
+
+static S32
+DescribeCapabilities( const U8 *data, U32 size )
+{
+	U16 capabilities;
+	U32 count;
+	U32 bit;
+
+	if ( ! ValidCapabilities( data, size ) )
+	{
+		return ( FALSE );
+	}
+
+	capabilities = Read16( data + 10 );
+
+	printf( "Recovery protocol %u.%u, capabilities 0x%04X, memory regions %u\n",
+		(unsigned) data[8], (unsigned) data[9], (unsigned) capabilities, (unsigned) data[12] );
+
+	if ( ( data[8] != 1 ) || ( data[9] > 1 ) )
+	{
+		return ( TRUE );
+	}
+
+	count = data[9] ? sizeof( RecoveryCapabilities ) / sizeof( *RecoveryCapabilities ) : 11;
+
+	for ( bit = 0; bit < count; bit++ )
+	{
+		if ( capabilities & ( 1U << bit ) )
+		{
+			printf( "  %s\n", RecoveryCapabilities[bit] );
+		}
+	}
+
+	printf( "Maximum response time: 2^%u microseconds\n", (unsigned) data[13] );
+
+	if ( data[14] )
+	{
+		printf( "Heartbeat period: 2^%u microseconds\n", (unsigned) data[14] );
+	}
+	else
+	{
+		puts( "Heartbeat period: unsupported" );
+	}
+
+	return ( TRUE );
 }
 
 // --
@@ -192,15 +257,7 @@ Describe( U16 command, const U8 *data, U32 size )
 
 	if ( command == RECOVERY_CAPABILITIES )
 	{
-		if ( ! ValidCapabilities( data, size ) )
-		{
-			return ( FALSE );
-		}
-
-		printf( "Recovery protocol %u.%u, capabilities 0x%04X, memory regions %u\n",
-			(unsigned) data[8], (unsigned) data[9], (unsigned) Read16( data + 10 ), (unsigned) data[12] );
-
-		return ( TRUE );
+		return ( DescribeCapabilities( data, size ) );
 	}
 
 	minimum = command == RECOVERY_IDENTITY ? 24 : 7;
