@@ -594,6 +594,11 @@ main( int argc, char **argv )
 	S32 result;
 	S32 started;
 
+	if ( ( argc == 3 ) && ( ! strcmp( argv[1], "printer-id" ) ) )
+	{
+		return ( Legacy_PrinterID( argv[2] ) );
+	}
+
 	mode = Mode( argc, argv );
 
 	if ( ! mode )
@@ -654,6 +659,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy gdb [INDEX]"
 			"\nUSB2Legacy rndis [INDEX [link|physical-medium|frame-limits|hardware-status|station-addresses|packet-counters|vendor-info|media]]"
 			"\nUSB2Legacy ehset arm"
+			"\nUSB2Legacy printer-id UNIT"
 			"\nUSB2Legacy ipp [INDEX [info | supplies | identify | jobs [completed]]]"
 			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME]"
 			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME]"

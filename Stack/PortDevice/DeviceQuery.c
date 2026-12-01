@@ -9,6 +9,7 @@
 // --
 
 #include "PortDevice.h"
+#include <devices/usb2printer.h>
 
 // --
 
@@ -42,6 +43,7 @@ SEC_RODATA static const U16 PrinterCommands[] =
 	USB2_CMD_ENUM_UNITS,
 	CMD_WRITE,
 	PDCMD_QUERY,
+	USB2PRINTER_CMD_GET_DEVICE_ID,
 	0
 };
 

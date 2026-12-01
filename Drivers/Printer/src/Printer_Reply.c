@@ -9,6 +9,7 @@
 // --
 
 #include "All.h"
+#include <devices/usb2printer.h>
 
 // --
 
@@ -25,6 +26,10 @@ Printer_Reply( struct IORequest *request )
 		{
 			((struct IOExtPar *)request)->IOPar.io_Actual = 0;
 			((struct IOExtPar *)request)->io_Status = 0;
+		}
+		else if ( ( request->io_Command == USB2PRINTER_CMD_GET_DEVICE_ID ) && ( request->io_Message.mn_Length >= sizeof( struct IOStdReq ) ) )
+		{
+			((struct IOStdReq *)request)->io_Actual = 0;
 		}
 	}
 

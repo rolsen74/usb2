@@ -78,6 +78,7 @@ Dot4_FindEndpoints( struct PrinterUnit *unit, struct USB2_DriverMessage *msg )
 S32
 Process_Setup_Device( struct PrinterUnit *unit, struct USB2_DriverMessage *msg )
 {
+	struct USB2_EPResource *control;
 	struct USB2_IORequest *usbio;
 
 	S32 retval;
@@ -104,6 +105,11 @@ Process_Setup_Device( struct PrinterUnit *unit, struct USB2_DriverMessage *msg )
 
 		goto bailout;
 	}
+
+	control = unit->unit_USB_Register->Res_Control;
+	usbio = control->IORequests[0];
+	usbio->io_SetupData = control->SetupData;
+	usbio->io_SetupLength = sizeof( *control->SetupData );
 
 	unit->unit_Bulk_Tx_Resource = USB2_EPRes_ObtainTags( unit->unit_USB_Register,
 		USB2Tag_EPRes_InterfaceNr, unit->unit_USB_Interface->IFC_Num,

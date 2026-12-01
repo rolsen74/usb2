@@ -13,6 +13,7 @@
 // --
 
 #include "cmd_0009_PDQuery.c"
+#include "cmd_8000_GetDeviceID.c"
 
 static S32
 __myProcess_Main_BeginIO( struct PrinterUnit *unit )
@@ -96,6 +97,13 @@ __myProcess_Main_BeginIO( struct PrinterUnit *unit )
 
 					Printer_Reply( (PTR) ioreq );
 				}
+
+				break;
+			}
+
+			case USB2PRINTER_CMD_GET_DEVICE_ID:
+			{
+				Cmd_GetDeviceID( unit, (PTR) ioreq );
 
 				break;
 			}

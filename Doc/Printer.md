@@ -23,6 +23,17 @@ the driver appends a form feed to a successful protocol 1 or 2 job that
 sent data and did not already end in a form feed. `cls_Printer.Class`
 matches printer interfaces (`07/01`) and the driver accepts protocols 1–3.
 
+## Identify a printer
+
+Run `USB2Legacy printer-id UNIT` with the printer attached and its
+`usb2printer.device` unit available. The tool displays the IEEE 1284
+manufacturer, model, and supported command sets on USB Printer protocols
+1–3. It queries the printer through the bound class driver without sending
+a print job. Printer identification has not been tested on hardware.
+
+Applications can use `USB2PRINTER_CMD_GET_DEVICE_ID` and the response
+format defined in `devices/usb2printer.h`.
+
 ## Build and install
 
 ```sh
