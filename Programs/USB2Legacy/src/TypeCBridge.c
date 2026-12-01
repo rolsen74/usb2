@@ -28,6 +28,7 @@
 #define PPM_ERROR 0x40
 #define PPM_COMPLETED 0x80
 #define PPM_ERROR_STATUS_LENGTH 16
+#define PPM_BC_SUPPORTED 0x02
 #define PPM_PD_SUPPORTED 0x04
 #define PPM_SOURCE_MODES 0x05
 #define PPM_SINK_MODES 0x06
@@ -332,6 +333,54 @@ QueryWithErrors( struct USB2_Register *reg, struct USB2_EPResource *resource, U1
 
 // --
 
+static void
+ShowPlatformCapability( const U8 *data )
+{
+	printf( "%u connectors, attributes %02X%02X%02X%02X\n",
+		data[4] & 127, data[3], data[2], data[1], data[0] );
+
+	printf( "  Disabled State support: %s\n", ( data[0] & 0x01 ) ? "yes" : "no" );
+
+	printf( "  Battery Charging support: %s\n", ( data[0] & PPM_BC_SUPPORTED ) ? "yes" : "no" );
+
+	printf( "  Power Delivery support: %s\n", ( data[0] & PPM_PD_SUPPORTED ) ? "yes" : "no" );
+
+	if ( data[1] & 0x01 )
+	{
+		puts( "  Power source: AC supply" );
+	}
+
+	if ( data[1] & 0x04 )
+	{
+		puts( "  Power source: other" );
+	}
+
+	if ( data[1] & 0x40 )
+	{
+		puts( "  Power source: VBUS" );
+	}
+
+	if ( data[1] & 0x80 )
+	{
+		puts( "  Charge-through connector" );
+	}
+
+	// Revision bytes are little-endian BCD. Optional features and alternate modes are reserved in Bridge 1.1.
+	if ( data[0] & PPM_BC_SUPPORTED )
+	{
+		printf( "  Battery Charging revision %X.%02X\n", data[11], data[10] );
+	}
+
+	if ( data[0] & PPM_PD_SUPPORTED )
+	{
+		printf( "  Power Delivery revision %X.%02X\n", data[13], data[12] );
+	}
+
+	printf( "  USB Type-C revision %X.%02X\n", data[15], data[14] );
+}
+
+// --
+
 // Bit order and applicable operation modes from Bridge 1.1 Table 4-18.
 static const struct
 {
@@ -570,8 +619,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 	{
 		if ( command == PPM_CAPABILITY )
 		{
-			printf( "%u connectors, attributes %02X%02X%02X%02X\n",
-				data[4] & 127, data[3], data[2], data[1], data[0] );
+			ShowPlatformCapability( data );
 		}
 		else if ( command == PPM_CONNECTOR_CAPABILITY )
 		{

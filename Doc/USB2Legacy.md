@@ -150,7 +150,9 @@ USB2Legacy bridge INDEX sink-pdo CONNECTOR
 The descriptor lists the bridge version and connector mask. Each set bit
 identifies a connector by its bit position. For example, mask `000A`
 advertises connectors 1 and 3. `capabilities` shows the platform's connector
-count and raw attribute flags. `connector-capabilities` reports supported
+count, raw attributes, power sources, and the USB Type-C revision. It shows
+the Battery Charging and Power Delivery revisions when the bridge advertises
+those features. `connector-capabilities` reports supported
 modes, power roles, and role swaps for an advertised connector. `status`
 reports the connector's current attachment and power state.
 `source-pdo` reads the first current local Source Power Data Object
