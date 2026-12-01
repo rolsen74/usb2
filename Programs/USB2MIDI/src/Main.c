@@ -23,6 +23,7 @@ enum
 	ARG_RECEIVE,
 	ARG_DEVICE,
 	ARG_UMP,
+	ARG_GROUPS,
 	ARG_COUNT
 };
 
@@ -87,7 +88,7 @@ main( void )
 
 	memset( options, 0, sizeof( options ) );
 
-	args = ReadArgs( "SEND/K,RECEIVE/S,DEVICE/K/N,UMP/S", options, NULL );
+	args = ReadArgs( "SEND/K,RECEIVE/S,DEVICE/K/N,UMP/S,GROUPS/S", options, NULL );
 
 	if ( ! args )
 	{
@@ -104,8 +105,16 @@ main( void )
 		device = *(LONG *) options[ARG_DEVICE];
 	}
 
+	if ( ( options[ARG_GROUPS] ) &&
+		( ( ! options[ARG_UMP] ) || ( text ) || ( options[ARG_RECEIVE] ) || ( device < 0 ) ) )
+	{
+		FPrintf( ErrorOutput(), "Use UMP GROUPS with an optional nonnegative DEVICE index.\n" );
+
+		goto bailout;
+	}
+
 	if ( ( ( text ) && ( options[ARG_RECEIVE] ) ) ||
-		( device < 0 ) || ( ( options[ARG_DEVICE] ) && ( ! text ) && ( ! options[ARG_RECEIVE] ) ) )
+		( device < 0 ) || ( ( options[ARG_DEVICE] ) && ( ! text ) && ( ! options[ARG_RECEIVE] ) && ( ! options[ARG_GROUPS] ) ) )
 	{
 		FPrintf( ErrorOutput(), "Use SEND or RECEIVE with an optional nonnegative DEVICE index.\n" );
 
@@ -152,13 +161,14 @@ main( void )
 
 	if ( IUSB2 )
 	{
-		if ( ( ! text ) && ( ! options[ARG_RECEIVE] ) )
+		if ( ( ! text ) && ( ! options[ARG_RECEIVE] ) && ( ! options[ARG_GROUPS] ) )
 		{
 			result = ListInterfaces( version );
 		}
 		else if ( MIDI_Find( device, & ifc, version, & alt ) )
 		{
-			result = MIDI_Run( & ifc, text ? buffer : NULL, size, version, alt );
+			result = options[ARG_GROUPS] ? MIDI_Groups( & ifc, alt ) :
+				MIDI_Run( & ifc, text ? buffer : NULL, size, version, alt );
 		}
 		else
 		{
