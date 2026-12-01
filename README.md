@@ -74,7 +74,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x0E` | `--` | `--` | Partial (Untested) | USB Video Class (UVC). MJPEG and YUY2 camera capture. [Video](Doc/Video.md) |
 | `0x0F` | `--` | `--` | Supported (Untested) | Personal Healthcare Device Class transport. Endpoint status and QoS, raw and metadata-grouped bulk transfers, and Interrupt IN capture. [USB2Legacy](Doc/USB2Legacy.md#personal-healthcare-0f-00-00) |
 | `0x10` | `0x01` | `0x00` |  | AVControl (undefined protocol). |
-| `0x10` | `0x01` | `0x10` | Partial (Untested) | AVControl 1.0. Reads AV descriptions, exchanges control properties, and supports addressed property reads from Shell. [USB2AV](Doc/USB2AV.md) |
+| `0x10` | `0x01` | `0x10` | Partial (Untested) | AVControl 1.0. Reads AV descriptions and supports addressed property reads and writes from Shell. [USB2AV](Doc/USB2AV.md) |
 | `0x10` | `0x02` | `0x00` |  | AVData video streaming (undefined protocol). |
 | `0x10` | `0x02` | `0x10` | Partial (Untested) | AVData video streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
 | `0x10` | `0x03` | `0x00` |  | AVData audio streaming (undefined protocol). |

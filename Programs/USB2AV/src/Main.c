@@ -63,7 +63,7 @@ Usage( void )
 	puts( "USB2AV list\n"
 		"USB2AV description DEVICE FILE\n"
 		"USB2AV get DEVICE ENTITY SELECTOR FILE [REQUESTFILE] [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
-		"USB2AV set DEVICE ENTITY SELECTOR FILE\n"
+		"USB2AV set DEVICE ENTITY SELECTOR FILE [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
 		"USB2AV capture DEVICE INTERFACE ALTERNATE PACKETS FILE" );
 }
 
@@ -231,7 +231,7 @@ RunControl( struct USB2AVIFace *av, const struct USB2_AVInfo *target, int argc, 
 	input_channel = 0;
 	output_channel = 0;
 
-	if ( ( get ) && ( ( argc == 10 ) || ( argc == 11 ) ) )
+	if ( ( argc == 10 ) || ( ( get ) && ( argc == 11 ) ) )
 	{
 		if ( ( strcmp( argv[argc - 4], "--address" ) ) ||
 			( ! Number( argv[argc - 3], 65535, &input_pin ) ) ||

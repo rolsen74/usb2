@@ -13,6 +13,7 @@ USB2AV get 0 ENTITY SELECTOR RAM:reply.bin
 USB2AV get 0 ENTITY SELECTOR RAM:reply.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV get 0 ENTITY SELECTOR RAM:reply.bin RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV set 0 ENTITY SELECTOR RAM:request.bin
+USB2AV set 0 ENTITY SELECTOR RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV capture 0 INTERFACE ALTERNATE 1024 RAM:packets.bin
 ```
 
@@ -22,10 +23,11 @@ Use the document to find entity IDs, controls, and stream configurations.
 Numbers can be written in decimal or with a `0x` hexadecimal prefix.
 
 `get` and `set` address the current property at pin and channel zero by
-default. For `get`, pass `--address` with the input pin, input channel,
-and output channel from the device description. Each value may be 0
-through 65535. Place the option after the output file or the optional
-request payload file.
+default. Pass `--address` with the input pin, input channel, and output
+channel from the device description. Each value may be 0 through 65535.
+For `get`, place it after the output file or optional request payload file.
+For `set`, place it after the required payload file and select a writable
+property from the device description.
 Payloads use the binary layout for the chosen control. That includes the
 payloads of Video over Bulk framebuffer controls on devices that expose them.
 The SDK interface also supports the next property.
