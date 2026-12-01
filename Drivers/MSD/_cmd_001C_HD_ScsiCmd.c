@@ -181,7 +181,8 @@ S32 stat;
 
 	if ( ! dbr.csw_Valid )
 	{
-		ioreq->io_Error = msddisk->msddisk_MSDDev->msddev_Detached ? TDERR_DiskChanged : HFERR_Phase;
+		ioreq->io_Error = ( ( dbr.MediaChanged ) || ( msddisk->msddisk_MSDDev->msddev_Detached ) ) ?
+			TDERR_DiskChanged : HFERR_Phase;
 
 		goto bailout;
 	}
@@ -202,7 +203,7 @@ S32 stat;
 	if ( dbr.csw_Status == MSDCSW_Status_CmdFailed )
 	{
 		scsi->scsi_Status = 0x02;
-		ioreq->io_Error = HFERR_BadStatus;
+		ioreq->io_Error = dbr.MediaChanged ? TDERR_DiskChanged : HFERR_BadStatus;
 
 		if ( ( scsi->scsi_Flags & SCSIF_AUTOSENSE ) && ( scsi->scsi_SenseData ) &&
 			( scsi->scsi_SenseLength >= 4 ) )

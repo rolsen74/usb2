@@ -19,9 +19,25 @@ up to the maximum reported by the device and uses LUN 0 if the query fails.
 - CD-ROM media is reported as write-protected. `CMD_UPDATE` synchronizes the
   cache on supported writable devices.
 
+## UFI Control/Bulk/Interrupt
+
+USB2 binds full-speed single-LUN UFI floppy devices with protocol 0 and
+bulk IN, bulk OUT, and interrupt IN endpoints. `usb2disk.device` exposes
+the unit through the same media and block interfaces used by BOT. The
+driver issues 12-byte UFI command blocks over ADSC, moves data over bulk,
+and reads ASC and ASCQ from the command-completion interrupt.
+
+The supported commands cover inquiry, sense, capacity, media state,
+mode sense, and ordinary block reads and writes. ADSC and bulk stalls
+have separate recovery paths. After an uncertain transfer the driver
+requires completion of the CBI command block reset and clears endpoint
+halts before the next command. It reports the failed transfer without
+replaying it. Physical CBI drive validation is pending.
+[USB-IF CBI specification](https://www.usb.org/sites/default/files/usb_msc_cbi_1.1.pdf) ·
+[USB-IF UFI specification](https://www.usb.org/sites/default/files/usbmass-ufi10.pdf)
+
 ## Limitations
 
-- USB floppy drives using CBI transport are not supported.
 - Exec queue and device-control commands `CMD_START`, `CMD_STOP`, `CMD_FLUSH`,
   and `CMD_RESET` are unsupported. Use `TD_MOTOR` for a supported floppy
   motor and `CMD_UPDATE` to commit buffered writes.
@@ -34,7 +50,7 @@ up to the maximum reported by the device and uses LUN 0 if the query fails.
 
 ## Build and install
 
-The default `usb2.kmod` includes the BOT driver and registers
+The default `usb2.kmod` includes BOT and UFI CBI and registers
 `usb2disk.device`. Automatic volume discovery uses AmigaOS's
 `mounter.library`. If the library is unavailable, applications can still
 open and use the raw disk unit.

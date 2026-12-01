@@ -70,6 +70,7 @@ struct USB2UnitIdentity identity;
 struct USB2_DevicePolicy policy;
 U32 do_bulk_out;
 U32 do_bulk_in;
+S32 do_cbi;
 U32 MaxLun;
 U32 ifcnr;
 S32 error;
@@ -203,6 +204,7 @@ U8 present[MSD_UAS_LUNS / 8];
 
 	do_bulk_in	= TRUE;
 	do_bulk_out	= TRUE;
+	do_cbi = FALSE;
 
 	switch( ifcdsc->InterfaceSubClass )
 	{
@@ -213,6 +215,18 @@ U8 present[MSD_UAS_LUNS / 8];
 		{
 			switch( ifcdsc->InterfaceProtocol )
 			{
+				case MSD_Protocol_CBINT:
+				{
+					if ( ( ifcdsc->InterfaceSubClass != MSD_SubClass_UFI ) ||
+						( reg->reg_Function->fkt_Speed != USBSPEED_Full ) || ( ! msddev->msddev_Res_Control ) )
+					{
+						goto bailout;
+					}
+
+					do_cbi = TRUE;
+					break;
+				}
+
 				case /* 0x50 */ MSD_Protocol_Bulk:
 				{
 					do_bulk_in	= TRUE;
@@ -275,6 +289,22 @@ U8 present[MSD_UAS_LUNS / 8];
 	}
 
 	// --
+
+	if ( do_cbi )
+	{
+		msddev->msddev_Res_CBIStatus = ENDPOINTRES_OBTAINTAGS( reg,
+			USB2Tag_EPRes_InterfaceNr, ifcnr,
+			USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
+			USB2Tag_EPRes_EPType, EPATT_Type_Interrupt,
+			TAG_END );
+
+		if ( ! msddev->msddev_Res_CBIStatus )
+		{
+			USBERROR( "MSD : UFI CBI requires an interrupt IN endpoint" );
+
+			goto bailout;
+		}
+	}
 
 	if ( ( ifcdsc->InterfaceProtocol == MSD_Protocol_Bulk ) && ( ! ( msddev->msddev_Quirks & MSD_QUIRK_SINGLE_LUN ) ) )
 	{

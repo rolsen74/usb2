@@ -73,19 +73,7 @@ MSD_Disk_ApplySense( struct USBBase *usbbase, struct MSDDisk *msddisk, const U8 
 
 	if ( ( ( key == 0x02 ) && ( asc == 0x3a ) ) || ( ( key == 0x06 ) && ( asc == 0x28 ) ) )
 	{
-		if ( ( msddisk->msddisk_Removable ) && ( msddisk->msddisk_MediaPresent ) )
-		{
-			msddisk->msddisk_MediaPresent = FALSE;
-			msddisk->msddisk_TotalBlocks = 0;
-			msddisk->msddisk_Block_Size = 0;
-			msddisk->msddisk_Block_Mask = 0;
-			msddisk->msddisk_Block_Shift = 0;
-			msddisk->msddisk_DiskChangeCount++;
-
-			MSD_Disk_CancelWrites( usbbase, msddisk );
-
-			MSD_Disk_NotifyChange( usbbase, msddisk );
-		}
+		MSD_Disk_MediaLost( usbbase, msddisk );
 
 		return ( TDERR_DiskChanged );
 	}
@@ -116,17 +104,21 @@ MSD_Disk_CommandError( struct USBBase *usbbase, struct MSDDisk *msddisk, const s
 	struct DoBulkResult sense_result;
 
 	U8 sense[18];
+	S32 error;
 
 	if ( ( result->csw_Valid ) && ( result->csw_Status == MSDCSW_Status_CmdFailed ) &&
 		( ! msddisk->msddisk_MSDDev->msddev_Detached ) )
 	{
 		if ( MSD_SCSI_RequestSense( usbbase, msddisk, & sense_result, sense, sizeof( sense ) ) )
 		{
-			return ( MSD_Disk_ApplySense( usbbase, msddisk, sense, sense_result.csw_DataActual ) );
+			error = MSD_Disk_ApplySense( usbbase, msddisk, sense, sense_result.csw_DataActual );
+
+			return ( result->MediaChanged ? TDERR_DiskChanged : error );
 		}
 	}
 
-	return ( msddisk->msddisk_MSDDev->msddev_Detached ? TDERR_DiskChanged : TDERR_NotSpecified );
+	return ( ( ( result->MediaChanged ) || ( msddisk->msddisk_MSDDev->msddev_Detached ) ) ?
+		TDERR_DiskChanged : TDERR_NotSpecified );
 }
 
 // --

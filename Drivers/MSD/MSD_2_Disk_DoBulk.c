@@ -57,6 +57,13 @@ MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 	}
 #endif
 
+	if ( msddev->msddev_Res_CBIStatus )
+	{
+		retval = MSD_CBI_Transfer( usbbase, msddisk, dbs );
+
+		goto bailout;
+	}
+
 	if ( ( msddev->msddev_RecoveryRequired ) && ( ! MSD_DoBulk_Recovery( usbbase, msddisk ) ) )
 	{
 		goto bailout;

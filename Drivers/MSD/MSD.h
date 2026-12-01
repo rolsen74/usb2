@@ -160,6 +160,7 @@ struct DoBulkResult
 	U8	csw_SigOK;		 // optional
 	U8	csw_TagOK;		 // optional
 	U8	CommandSent;
+	U8	MediaChanged;
 	U32 csw_DataResidue; // raw device residue in host order
 	U32 csw_DataActual;	 // relevant or processed bytes, bounded by the USB count
 };
@@ -216,6 +217,7 @@ struct MSDDevice
 	struct USB2_EPResource *	msddev_Res_Bulk_Out;
 	struct USB2_EPResource *	msddev_Res_Bulk_In;
 	struct USB2_EPResource *	msddev_Res_Control;
+	struct USB2_EPResource *	msddev_Res_CBIStatus;
 	U32							msddev_Bulk_TagID;
 	U32							msddev_References;
 	U32							msddev_InterfaceNr;
@@ -228,6 +230,7 @@ struct MSDDevice
 	U8 msddev_MountPolicy;
 	struct USB2_DeviceDefaults msddev_Defaults;
 	U8 msddev_RecoveryRequired;
+	U8 msddev_CBINeedsSense;
 #ifdef MSD_UAS
 	struct USB2_EPResource *msddev_UASCommand;
 	struct USB2_EPResource *msddev_UASStatus;
@@ -406,6 +409,7 @@ enum PhaseStat MSD_Bulk_Cmd_Data ( struct USBBase * usbbase, struct MSDDisk * ms
 enum PhaseStat MSD_Bulk_Cmd_Status ( struct USBBase * usbbase, struct MSDDisk * msddisk );
 S32			   MSD_DoBulk_Recovery ( struct USBBase * usbbase, struct MSDDisk * msddisk );
 S32			   MSD_Disk_DoBulk ( struct USBBase * usbbase, struct MSDDisk * msddisk, struct DoBulkStruct * dbs );
+SEC_CODE S32 MSD_CBI_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkStruct *dbs );
 
 void			 MSD_Manager_AbortIO ( struct DeviceManagerInterface * Self UNUSED, struct IOStdReq * ioreq UNUSED );
 void			 MSD_Manager_BeginIO ( struct DeviceManagerInterface * Self, struct IOStdReq * ioreq );
@@ -451,6 +455,7 @@ SEC_CODE S32 MSD_UAS_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk,
 #endif
 SEC_CODE S32 MSD_Disk_ApplySense( struct USBBase *usbbase, struct MSDDisk *msddisk, const U8 *sense, U32 length );
 SEC_CODE S32 MSD_Disk_CommandError( struct USBBase *usbbase, struct MSDDisk *msddisk, const struct DoBulkResult *result );
+SEC_CODE void MSD_Disk_MediaLost( struct USBBase *usbbase, struct MSDDisk *msddisk );
 SEC_CODE S32 MSD_Disk_TransferBlocks( struct USBBase *usbbase, struct MSDDevice *msddev, struct IOStdReq *ioreq, U64 offset, S32 write );
 SEC_CODE void MSD_Disk_CancelWrites( struct USBBase *usbbase, struct MSDDisk *msddisk );
 S32 MSD_Disk_MediaCheck ( struct USBBase * usbbase, struct MSDDisk * msddisk );
