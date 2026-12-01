@@ -48,6 +48,14 @@ With the modem unclaimed, run `Tools/USB2MBIM`. To leave it available for
 the probe, clear the global APN with `UnsetEnv USB2/USB2-MBIM-APN` and
 reconnect the modem. If you still have an APN from an older installation,
 clear `USB2/USB2MBIM_APN` and `USB2MBIM_APN` as well. The tool opens the
-first available native MBIM control interface, queries Basic Connect Device
+first available MBIM control interface, queries Basic Connect Device
 Capabilities, and closes it. It reports the cellular class, supported data
 classes, and maximum sessions from a single-fragment response.
+
+Run `Tools/USB2MBIM radio-state` on an idle, unclaimed modem in native
+MBIM mode to query the hardware and software radio states separately.
+Modems without a hardware radio switch report the hardware state as `on`.
+The query sends no radio or mobile data settings. Opening and closing
+the MBIM control session can end modem-side data contexts left active
+by another client. Physical modem testing is pending.
+[MBIM Radio State query](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-radio-state#mbim_cid_radio_state)

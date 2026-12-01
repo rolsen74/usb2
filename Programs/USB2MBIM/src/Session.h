@@ -20,10 +20,10 @@ struct Session
 	U16 Size;
 };
 
-U16 MBIM_ControlSize( struct USB2_Interface *ifc );
+U16 MBIM_ControlSize( struct USB2_Interface *ifc, BOOL native_only );
 U32 MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction );
 BOOL MBIM_Exchange( struct Session *session, U8 *buffer, U32 type, U16 size, U32 transaction );
-S32 MBIM_Probe( struct USB2_Interface *ifc );
+S32 MBIM_Probe( struct USB2_Interface *ifc, U16 size, BOOL radio_state );
 
 // --
 

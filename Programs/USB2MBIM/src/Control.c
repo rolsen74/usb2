@@ -13,7 +13,7 @@
 // --
 
 U16
-MBIM_ControlSize( struct USB2_Interface *ifc )
+MBIM_ControlSize( struct USB2_Interface *ifc, BOOL native_only )
 {
 	U8 *buffer;
 	U8 *desc;
@@ -44,7 +44,7 @@ MBIM_ControlSize( struct USB2_Interface *ifc )
 			if ( ( desc[1] == DSCTYPE_Interface ) && ( desc[0] >= 9 ) )
 			{
 				active = ( desc[2] == ifc->IFC_Num ) && ( desc[5] == USBCLASS_CDC_Control ) &&
-					( desc[6] == MBIM_SUBCLASS ) && ( ! desc[7] );
+					( desc[6] == MBIM_SUBCLASS ) && ( ! desc[7] ) && ( ( ! native_only ) || ( ! desc[3] ) );
 			}
 			else if ( ( active ) && ( desc[0] >= 12 ) && ( desc[1] == 0x24 ) && ( desc[2] == 0x1b ) )
 			{
@@ -70,6 +70,8 @@ Control( struct Session *session, U8 *data, U16 size, BOOL read )
 	struct USB2_IORequest *io;
 	struct USB2_SetupData *setup;
 
+	S32 error;
+
 	resource = session->Registration->Res_Control;
 	io = resource->IORequests[0];
 	setup = resource->SetupData;
@@ -86,7 +88,11 @@ Control( struct Session *session, U8 *data, U16 size, BOOL read )
 	io->io_AllowShortPackets = read;
 	io->io_TimeOut = 3000000;
 
-	if ( DoIO( (PTR) io ) )
+	error = DoIO( (PTR) io );
+
+	io->io_Data = NULL;
+
+	if ( ( error ) || ( io->io_Actual > size ) )
 	{
 		return ( 0 );
 	}
