@@ -36,6 +36,21 @@ replaying it. Physical CBI drive validation is pending.
 [USB-IF CBI specification](https://www.usb.org/sites/default/files/usb_msc_cbi_1.1.pdf) ·
 [USB-IF UFI specification](https://www.usb.org/sites/default/files/usbmass-ufi10.pdf)
 
+## UFI Control/Bulk
+
+USB2 also binds full-speed single-LUN UFI floppy devices using protocol
+1 with bulk IN and OUT endpoints. The driver sends ADSC command blocks
+and uses REQUEST SENSE to check command completion. INQUIRY uses its
+own command and data result. The driver keeps the last sense result
+available to callers after reading it for completion.
+
+Loss of command or data synchronization triggers a Command Block Reset,
+bulk endpoint halt and toggle clears, and a bounded sense check. Failed
+or uncertain writes are reported to the caller without being replayed.
+Physical Control/Bulk drive validation is pending.
+[USB-IF CBI transport](https://www.usb.org/sites/default/files/usb_msc_cbi_1.1.pdf) ·
+[USB-IF UFI REQUEST SENSE](https://www.usb.org/sites/default/files/usbmass-ufi10.pdf#page=37)
+
 ## Limitations
 
 - Exec queue and device-control commands `CMD_START`, `CMD_STOP`, `CMD_FLUSH`,
@@ -50,7 +65,7 @@ replaying it. Physical CBI drive validation is pending.
 
 ## Build and install
 
-The default `usb2.kmod` includes BOT and UFI CBI and registers
+The default `usb2.kmod` includes BOT, UFI CB and UFI CBI and registers
 `usb2disk.device`. Automatic volume discovery uses AmigaOS's
 `mounter.library`. If the library is unavailable, applications can still
 open and use the raw disk unit.

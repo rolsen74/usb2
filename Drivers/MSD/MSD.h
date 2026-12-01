@@ -47,6 +47,10 @@
 #define MSD_Protocol_Bulk			  0x50
 #define MSD_Protocol_UAS			  0x62
 
+#define MSD_UFI_CDB_SIZE 12
+#define MSD_UFI_TIMEOUT 5000000
+#define MSD_UFI_SENSE_SIZE 18
+
 #define MSD_QUIRK_PREFER_BOT   USB2_MSD_QUIRK_PREFER_BOT
 #define MSD_QUIRK_SINGLE_LUN   USB2_MSD_QUIRK_SINGLE_LUN
 #define MSD_QUIRK_FIX_CAPACITY USB2_MSD_QUIRK_FIX_CAPACITY
@@ -223,6 +227,7 @@ struct MSDDevice
 	U32							msddev_InterfaceNr;
 	U16 msddev_Quirks;
 	U8							msddev_SubClass;
+	U8							msddev_Protocol;
 
 	// --
 	U8 Running;
@@ -231,6 +236,8 @@ struct MSDDevice
 	struct USB2_DeviceDefaults msddev_Defaults;
 	U8 msddev_RecoveryRequired;
 	U8 msddev_CBINeedsSense;
+	U8 msddev_CBSenseValid;
+	U8 msddev_CBSense[MSD_UFI_SENSE_SIZE];
 #ifdef MSD_UAS
 	struct USB2_EPResource *msddev_UASCommand;
 	struct USB2_EPResource *msddev_UASStatus;
@@ -410,6 +417,9 @@ enum PhaseStat MSD_Bulk_Cmd_Status ( struct USBBase * usbbase, struct MSDDisk * 
 S32			   MSD_DoBulk_Recovery ( struct USBBase * usbbase, struct MSDDisk * msddisk );
 S32			   MSD_Disk_DoBulk ( struct USBBase * usbbase, struct MSDDisk * msddisk, struct DoBulkStruct * dbs );
 SEC_CODE S32 MSD_CBI_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkStruct *dbs );
+SEC_CODE S32 MSD_CB_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkStruct *dbs );
+SEC_CODE S32 MSD_UFI_SendADSC( struct USBBase *usbbase, struct MSDDisk *msddisk, U8 *cdb );
+SEC_CODE S32 MSD_UFI_SupportedCommand( const struct MSDDisk *msddisk, const struct DoBulkStruct *dbs );
 
 void			 MSD_Manager_AbortIO ( struct DeviceManagerInterface * Self UNUSED, struct IOStdReq * ioreq UNUSED );
 void			 MSD_Manager_BeginIO ( struct DeviceManagerInterface * Self, struct IOStdReq * ioreq );

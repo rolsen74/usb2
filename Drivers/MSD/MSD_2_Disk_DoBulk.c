@@ -57,9 +57,16 @@ MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 	}
 #endif
 
-	if ( msddev->msddev_Res_CBIStatus )
+	if ( msddev->msddev_Protocol == MSD_Protocol_CBINT )
 	{
 		retval = MSD_CBI_Transfer( usbbase, msddisk, dbs );
+
+		goto bailout;
+	}
+
+	if ( msddev->msddev_Protocol == MSD_Protocol_CB )
+	{
+		retval = MSD_CB_Transfer( usbbase, msddisk, dbs );
 
 		goto bailout;
 	}

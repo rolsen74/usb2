@@ -165,6 +165,7 @@ U8 present[MSD_UAS_LUNS / 8];
 
 	msddev->msddev_InterfaceNr = ifcnr;
 	msddev->msddev_SubClass = ifcdsc->InterfaceSubClass;
+	msddev->msddev_Protocol = ifcdsc->InterfaceProtocol;
 
 	MSDDEBUG( "MSD: probing %04lX:%04lX interface %lu, subclass $%02lX, protocol $%02lX\n",
 		(U32) msg->VendorID, (U32) msg->DeviceID, ifcnr,
@@ -188,6 +189,8 @@ U8 present[MSD_UAS_LUNS / 8];
 		{
 			// These command workarounds come from the Bulk-Only tables.
 			msddev->msddev_Quirks = 0;
+			msddev->msddev_Protocol = MSD_Protocol_UAS;
+
 			if ( ! MSD_UAS_ReportLuns( usbbase, msddev, present ) )
 			{
 				error = TRUE;
@@ -216,6 +219,7 @@ U8 present[MSD_UAS_LUNS / 8];
 			switch( ifcdsc->InterfaceProtocol )
 			{
 				case MSD_Protocol_CBINT:
+				case MSD_Protocol_CB:
 				{
 					if ( ( ifcdsc->InterfaceSubClass != MSD_SubClass_UFI ) ||
 						( reg->reg_Function->fkt_Speed != USBSPEED_Full ) || ( ! msddev->msddev_Res_Control ) )
@@ -223,7 +227,7 @@ U8 present[MSD_UAS_LUNS / 8];
 						goto bailout;
 					}
 
-					do_cbi = TRUE;
+					do_cbi = ifcdsc->InterfaceProtocol == MSD_Protocol_CBINT;
 					break;
 				}
 
