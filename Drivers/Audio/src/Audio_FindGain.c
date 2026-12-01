@@ -30,6 +30,7 @@ struct AudioGainEntity
 	const U8 *Descriptor;
 	U8 ChannelMuteMask;
 	U8 ChannelGainMask;
+	U8 ChannelWritable;
 	U8 Source;
 	U8 VolumeChannel;
 	U8 MasterMute;
@@ -154,7 +155,7 @@ ChannelControlPath( const struct AudioGainEntity *entities, U32 entity, U32 stre
 // --
 
 SEC_CODE static S32
-MayReachInput( const struct AudioGainEntity *entities, U8 source, U8 target )
+MayReachEntity( const struct AudioGainEntity *entities, U8 source, U8 target )
 {
 	const U8 *desc;
 	U8 queued[256];
@@ -295,7 +296,7 @@ ChannelControlEntity( const struct AudioGainEntity *entities, const struct Audio
 
 		if ( path < 0 )
 		{
-			if ( MayReachInput( entities, entities[output].Source, terminal ) )
+			if ( MayReachEntity( entities, entities[output].Source, terminal ) )
 			{
 				return ( 0 );
 			}
@@ -319,6 +320,83 @@ ChannelControlEntity( const struct AudioGainEntity *entities, const struct Audio
 
 // --
 
+SEC_CODE static S32
+ChannelWritePath( const struct AudioGainEntity *entities, const struct AudioUnit *unit, U8 feature )
+{
+	U32 output;
+	S32 capture;
+
+	capture = ( unit->EndPoint & EPADR_Dir_Mask ) != 0;
+
+	for ( output = 1; output < 256; output++ )
+	{
+		if ( ( entities[output].Output ) && ( output != unit->TerminalLink ) &&
+			( ( capture ) || ( entities[output].StreamingOutput ) ) )
+		{
+			if ( ( entities[output].Seen != 1 ) || ( MayReachEntity( entities, entities[output].Source, feature ) ) )
+			{
+				return ( FALSE );
+			}
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+SEC_CODE static S32
+OtherChannelStream( const U8 *data, U32 remaining, const struct AudioUnit *unit )
+{
+	U32 length;
+	S32 other_stream;
+
+	other_stream = FALSE;
+
+	while ( remaining >= 2 )
+	{
+		length = data[0];
+
+		if ( ( length < 2 ) || ( length > remaining ) )
+		{
+			return ( TRUE );
+		}
+
+		if ( data[1] == DSCTYPE_Interface_Association )
+		{
+			break;
+		}
+
+		if ( data[1] == DSCTYPE_Interface )
+		{
+			if ( length < sizeof( struct USB2_Interface_Desc ) )
+			{
+				return ( TRUE );
+			}
+
+			if ( ( data[5] == USBCLASS_Audio ) && ( data[6] == 1 ) )
+			{
+				break;
+			}
+
+			other_stream = ( data[2] != unit->InterfaceNr ) && ( data[5] == USBCLASS_Audio ) &&
+				( data[6] == 2 ) && ( data[7] == AUDIO_PROTOCOL_UAC2 );
+		}
+		else if ( ( other_stream ) && ( length >= 4 ) && ( data[1] == 0x24 ) &&
+			( data[2] == 1 ) && ( data[3] == unit->TerminalLink ) )
+		{
+			return ( TRUE );
+		}
+
+		data += length;
+		remaining -= length;
+	}
+
+	return ( remaining == 1 );
+}
+
+// --
+
 SEC_CODE void
 Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 {
@@ -337,6 +415,9 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 	U32 channel;
 	U8 interface;
 	U8 controlSize;
+	U8 feature;
+	U8 mask;
+	S32 shared;
 	S32 control;
 	S32 associated;
 	S32 uac2;
@@ -356,6 +437,7 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 		entities[index].Descriptor = NULL;
 		entities[index].ChannelMuteMask = 0;
 		entities[index].ChannelGainMask = 0;
+		entities[index].ChannelWritable = 0;
 		entities[index].Source = 0;
 		entities[index].VolumeChannel = 0;
 		entities[index].MasterMute = 0;
@@ -474,6 +556,16 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 								if ( data[5 + 4 * channel] & 4 )
 								{
 									entities[entity].ChannelGainMask |= 1U << ( channel - 1 );
+								}
+
+								if ( ( data[5 + 4 * channel] & 3 ) == 3 )
+								{
+									entities[entity].ChannelWritable |= 1U << ( channel - 1 );
+								}
+
+								if ( ( data[5 + 4 * channel] & 12 ) == 12 )
+								{
+									entities[entity].ChannelWritable |= 1U << ( channel - 1 + AUDIO_UAC2_PCM_CHANNELS );
 								}
 							}
 						}
@@ -602,12 +694,34 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 	if ( ( uac2 ) && ( unit->Format.Channels <= AUDIO_UAC2_PCM_CHANNELS ) )
 	{
 		unit->ChannelControlInterface = interface;
+		unit->ChannelMuteWritable = 0;
+		unit->ChannelGainWritable = 0;
+
+		shared = OtherChannelStream( data, remaining, unit );
 
 		for ( channel = 0; channel < unit->Format.Channels; channel++ )
 		{
-			unit->ChannelMuteEntity[channel] = ChannelControlEntity( entities, unit, 1U << channel, FALSE );
+			mask = 1U << channel;
 
-			unit->ChannelGainEntity[channel] = ChannelControlEntity( entities, unit, 1U << channel, TRUE );
+			feature = ChannelControlEntity( entities, unit, mask, FALSE );
+
+			unit->ChannelMuteEntity[channel] = feature;
+
+			if ( ( ! shared ) && ( entities[feature].ChannelWritable & mask ) &&
+				( ChannelWritePath( entities, unit, feature ) ) )
+			{
+				unit->ChannelMuteWritable |= mask;
+			}
+
+			feature = ChannelControlEntity( entities, unit, mask, TRUE );
+
+			unit->ChannelGainEntity[channel] = feature;
+
+			if ( ( ! shared ) && ( entities[feature].ChannelWritable & ( mask << AUDIO_UAC2_PCM_CHANNELS ) ) &&
+				( ChannelWritePath( entities, unit, feature ) ) )
+			{
+				unit->ChannelGainWritable |= mask;
+			}
 		}
 	}
 

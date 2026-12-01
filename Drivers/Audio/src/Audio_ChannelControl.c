@@ -9,27 +9,59 @@
 // --
 
 #include "inc/All.h"
+#include <stddef.h>
+
+// --
+
+static S32
+GainAllowed( const struct AudioGainRanges *gain, S32 value )
+{
+	const struct AudioGainSubrange *range;
+
+	U32 idx;
+
+	for ( idx = 0; idx < gain->Count; idx++ )
+	{
+		range = &gain->Ranges[idx];
+
+		if ( ( value >= range->Minimum ) && ( value <= range->Maximum ) &&
+			( ( ! range->Step ) || ( ! ( ( value - range->Minimum ) % range->Step ) ) ) )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
 
 // --
 
 SEC_CODE void
-Audio_QueryChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, U8 *result )
+Audio_ChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, struct AudioGainRanges *result )
 {
 	struct USB2_IORequest *control;
 
-	S32 value;
 	S32 gain;
+	S32 ranges;
+	S32 write;
+	S32 requested;
+	S32 actual;
 	U32 channel;
 	U32 size;
 	U32 width;
 	U16 selector;
 	U8 feature;
+	U8 writable;
+	U8 interface;
 	U8 data[2];
 
 	channel = ioreq->io_Offset;
-	gain = ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN;
-	size = gain ? sizeof( value ) : sizeof( data[0] );
-	width = gain ? sizeof( data ) : sizeof( data[0] );
+	ranges = ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN_RANGES;
+	write = ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_GAIN );
+	gain = ( ranges ) || ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN ) ||
+		( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_GAIN );
+	size = ranges ? offsetof( struct AudioGainRanges, Ranges ) : gain ? sizeof( requested ) : 1;
+	width = gain ? sizeof( data ) : 1;
 	ioreq->io_Actual = 0;
 
 	if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < size ) )
@@ -54,8 +86,10 @@ Audio_QueryChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, U8 *r
 	}
 
 	feature = gain ? unit->ChannelGainEntity[channel - 1] : unit->ChannelMuteEntity[channel - 1];
+	writable = gain ? unit->ChannelGainWritable : unit->ChannelMuteWritable;
 
-	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! feature ) )
+	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! feature ) ||
+		( ( write ) && ( ! ( writable & ( 1U << ( channel - 1 ) ) ) ) ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
 
@@ -69,16 +103,56 @@ Audio_QueryChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, U8 *r
 		return;
 	}
 
-	selector = gain ? 0x0200 : 0x0100;
+	interface = unit->ChannelControlInterface;
+	selector = ( gain ? 0x0200 : 0x0100 ) | channel;
+	requested = 0;
 
-	if ( ( Audio_EntityControl( unit, unit->ChannelControlInterface, feature,
-		selector | channel, 1, TRUE, data, width ) != width ) || ( ( ! gain ) && ( data[0] > 1 ) ) )
+	if ( write )
 	{
-		control = unit->Register->Res_Control->IORequests[0];
-		ioreq->io_Error = control->io_Error == USB2Err_Device_Detached ? USB2Err_Device_Detached :
-			gain ? AUDIO_ERR_GAIN_QUERY : AUDIO_ERR_MUTE_CONTROL;
+		if ( gain )
+		{
+			CopyMem( ioreq->io_Data, &requested, sizeof( requested ) );
+		}
+		else
+		{
+			requested = *(const U8 *) ioreq->io_Data;
+		}
 
-		return;
+		if ( ( gain ) ? ( ( requested < AUDIO_GAIN_SILENCE ) || ( requested > 32767 ) ) : ( requested > 1 ) )
+		{
+			ioreq->io_Error = IOERR_BADADDRESS;
+
+			return;
+		}
+	}
+
+	if ( ( ranges ) || ( ( gain ) && ( write ) && ( requested != AUDIO_GAIN_SILENCE ) ) )
+	{
+		ioreq->io_Error = Audio_ReadGainRanges( unit, interface, feature, selector, result );
+
+		if ( ioreq->io_Error )
+		{
+			return;
+		}
+
+		if ( ranges )
+		{
+			size += result->Count * sizeof( result->Ranges[0] );
+
+			if ( ioreq->io_Length < size )
+			{
+				ioreq->io_Actual = size;
+				ioreq->io_Error = IOERR_BADLENGTH;
+
+				return;
+			}
+		}
+		else if ( ! GainAllowed( result, requested ) )
+		{
+			ioreq->io_Error = IOERR_BADADDRESS;
+
+			return;
+		}
 	}
 
 	if ( ioreq->io_Flags & AUDIO_IO_ABORT )
@@ -88,18 +162,56 @@ Audio_QueryChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, U8 *r
 		return;
 	}
 
-	if ( gain )
+	if ( write )
 	{
-		value = Audio_GainValue( data );
+		data[0] = (U16) requested;
+		data[1] = (U16) requested >> 8;
 
-		CopyMem( &value, result, sizeof( value ) );
+		if ( Audio_EntityControl( unit, interface, feature, selector, 1, FALSE, data, width ) != width )
+		{
+			goto transfer_failed;
+		}
+
+		if ( ioreq->io_Flags & AUDIO_IO_ABORT )
+		{
+			ioreq->io_Error = IOERR_ABORTED;
+
+			return;
+		}
+	}
+
+	if ( ( Audio_EntityControl( unit, interface, feature, selector, 1, TRUE, data, width ) != width ) ||
+		( ( ! gain ) && ( data[0] > 1 ) ) )
+	{
+		goto transfer_failed;
+	}
+
+	actual = gain ? Audio_GainValue( data ) : data[0];
+
+	if ( write )
+	{
+		if ( actual != requested )
+		{
+			goto transfer_failed;
+		}
+	}
+	else if ( gain )
+	{
+		result->Current = actual;
 	}
 	else
 	{
-		result[0] = data[0];
+		*(U8 *) result = actual;
 	}
 
 	ioreq->io_Actual = size;
+
+	return;
+
+transfer_failed:
+	control = unit->Register->Res_Control->IORequests[0];
+	ioreq->io_Error = control->io_Error == USB2Err_Device_Detached ? USB2Err_Device_Detached :
+		gain ? AUDIO_ERR_GAIN_QUERY : AUDIO_ERR_MUTE_CONTROL;
 }
 
 // --

@@ -25,17 +25,60 @@ GainQueryError( const struct AudioUnit *unit )
 
 // --
 
-SEC_CODE void
-Audio_GainRanges( struct AudioUnit *unit, struct IOStdReq *ioreq )
+SEC_CODE S32
+Audio_ReadGainRanges( struct AudioUnit *unit, U8 interface, U8 entity, U16 selector, struct AudioGainRanges *gain )
 {
-	struct AudioGainRanges gain;
 	struct AudioGainSubrange *range;
 
 	// One extra byte distinguishes an overlength reply at the range limit.
 	U8 data[2 + 6 * AUDIO_GAIN_MAX_RANGES + 1];
 	U32 actual;
-	U32 size;
 	U32 idx;
+
+	actual = Audio_EntityControl( unit, interface, entity, selector, 2, TRUE, data, sizeof( data ) );
+
+	if ( actual < 2 )
+	{
+		return ( GainQueryError( unit ) );
+	}
+
+	gain->Count = data[0] | ( (U32) data[1] << 8 );
+
+	if ( ( ! gain->Count ) || ( gain->Count > AUDIO_GAIN_MAX_RANGES ) || ( actual != 2 + 6 * gain->Count ) )
+	{
+		return ( AUDIO_ERR_GAIN_QUERY );
+	}
+
+	for ( idx = 0; idx < gain->Count; idx++ )
+	{
+		range = &gain->Ranges[idx];
+
+		range->Minimum = Audio_GainValue( data + 2 + 6 * idx );
+
+		range->Maximum = Audio_GainValue( data + 4 + 6 * idx );
+
+		range->Step = Audio_GainValue( data + 6 + 6 * idx );
+
+		if ( ( range->Minimum == AUDIO_GAIN_SILENCE ) || ( range->Maximum < range->Minimum ) ||
+			( ( idx ) && ( gain->Ranges[idx - 1].Maximum >= range->Minimum ) ) ||
+			( ( range->Minimum == range->Maximum ) ? ( range->Step != 0 ) : ( range->Step <= 0 ) ) )
+		{
+			return ( AUDIO_ERR_GAIN_QUERY );
+		}
+	}
+
+	return ( 0 );
+}
+
+// --
+
+SEC_CODE void
+Audio_GainRanges( struct AudioUnit *unit, struct IOStdReq *ioreq )
+{
+	struct AudioGainRanges gain;
+
+	U8 data[2];
+	U32 size;
 	U16 selector;
 
 	size = offsetof( struct AudioGainRanges, Ranges );
@@ -70,42 +113,11 @@ Audio_GainRanges( struct AudioUnit *unit, struct IOStdReq *ioreq )
 
 	selector = 0x0200 | unit->GainChannel;
 
-	actual = Audio_EntityControl( unit, unit->GainInterface, unit->GainEntity, selector, 2, TRUE, data, sizeof( data ) );
+	ioreq->io_Error = Audio_ReadGainRanges( unit, unit->GainInterface, unit->GainEntity, selector, &gain );
 
-	if ( actual < 2 )
+	if ( ioreq->io_Error )
 	{
-		ioreq->io_Error = GainQueryError( unit );
-
 		return;
-	}
-
-	gain.Count = data[0] | ( (U32) data[1] << 8 );
-
-	if ( ( ! gain.Count ) || ( gain.Count > AUDIO_GAIN_MAX_RANGES ) || ( actual != 2 + 6 * gain.Count ) )
-	{
-		ioreq->io_Error = AUDIO_ERR_GAIN_QUERY;
-
-		return;
-	}
-
-	for ( idx = 0; idx < gain.Count; idx++ )
-	{
-		range = &gain.Ranges[idx];
-
-		range->Minimum = Audio_GainValue( data + 2 + 6 * idx );
-
-		range->Maximum = Audio_GainValue( data + 4 + 6 * idx );
-
-		range->Step = Audio_GainValue( data + 6 + 6 * idx );
-
-		if ( ( range->Minimum == AUDIO_GAIN_SILENCE ) || ( range->Maximum < range->Minimum ) ||
-			( ( idx ) && ( gain.Ranges[idx - 1].Maximum >= range->Minimum ) ) ||
-			( ( range->Minimum == range->Maximum ) ? ( range->Step != 0 ) : ( range->Step <= 0 ) ) )
-		{
-			ioreq->io_Error = AUDIO_ERR_GAIN_QUERY;
-
-			return;
-		}
 	}
 
 	if ( ioreq->io_Flags & AUDIO_IO_ABORT )
@@ -115,7 +127,7 @@ Audio_GainRanges( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	size += gain.Count * sizeof( *range );
+	size += gain.Count * sizeof( gain.Ranges[0] );
 
 	if ( ioreq->io_Length < size )
 	{

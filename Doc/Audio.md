@@ -258,3 +258,21 @@ Volume control is sufficient. Set `io_Offset` to the PCM channel and
 issue `AUDIO_CMD_GET_CHANNEL_GAIN` with space for one native `S32`.
 A successful reply returns volume in 1/256 dB, with `AUDIO_GAIN_SILENCE`
 representing silence.
+
+
+Use `USB2AudioTest CHANNELGAINRANGES INPUT|OUTPUT ID CHANNEL` to read
+the channel's volume subranges and current value. The device command
+`AUDIO_CMD_GET_CHANNEL_GAIN_RANGES` uses the same buffer as
+`AUDIO_CMD_GET_GAIN_RANGES`, with the channel in `io_Offset`.
+
+Append `ON` or `OFF` to `CHANNELMUTE` to set mute. Append a signed
+volume value in 1/256 dB or `SILENCE` to `CHANNELGAIN` to set volume.
+The driver checks the Feature Unit's write permission and validates
+finite volume against the channel's reported steps and subranges.
+Writes require a control whose signal path belongs to the selected
+stream. Shared controls remain readable. The driver confirms each change
+with one readback. A failed or aborted request after the USB write can
+leave the hardware changed. Query the channel to confirm its state.
+The matching device commands are `AUDIO_CMD_SET_CHANNEL_MUTE` and
+`AUDIO_CMD_SET_CHANNEL_GAIN`.
+[USB-IF UAC2 Feature Unit requests](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=102)

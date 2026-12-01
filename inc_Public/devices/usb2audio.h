@@ -69,6 +69,14 @@
 // On an idle UAC2 unit, io_Offset selects a PCM channel (1-based), and
 // io_Data receives a native S32 in 1/256 dB or AUDIO_GAIN_SILENCE.
 #define AUDIO_CMD_GET_CHANNEL_GAIN 0x8011
+// Channel setters use a 1-based io_Offset and take one U8 (0 or 1) or
+// one native S32 (1/256 dB or AUDIO_GAIN_SILENCE). io_Actual reports the
+// input byte count after a matching readback. A failure after the USB SET
+// can leave the hardware changed. Query the channel to confirm its state.
+#define AUDIO_CMD_SET_CHANNEL_MUTE 0x8012
+#define AUDIO_CMD_SET_CHANNEL_GAIN 0x8013
+// Same buffer contract as GET_GAIN_RANGES, with a 1-based io_Offset.
+#define AUDIO_CMD_GET_CHANNEL_GAIN_RANGES 0x8014
 #define AUDIO_GAIN_MAX_RANGES 32U
 #define AUDIO_GAIN_SILENCE (-32768)
 #define AUDIO_ENDPOINT_VERSION 1

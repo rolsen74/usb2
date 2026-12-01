@@ -1021,7 +1021,7 @@ Audio_TestClock( struct IOStdReq *ioreq, S32 frequency )
 // --
 
 static S32
-Audio_TestChannelControl( struct IOStdReq *ioreq, U32 channel, S32 gain )
+Audio_TestChannelControl( struct IOStdReq *ioreq, U32 channel, S32 gain, const char *state )
 {
 	const char *name;
 	S32 error;
@@ -1029,7 +1029,49 @@ Audio_TestChannelControl( struct IOStdReq *ioreq, U32 channel, S32 gain )
 	U8 muted;
 
 	name = gain ? "volume" : "mute";
-	ioreq->io_Command = gain ? AUDIO_CMD_GET_CHANNEL_GAIN : AUDIO_CMD_GET_CHANNEL_MUTE;
+
+	if ( state )
+	{
+		if ( gain )
+		{
+			char *end;
+
+			volume = AUDIO_GAIN_SILENCE;
+
+			if ( strcasecmp( state, "SILENCE" ) )
+			{
+				volume = strtol( state, &end, 10 );
+
+				if ( ( state == end ) || ( *end ) || ( volume < AUDIO_GAIN_SILENCE ) || ( volume > 32767 ) )
+				{
+					Printf( "Use SILENCE or a signed integer in units of 1/256 dB.\n" );
+
+					return ( RETURN_FAIL );
+				}
+			}
+		}
+		else
+		{
+			if ( ( strcasecmp( state, "ON" ) ) && ( strcasecmp( state, "OFF" ) ) )
+			{
+				Printf( "Hardware mute expects ON or OFF.\n" );
+
+				return ( RETURN_FAIL );
+			}
+
+			muted = ! strcasecmp( state, "ON" );
+		}
+	}
+
+	if ( gain )
+	{
+		ioreq->io_Command = state ? AUDIO_CMD_SET_CHANNEL_GAIN : AUDIO_CMD_GET_CHANNEL_GAIN;
+	}
+	else
+	{
+		ioreq->io_Command = state ? AUDIO_CMD_SET_CHANNEL_MUTE : AUDIO_CMD_GET_CHANNEL_MUTE;
+	}
+
 	ioreq->io_Offset = channel;
 	ioreq->io_Data = gain ? (PTR) &volume : (PTR) &muted;
 	ioreq->io_Length = gain ? sizeof( volume ) : sizeof( muted );
@@ -1038,21 +1080,21 @@ Audio_TestChannelControl( struct IOStdReq *ioreq, U32 channel, S32 gain )
 
 	if ( error == IOERR_NOCMD )
 	{
-		Printf( "UAC2 hardware %s is unavailable on channel %lu.\n", name, channel );
+		Printf( "UAC2 hardware %s operation is unavailable on channel %lu.\n", name, channel );
 
 		return ( RETURN_WARN );
 	}
 
 	if ( error == IOERR_BADADDRESS )
 	{
-		Printf( "The selected endpoint has no PCM channel %lu.\n", channel );
+		Printf( "The channel or requested hardware value is out of range.\n" );
 
 		return ( RETURN_WARN );
 	}
 
 	if ( ( error ) || ( ioreq->io_Actual != ioreq->io_Length ) || ( ( ! gain ) && ( muted > 1 ) ) )
 	{
-		Printf( "Hardware %s readback for channel %lu failed (error %ld).\n", name, channel, error );
+		Printf( "Hardware %s operation on channel %lu failed (error %ld).\n", name, channel, error );
 
 		return ( RETURN_FAIL );
 	}
@@ -1142,7 +1184,7 @@ Audio_TestMute( struct IOStdReq *ioreq, const char *state )
 // --
 
 static S32
-Audio_TestGainRanges( struct IOStdReq *ioreq )
+Audio_TestGainRanges( struct IOStdReq *ioreq, U32 channel )
 {
 	struct AudioGainRanges gain;
 	const struct AudioGainSubrange *range;
@@ -1151,7 +1193,8 @@ Audio_TestGainRanges( struct IOStdReq *ioreq )
 	U32 index;
 	S32 error;
 
-	ioreq->io_Command = AUDIO_CMD_GET_GAIN_RANGES;
+	ioreq->io_Command = channel ? AUDIO_CMD_GET_CHANNEL_GAIN_RANGES : AUDIO_CMD_GET_GAIN_RANGES;
+	ioreq->io_Offset = channel;
 	ioreq->io_Data = &gain;
 	ioreq->io_Length = sizeof( gain );
 
@@ -1209,6 +1252,7 @@ U8 *samples;
 const char *endpoint;
 const char *wav;
 const char *mute_state;
+const char *channel_state;
 U32 unit;
 U32 length;
 U32 headerBytes;
@@ -1234,6 +1278,7 @@ S32 error;
 	endpoint = NULL;
 	wav = NULL;
 	mute_state = NULL;
+	channel_state = NULL;
 	playback = FALSE;
 	check = FALSE;
 	list = FALSE;
@@ -1262,7 +1307,9 @@ S32 error;
 		endpoint = argv[3];
 		openFlags = AUDIO_OPEN_NATIVE_PCM;
 	}
-	else if ( ( argc == 5 ) && ( ( ! strcasecmp( argv[1], "CHANNELMUTE" ) ) || ( ! strcasecmp( argv[1], "CHANNELGAIN" ) ) ) &&
+	else if ( ( ( ( ( argc == 5 ) || ( argc == 6 ) ) &&
+		( ( ! strcasecmp( argv[1], "CHANNELMUTE" ) ) || ( ! strcasecmp( argv[1], "CHANNELGAIN" ) ) ) ) ||
+		( ( argc == 5 ) && ( ! strcasecmp( argv[1], "CHANNELGAINRANGES" ) ) ) ) &&
 		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
 	{
 		char *end;
@@ -1273,14 +1320,15 @@ S32 error;
 		if ( ( ! channel ) || ( channel > 2 ) || ( *end ) ||
 			( argv[4][strspn( argv[4], "0123456789" )] ) )
 		{
-			Printf( "Choose a hardware %s channel from 1 to 2.\n",
-				( ! strcasecmp( argv[1], "CHANNELGAIN" ) ) ? "volume" : "mute" );
+			Printf( "Choose a PCM channel from 1 to 2.\n" );
 
 			return ( result );
 		}
 
 		control_channel = channel;
 		channel_gain = ! strcasecmp( argv[1], "CHANNELGAIN" );
+		gain_ranges = ! strcasecmp( argv[1], "CHANNELGAINRANGES" );
+		channel_state = argc == 6 ? argv[5] : NULL;
 		playback = ! strcasecmp( argv[2], "OUTPUT" );
 		endpoint = argv[3];
 		openFlags = AUDIO_OPEN_NATIVE_PCM;
@@ -1393,9 +1441,10 @@ S32 error;
 		Printf( "       USB2AudioTest NATIVE INPUT|OUTPUT ID [S8|U8|S16|S24|S24_32|S32]\n" );
 		Printf( "       USB2AudioTest CLOCK|CLOCKRATE INPUT|OUTPUT ID\n" );
 		Printf( "       USB2AudioTest MUTE INPUT|OUTPUT ID [ON|OFF]\n" );
-		Printf( "       USB2AudioTest CHANNELMUTE INPUT|OUTPUT ID CHANNEL\n" );
-		Printf( "       USB2AudioTest CHANNELGAIN INPUT|OUTPUT ID CHANNEL\n" );
+		Printf( "       USB2AudioTest CHANNELMUTE INPUT|OUTPUT ID CHANNEL [ON|OFF]\n" );
+		Printf( "       USB2AudioTest CHANNELGAIN INPUT|OUTPUT ID CHANNEL [VALUE|SILENCE]\n" );
 		Printf( "       USB2AudioTest GAINRANGES INPUT|OUTPUT ID\n" );
+		Printf( "       USB2AudioTest CHANNELGAINRANGES INPUT|OUTPUT ID CHANNEL\n" );
 
 		return ( result );
 	}
@@ -1470,9 +1519,9 @@ S32 error;
 		goto close_device;
 	}
 
-	if ( control_channel )
+	if ( ( control_channel ) && ( ! gain_ranges ) )
 	{
-		result = Audio_TestChannelControl( ioreq, control_channel, channel_gain );
+		result = Audio_TestChannelControl( ioreq, control_channel, channel_gain, channel_state );
 
 		goto close_device;
 	}
@@ -1486,7 +1535,7 @@ S32 error;
 
 	if ( gain_ranges )
 	{
-		result = Audio_TestGainRanges( ioreq );
+		result = Audio_TestGainRanges( ioreq, control_channel );
 
 		goto close_device;
 	}

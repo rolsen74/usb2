@@ -171,6 +171,8 @@ struct AudioUnit
 	U8 MuteEntity;
 	U8 MuteWritable;
 	U8 ChannelControlInterface;
+	U8 ChannelMuteWritable;
+	U8 ChannelGainWritable;
 	U8 ChannelMuteEntity[AUDIO_UAC2_PCM_CHANNELS];
 	U8 ChannelGainEntity[AUDIO_UAC2_PCM_CHANNELS];
 };
@@ -208,7 +210,8 @@ SEC_CODE S32 Audio_GainValue( const U8 *data );
 SEC_CODE void Audio_GainRanges( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE void Audio_GainCommand( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE void Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq );
-SEC_CODE void Audio_QueryChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, U8 *result );
+SEC_CODE void Audio_ChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, struct AudioGainRanges *result );
+SEC_CODE S32 Audio_ReadGainRanges( struct AudioUnit *unit, U8 interface, U8 entity, U16 selector, struct AudioGainRanges *gain );
 SEC_CODE void Audio_Read_Start( struct AudioUnit *unit );
 SEC_CODE void Audio_Read_Done( struct AudioUnit *unit );
 SEC_CODE S8 Audio_Read_Reply( struct AudioUnit *unit, S8 error );

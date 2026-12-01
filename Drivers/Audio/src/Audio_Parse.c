@@ -666,6 +666,8 @@ U8 asynchronous;
 	unit->MuteEntity = 0;
 	unit->MuteWritable = FALSE;
 	unit->ChannelControlInterface = 0;
+	unit->ChannelMuteWritable = 0;
+	unit->ChannelGainWritable = 0;
 	unit->ChannelMuteEntity[0] = 0;
 	unit->ChannelMuteEntity[1] = 0;
 	unit->ChannelGainEntity[0] = 0;
