@@ -88,5 +88,12 @@ remaining. A modem-reported unknown count appears as unavailable. The
 query accepts no credentials and sends no PIN settings.
 [MBIM Basic Connect PIN layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
 
+Run `Tools/USB2MBIM register-state` on an idle, unclaimed native MBIM
+modem to read its registration state and mode, network error, available
+data classes, current cellular class, and registration flags. The probe
+requires at least 96 bytes of control-message capacity and one complete
+base MBIM response fragment. It omits operator strings from the display.
+[MBIM Basic Connect registration layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
+
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.

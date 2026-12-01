@@ -35,6 +35,10 @@ FindModem( struct USB2_Interface *ifc, enum MBIMProbeMode mode )
 	{
 		minimum = MBIM_COMMAND_HEADER + MBIM_SUBSCRIBER_READY_INFO_SIZE;
 	}
+	else if ( mode == MBIM_PROBE_REGISTER )
+	{
+		minimum = MBIM_COMMAND_HEADER + MBIM_REGISTER_INFO_SIZE;
+	}
 
 	for ( index = 0; USB2_Ifc_FindTags( USB2Tag_Find_Class, USBCLASS_CDC_Control,
 		USB2Tag_Find_SubClass, MBIM_SUBCLASS, USB2Tag_Find_SeeClaimed, FALSE,
@@ -85,9 +89,13 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_PIN;
 	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "register-state" ) ) )
+	{
+		mode = MBIM_PROBE_REGISTER;
+	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service | subscriber-ready | pin-state]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state | packet-service | subscriber-ready | pin-state | register-state]\n" );
 
 		return ( RETURN_FAIL );
 	}

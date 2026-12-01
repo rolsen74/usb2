@@ -18,6 +18,7 @@
 #define MBIM_CID_SUBSCRIBER_READY 2U
 #define MBIM_CID_RADIO_STATE 3U
 #define MBIM_CID_PIN 4U
+#define MBIM_CID_REGISTER_STATE 9U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
 #define MBIM_SIGNAL_UNKNOWN 99U
@@ -37,6 +38,16 @@ static const char * const PinTypes[] =
 	"network PIN", "network subset PIN", "service provider PIN", "corporate PIN",
 	"subsidy PIN", "PUK1", "PUK2", "first SIM PUK", "network PUK",
 	"network subset PUK", "service provider PUK", "corporate PUK"
+};
+
+static const char * const RegisterStates[] =
+{
+	"unknown", "deregistered", "searching", "home", "roaming", "preferred roaming partner", "denied"
+};
+
+static const char * const RegisterModes[] =
+{
+	"unknown", "automatic", "manual"
 };
 
 // --
@@ -306,6 +317,38 @@ ShowPinState( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
+ShowRegisterState( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+	U32 state;
+	U32 mode;
+
+	if ( ( length < MBIM_COMMAND_HEADER + MBIM_REGISTER_INFO_SIZE ) ||
+		( Get32( buffer + 44 ) < MBIM_REGISTER_INFO_SIZE ) )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	state = Get32( info + 4 );
+
+	mode = Get32( info + 8 );
+
+	Printf( "MBIM interface %lu, registration state %s (%lu), mode %s (%lu)\n", (U32) session->Interface,
+		state < sizeof( RegisterStates ) / sizeof( *RegisterStates ) ? RegisterStates[state] : "unknown", state,
+		mode < sizeof( RegisterModes ) / sizeof( *RegisterModes ) ? RegisterModes[mode] : "unknown", mode );
+
+	// The three string references lie between the cellular class and the flags.
+	Printf( "Network error %lu, available data classes $%08lx, current cellular class $%08lx, registration flags $%08lx\n",
+		Get32( info ), Get32( info + 12 ), Get32( info + 16 ), Get32( info + 44 ) );
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
 ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 {
 	U32 length;
@@ -336,6 +379,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_PIN );
 
 			return ( ShowPinState( session, buffer, length ) );
+
+		case MBIM_PROBE_REGISTER:
+			length = BasicQuery( session, buffer, MBIM_CID_REGISTER_STATE );
+
+			return ( ShowRegisterState( session, buffer, length ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );
