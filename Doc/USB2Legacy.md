@@ -184,6 +184,10 @@ change between the status check and the PDO read.
 power to an attached USB PD partner. It accepts the same first-PDO and
 page forms.
 
+All four PDO commands append voltage in mV and current in mA for Fixed
+Supply objects. Source PDOs report maximum current, while Sink PDOs
+report operating current. The raw word is shown for every PDO type.
+
 Live queries set the bridge's Platform Policy Manager (PPM) notification
 mask to command completion only. Once the bridge confirms the acknowledgment
 of a failed command, USB2Legacy requests the saved error status. It prints

@@ -571,7 +571,32 @@ ReadPartnerPDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16
 // --
 
 static void
-ShowPDOPage( U32 connector, U32 offset, const char *kind, const U8 *data, U8 length )
+ShowPDO( const U8 *data, S32 source )
+{
+	U32 pdo;
+	U32 voltage;
+	U32 current;
+
+	pdo = ( (U32) data[3] << 24 ) | ( (U32) data[2] << 16 ) | ( (U32) data[1] << 8 ) | data[0];
+
+	printf( "0x%08X", (unsigned) pdo );
+
+	if ( ! ( pdo >> 30 ) )
+	{
+		voltage = ( ( pdo >> 10 ) & 0x3ff ) * 50;
+		current = ( pdo & 0x3ff ) * 10;
+
+		printf( ", Fixed Supply %u mV, %s current %u mA", (unsigned) voltage,
+			source ? "maximum" : "operating", (unsigned) current );
+	}
+
+	putchar( '\n' );
+}
+
+// --
+
+static void
+ShowPDOPage( U32 connector, U32 offset, const char *kind, const U8 *data, U8 length, S32 source )
 {
 	U32 idx;
 
@@ -585,9 +610,10 @@ ShowPDOPage( U32 connector, U32 offset, const char *kind, const U8 *data, U8 len
 
 	for ( idx = 0; idx < length; idx += PPM_PDO_SIZE )
 	{
-		printf( "Connector %u %s PDO %u 0x%02X%02X%02X%02X\n",
-			(unsigned) connector, kind, (unsigned) ( offset + idx / PPM_PDO_SIZE ),
-			data[idx + 3], data[idx + 2], data[idx + 1], data[idx] );
+		printf( "Connector %u %s PDO %u ",
+			(unsigned) connector, kind, (unsigned) ( offset + idx / PPM_PDO_SIZE ) );
+
+		ShowPDO( data + idx, source );
 	}
 }
 
@@ -745,12 +771,13 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 
 			if ( argc == 4 )
 			{
-				ShowPDOPage( connector, pdo_offset, kind, data, actual );
+				ShowPDOPage( connector, pdo_offset, kind, data, actual, source );
 			}
 			else if ( actual )
 			{
-				printf( "Connector %u first %s PDO 0x%02X%02X%02X%02X\n",
-					(unsigned) connector, kind, data[3], data[2], data[1], data[0] );
+				printf( "Connector %u first %s PDO ", (unsigned) connector, kind );
+
+				ShowPDO( data, source );
 			}
 			else
 			{
