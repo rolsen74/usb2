@@ -11,9 +11,14 @@
 #include "Legacy.h"
 #include "Vision.h"
 
+#include <proto/dos.h>
+#include <stdint.h>
+
 // --
 
 #define VISION_STREAM_MAX ( 16U * 1024 * 1024 )
+#define VISION_STAGE_DIR ".tmp"
+#define VISION_STAGE_FILE VISION_STAGE_DIR "/frame.raw"
 
 struct VisionStream
 {
@@ -153,9 +158,108 @@ GetLayout( USB2_ID function, struct VisionStream *layout )
 // --
 
 static S32
-ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *payload, U8 *header, U32 *valid )
+Interrupted( void )
 {
-	U64 block;
+	if ( CheckSignal( SIGBREAKF_CTRL_C ) )
+	{
+		fputs( "Frame capture interrupted.\n", stderr );
+
+		return ( TRUE );
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+static S32
+ReadTransfer( struct USB2_EPResource *in, U8 *data, U32 length )
+{
+	struct USB2_IORequest *io;
+
+	U32 signals;
+	S32 interrupted;
+	S32 error;
+
+	interrupted = FALSE;
+
+	if ( Interrupted() )
+	{
+		return ( -1 );
+	}
+
+	io = in->IORequests[0];
+	io->io_Command = CMD_READ;
+	io->io_Length = length;
+	io->io_Data = data;
+	io->io_AllowShortPackets = TRUE;
+	io->io_TimeOut = LEGACY_TIMEOUT;
+
+	SendIO( (PTR) io );
+
+	while ( ! CheckIO( (PTR) io ) )
+	{
+		signals = Wait( in->MsgPortBit | SIGBREAKF_CTRL_C );
+
+		if ( signals & SIGBREAKF_CTRL_C )
+		{
+			interrupted = TRUE;
+
+			if ( ! CheckIO( (PTR) io ) )
+			{
+				AbortIO( (PTR) io );
+			}
+
+			break;
+		}
+	}
+
+	error = WaitIO( (PTR) io );
+
+	io->io_Data = NULL;
+
+	interrupted |= CheckSignal( SIGBREAKF_CTRL_C );
+
+	if ( interrupted )
+	{
+		fputs( "Frame capture interrupted.\n", stderr );
+	}
+	else if ( error == USB2Err_Host_Timeout )
+	{
+		fputs( "Timed out waiting for USB3 Vision stream data.\n", stderr );
+	}
+	else if ( error == USB2Err_Device_Detached )
+	{
+		fputs( "USB3 Vision device detached.\n", stderr );
+	}
+	else if ( error )
+	{
+		if ( error == USB2Err_Host_Stall )
+		{
+			USB2_EPRes_Destall( in );
+		}
+
+		fprintf( stderr, "USB3 Vision stream read failed (USB error %ld).\n", (long) error );
+	}
+	else if ( io->io_Actual <= length )
+	{
+		return ( io->io_Actual );
+	}
+	else
+	{
+		fputs( "USB3 Vision stream read exceeded the transfer buffer.\n", stderr );
+	}
+
+	return ( -1 );
+}
+
+// --
+
+static S32
+ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *payload, U8 *header,
+	U32 *valid, U64 *block )
+{
+	U64 trailer_block;
 	U64 bytes;
 	U32 received;
 	U32 idx;
@@ -163,10 +267,17 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 	U32 declared;
 	S32 actual;
 
-	actual = Legacy_BulkTransfer( in, header, layout->Leader, TRUE );
+	actual = ReadTransfer( in, header, layout->Leader );
+
+	if ( actual < 0 )
+	{
+		return ( FALSE );
+	}
 
 	if ( ( actual < 20 ) || ( memcmp( header, "U3VL", 4 ) ) )
 	{
+		fputs( "Invalid USB3 Vision block leader.\n", stderr );
+
 		return ( FALSE );
 	}
 
@@ -174,10 +285,12 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 
 	if ( ( declared < 20 ) || ( declared > (U32) actual ) )
 	{
+		fputs( "Invalid USB3 Vision block leader size.\n", stderr );
+
 		return ( FALSE );
 	}
 
-	block = Legacy_VisionLE( header + 8, 8 );
+	*block = Legacy_VisionLE( header + 8, 8 );
 
 	received = 0;
 
@@ -195,21 +308,44 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 			}
 		}
 
-		actual = Legacy_BulkTransfer( in, payload + received, length, TRUE );
+		actual = ReadTransfer( in, payload + received, length );
 
-		if ( ( actual < 0 ) || ( ( idx < layout->Count ) && ( (U32) actual != length ) ) )
+		if ( actual < 0 )
 		{
+			return ( FALSE );
+		}
+
+		if ( ( idx < layout->Count ) && ( (U32) actual != length ) )
+		{
+			fputs( "Short USB3 Vision payload transfer.\n", stderr );
+
 			return ( FALSE );
 		}
 
 		received += actual;
 	}
 
-	actual = Legacy_BulkTransfer( in, header, layout->Trailer, TRUE );
+	actual = ReadTransfer( in, header, layout->Trailer );
 
-	if ( ( actual < 28 ) || ( memcmp( header, "U3VT", 4 ) ) ||
-		( Legacy_VisionLE( header + 8, 8 ) != block ) || ( Legacy_VisionLE( header + 16, 2 ) ) )
+	if ( actual < 0 )
 	{
+		return ( FALSE );
+	}
+
+	if ( ( actual < 28 ) || ( memcmp( header, "U3VT", 4 ) ) || ( Legacy_VisionLE( header + 16, 2 ) ) )
+	{
+		fputs( "Invalid USB3 Vision block trailer or status.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	trailer_block = Legacy_VisionLE( header + 8, 8 );
+
+	if ( trailer_block != *block )
+	{
+		fprintf( stderr, "USB3 Vision block ID mismatch, leader %llu, trailer %llu.\n",
+			(unsigned long long) *block, (unsigned long long) trailer_block );
+
 		return ( FALSE );
 	}
 
@@ -219,12 +355,12 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 
 	if ( ( declared < 28 ) || ( declared > (U32) actual ) || ( ! bytes ) || ( bytes > received ) )
 	{
+		fputs( "Invalid USB3 Vision trailer size or payload length.\n", stderr );
+
 		return ( FALSE );
 	}
 
 	*valid = bytes;
-
-	printf( "Block %llu, %u payload bytes\n", (unsigned long long) block, (unsigned) *valid );
 
 	return ( TRUE );
 }
@@ -232,16 +368,85 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 // --
 
 static S32
-Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const char *path )
+SaveFrame( const char *path, const char *staging, const U8 *payload, U32 length )
 {
 	FILE *file;
 
+	size_t written;
+	S32 closed;
+
+	file = fopen( staging ? staging : path, "wb" );
+
+	if ( file )
+	{
+		written = fwrite( payload, 1, length, file );
+
+		closed = fclose( file );
+
+		if ( ( ! closed ) && ( written == length ) )
+		{
+			if ( ! staging )
+			{
+				return ( TRUE );
+			}
+
+			if ( ! Interrupted() )
+			{
+				// AmigaDOS Rename refuses to replace an existing output file.
+				if ( Rename( staging, path ) )
+				{
+					return ( TRUE );
+				}
+
+				if ( IoErr() == ERROR_OBJECT_EXISTS )
+				{
+					fprintf( stderr, "Frame file already exists at %s.\n", path );
+				}
+				else
+				{
+					fprintf( stderr, "Could not finish saving frame file %s.\n", path );
+				}
+			}
+		}
+		else
+		{
+			fprintf( stderr, "Could not write frame file %s.\n", path );
+		}
+	}
+	else
+	{
+		fprintf( stderr, "Could not open frame file %s for writing.\n", path );
+	}
+
+	if ( ( staging ) && ( ! Delete( staging ) ) && ( IoErr() != ERROR_OBJECT_NOT_FOUND ) )
+	{
+		fprintf( stderr, "Could not remove staged frame file %s.\n", staging );
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+static S32
+Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const char *path, U32 count, S32 counted )
+{
+	const char *output;
+	char *paths;
+	char *name;
+	char *directory;
+	char *staging;
+	BPTR lock;
+	size_t capacity;
 	U8 *buffer;
 	U64 payload_max;
+	U64 block;
+	U64 expected;
 	U32 header_max;
 	U32 valid;
-	U32 written;
-	S32 result;
+	U32 captured;
+	S32 interrupted;
+	S32 cleaned;
 
 	if ( ( layout->Leader < 20 ) || ( layout->Leader > LEGACY_LIMIT ) ||
 		( layout->Trailer < 28 ) || ( layout->Trailer > LEGACY_LIMIT ) ||
@@ -273,23 +478,113 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 		return ( FALSE );
 	}
 
-	result = FALSE;
+	paths = NULL;
+	name = NULL;
+	directory = NULL;
+	staging = NULL;
+	capacity = 0;
+	output = path;
+	captured = 0;
+	expected = 0;
+	interrupted = FALSE;
+	cleaned = TRUE;
 
-	if ( ReadFrame( in, layout, buffer, buffer + payload_max, &valid ) )
+	if ( counted )
 	{
-		file = fopen( path, "wb" );
+		capacity = strlen( path );
 
-		if ( file )
+		if ( capacity <= SIZE_MAX / 3 - sizeof( VISION_STAGE_FILE ) )
 		{
-			written = fwrite( buffer, 1, valid, file );
+			capacity += sizeof( VISION_STAGE_FILE );
 
-			result = ( fclose( file ) == 0 ) && ( written == valid );
+			paths = malloc( 3 * capacity );
+		}
+
+		if ( ! paths )
+		{
+			free( buffer );
+
+			return ( FALSE );
+		}
+
+		name = paths;
+		directory = paths + capacity;
+		staging = directory + capacity;
+		output = name;
+
+		snprintf( directory, capacity, "%s" VISION_STAGE_DIR, path );
+
+		snprintf( staging, capacity, "%s" VISION_STAGE_FILE, path );
+
+		lock = CreateDir( directory );
+
+		if ( ! lock )
+		{
+			fprintf( stderr, "Could not create frame staging directory %s.\n", directory );
+
+			free( paths );
+
+			free( buffer );
+
+			return ( FALSE );
+		}
+
+		UnLock( lock );
+	}
+
+	while ( captured < count )
+	{
+		if ( ! ReadFrame( in, layout, buffer, buffer + payload_max, &valid, &block ) )
+		{
+			break;
+		}
+
+		if ( ( captured ) && ( block != expected ) )
+		{
+			fprintf( stderr, "USB3 Vision block discontinuity, expected %llu, received %llu.\n",
+				(unsigned long long) expected, (unsigned long long) block );
+		}
+
+		if ( name )
+		{
+			snprintf( name, capacity, "%s-%05u.raw", path, (unsigned) captured + 1 );
+		}
+
+		if ( ( Interrupted() ) || ( ! SaveFrame( output, staging, buffer, valid ) ) )
+		{
+			break;
+		}
+
+		printf( "Block %llu, %u payload bytes\n", (unsigned long long) block, (unsigned) valid );
+
+		expected = block + 1;
+		captured++;
+
+		interrupted = Interrupted();
+
+		if ( interrupted )
+		{
+			break;
 		}
 	}
 
+	if ( ( directory ) && ( ! Delete( directory ) ) )
+	{
+		fprintf( stderr, "Could not remove frame staging directory %s.\n", directory );
+
+		cleaned = FALSE;
+	}
+
+	free( paths );
+
 	free( buffer );
 
-	return ( result );
+	if ( counted )
+	{
+		printf( "Captured %u of %u frames.\n", (unsigned) captured, (unsigned) count );
+	}
+
+	return ( ( captured == count ) && ( ! interrupted ) && ( cleaned ) );
 }
 
 // --
@@ -300,10 +595,39 @@ Legacy_VisionStream( struct USB2_Register *reg, const struct LegacyTarget *targe
 	struct VisionStream layout;
 	struct USB2_EPResource *in;
 
+	const char *path;
+	U32 count;
+	S32 counted;
 	S32 result;
 
-	if ( ( argc != 1 ) || ( ! GetLayout( target->Interface.FKT_ID, &layout ) ) )
+	count = 1;
+
+	counted = ( argc == 3 ) && ( ! strcmp( argv[0], "--count" ) );
+
+	if ( counted )
 	{
+		if ( ( ! Legacy_Number( argv[1], LEGACY_LIMIT, &count ) ) || ( ! count ) || ( ! argv[2][0] ) )
+		{
+			fputs( "Specify a frame count from 1 to 65535 and an output prefix.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		path = argv[2];
+	}
+	else if ( argc == 1 )
+	{
+		path = argv[0];
+	}
+	else
+	{
+		return ( FALSE );
+	}
+
+	if ( ! GetLayout( target->Interface.FKT_ID, &layout ) )
+	{
+		fputs( "Could not read the configured USB3 Vision stream layout.\n", stderr );
+
 		return ( FALSE );
 	}
 
@@ -314,7 +638,7 @@ Legacy_VisionStream( struct USB2_Register *reg, const struct LegacyTarget *targe
 		return ( FALSE );
 	}
 
-	result = Capture( in, &layout, argv[0] );
+	result = Capture( in, &layout, path, count, counted );
 
 	USB2_EPRes_Release( in );
 

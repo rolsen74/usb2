@@ -430,14 +430,24 @@ Physical camera testing is pending.
 ```text
 USB2Legacy vision-stream
 USB2Legacy vision-stream 0 FRAME
+USB2Legacy vision-stream 0 --count COUNT PREFIX
 ```
 
 Select a streaming interface on a camera with acquisition already configured
 and the stream enabled. The tool reads the configured transfer sizes from
 the camera, then saves the payload of one complete block after checking
 its leader, trailer, status, and block ID. The payload can be up to 16 MiB.
+Use `--count` with 1 to 65,535 to save a sequence. Files are named
+`PREFIX-00001.raw`, `PREFIX-00002.raw`, and so on, in capture order.
+The tool reports block IDs that differ from the expected next ID and
+continues with validated blocks. Once capture starts, it reports how many
+frames it saved. An invalid block, USB error, file error, or Ctrl-C ends
+the capture with a failure status and keeps completed files. The tool
+uses `PREFIX.tmp` as a staging directory and stops if that directory or
+an output file already exists.
+
 Camera configuration, acquisition start, and pixel-format conversion are
-handled separately.
+handled separately. Physical camera testing is pending.
 [USB3 Vision stream register and framing reference](https://github.com/AravisProject/aravis/blob/main/src/arvuvstream.c)
 
 ## Bluetooth AMP
