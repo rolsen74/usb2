@@ -133,6 +133,13 @@ unavailable. The Shell displays non-ASCII and control units as
 scan or changing the operator.
 [USB-IF MBIM compliance tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=20)
 
+The Shell probe reassembles solicited MBIM command replies up to 64 KiB
+using the modem's negotiated control transfer size. The `device-services`
+and `preferred-providers` commands can start with 64-byte control
+transfers. An incomplete or out-of-order reply fails the query, and the
+probe still attempts to close its control session.
+[USB-IF MBIM fragmentation tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=50)
+
 Run `Tools/USB2MBIM device-services` on an idle, unclaimed native MBIM
 modem to list service UUIDs and the command IDs each service advertises.
 The query also shows the maximum number of Device Service Stream (DSS)

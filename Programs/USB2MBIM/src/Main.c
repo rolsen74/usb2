@@ -25,7 +25,7 @@ FindModem( struct USB2_Interface *ifc, enum MBIMProbeMode mode )
 	U16 minimum;
 	U16 size;
 
-	minimum = mode == MBIM_PROBE_SIGNAL ? MBIM_COMMAND_HEADER + MBIM_SIGNAL_INFO_SIZE : 64;
+	minimum = mode == MBIM_PROBE_SIGNAL ? MBIM_COMMAND_HEADER + MBIM_SIGNAL_INFO_SIZE : MBIM_CONTROL_MIN;
 
 	if ( mode == MBIM_PROBE_PACKET_SERVICE )
 	{
@@ -50,15 +50,6 @@ FindModem( struct USB2_Interface *ifc, enum MBIMProbeMode mode )
 	else if ( mode == MBIM_PROBE_HOME_PROVIDER )
 	{
 		minimum = MBIM_COMMAND_HEADER + MBIM_PROVIDER_INFO_SIZE;
-	}
-	else if ( mode == MBIM_PROBE_DEVICE_SERVICES )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_DEVICE_SERVICES_HEADER +
-			MBIM_DEVICE_SERVICE_REF_SIZE + MBIM_DEVICE_SERVICE_SIZE;
-	}
-	else if ( mode == MBIM_PROBE_PREFERRED_PROVIDERS )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_PROVIDER_LIST_HEADER;
 	}
 
 	for ( index = 0; USB2_Ifc_FindTags( USB2Tag_Find_Class, USBCLASS_CDC_Control,

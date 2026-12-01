@@ -100,7 +100,7 @@ BasicCommand( struct Session *session, U8 *buffer, U32 cid, const U32 *value )
 		return ( 0 );
 	}
 
-	length = MBIM_Response( session, buffer, 0x80000003U, transaction );
+	length = MBIM_Response( session, buffer, MBIM_COMMAND_DONE, transaction );
 
 	if ( ( length < MBIM_COMMAND_HEADER ) || ( Get32( buffer + 12 ) != 1 ) || ( Get32( buffer + 16 ) ) ||
 		( memcmp( buffer + 20, BasicConnect, sizeof( BasicConnect ) ) ) ||
@@ -1085,6 +1085,8 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 {
 	struct Session session;
 	struct Message *msg;
+	struct TimeRequest *timer;
+	struct MsgPort *port;
 
 	U8 request[16];
 	U8 *buffer;
@@ -1099,11 +1101,46 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 	session.Transaction = 1;
 	result = RETURN_FAIL;
 
-	buffer = AllocVecTags( session.Size, TAG_END );
+	if ( ( size < MBIM_CONTROL_MIN ) || ( size > MBIM_CONTROL_MAX ) )
+	{
+		return ( result );
+	}
+
+	buffer = AllocVecTags( MBIM_LOGICAL_BUFFER + session.Size, TAG_END );
 
 	if ( ! buffer )
 	{
 		return ( result );
+	}
+
+	session.Fragment = buffer + MBIM_LOGICAL_BUFFER;
+
+	port = AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! port )
+	{
+		goto free_buffer;
+	}
+
+	timer = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *timer ), ASOIOR_ReplyPort, port, TAG_END );
+
+	if ( ! timer )
+	{
+		goto free_port;
+	}
+
+	if ( OpenDevice( TIMERNAME, UNIT_MICROHZ, (PTR) timer, 0 ) )
+	{
+		goto free_timer;
+	}
+
+	session.Timer = timer;
+
+	session.Clock = (PTR) GetInterface( (PTR) timer->Request.io_Device, "main", 1, NULL );
+
+	if ( ! session.Clock )
+	{
+		goto close_timer;
 	}
 
 	session.Registration = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &ifc->IFC_ID,
@@ -1151,6 +1188,18 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 		USB2_Reg_Unregister( session.Registration );
 	}
 
+	DropInterface( (PTR) session.Clock );
+
+close_timer:
+	CloseDevice( (PTR) timer );
+
+free_timer:
+	FreeSysObject( ASOT_IOREQUEST, timer );
+
+free_port:
+	FreeSysObject( ASOT_PORT, port );
+
+free_buffer:
 	FreeVec( buffer );
 
 	return ( result );

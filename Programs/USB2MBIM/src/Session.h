@@ -4,12 +4,18 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <proto/usb2.h>
+#include <devices/timer.h>
+#include <interfaces/timer.h>
 
 #include <string.h>
 
 // --
 
-#define MBIM_BUFFER 4096
+#define MBIM_CONTROL_MIN 64U
+#define MBIM_CONTROL_MAX 4096U
+#define MBIM_LOGICAL_BUFFER 65536U
+#define MBIM_COMMAND_DONE 0x80000003U
+#define MBIM_FUNCTION_ERROR 0x80000004U
 #define MBIM_SUBCLASS 0x0e
 #define MBIM_COMMAND_HEADER 48U
 #define MBIM_SIGNAL_INFO_SIZE 20U
@@ -48,6 +54,9 @@ struct Session
 {
 	struct USB2_Register *Registration;
 	struct USB2_EPResource *Notify;
+	struct TimerIFace *Clock;
+	struct TimeRequest *Timer;
+	U8 *Fragment;
 	U32 Transaction;
 	U16 Interface;
 	U16 Size;
