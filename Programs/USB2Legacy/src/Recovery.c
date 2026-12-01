@@ -18,6 +18,8 @@
 #define RECOVERY_CONFIGURATION 38
 #define RECOVERY_STATUS 39
 #define RECOVERY_HW_STATUS 40
+#define RECOVERY_INDIRECT_STATUS 42
+#define RECOVERY_CAP_INDIRECT ( 1U << 5 )
 #define RECOVERY_CAP_HW_STATUS ( 1U << 9 )
 
 // --
@@ -56,6 +58,18 @@ static const char * const RecoveryCapabilities[] =
 	"Vendor command",
 	"Flashless boot",
 	"FIFO component memory space"
+};
+
+static const char * const IndirectRegions[8] =
+{
+	"recovery code (read/write)",
+	"log (read-only)",
+	"reserved",
+	"reserved",
+	"vendor (write-only)",
+	"vendor (read/write)",
+	"vendor (read-only)",
+	"unsupported"
 };
 
 // --
@@ -227,6 +241,42 @@ DescribeHardwareStatus( const U8 *data, U32 size )
 // --
 
 static S32
+DescribeIndirectStatus( const U8 *data, U32 size )
+{
+	U32 window;
+	U8 region;
+
+	if ( size != 6 )
+	{
+		fprintf( stderr, "INDIRECT_STATUS returned %lu bytes, expected 6.\n", (unsigned long) size );
+
+		return ( FALSE );
+	}
+
+	region = data[1] & 7;
+	window = data[2] | ( (U32) data[3] << 8 ) | ( (U32) data[4] << 16 ) | ( (U32) data[5] << 24 );
+
+	printf( "Indirect status 0x%02X%s%s%s%s%s\n", (unsigned) data[0],
+		( data[0] & 1 ) ? ", window wrapped" : "",
+		( data[0] & 2 ) ? ", write to read-only region" : "",
+		( data[0] & 4 ) ? ", polling acknowledgment" : "",
+		( data[0] & 8 ) ? ", polling error" : "",
+		( data[0] & 16 ) ? ", read from write-only region" : "" );
+
+	printf( "Indirect region type %u (%s), reported window size %u four-byte units\n",
+		(unsigned) region, IndirectRegions[region], (unsigned) window );
+
+	if ( region != 7 )
+	{
+		puts( ( data[1] & 8 ) ? "Polling required" : "Polling not required" );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 DescribeConfiguration( const U8 *data, U32 size )
 {
 	if ( size != 3 )
@@ -303,11 +353,13 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 	U8 desc[10];
 	U8 *data;
 	U16 command;
+	U16 required;
 	U16 limit;
 	S32 actual;
 	S32 result;
 
 	command = RECOVERY_CAPABILITIES;
+	required = 0;
 
 	if ( argc == 1 )
 	{
@@ -330,6 +382,12 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 		else if ( ! strcmp( argv[0], "hardware-status" ) )
 		{
 			command = RECOVERY_HW_STATUS;
+			required = RECOVERY_CAP_HW_STATUS;
+		}
+		else if ( ! strcmp( argv[0], "indirect-status" ) )
+		{
+			command = RECOVERY_INDIRECT_STATUS;
+			required = RECOVERY_CAP_INDIRECT;
 		}
 		else if ( strcmp( argv[0], "capabilities" ) )
 		{
@@ -362,7 +420,7 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 
 	result = FALSE;
 
-	if ( command == RECOVERY_HW_STATUS )
+	if ( required )
 	{
 		actual = ReadCommand( reg, target, RECOVERY_CAPABILITIES, data, limit );
 
@@ -373,9 +431,10 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 			goto bailout;
 		}
 
-		if ( ! ( Read16( data + 10 ) & RECOVERY_CAP_HW_STATUS ) )
+		if ( ! ( Read16( data + 10 ) & required ) )
 		{
-			fputs( "The device does not advertise HW_STATUS support.\n", stderr );
+			fputs( command == RECOVERY_HW_STATUS ? "The device does not advertise HW_STATUS support.\n" :
+				"The device does not advertise indirect memory-window support.\n", stderr );
 
 			goto bailout;
 		}
@@ -403,6 +462,17 @@ Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *target, i
 		else
 		{
 			result = DescribeHardwareStatus( data, actual );
+		}
+	}
+	else if ( command == RECOVERY_INDIRECT_STATUS )
+	{
+		if ( actual < 0 )
+		{
+			fputs( "INDIRECT_STATUS control read failed.\n", stderr );
+		}
+		else
+		{
+			result = DescribeIndirectStatus( data, actual );
 		}
 	}
 	else if ( ( command == RECOVERY_STATUS ) && ( actual < 0 ) )

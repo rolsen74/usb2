@@ -385,6 +385,7 @@ USB2Legacy recovery 0 status
 USB2Legacy recovery 0 recovery-status
 USB2Legacy recovery 0 configuration
 USB2Legacy recovery 0 hardware-status
+USB2Legacy recovery 0 indirect-status
 ```
 
 The tool lists recovery interfaces. Queries use endpoint zero and the
@@ -407,6 +408,11 @@ fault flags, composite temperature, and any vendor status bytes. It checks
 `PROT_CAP` for advertised support before requesting `HW_STATUS`. It leaves
 the clear-on-read `DEVICE_STATUS` register unread. Physical device testing
 is pending.
+
+Run `indirect-status` with exclusive access to an active recovery session
+that already has a memory window selected. It checks for indirect access
+support and reads the selected window's region, size, and status once.
+The read clears the status flags, including the polling acknowledgment.
 [OCP Secure Firmware Recovery 1.1](https://www.opencompute.org/documents/ocp-recovery-document-1p1-final-pdf/)
 
 ## OCP OBMF-ICP
