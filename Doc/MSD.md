@@ -19,6 +19,18 @@ up to the maximum reported by the device and uses LUN 0 if the query fails.
 - CD-ROM media is reported as write-protected. `CMD_UPDATE` synchronizes the
   cache on supported writable devices.
 
+## SCSI unit serial number
+
+Run `USB2Legacy scsi-serial UNIT` to read the optional SCSI Unit Serial
+Number from a bound `usb2disk.device` unit. Use the Amiga device unit from
+the mount configuration or from the MSD debug log for automatically
+mounted disks. The tool asks that unit's LUN for its supported VPD pages
+and reads page 0x80 when advertised. It accepts replies up to 1,024 bytes.
+The reported SCSI serial
+belongs to that logical unit. It can differ from the enclosure's USB
+serial number. The command reports an unavailable page separately from
+a malformed reply or an I/O failure.
+
 ## UFI floppy geometry
 
 For UFI drives on CB, CBI, and Bulk-Only Transport, `TD_GETGEOMETRY`

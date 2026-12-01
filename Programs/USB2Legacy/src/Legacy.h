@@ -98,6 +98,7 @@ S32 Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol );
 S32 Legacy_FunctionDescriptor( const struct LegacyTarget *target, U8 *buffer, U32 minimum );
 U8 *Legacy_Config( const USB2_ID *id, U32 *size );
 S32 Legacy_PrinterID( const char *unitText );
+S32 Legacy_SCSISerial( const char *unit_text );
 S32 Legacy_Number( const char *text, U32 limit, U32 *number );
 S32 Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index, U8 *bytes, U16 length );
 S32 Legacy_ControlTimeout( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index,
