@@ -28,6 +28,7 @@
 #define RNDIS_OID_MAXIMUM_FRAME_SIZE 0x00010106U
 #define RNDIS_OID_LINK_SPEED 0x00010107U
 #define RNDIS_OID_VENDOR_ID 0x0001010cU
+#define RNDIS_OID_VENDOR_DESCRIPTION 0x0001010dU
 #define RNDIS_OID_MAXIMUM_TOTAL_SIZE 0x00010111U
 #define RNDIS_OID_MEDIA_STATE 0x00010114U
 #define RNDIS_OID_VENDOR_DRIVER_VERSION 0x00010116U
@@ -310,6 +311,43 @@ ShowMediaList( struct USB2_Register *reg, struct USB2_EPResource *events, U16 nu
 // --
 
 static S32
+ShowVendorDescription( const U8 *info, U32 size, const char *label )
+{
+	const U8 *end;
+
+	end = size ? memchr( info, 0, size ) : NULL;
+
+	if ( ! end )
+	{
+		fprintf( stderr, "%s reply has no terminator.\n", label );
+
+		return ( FALSE );
+	}
+
+	printf( "%s ", label );
+
+	while( info < end )
+	{
+		if ( ( *info >= 0x20 ) && ( *info <= 0x7e ) && ( *info != '\\' ) )
+		{
+			putchar( *info );
+		}
+		else
+		{
+			printf( "\\x%02X", (unsigned) *info );
+		}
+
+		info++;
+	}
+
+	putchar( '\n' );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U32 *id, U8 *reply,
 	U32 oid, const char *label, S32 advertised )
 {
@@ -338,6 +376,11 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 		printf( "%s unavailable (OID unsupported by device)\n", label );
 
 		return ( TRUE );
+	}
+
+	if ( ( status == RNDIS_QUERY_OK ) && ( oid == RNDIS_OID_VENDOR_DESCRIPTION ) )
+	{
+		return ( ShowVendorDescription( info, size, label ) );
 	}
 
 	if ( ( status != RNDIS_QUERY_OK ) ||
@@ -451,6 +494,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 current_address;
 	S32 vendor_id;
 	S32 vendor_version;
+	S32 vendor_description;
 	S32 media_supported;
 	S32 media_in_use;
 
@@ -465,6 +509,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	counters = 0;
 	vendor_id = FALSE;
 	vendor_version = FALSE;
+	vendor_description = FALSE;
 	media_supported = FALSE;
 	media_in_use = FALSE;
 
@@ -552,6 +597,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		{
 			vendor_id |= oid == RNDIS_OID_VENDOR_ID;
 			vendor_version |= oid == RNDIS_OID_VENDOR_DRIVER_VERSION;
+			vendor_description |= oid == RNDIS_OID_VENDOR_DESCRIPTION;
 		}
 		else if ( mode == LEGACY_RNDIS_MEDIA )
 		{
@@ -611,7 +657,9 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	{
 		return ( ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_VENDOR_ID,
 			"IEEE vendor code", vendor_id ) ) && ( ShowOIDValue( reg, events, number, id, reply,
-			RNDIS_OID_VENDOR_DRIVER_VERSION, "Vendor driver version", vendor_version ) ) );
+			RNDIS_OID_VENDOR_DRIVER_VERSION, "Vendor driver version", vendor_version ) ) &&
+			( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_VENDOR_DESCRIPTION,
+				"Vendor description", vendor_description ) ) );
 	}
 
 	if ( mode == LEGACY_RNDIS_MEDIA )

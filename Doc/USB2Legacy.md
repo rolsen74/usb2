@@ -832,9 +832,12 @@ underlying medium.
 `rndis INDEX vendor-info` queries advertised vendor information on an
 idle, unclaimed connectionless device. It reports the IEEE vendor octets,
 the vendor-assigned NIC octet, and the vendor driver version as major
-and minor numbers.
+and minor numbers. It also reports the vendor description when advertised
+and supported. The reply must contain a NUL-terminated byte string.
+Non-printable bytes and backslashes are escaped for Shell.
 [Microsoft vendor ID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-vendor-id) ·
-[Microsoft vendor driver version](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-vendor-driver-version)
+[Microsoft vendor driver version](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-vendor-driver-version) ·
+[Microsoft Remote NDIS General OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/general-oids2)
 
 ## IPP over USB
 
