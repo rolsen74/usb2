@@ -191,7 +191,7 @@ ShowControlInfo( struct USB2_Register *reg, U16 index, U16 selector, const char 
 // --
 
 static S32
-ParseControlValue( const char *text, S32 contrast, S32 *value )
+ParseControlValue( const char *text, S32 unsigned_value, S32 *value )
 {
 	const char *digits;
 	char *end;
@@ -199,7 +199,7 @@ ParseControlValue( const char *text, S32 contrast, S32 *value )
 
 	digits = text;
 
-	if ( ( ! contrast ) && ( ( text[0] == '-' ) || ( text[0] == '+' ) ) )
+	if ( ( ! unsigned_value ) && ( ( text[0] == '-' ) || ( text[0] == '+' ) ) )
 	{
 		digits++;
 	}
@@ -211,7 +211,7 @@ ParseControlValue( const char *text, S32 contrast, S32 *value )
 
 	parsed = strtol( text, &end, 10 );
 
-	if ( ( *end ) || ( parsed < ( contrast ? 0 : -32768 ) ) || ( parsed > ( contrast ? 65535 : 32767 ) ) )
+	if ( ( *end ) || ( parsed < ( unsigned_value ? 0 : -32768 ) ) || ( parsed > ( unsigned_value ? 65535 : 32767 ) ) )
 	{
 		return ( FALSE );
 	}
@@ -296,6 +296,7 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 	U8 bit;
 	S32 contrast;
 	S32 show_info;
+	S32 unsigned_value;
 	S32 value;
 
 	contrast = ( ! strcmp( command, "contrast" ) ) || ( ! strcmp( command, "contrast-info" ) ) ||
@@ -308,24 +309,22 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 	bit = contrast ? 1 : 0;
 	value = 0;
 
-	if ( ( ! strcmp( command, "gain" ) ) || ( ! strcmp( command, "gain-info" ) ) )
+	if ( ( ! strcmp( command, "gain" ) ) || ( ! strcmp( command, "gain-info" ) ) ||
+		( ! strcmp( command, "set-gain" ) ) )
 	{
 		name = "gain";
 		selector = UVC_GAIN_SELECTOR;
 		bit = 9;
 
 		show_info = ! strcmp( command, "gain-info" );
-
-		if ( set_text )
-		{
-			return ( FALSE );
-		}
 	}
 
-	if ( ( set_text ) && ( ! ParseControlValue( set_text, contrast, &value ) ) )
+	unsigned_value = selector != UVC_BRIGHTNESS_SELECTOR;
+
+	if ( ( set_text ) && ( ! ParseControlValue( set_text, unsigned_value, &value ) ) )
 	{
-		fputs( contrast ? "UVC contrast must be a decimal integer from 0 to 65535.\n" :
-			"UVC brightness must be a decimal integer from -32768 to 32767.\n", stderr );
+		fprintf( stderr, "UVC %s must be a decimal integer from %d to %d.\n", name,
+			unsigned_value ? 0 : -32768, unsigned_value ? 65535 : 32767 );
 
 		return ( FALSE );
 	}

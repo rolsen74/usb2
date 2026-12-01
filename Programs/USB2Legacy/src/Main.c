@@ -460,7 +460,8 @@ Mode( int argc, char **argv )
 			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "brightness" ) ) || ( ! strcmp( argv[3], "brightness-info" ) ) ||
 				( ! strcmp( argv[3], "contrast" ) ) || ( ! strcmp( argv[3], "contrast-info" ) ) ||
 				( ! strcmp( argv[3], "gain" ) ) || ( ! strcmp( argv[3], "gain-info" ) ) ) ) ||
-			( ( argc == 6 ) && ( ( ! strcmp( argv[3], "set-brightness" ) ) || ( ! strcmp( argv[3], "set-contrast" ) ) ) ) )
+			( ( argc == 6 ) && ( ( ! strcmp( argv[3], "set-brightness" ) ) ||
+				( ! strcmp( argv[3], "set-contrast" ) ) || ( ! strcmp( argv[3], "set-gain" ) ) ) ) )
 		{
 			return ( LEGACY_UVC );
 		}
@@ -628,6 +629,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy uvc INDEX contrast|contrast-info UNIT"
 			"\nUSB2Legacy uvc INDEX gain|gain-info UNIT"
 			"\nUSB2Legacy uvc INDEX set-contrast UNIT VALUE"
+			"\nUSB2Legacy uvc INDEX set-gain UNIT VALUE"
 			"\nUSB2Legacy uvc INDEX set-brightness UNIT VALUE"
 			"\nUSB2Legacy iccd [INDEX status]"
 			"\nUSB2Legacy iccd-b [INDEX power-off-status]"

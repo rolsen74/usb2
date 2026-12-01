@@ -579,6 +579,7 @@ USB2Legacy uvc INDEX contrast-info UNIT
 USB2Legacy uvc INDEX set-contrast UNIT VALUE
 USB2Legacy uvc INDEX gain UNIT
 USB2Legacy uvc INDEX gain-info UNIT
+USB2Legacy uvc INDEX set-gain UNIT VALUE
 ```
 
 The list shows unclaimed VideoControl interfaces. Choose an idle camera. Use the
@@ -605,6 +606,10 @@ only after a matching readback.
 `gain` reads the current unsigned gain and `gain-info` shows the
 minimum, maximum, resolution, and default. The Processing Unit must
 advertise gain and allow GET. The camera defines the relative gain scale.
+
+`set-gain` accepts decimal digits from 0 to 65535 within the range
+reported by the camera. It requires synchronous SET support, writes once,
+and reports the value only after a matching readback.
 [USB-IF UVC 1.5 §4.2.2.3.5](https://www.usb.org/document-library/video-class-v15-document-set)
 
 ## USB3 Vision Events
