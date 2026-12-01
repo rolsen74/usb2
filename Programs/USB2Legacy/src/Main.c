@@ -390,6 +390,11 @@ Mode( int argc, char **argv )
 
 	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 6 ) )
 	{
+		if ( ( argc > 3 ) && ( argc != 5 ) && ( ! strcmp( argv[3], "cancel" ) ) )
+		{
+			return ( 0 );
+		}
+
 		return ( LEGACY_IPP );
 	}
 
@@ -460,7 +465,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
 			"\nUSB2Legacy rndis [INDEX]"
-			"\nUSB2Legacy ipp [INDEX [info | print FILE [MIME-TYPE] | status JOB-ID]]" );
+			"\nUSB2Legacy ipp [INDEX [info | print FILE [MIME-TYPE] | status JOB-ID | cancel JOB-ID]]" );
 
 		return ( RETURN_WARN );
 	}

@@ -16,6 +16,7 @@
 #define IPP_JOB_GROUP 0x02
 #define IPP_END_ATTRIBUTES 0x03
 #define IPP_PRINTER_GROUP 0x04
+#define IPP_UNSUPPORTED_GROUP 0x05
 #define IPP_TAG_UNKNOWN 0x12
 #define IPP_TAG_INTEGER 0x21
 #define IPP_TAG_BOOLEAN 0x22
@@ -24,6 +25,10 @@
 #define IPP_TAG_END_COLLECTION 0x37
 #define IPP_TAG_KEYWORD 0x44
 #define IPP_TAG_EXTENSION 0x7f
+#define IPP_STATUS_FORBIDDEN 0x0401
+#define IPP_STATUS_NOT_AUTHENTICATED 0x0402
+#define IPP_STATUS_NOT_AUTHORIZED 0x0403
+#define IPP_STATUS_NOT_POSSIBLE 0x0404
 #define IPP_STATUS_NOT_FOUND 0x0406
 #define IPP_STATUS_GONE 0x0407
 #define IPP_VALUE_UNKNOWN ( ~0U )
@@ -328,10 +333,21 @@ Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
 
 	if ( status >= 0x100 )
 	{
-		if ( ( request->Operation == IPP_GET_JOB_ATTRIBUTES ) &&
+		if ( ( ( request->Operation == IPP_GET_JOB_ATTRIBUTES ) || ( request->Operation == IPP_CANCEL_JOB ) ) &&
 			( ( status == IPP_STATUS_NOT_FOUND ) || ( status == IPP_STATUS_GONE ) ) )
 		{
 			fprintf( stderr, "Job %u is unknown or no longer available (IPP status 0x%04X).\n",
+				(unsigned) request->JobID, (unsigned) status );
+		}
+		else if ( ( request->Operation == IPP_CANCEL_JOB ) && ( status == IPP_STATUS_NOT_POSSIBLE ) )
+		{
+			fprintf( stderr, "Job %u cannot be canceled in its current state (IPP status 0x%04X). Check with status.\n",
+				(unsigned) request->JobID, (unsigned) status );
+		}
+		else if ( ( request->Operation == IPP_CANCEL_JOB ) && ( ( status == IPP_STATUS_FORBIDDEN ) ||
+			( status == IPP_STATUS_NOT_AUTHENTICATED ) || ( status == IPP_STATUS_NOT_AUTHORIZED ) ) )
+		{
+			fprintf( stderr, "Printer denied cancellation of job %u (IPP status 0x%04X).\n",
 				(unsigned) request->JobID, (unsigned) status );
 		}
 		else
@@ -377,6 +393,11 @@ Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
 		}
 
 		ShowJob( job );
+	}
+	else if ( request->Operation == IPP_CANCEL_JOB )
+	{
+		printf( "Cancellation of job %u accepted (IPP status 0x%04X). Check its final state with status.\n",
+			(unsigned) request->JobID, (unsigned) status );
 	}
 
 	return ( IPP_REPLY_OK );
@@ -457,6 +478,11 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 		if ( tag < 0x10 )
 		{
 			if ( ( depth ) || ( ( tag == IPP_JOB_GROUP ) && ( job_group ) && ( request->Operation != IPP_GET_PRINTER_ATTRIBUTES ) ) )
+			{
+				return ( IPP_REPLY_INVALID );
+			}
+
+			if ( ( request->Operation == IPP_CANCEL_JOB ) && ( ( group != IPP_OPERATION_GROUP ) || ( tag != IPP_UNSUPPORTED_GROUP ) ) )
 			{
 				return ( IPP_REPLY_INVALID );
 			}

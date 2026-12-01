@@ -495,6 +495,7 @@ USB2Legacy ipp 0 info
 USB2Legacy ipp 0 print WORK:document.pdf
 USB2Legacy ipp 0 print WORK:document.pwg image/pwg-raster
 USB2Legacy ipp 0 status JOB-ID
+USB2Legacy ipp 0 cancel JOB-ID
 ```
 
 Select a printer interface by index. A printer may list more than one
@@ -505,6 +506,15 @@ when the printer returns it. Pass that ID to `status` on the same printer to
 query the current state and available reasons. A completed job can become
 unavailable after the printer removes it from its history. The printer
 handles document rendering.
+
+`cancel` asks the printer to cancel the specified job. A successful reply
+confirms acceptance. Use `status` to check when the job reaches `canceled`.
+If cancellation could not be confirmed, check the job state and reasons
+before retrying. If the reason is `processing-to-stop-point`, the printer
+is still stopping the job. The `print`,
+`status`, and `cancel` commands send `anonymous` as the requesting user
+name. The printer applies its own job ownership and authorization rules.
+[IPP Cancel-Job](https://www.rfc-editor.org/rfc/rfc8011.html#section-4.3.3)
 
 The Shell tool uses IPP 1.1 on a USB printer interface with protocol 04.
 It supports printers that accept requests without authentication and works

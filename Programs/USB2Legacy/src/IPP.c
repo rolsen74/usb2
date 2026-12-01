@@ -84,6 +84,21 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 
 	data = TextAttribute( data, 0x45, "printer-uri", "ipp://localhost" IPP_PATH );
 
+	if ( request->JobID )
+	{
+		number[0] = request->JobID >> 24;
+		number[1] = request->JobID >> 16;
+		number[2] = request->JobID >> 8;
+		number[3] = request->JobID;
+
+		data = Attribute( data, 0x21, "job-id", number, sizeof( number ) );
+	}
+
+	if ( request->Operation != IPP_GET_PRINTER_ATTRIBUTES )
+	{
+		data = TextAttribute( data, 0x42, "requesting-user-name", "anonymous" );
+	}
+
 	if ( request->Operation == IPP_PRINT_JOB )
 	{
 		data = TextAttribute( data, 0x42, "job-name", "USB2 print job" );
@@ -92,20 +107,13 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 	}
 	else if ( request->Operation == IPP_GET_JOB_ATTRIBUTES )
 	{
-		number[0] = request->JobID >> 24;
-		number[1] = request->JobID >> 16;
-		number[2] = request->JobID >> 8;
-		number[3] = request->JobID;
-
-		data = Attribute( data, 0x21, "job-id", number, sizeof( number ) );
-
 		data = TextAttribute( data, 0x44, "requested-attributes", "job-id" );
 
 		data = TextAttribute( data, 0x44, "", "job-state" );
 
 		data = TextAttribute( data, 0x44, "", "job-state-reasons" );
 	}
-	else
+	else if ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES )
 	{
 		for ( idx = 0; idx < sizeof( PrinterAttributes ) / sizeof( *PrinterAttributes ); idx++ )
 		{
@@ -209,6 +217,11 @@ Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, const struct 
 	{
 		fputs( "Print job acceptance was not confirmed. Check the printer queue before retrying.\n", stderr );
 	}
+	else if ( ( request->Operation == IPP_CANCEL_JOB ) && ( result == IPP_REPLY_INVALID ) )
+	{
+		fprintf( stderr, "Cancellation of job %u could not be confirmed. Check its state and reasons with status before retrying.\n",
+			(unsigned) request->JobID );
+	}
 
 	free( reply );
 
@@ -287,6 +300,7 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 	const char *format;
 	long size;
 	S32 result;
+	S32 cancel;
 
 	memset( &request, 0, sizeof( request ) );
 
@@ -297,7 +311,9 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		return ( RunIPP( reg, target, &request ) );
 	}
 
-	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "status" ) ) )
+	cancel = ( argc == 2 ) && ( ! strcmp( argv[0], "cancel" ) );
+
+	if ( ( argc == 2 ) && ( ( cancel ) || ( ! strcmp( argv[0], "status" ) ) ) )
 	{
 		if ( ( ! Legacy_Number( argv[1], IPP_JOB_ID_MAX, &request.JobID ) ) || ( ! request.JobID ) )
 		{
@@ -306,7 +322,7 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 			return ( FALSE );
 		}
 
-		request.Operation = IPP_GET_JOB_ATTRIBUTES;
+		request.Operation = cancel ? IPP_CANCEL_JOB : IPP_GET_JOB_ATTRIBUTES;
 
 		return ( RunIPP( reg, target, &request ) );
 	}
