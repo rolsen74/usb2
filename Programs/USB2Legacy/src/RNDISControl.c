@@ -20,6 +20,7 @@
 #define RNDIS_DEVICE_CONNECTIONLESS 0x00000001U
 #define RNDIS_MEDIUM_802_3 0U
 #define RNDIS_STATUS_NOT_SUPPORTED 0xC00000BBU
+#define RNDIS_STATUS_ADAPTER_NOT_READY 0xC0010011U
 #define RNDIS_STATUS_INVALID_OID 0xC0010017U
 #define RNDIS_OID_SUPPORTED_LIST 0x00010101U
 #define RNDIS_OID_HARDWARE_STATUS 0x00010102U
@@ -38,12 +39,14 @@
 #define RNDIS_OID_PERMANENT_ADDRESS 0x01010101U
 #define RNDIS_OID_CURRENT_ADDRESS 0x01010102U
 #define RNDIS_OID_MAXIMUM_LIST_SIZE 0x01010104U
+#define RNDIS_OID_802_11_RSSI 0x0d010206U
 
 enum RNDISQueryResult
 {
 	RNDIS_QUERY_FAILED,
 	RNDIS_QUERY_OK,
-	RNDIS_QUERY_UNSUPPORTED
+	RNDIS_QUERY_UNSUPPORTED,
+	RNDIS_QUERY_NOT_ASSOCIATED
 };
 
 static const char * const PhysicalMedia[] =
@@ -89,7 +92,8 @@ static const char * const DiagnosticNames[] =
 	[LEGACY_RNDIS_PACKET_COUNTERS] = "packet counter",
 	[LEGACY_RNDIS_VENDOR_INFO] = "vendor information",
 	[LEGACY_RNDIS_MEDIA] = "media",
-	[LEGACY_RNDIS_MULTICAST_CAPACITY] = "multicast capacity"
+	[LEGACY_RNDIS_MULTICAST_CAPACITY] = "multicast capacity",
+	[LEGACY_RNDIS_SIGNAL] = "Wi-Fi signal strength"
 };
 
 static const char *const CounterNames[] =
@@ -244,6 +248,11 @@ Query( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U3
 		return ( RNDIS_QUERY_UNSUPPORTED );
 	}
 
+	if ( ( ! *size ) && ( oid == RNDIS_OID_802_11_RSSI ) && ( status == RNDIS_STATUS_ADAPTER_NOT_READY ) )
+	{
+		return ( RNDIS_QUERY_NOT_ASSOCIATED );
+	}
+
 	if ( status )
 	{
 		fprintf( stderr, "RNDIS OID 0x%08X returned status 0x%08X.\n", (unsigned) oid, (unsigned) status );
@@ -380,6 +389,13 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 		return ( TRUE );
 	}
 
+	if ( status == RNDIS_QUERY_NOT_ASSOCIATED )
+	{
+		printf( "%s unavailable (adapter is not associated)\n", label );
+
+		return ( TRUE );
+	}
+
 	if ( ( status == RNDIS_QUERY_OK ) && ( oid == RNDIS_OID_VENDOR_DESCRIPTION ) )
 	{
 		return ( ShowVendorDescription( info, size, label ) );
@@ -422,6 +438,10 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	if ( oid == RNDIS_OID_LINK_SPEED )
 	{
 		printf( "%s %llu bps\n", label, (unsigned long long) value * 100 );
+	}
+	else if ( oid == RNDIS_OID_802_11_RSSI )
+	{
+		printf( "%s %ld dBm\n", label, (long) (S32) value );
 	}
 	else if ( oid == RNDIS_OID_PHYSICAL_MEDIUM )
 	{
@@ -504,6 +524,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 vendor_description;
 	S32 media_supported;
 	S32 media_in_use;
+	S32 signal;
 
 	media_state = FALSE;
 	link_speed = FALSE;
@@ -520,6 +541,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	vendor_description = FALSE;
 	media_supported = FALSE;
 	media_in_use = FALSE;
+	signal = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -577,6 +599,10 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 			media_state |= oid == RNDIS_OID_MEDIA_STATE;
 			link_speed |= oid == RNDIS_OID_LINK_SPEED;
 		}
+		else if ( mode == LEGACY_RNDIS_SIGNAL )
+		{
+			signal |= oid == RNDIS_OID_802_11_RSSI;
+		}
 		else if ( mode == LEGACY_RNDIS_PHYSICAL_MEDIUM )
 		{
 			physical_medium |= oid == RNDIS_OID_PHYSICAL_MEDIUM;
@@ -627,6 +653,12 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	{
 		return ( ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_MEDIA_STATE, "Media state", media_state ) ) &&
 			( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_LINK_SPEED, "Maximum link speed", link_speed ) ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_SIGNAL )
+	{
+		return ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_802_11_RSSI,
+			"Wi-Fi signal strength", signal ) );
 	}
 
 	if ( mode == LEGACY_RNDIS_PHYSICAL_MEDIUM )

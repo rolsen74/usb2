@@ -866,6 +866,7 @@ USB2Legacy rndis 0 frame-limits
 USB2Legacy rndis 0 hardware-status
 USB2Legacy rndis 0 station-addresses
 USB2Legacy rndis 0 multicast-capacity
+USB2Legacy rndis 0 signal
 USB2Legacy rndis 0 packet-counters
 USB2Legacy rndis 0 vendor-info
 USB2Legacy rndis 0 media
@@ -894,6 +895,12 @@ diagnostic tool.
 [Microsoft physical medium OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-physical-medium)
 [Microsoft Remote NDIS General OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/general-oids2)
 [Microsoft hardware status OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-hardware-status)
+
+`rndis INDEX signal` queries advertised signal strength on connectionless
+RNDIS Wi-Fi interfaces (EF/04/02). It prints the signed value in dBm
+for an associated adapter and reports when the OID is unavailable or
+the adapter reports it is unassociated. The diagnostic uses the existing
+RNDIS initialization and halt sequence. [Microsoft RSSI OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff560022%28v%3Dvs.85%29)
 
 `rndis INDEX multicast-capacity` reports the maximum number of addresses
 in the multicast filter list on connectionless 802.3 devices. It prints

@@ -201,6 +201,14 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				return ( Legacy_Bridge( NULL, &target, 0, NULL ) );
 			}
 
+			if ( ( mode == LEGACY_RNDIS ) && ( argc == 4 ) && ( target.Protocol != 2 ) &&
+				( ! strcmp( argv[3], "signal" ) ) )
+			{
+				fputs( "RNDIS signal diagnostics require a Wi-Fi interface (EF/04/02).\n", stderr );
+
+				return ( FALSE );
+			}
+
 			reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &target.Interface.IFC_ID,
 				USB2Tag_Reg_Title, name, TAG_END );
 
@@ -278,6 +286,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				else if ( ( argc == 4 ) && ( ! strcmp( argv[3], "media" ) ) )
 				{
 					query = LEGACY_RNDIS_MEDIA;
+				}
+				else if ( ( argc == 4 ) && ( ! strcmp( argv[3], "signal" ) ) )
+				{
+					query = LEGACY_RNDIS_SIGNAL;
 				}
 
 				result = Legacy_RNDIS( reg, &target, query );
@@ -559,7 +571,8 @@ Mode( int argc, char **argv )
 				( ! strcmp( argv[3], "frame-limits" ) ) || ( ! strcmp( argv[3], "hardware-status" ) ) ||
 				( ! strcmp( argv[3], "station-addresses" ) ) || ( ! strcmp( argv[3], "packet-counters" ) ) ||
 				( ! strcmp( argv[3], "multicast-capacity" ) ) ||
-				( ! strcmp( argv[3], "vendor-info" ) ) || ( ! strcmp( argv[3], "media" ) ) ) ) ) )
+				( ! strcmp( argv[3], "vendor-info" ) ) || ( ! strcmp( argv[3], "media" ) ) ||
+				( ! strcmp( argv[3], "signal" ) ) ) ) ) )
 	{
 		return ( LEGACY_RNDIS );
 	}
@@ -708,7 +721,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbci [INDEX (profile | application-info | ca-info | send FILE | receive FILE)]"
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
-			"\nUSB2Legacy rndis [INDEX [link|physical-medium|frame-limits|hardware-status|station-addresses|multicast-capacity|packet-counters|vendor-info|media]]"
+			"\nUSB2Legacy rndis [INDEX [link|physical-medium|frame-limits|hardware-status|station-addresses|multicast-capacity|packet-counters|vendor-info|media|signal]]"
 			"\nUSB2Legacy ehset arm"
 			"\nUSB2Legacy printer-id UNIT"
 			"\nUSB2Legacy scsi-serial UNIT"
