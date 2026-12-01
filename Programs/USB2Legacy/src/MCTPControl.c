@@ -17,6 +17,8 @@
 // --
 
 #define MCTP_POOL_STATUS 0x03
+// DSP0236 section 11.6 limits the control packet payload to 64 bytes.
+#define MCTP_CONTROL_RESPONSE_MAX ( 64U - 3 )
 
 struct MCTPControl
 {
@@ -25,7 +27,7 @@ struct MCTPControl
 	U8 Owner;
 	U8 Instance;
 	U8 Tag;
-	U8 Response[1 + MCTP_UUID_SIZE];
+	U8 Response[MCTP_CONTROL_RESPONSE_MAX];
 };
 
 // --
@@ -117,6 +119,30 @@ Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endpoin
 // --
 
 static S32
+ValidTypeList( const U8 *data, U32 length )
+{
+	U32 idx;
+
+	// Completion, count, then the non-control message types.
+	if ( ( length < 2 ) || ( data[1] != length - 2 ) )
+	{
+		return ( FALSE );
+	}
+
+	for ( idx = 2; idx < length; idx++ )
+	{
+		if ( data[idx] > 0x7f )
+		{
+			return ( FALSE );
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U64 deadline )
 {
 	struct USB2_IORequest *io;
@@ -126,6 +152,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 	U64 now;
 	U32 offset;
 	U32 size;
+	U32 response_length;
 	U32 timeout;
 	S32 actual;
 	S32 found;
@@ -176,7 +203,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 				continue;
 			}
 
-			if ( ( command != MCTP_GET_EID ) && ( command != MCTP_GET_UUID ) &&
+			if ( ( command != MCTP_GET_EID ) && ( command != MCTP_GET_UUID ) && ( command != MCTP_GET_TYPES ) &&
 				( Legacy_MCTPIsNotify( packet, control->Owner ) ) )
 			{
 				now = Legacy_MCTPNow();
@@ -202,10 +229,12 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 				( ( packet[7] & ( MCTP_TAG_OWNER | MCTP_TAG_MASK ) ) == control->Tag ) &&
 				( ( packet[9] & ( MCTP_REQUEST | MCTP_DATAGRAM | MCTP_INSTANCE_MASK ) ) == control->Instance ) &&
 				( packet[10] == command ) &&
-				( ( command != MCTP_GET_UUID ) || ( packet[6] == endpoint ) ) &&
+				( ( ( command != MCTP_GET_UUID ) && ( command != MCTP_GET_TYPES ) ) || ( packet[6] == endpoint ) ) &&
 				( ( command != MCTP_GET_EID ) || ( ! endpoint ) || ( packet[6] == endpoint ) ) )
 			{
-				if ( size <= MCTP_CONTROL_HEADER )
+				response_length = size - MCTP_CONTROL_HEADER;
+
+				if ( ( ! response_length ) || ( response_length > sizeof( control->Response ) ) )
 				{
 					return ( -1 );
 				}
@@ -218,7 +247,8 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 					return ( -1 );
 				}
 
-				if ( size != MCTP_CONTROL_HEADER + length )
+				if ( command == MCTP_GET_TYPES ? ! ValidTypeList( packet + MCTP_CONTROL_HEADER, response_length ) :
+					response_length != length )
 				{
 					return ( -1 );
 				}
@@ -230,7 +260,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 					continue;
 				}
 
-				memcpy( control->Response, packet + MCTP_CONTROL_HEADER, length );
+				memcpy( control->Response, packet + MCTP_CONTROL_HEADER, response_length );
 
 				found = 1;
 			}
@@ -331,8 +361,39 @@ ShowUUID( U8 endpoint, const U8 *uuid )
 
 // --
 
+static void
+ShowTypeList( U8 endpoint, const U8 *response )
+{
+	U32 idx;
+	S32 present;
+
+	present = FALSE;
+
+	printf( "MCTP endpoint ID %u message types:", (unsigned) endpoint );
+
+	for ( idx = 0; idx < response[1]; idx++ )
+	{
+		// Some implementations include the control type in the counted list.
+		if ( response[2 + idx] )
+		{
+			printf( " 0x%02X", (unsigned) response[2 + idx] );
+
+			present = TRUE;
+		}
+	}
+
+	if ( ! present )
+	{
+		fputs( " none beyond MCTP control", stdout );
+	}
+
+	putchar( '\n' );
+}
+
+// --
+
 S32
-Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint, S32 uuid )
+Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint, enum MCTPControlMode mode )
 {
 	struct MCTPControl control;
 
@@ -353,14 +414,26 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 	control.Instance = ( seed ^ ( seed >> 10 ) ) & MCTP_INSTANCE_MASK;
 	control.Tag = ( seed >> 7 ) & MCTP_TAG_MASK;
 
-	if ( uuid )
+	if ( mode == MCTP_CONTROL_UUID )
 	{
-		if ( ! ExpectResponse( &control, MCTP_GET_UUID, endpoint, endpoint, sizeof( control.Response ) ) )
+		if ( ! ExpectResponse( &control, MCTP_GET_UUID, endpoint, endpoint, 1 + MCTP_UUID_SIZE ) )
 		{
 			return ( FALSE );
 		}
 
 		ShowUUID( endpoint, control.Response + 1 );
+
+		return ( TRUE );
+	}
+
+	if ( mode == MCTP_CONTROL_TYPES )
+	{
+		if ( ! ExpectResponse( &control, MCTP_GET_TYPES, endpoint, endpoint, 0 ) )
+		{
+			return ( FALSE );
+		}
+
+		ShowTypeList( endpoint, control.Response );
 
 		return ( TRUE );
 	}

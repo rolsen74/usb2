@@ -24,6 +24,7 @@
 #define MCTP_SET_EID 0x01
 #define MCTP_GET_EID 0x02
 #define MCTP_GET_UUID 0x03
+#define MCTP_GET_TYPES 0x05
 #define MCTP_BROADCAST 0xff
 #define MCTP_SINGLE 0xc0
 #define MCTP_TAG_OWNER 0x08
@@ -33,6 +34,13 @@
 #define MCTP_TAG_MASK 0x07
 #define MCTP_ASSIGNMENT_STATUS 0x30
 
+enum MCTPControlMode
+{
+	MCTP_CONTROL_EID,
+	MCTP_CONTROL_UUID,
+	MCTP_CONTROL_TYPES
+};
+
 S32 Legacy_MCTPValidFrames( const U8 *data, U32 size );
 void Legacy_MCTPFrameHeader( U8 *data, U8 size );
 U64 Legacy_MCTPNow( void );
@@ -40,6 +48,7 @@ U8 Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endp
 S32 Legacy_MCTPIsNotify( const U8 *packet, U8 owner );
 void Legacy_MCTPNotifyReply( U8 *reply, const U8 *packet, U8 owner );
 S32 Legacy_MCTPMatch( struct LegacyTarget *target );
-S32 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint, S32 uuid );
+S32 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint,
+	enum MCTPControlMode mode );
 
 #endif

@@ -478,6 +478,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
 			"\nUSB2Legacy mctp INDEX get-uuid OWNER EID"
+			"\nUSB2Legacy mctp INDEX get-types OWNER EID"
 			"\nUSB2Legacy mctp INDEX discover OWNER EID"
 			"\nUSB2Legacy mctp owner OWNER FIRST LAST"
 			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets [FILE] | init | notify | exchange INPUT OUTPUT LIMIT]]"

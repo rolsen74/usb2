@@ -175,6 +175,7 @@ Physical bridge testing is pending.
 USB2Legacy mctp
 USB2Legacy mctp INDEX get-eid OWNER
 USB2Legacy mctp INDEX get-uuid OWNER EID
+USB2Legacy mctp INDEX get-types OWNER EID
 USB2Legacy mctp INDEX discover OWNER EID
 USB2Legacy mctp owner OWNER FIRST LAST
 USB2Legacy mctp INDEX send PACKET
@@ -199,6 +200,13 @@ it is unassigned. Pass its current assigned EID to `get-uuid` to read
 and display the hyphenated UUID through the selected interface. The query
 leaves EID assignments unchanged. Physical UUID query testing is pending.
 [DMTF DSP0236 §12.6](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.2.pdf#page=73)
+
+`get-types` uses that assigned EID to list the endpoint's message types
+on the selected USB interface. It accepts a single MCTP control response
+packet and reports the type codes beyond MCTP control itself. The
+standalone query requires an interface that the running bus owner or
+another client has not claimed.
+[DMTF DSP0236 §12.8](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=77)
 
 If this host owns the MCTP bus, use `discover` with an unused EID to
 prepare that interface for discovery, assign its ID with the standard

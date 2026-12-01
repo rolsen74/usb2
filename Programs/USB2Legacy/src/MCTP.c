@@ -166,7 +166,7 @@ Receive( struct USB2_EPResource *resource, const char *path )
 // --
 
 static S32
-Control( struct USB2_Register *reg, const struct LegacyTarget *target, U8 owner, U8 endpoint, S32 uuid )
+Control( struct USB2_Register *reg, const struct LegacyTarget *target, U8 owner, U8 endpoint, enum MCTPControlMode mode )
 {
 	struct USB2_EPResource *in;
 	struct USB2_EPResource *out;
@@ -188,7 +188,7 @@ Control( struct USB2_Register *reg, const struct LegacyTarget *target, U8 owner,
 	{
 		if ( ( in->EndPointMax == MCTP_USB_PACKET ) && ( out->EndPointMax == MCTP_USB_PACKET ) )
 		{
-			result = Legacy_MCTPControl( in, out, owner, endpoint, uuid );
+			result = Legacy_MCTPControl( in, out, owner, endpoint, mode );
 		}
 
 		if ( out->IORequests[0]->io_Error == USB2Err_Host_Stall )
@@ -215,6 +215,7 @@ S32
 Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
 {
 	struct USB2_EPResource *resource;
+	enum MCTPControlMode mode;
 
 	U8 endpoint;
 	U32 owner;
@@ -222,7 +223,6 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 	S32 read;
 	S32 framed;
 	S32 discover;
-	S32 uuid;
 	S32 needs_eid;
 	S32 result;
 
@@ -233,9 +233,18 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 
 	discover = ! strcmp( argv[0], "discover" );
 
-	uuid = ! strcmp( argv[0], "get-uuid" );
+	mode = MCTP_CONTROL_EID;
 
-	needs_eid = ( discover ) || ( uuid );
+	if ( ! strcmp( argv[0], "get-uuid" ) )
+	{
+		mode = MCTP_CONTROL_UUID;
+	}
+	else if ( ! strcmp( argv[0], "get-types" ) )
+	{
+		mode = MCTP_CONTROL_TYPES;
+	}
+
+	needs_eid = ( discover ) || ( mode != MCTP_CONTROL_EID );
 
 	if ( ( needs_eid ) || ( ! strcmp( argv[0], "get-eid" ) ) )
 	{
@@ -253,7 +262,7 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 			return ( FALSE );
 		}
 
-		return ( Control( reg, target, owner, target_eid, uuid ) );
+		return ( Control( reg, target, owner, target_eid, mode ) );
 	}
 
 	read = ! strcmp( argv[0], "receive" );
