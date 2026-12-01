@@ -519,6 +519,7 @@ testing is pending.
 USB2Legacy uvc
 USB2Legacy uvc INDEX brightness UNIT
 USB2Legacy uvc INDEX brightness-info UNIT
+USB2Legacy uvc INDEX set-brightness UNIT VALUE
 ```
 
 The list shows unclaimed VideoControl interfaces. Choose an idle camera. Use the
@@ -527,7 +528,12 @@ checks that the descriptor advertises brightness and that the unit
 permits a GET request, then displays the current signed brightness
 value. Its scale is defined by the camera. `brightness-info` queries
 the minimum, maximum, resolution, and default for the same unit.
-[USB-IF UVC 1.5 document set, §4.2.2.3.2](https://www.usb.org/document-library/video-class-v15-document-set)
+
+`set-brightness` accepts a signed decimal value from −32768 through 32767
+within the range reported by the camera. The unit must allow GET and
+synchronous SET. The command writes once and displays the confirmed value.
+It returns an error if readback is missing or differs from the requested value.
+[USB-IF UVC 1.5 document set, §§4.1.2 and 4.2.2.3.2](https://www.usb.org/document-library/video-class-v15-document-set)
 
 ## USB3 Vision Events
 

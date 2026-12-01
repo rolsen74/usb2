@@ -15,6 +15,7 @@
 #define UVC_CONTROL_SUBCLASS 1
 #define UVC_CS_INTERFACE 0x24
 #define UVC_PROCESSING_UNIT 5
+#define UVC_SET_CUR 0x01
 #define UVC_GET_CUR 0x81
 #define UVC_GET_MIN 0x82
 #define UVC_GET_MAX 0x83
@@ -22,7 +23,12 @@
 #define UVC_GET_INFO 0x86
 #define UVC_GET_DEF 0x87
 #define UVC_BRIGHTNESS_SELECTOR 0x0200
+#define UVC_INFO_GET 0x01
+#define UVC_INFO_SET 0x02
+#define UVC_INFO_SET_DISABLED 0x24
+#define UVC_INFO_ASYNC 0x10
 #define UVC_CONTROL_IN ( REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface )
+#define UVC_CONTROL_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
 
 // --
 
@@ -181,13 +187,112 @@ ShowBrightnessInfo( struct USB2_Register *reg, U16 index, U32 unit, U32 number )
 
 // --
 
+static S32
+ParseBrightness( const char *text, S32 *value )
+{
+	const char *digits;
+	char *end;
+	long parsed;
+
+	digits = ( ( text[0] == '-' ) || ( text[0] == '+' ) ) ? text + 1 : text;
+
+	if ( ( *digits < '0' ) || ( *digits > '9' ) )
+	{
+		return ( FALSE );
+	}
+
+	parsed = strtol( text, &end, 10 );
+
+	if ( ( *end ) || ( parsed < -32768 ) || ( parsed > 32767 ) )
+	{
+		return ( FALSE );
+	}
+
+	*value = parsed;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+SetBrightness( struct USB2_Register *reg, U16 index, U8 info, S32 value )
+{
+	U8 data[2];
+	U16 raw;
+	S32 minimum;
+	S32 maximum;
+	S32 actual;
+
+	if ( ( ! ( info & UVC_INFO_SET ) ) || ( info & ( UVC_INFO_SET_DISABLED | UVC_INFO_ASYNC ) ) )
+	{
+		fputs( "Selected UVC brightness control does not allow synchronous SET requests.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( ( ! ReadBrightness( reg, index, UVC_GET_MIN, &minimum ) ) ||
+		( ! ReadBrightness( reg, index, UVC_GET_MAX, &maximum ) ) || ( minimum > maximum ) )
+	{
+		fputs( "Could not read valid UVC brightness limits.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( ( value < minimum ) || ( value > maximum ) )
+	{
+		fprintf( stderr, "UVC brightness must be between %d and %d for this unit.\n", (int) minimum, (int) maximum );
+
+		return ( FALSE );
+	}
+
+	raw = (U16) value;
+	data[0] = raw;
+	data[1] = raw >> 8;
+
+	if ( Legacy_Control( reg, UVC_CONTROL_OUT, UVC_SET_CUR, UVC_BRIGHTNESS_SELECTOR, index, data, sizeof( data ) ) != sizeof( data ) )
+	{
+		fputs( "UVC brightness SET request failed. The change could not be confirmed.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( ! ReadBrightness( reg, index, UVC_GET_CUR, &actual ) )
+	{
+		fputs( "Could not read back UVC brightness. The change could not be confirmed.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( actual != value )
+	{
+		fprintf( stderr, "UVC brightness change could not be confirmed. Requested %d, read back %d.\n", (int) value, (int) actual );
+
+		return ( FALSE );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
 S32
-Legacy_UVCBrightness( struct USB2_Register *reg, const struct LegacyTarget *target, const char *unit_text, S32 show_info )
+Legacy_UVCBrightness( struct USB2_Register *reg, const struct LegacyTarget *target, const char *unit_text,
+	S32 show_info, const char *set_text )
 {
 	U32 unit;
 	U16 index;
 	U8 info;
 	S32 value;
+
+	value = 0;
+
+	if ( ( set_text ) && ( ! ParseBrightness( set_text, &value ) ) )
+	{
+		fputs( "UVC brightness must be a decimal integer from -32768 to 32767.\n", stderr );
+
+		return ( FALSE );
+	}
 
 	if ( ( ! Legacy_Number( unit_text, 255, &unit ) ) || ( ! unit ) || ( target->Interface.IFC_Num > 255 ) )
 	{
@@ -212,7 +317,7 @@ Legacy_UVCBrightness( struct USB2_Register *reg, const struct LegacyTarget *targ
 		return ( FALSE );
 	}
 
-	if ( ! ( info & 1 ) )
+	if ( ! ( info & UVC_INFO_GET ) )
 	{
 		fputs( "Selected UVC Processing Unit does not support brightness GET requests.\n", stderr );
 
@@ -224,7 +329,14 @@ Legacy_UVCBrightness( struct USB2_Register *reg, const struct LegacyTarget *targ
 		return ( ShowBrightnessInfo( reg, index, unit, target->Interface.IFC_Num ) );
 	}
 
-	if ( ! ReadBrightness( reg, index, UVC_GET_CUR, &value ) )
+	if ( set_text )
+	{
+		if ( ! SetBrightness( reg, index, info, value ) )
+		{
+			return ( FALSE );
+		}
+	}
+	else if ( ! ReadBrightness( reg, index, UVC_GET_CUR, &value ) )
 	{
 		fputs( "Could not read current UVC brightness.\n", stderr );
 
