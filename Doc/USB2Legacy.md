@@ -445,8 +445,9 @@ advertises. Run `USB2Legacy dvbmedia` for the separate media indexes.
 ```text
 USB2Legacy dvbci
 USB2Legacy dvbci 0 profile
-USB2Legacy dvbci 0 receive MESSAGE
-USB2Legacy dvbci 0 send MESSAGE
+USB2Legacy dvbci 0 application-info
+USB2Legacy dvbci 0 receive FILE
+USB2Legacy dvbci 0 send FILE
 ```
 
 The tool matches the command interface within its DVB-CI interface
@@ -455,9 +456,20 @@ up to 15 seconds for the module to open a Resource Manager v1 session and
 return its profile. It prints the profile, answers the module's optional
 enquiry with the host's only resource (Resource Manager v1), and closes the
 session. A module that requests Resource Manager v2 may retry with v1.
-Module ID assignment and conditional access are outside this diagnostic.
-Reconnect the module before retrying an incomplete exchange or unconfirmed
-closure.
+
+`application-info` runs the profile exchange with Application Information
+v1 advertised. It waits for the module to open that resource on a separate
+session and asks for its application type, manufacturer ID, manufacturer
+code, and menu title. In the title, quotes, backslashes, and bytes outside
+printable ASCII appear as `\xNN`. The command attempts to close any open
+sessions when the exchange ends.
+
+The diagnostic requires a module that opens the v1 resources. Native USB
+CI Plus 2.0.1 modules use Application Information v5. Module ID assignment
+and conditional access are outside this diagnostic. Reconnect the module
+before retrying an incomplete exchange or
+unconfirmed closure. Physical CAM testing is pending.
+[CI Plus 2.0.1 host resource profile, §4.1](https://knowledge.digicert.com/content/dam/kb/attachments/ci-plus/specifications/ci-plus_specification_v2-0-1.pdf#page=6)
 
 `send` and `receive` transfer one USB command message per file. The
 supported forms are open and close requests and responses, and a session

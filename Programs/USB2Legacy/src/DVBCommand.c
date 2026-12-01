@@ -192,7 +192,12 @@ Legacy_DVBCI( struct USB2_Register *reg, const struct LegacyTarget *target, int 
 
 	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "profile" ) ) )
 	{
-		return ( Legacy_DVBProfile( reg, target ) );
+		return ( Legacy_DVBProfile( reg, target, FALSE ) );
+	}
+
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "application-info" ) ) )
+	{
+		return ( Legacy_DVBProfile( reg, target, TRUE ) );
 	}
 
 	if ( argc != 2 )

@@ -15,6 +15,9 @@
 // --
 
 #define DVB_RESOURCE_MANAGER 0x00010041U
+#define DVB_APPLICATION_INFO 0x00020041U
+#define DVB_APPLICATION_ENQUIRY 0x9f8020U
+#define DVB_APPLICATION_REPLY 0x9f8021U
 #define DVB_VERSION_MASK 0x3fU
 #define DVB_PROFILE_ENQUIRY 0x9f8010U
 #define DVB_PROFILE_REPLY 0x9f8011U
@@ -26,18 +29,27 @@
 #define DVB_STATUS_UNAVAILABLE 0xf1
 #define DVB_STATUS_VERSION 0xf2
 
+struct DVBSession
+{
+	U16 Number;
+	S32 Open;
+	S32 Closing;
+};
+
 struct DVBProfile
 {
+	struct DVBSession Manager;
+	struct DVBSession Application;
 	struct USB2_EPResource *In;
 	struct USB2_EPResource *Out;
 	U8 *Buffer;
 	U32 Capacity;
-	U16 Session;
-	S32 Open;
+	S32 WantApplication;
+	S32 ApplicationReceived;
 	S32 TransportOK;
 	S32 Cancelled;
 	S32 AwaitingProfile;
-	S32 Announced;
+	S32 ProfileChangeSent;
 	S32 HostProfileSent;
 };
 
@@ -168,15 +180,15 @@ Receive( struct DVBProfile *profile, struct DVBMessage *message, U64 deadline, S
 // --
 
 static S32
-SendProfile( struct DVBProfile *profile, U32 tag )
+SendObject( struct DVBProfile *profile, U16 session, U32 tag )
 {
-	U8 data[12];
+	U8 data[16];
 	U32 size;
 
 	data[0] = DVB_SESSION;
 	data[1] = 2;
-	data[2] = profile->Session >> 8;
-	data[3] = profile->Session;
+	data[2] = session >> 8;
+	data[3] = session;
 	data[4] = tag >> 16;
 	data[5] = tag >> 8;
 	data[6] = tag;
@@ -190,7 +202,17 @@ SendProfile( struct DVBProfile *profile, U32 tag )
 		data[9] = (U8) ( DVB_RESOURCE_MANAGER >> 16 );
 		data[10] = (U8) ( DVB_RESOURCE_MANAGER >> 8 );
 		data[11] = (U8) DVB_RESOURCE_MANAGER;
-		size = sizeof( data );
+		size = 12;
+
+		if ( profile->WantApplication )
+		{
+			data[7] = 8;
+			data[12] = DVB_APPLICATION_INFO >> 24;
+			data[13] = (U8) ( DVB_APPLICATION_INFO >> 16 );
+			data[14] = (U8) ( DVB_APPLICATION_INFO >> 8 );
+			data[15] = (U8) DVB_APPLICATION_INFO;
+			size = sizeof( data );
+		}
 	}
 
 	return ( Send( profile, data, size ) );
@@ -201,43 +223,61 @@ SendProfile( struct DVBProfile *profile, U32 tag )
 static S32
 OpenSession( struct DVBProfile *profile, const U8 *body, S32 closing )
 {
+	struct DVBSession *session;
+
 	U8 reply[9];
 	U32 resource;
+	U32 supported;
 	U8 status;
 
 	resource = ( (U32) body[0] << 24 ) | ( (U32) body[1] << 16 ) | ( (U32) body[2] << 8 ) | body[3];
-	status = DVB_STATUS_UNKNOWN;
+	session = NULL;
+	supported = resource;
 
 	if ( ( resource & ~DVB_VERSION_MASK ) == ( DVB_RESOURCE_MANAGER & ~DVB_VERSION_MASK ) )
 	{
-		if ( ( resource & DVB_VERSION_MASK ) > ( DVB_RESOURCE_MANAGER & DVB_VERSION_MASK ) )
+		session = &profile->Manager;
+		supported = DVB_RESOURCE_MANAGER;
+	}
+	else if ( ( profile->WantApplication ) && ( ( resource & ~DVB_VERSION_MASK ) == ( DVB_APPLICATION_INFO & ~DVB_VERSION_MASK ) ) )
+	{
+		session = &profile->Application;
+		supported = DVB_APPLICATION_INFO;
+	}
+
+	status = DVB_STATUS_UNKNOWN;
+
+	if ( session )
+	{
+		if ( ( resource & DVB_VERSION_MASK ) > ( supported & DVB_VERSION_MASK ) )
 		{
 			status = DVB_STATUS_VERSION;
 		}
+		else if ( ( closing ) || ( session->Open ) ||
+			( ( session == &profile->Application ) && ( ! profile->ProfileChangeSent ) ) ||
+			( ( session == &profile->Manager ) && ( profile->ProfileChangeSent ) ) )
+		{
+			status = DVB_STATUS_UNAVAILABLE;
+		}
 		else
 		{
-			status = ( ( closing ) || ( profile->Open ) ) ? DVB_STATUS_UNAVAILABLE : DVB_STATUS_OK;
+			status = DVB_STATUS_OK;
 		}
-
-		reply[3] = DVB_RESOURCE_MANAGER >> 24;
-		reply[4] = (U8) ( DVB_RESOURCE_MANAGER >> 16 );
-		reply[5] = (U8) ( DVB_RESOURCE_MANAGER >> 8 );
-		reply[6] = (U8) DVB_RESOURCE_MANAGER;
-	}
-	else
-	{
-		memcpy( reply + 3, body, 4 );
 	}
 
 	reply[0] = DVB_OPEN_RESPONSE;
 	reply[1] = 7;
 	reply[2] = status;
-	reply[7] = status ? 0 : profile->Session >> 8;
-	reply[8] = status ? 0 : profile->Session;
+	reply[3] = supported >> 24;
+	reply[4] = supported >> 16;
+	reply[5] = supported >> 8;
+	reply[6] = supported;
+	reply[7] = status ? 0 : session->Number >> 8;
+	reply[8] = status ? 0 : session->Number;
 
 	if ( status == DVB_STATUS_OK )
 	{
-		profile->Open = TRUE;
+		session->Open = TRUE;
 	}
 
 	if ( ! Send( profile, reply, sizeof( reply ) ) )
@@ -252,9 +292,41 @@ OpenSession( struct DVBProfile *profile, const U8 *body, S32 closing )
 		return ( TRUE );
 	}
 
+	if ( session == &profile->Application )
+	{
+		return ( SendObject( profile, session->Number, DVB_APPLICATION_ENQUIRY ) );
+	}
+
 	profile->AwaitingProfile = TRUE;
 
-	return ( SendProfile( profile, DVB_PROFILE_ENQUIRY ) );
+	return ( SendObject( profile, session->Number, DVB_PROFILE_ENQUIRY ) );
+}
+
+// --
+
+static U16
+ReadBE16( const U8 *body )
+{
+	return ( ( (U16) body[0] << 8 ) | body[1] );
+}
+
+// --
+
+static S32
+ApplicationMessage( struct DVBProfile *profile, const struct DVBMessage *message )
+{
+	if ( ( ! profile->Application.Open ) || ( ReadBE16( message->Body ) != profile->Application.Number ) ||
+		( message->APDU != DVB_APPLICATION_REPLY ) ||
+		( ! Legacy_DVBApplicationInfo( message->Payload, message->PayloadSize ) ) )
+	{
+		fputs( "Invalid DVB-CI Application Info reply.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	profile->ApplicationReceived = TRUE;
+
+	return ( TRUE );
 }
 
 // --
@@ -267,8 +339,7 @@ ProfileMessage( struct DVBProfile *profile, const struct DVBMessage *message )
 	U32 offset;
 	U32 size;
 
-	if ( ( ! profile->Open ) || ( message->Body[0] != ( profile->Session >> 8 ) ) ||
-		( message->Body[1] != (U8) profile->Session ) )
+	if ( ( ! profile->Manager.Open ) || ( ReadBE16( message->Body ) != profile->Manager.Number ) )
 	{
 		return ( TRUE );
 	}
@@ -284,12 +355,12 @@ ProfileMessage( struct DVBProfile *profile, const struct DVBMessage *message )
 				break;
 			}
 
-			if ( ! SendProfile( profile, DVB_PROFILE_REPLY ) )
+			if ( ! SendObject( profile, profile->Manager.Number, DVB_PROFILE_REPLY ) )
 			{
 				return ( FALSE );
 			}
 
-			profile->HostProfileSent = ( profile->Announced ) && ( ! profile->AwaitingProfile );
+			profile->HostProfileSent = ( profile->ProfileChangeSent ) && ( ! profile->AwaitingProfile );
 
 			return ( TRUE );
 		}
@@ -312,12 +383,12 @@ ProfileMessage( struct DVBProfile *profile, const struct DVBMessage *message )
 
 			profile->AwaitingProfile = FALSE;
 
-			if ( ! SendProfile( profile, DVB_PROFILE_CHANGE ) )
+			if ( ! SendObject( profile, profile->Manager.Number, DVB_PROFILE_CHANGE ) )
 			{
 				return ( FALSE );
 			}
 
-			profile->Announced = TRUE;
+			profile->ProfileChangeSent = TRUE;
 
 			return ( TRUE );
 		}
@@ -335,7 +406,7 @@ ProfileMessage( struct DVBProfile *profile, const struct DVBMessage *message )
 
 			profile->AwaitingProfile = TRUE;
 
-			return ( SendProfile( profile, DVB_PROFILE_ENQUIRY ) );
+			return ( SendObject( profile, profile->Manager.Number, DVB_PROFILE_ENQUIRY ) );
 		}
 		default:
 			break;
@@ -351,14 +422,26 @@ ProfileMessage( struct DVBProfile *profile, const struct DVBMessage *message )
 static S32
 AcknowledgeClose( struct DVBProfile *profile, const U8 *body )
 {
-	U8 reply[5];
-	S32 matches;
+	struct DVBSession *session;
 
-	matches = ( profile->Open ) && ( body[0] == ( profile->Session >> 8 ) ) &&
-		( body[1] == (U8) profile->Session );
+	U8 reply[5];
+	U16 number;
+
+	number = ReadBE16( body );
+	session = NULL;
+
+	if ( ( profile->Manager.Open ) && ( number == profile->Manager.Number ) )
+	{
+		session = &profile->Manager;
+	}
+	else if ( ( profile->Application.Open ) && ( number == profile->Application.Number ) )
+	{
+		session = &profile->Application;
+	}
+
 	reply[0] = DVB_CLOSE_RESPONSE;
 	reply[1] = 3;
-	reply[2] = matches ? DVB_STATUS_OK : DVB_STATUS_UNKNOWN;
+	reply[2] = session ? DVB_STATUS_OK : DVB_STATUS_UNKNOWN;
 	reply[3] = body[0];
 	reply[4] = body[1];
 
@@ -367,9 +450,9 @@ AcknowledgeClose( struct DVBProfile *profile, const U8 *body )
 		return ( FALSE );
 	}
 
-	if ( matches )
+	if ( session )
 	{
-		profile->Open = FALSE;
+		session->Open = FALSE;
 	}
 
 	return ( TRUE );
@@ -377,56 +460,81 @@ AcknowledgeClose( struct DVBProfile *profile, const U8 *body )
 
 // --
 
-static S32
-CloseSession( struct DVBProfile *profile )
+static void
+CloseSession( struct DVBProfile *profile, struct DVBSession *session )
 {
 	struct DVBMessage message;
+	struct DVBSession *reply;
 
 	U8 request[4];
+	U16 number;
 	U64 deadline;
 
 	request[0] = DVB_CLOSE_REQUEST;
 	request[1] = 2;
-	request[2] = profile->Session >> 8;
-	request[3] = profile->Session;
+	request[2] = session->Number >> 8;
+	request[3] = session->Number;
 
 	if ( ! Send( profile, request, sizeof( request ) ) )
 	{
-		return ( FALSE );
+		return;
 	}
+
+	session->Closing = TRUE;
 
 	deadline = Now();
 
 	if ( ! deadline )
 	{
-		return ( FALSE );
+		return;
 	}
 
 	deadline += LEGACY_TIMEOUT;
 
-	while ( Receive( profile, & message, deadline, TRUE ) > 0 )
+	while ( Receive( profile, &message, deadline, TRUE ) > 0 )
 	{
-		if ( ( message.Tag == DVB_CLOSE_RESPONSE ) && ( message.Body[1] == request[2] ) &&
-			( message.Body[2] == request[3] ) )
+		if ( message.Tag == DVB_CLOSE_RESPONSE )
 		{
-			if ( ( message.Body[0] == DVB_STATUS_OK ) || ( message.Body[0] == DVB_STATUS_UNKNOWN ) )
+			number = ReadBE16( message.Body + 1 );
+			reply = number == profile->Manager.Number ? &profile->Manager :
+				number == profile->Application.Number ? &profile->Application : NULL;
+
+			if ( ( reply ) && ( reply->Closing ) )
 			{
-				return ( TRUE );
+				reply->Closing = FALSE;
+
+				if ( ( message.Body[0] == DVB_STATUS_OK ) || ( message.Body[0] == DVB_STATUS_UNKNOWN ) )
+				{
+					reply->Open = FALSE;
+				}
+				else
+				{
+					fprintf( stderr, "DVB-CI close response had unexpected status %02X.\n", (unsigned) message.Body[0] );
+				}
 			}
-
-			fprintf( stderr, "DVB-CI close response had unexpected status %02X.\n", (unsigned) message.Body[0] );
-
-			return ( FALSE );
 		}
-
-		if ( ( ( message.Tag == DVB_CLOSE_REQUEST ) && ( ! AcknowledgeClose( profile, message.Body ) ) ) ||
+		else if ( ( ( message.Tag == DVB_CLOSE_REQUEST ) && ( ! AcknowledgeClose( profile, message.Body ) ) ) ||
 			( ( message.Tag == DVB_OPEN_REQUEST ) && ( ! OpenSession( profile, message.Body, TRUE ) ) ) )
 		{
 			break;
 		}
-	}
+		else if ( ( message.Tag == DVB_SESSION ) && ( profile->Manager.Open ) && ( ! profile->Manager.Closing ) &&
+			( ReadBE16( message.Body ) == profile->Manager.Number ) &&
+			( message.APDU == DVB_PROFILE_ENQUIRY ) && ( ! message.PayloadSize ) )
+		{
+			if ( ! SendObject( profile, profile->Manager.Number, DVB_PROFILE_REPLY ) )
+			{
+				break;
+			}
+		}
 
-	return ( FALSE );
+		// During the last close, a response for the first session can still arrive.
+		if ( ( ! session->Closing ) &&
+			( ( session != &profile->Manager ) || ( ! profile->Application.Open ) || ( ! profile->Application.Closing ) ) )
+		{
+			break;
+		}
+	}
 }
 
 // --
@@ -440,7 +548,10 @@ Exchange( struct DVBProfile *profile )
 	U64 grace;
 	S32 result;
 	S32 received;
-	S32 announced;
+	S32 profile_change_sent;
+	S32 manager_close;
+	S32 application_close;
+	U16 number;
 
 	deadline = Now();
 
@@ -449,12 +560,13 @@ Exchange( struct DVBProfile *profile )
 		return ( FALSE );
 	}
 
-	profile->Session = 1 + deadline % 65535U;
+	profile->Manager.Number = 1 + deadline % 65535U;
+	profile->Application.Number = 1 + profile->Manager.Number % 65535U;
 	deadline += DVB_PROFILE_TIMEOUT;
 	result = TRUE;
 	received = 0;
 
-	while ( ( result ) && ( ! profile->HostProfileSent ) )
+	while ( ( result ) && ( ! ( profile->WantApplication ? profile->ApplicationReceived : profile->HostProfileSent ) ) )
 	{
 		received = Receive( profile, & message, deadline, FALSE );
 
@@ -463,7 +575,7 @@ Exchange( struct DVBProfile *profile )
 			break;
 		}
 
-		announced = profile->Announced;
+		profile_change_sent = profile->ProfileChangeSent;
 
 		switch ( message.Tag )
 		{
@@ -473,26 +585,47 @@ Exchange( struct DVBProfile *profile )
 				break;
 
 			case DVB_SESSION:
-				result = ProfileMessage( profile, & message );
+			{
+				number = ReadBE16( message.Body );
+
+				if ( ( profile->WantApplication ) &&
+					( ( message.APDU == DVB_APPLICATION_REPLY ) || ( number == profile->Application.Number ) ) )
+				{
+					result = ApplicationMessage( profile, &message );
+				}
+				else
+				{
+					result = ProfileMessage( profile, &message );
+				}
 
 				break;
+			}
 
 			case DVB_CLOSE_REQUEST:
 			{
-				S32 was_open;
-
-				was_open = profile->Open;
+				number = ReadBE16( message.Body );
+				manager_close = ( profile->Manager.Open ) && ( number == profile->Manager.Number );
+				application_close = ( profile->Application.Open ) && ( number == profile->Application.Number );
 
 				result = AcknowledgeClose( profile, message.Body );
 
-				if ( ( was_open ) && ( ! profile->Open ) )
+				if ( ( manager_close ) && ( ! profile->ProfileChangeSent ) )
 				{
-					if ( ! profile->Announced )
-					{
-						fprintf( stderr, "DVB-CI module closed the session before returning a profile.\n" );
-					}
+					fputs( "DVB-CI module closed the Resource Manager session before returning a profile.\n", stderr );
 
-					return ( profile->Announced );
+					result = FALSE;
+				}
+
+				if ( application_close )
+				{
+					fputs( "DVB-CI module closed the Application Information session before replying.\n", stderr );
+
+					result = FALSE;
+				}
+
+				if ( ( manager_close ) && ( ! profile->WantApplication ) )
+				{
+					goto complete;
 				}
 
 				break;
@@ -504,7 +637,7 @@ Exchange( struct DVBProfile *profile )
 		}
 
 		// The module may ask for the host profile after Profile Change.
-		if ( ( ! announced ) && ( profile->Announced ) )
+		if ( ( ! profile->WantApplication ) && ( ! profile_change_sent ) && ( profile->ProfileChangeSent ) )
 		{
 			grace = Now();
 
@@ -515,21 +648,32 @@ Exchange( struct DVBProfile *profile )
 		}
 	}
 
-	result = ( result ) && ( received >= 0 ) && ( ! profile->Cancelled ) && ( profile->Announced );
+complete:
+
+	result = ( result ) && ( received >= 0 ) && ( ! profile->Cancelled ) &&
+		( profile->WantApplication ? profile->ApplicationReceived : profile->ProfileChangeSent );
 
 	if ( ! result )
 	{
-		fprintf( stderr, "DVB-CI profile exchange did not complete.\n" );
+		fprintf( stderr, "DVB-CI %s exchange did not complete.\n",
+			profile->WantApplication ? "Application Information" : "profile" );
 	}
 
-	if ( profile->Open )
+	if ( ( profile->Application.Open ) && ( profile->TransportOK ) )
 	{
-		if ( ( ! profile->TransportOK ) || ( ! CloseSession( profile ) ) )
-		{
-			fprintf( stderr, "DVB-CI session closure unconfirmed. Reconnect the module before retrying.\n" );
+		CloseSession( profile, &profile->Application );
+	}
 
-			return ( FALSE );
-		}
+	if ( ( profile->Manager.Open ) && ( profile->TransportOK ) )
+	{
+		CloseSession( profile, &profile->Manager );
+	}
+
+	if ( ( profile->Application.Open ) || ( profile->Manager.Open ) )
+	{
+		fprintf( stderr, "DVB-CI session closure unconfirmed. Reconnect the module before retrying.\n" );
+
+		return ( FALSE );
 	}
 
 	return ( result );
@@ -538,7 +682,7 @@ Exchange( struct DVBProfile *profile )
 // --
 
 S32
-Legacy_DVBProfile( struct USB2_Register *reg, const struct LegacyTarget *target )
+Legacy_DVBProfile( struct USB2_Register *reg, const struct LegacyTarget *target, S32 application )
 {
 	struct DVBProfile profile;
 
@@ -548,6 +692,7 @@ Legacy_DVBProfile( struct USB2_Register *reg, const struct LegacyTarget *target 
 
 	result = FALSE;
 	profile.TransportOK = TRUE;
+	profile.WantApplication = application;
 
 	profile.In = Legacy_BulkEndpoint( reg, target->Interface.IFC_Num, target->Inputs[0] );
 

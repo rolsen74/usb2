@@ -31,6 +31,7 @@ struct DVBMessage
 
 S32 Legacy_DVBDecode( const U8 *data, U32 size, struct DVBMessage *message );
 S32 Legacy_DVBWrite( struct USB2_EPResource *resource, U8 *data, U32 size );
-S32 Legacy_DVBProfile( struct USB2_Register *reg, const struct LegacyTarget *target );
+S32 Legacy_DVBApplicationInfo( const U8 *data, U32 size );
+S32 Legacy_DVBProfile( struct USB2_Register *reg, const struct LegacyTarget *target, S32 application );
 
 #endif
