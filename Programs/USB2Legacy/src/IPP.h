@@ -44,6 +44,7 @@ struct IPPRequest
 	U32 RequestID;
 	U32 JobID;
 	U32 Copies;
+	U32 Quality;
 	S32 CompletedJobs;
 	FILE *File;
 	U32 FileSize;

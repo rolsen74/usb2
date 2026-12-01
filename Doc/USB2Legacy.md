@@ -676,6 +676,7 @@ USB2Legacy ipp 0 jobs
 USB2Legacy ipp 0 jobs completed
 USB2Legacy ipp 0 validate application/pdf
 USB2Legacy ipp 0 validate application/pdf --copies 2
+USB2Legacy ipp 0 validate application/pdf --quality high
 USB2Legacy ipp 0 validate application/pdf --sides two-sided-long-edge
 USB2Legacy ipp 0 validate application/pdf --media iso_a4_210x297mm
 USB2Legacy ipp 0 print WORK:document.pdf
@@ -735,6 +736,11 @@ as `iso_a4_210x297mm`. The printer validates the combination with strict
 fidelity. If the printer accepts a job without confirming the requested
 options, check the queue before retrying.
 [IPP media attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.11)
+
+`--quality` accepts `draft`, `normal`, or `high` on both `validate` and
+`print`. Use a value listed under `print-quality-supported` for the
+printer. The tool requests strict attribute fidelity.
+[IPP print-quality attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.13)
 
 `--sides` accepts `one-sided`, `two-sided-long-edge`, or
 `two-sided-short-edge` on both `validate` and `print`. The printer must

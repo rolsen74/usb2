@@ -112,7 +112,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x42, "requesting-user-name", "anonymous" );
 	}
 
-	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) || ( request->Media ) )
+	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( request->Sides ) || ( request->Media ) || ( request->Quality ) )
 	{
 		fidelity = TRUE;
 
@@ -156,7 +156,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		}
 	}
 
-	if ( ( request->Copies ) || ( request->Sides ) || ( request->Media ) )
+	if ( ( request->Copies ) || ( request->Sides ) || ( request->Media ) || ( request->Quality ) )
 	{
 		*data++ = 2; // Job Template attributes
 	}
@@ -181,6 +181,16 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = TextAttribute( data, 0x44, "media", request->Media );
 	}
 
+	if ( request->Quality )
+	{
+		number[0] = 0;
+		number[1] = 0;
+		number[2] = 0;
+		number[3] = request->Quality;
+
+		data = Attribute( data, 0x23, "print-quality", number, sizeof( number ) );
+	}
+
 	// Hold-Job uses the common attributes. Omitting job-hold-until requests an indefinite hold.
 	*data++ = 3;
 
@@ -192,8 +202,8 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
-	// Validate with a 255-byte MIME type and all job options needs 788 body bytes.
-	U8 body[800];
+	// Validate with a 255-byte MIME type and all job options needs 810 body bytes.
+	U8 body[810];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -487,6 +497,34 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 
 			request->Media = value;
 		}
+		else if ( ! strcmp( option, "--quality" ) )
+		{
+			if ( request->Quality )
+			{
+				fputs( "Specify --quality once.\n", stderr );
+
+				return ( 0 );
+			}
+
+			if ( ! strcmp( value, "draft" ) )
+			{
+				request->Quality = 3;
+			}
+			else if ( ! strcmp( value, "normal" ) )
+			{
+				request->Quality = 4;
+			}
+			else if ( ! strcmp( value, "high" ) )
+			{
+				request->Quality = 5;
+			}
+			else
+			{
+				fputs( "Specify draft, normal, or high for --quality.\n", stderr );
+
+				return ( 0 );
+			}
+		}
 		else
 		{
 			break;
@@ -578,7 +616,7 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 	}
 
 	if ( ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) ||
-		( ! strcmp( argv[1], "--media" ) ) )
+		( ! strcmp( argv[1], "--media" ) ) || ( ! strcmp( argv[1], "--quality" ) ) )
 	{
 		fputs( "Print requires a file path before the job options.\n", stderr );
 

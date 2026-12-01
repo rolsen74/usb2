@@ -852,7 +852,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			{
 				ShowJobs( jobs, job_count );
 			}
-			else if ( ( validate ) || ( request->Copies ) || ( request->Sides ) || ( request->Media ) )
+			else if ( ( validate ) || ( request->Copies ) || ( request->Sides ) || ( request->Media ) || ( request->Quality ) )
 			{
 				if ( ( status == IPP_STATUS_SUBSTITUTED ) || ( status == IPP_STATUS_CONFLICTING ) || ( unsupported ) )
 				{
@@ -864,7 +864,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 						return ( IPP_REPLY_REJECTED );
 					}
 
-					fputs( ( request->Sides ) || ( request->Media ) ?
+					fputs( ( request->Sides ) || ( request->Media ) || ( request->Quality ) ?
 						"Printer accepted the job, but the requested job options were not confirmed. Check the printer queue before retrying.\n" :
 						"Printer accepted the job, but the requested copy count was not confirmed. Check the printer queue before retrying.\n", stderr );
 
@@ -873,7 +873,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 				if ( validate )
 				{
-					puts( ( request->Sides ) || ( request->Media ) ? "Printer validated the requested document format and job options." :
+					puts( ( request->Sides ) || ( request->Media ) || ( request->Quality ) ? "Printer validated the requested document format and job options." :
 						request->Copies ? "Printer validated the requested document format and copy count." :
 						"Printer validated the requested document format." );
 				}
