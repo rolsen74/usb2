@@ -53,6 +53,7 @@ struct IPPRequest
 	const char *Format;
 	const char *Sides;
 	const char *Media;
+	const char *ColorMode;
 };
 
 S32 IPP_Keyword( const U8 *text, size_t length );

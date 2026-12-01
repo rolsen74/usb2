@@ -78,6 +78,7 @@ struct IPPPrinter
 	S32 MediaDefaultShown;
 	S32 QualityDefaultShown;
 	S32 ResolutionDefaultShown;
+	S32 ColorModeDefaultShown;
 };
 
 static const char * const QualityNames[] = { "draft", "normal", "high" };
@@ -547,6 +548,7 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 	const U8 **first;
 	U32 lower;
 	U32 upper;
+	S32 color_default;
 
 	if ( Named( name, length, "media-default" ) )
 	{
@@ -653,16 +655,29 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 		return;
 	}
 
-	if ( Named( name, length, "sides-default" ) && ( ! attribute->NameLength ) )
+	color_default = Named( name, length, "print-color-mode-default" );
+
+	if ( ( ! attribute->NameLength ) && ( ( color_default ) || ( Named( name, length, "sides-default" ) ) ) )
 	{
 		return;
 	}
 
-	if ( ( ( Named( name, length, "sides-supported" ) ) || ( Named( name, length, "sides-default" ) ) ) &&
+	if ( ( ( Named( name, length, "sides-supported" ) ) || ( Named( name, length, "sides-default" ) ) ||
+		( Named( name, length, "print-color-mode-supported" ) ) || ( color_default ) ) &&
 		( ( group != IPP_PRINTER_GROUP ) || ( attribute->Tag != IPP_TAG_KEYWORD ) ||
 			( ! IPP_Keyword( attribute->Value, attribute->ValueLength ) ) ) )
 	{
 		return;
+	}
+
+	if ( color_default )
+	{
+		if ( printer->ColorModeDefaultShown )
+		{
+			return;
+		}
+
+		printer->ColorModeDefaultShown = TRUE;
 	}
 
 	if ( ( ( attribute->Tag == IPP_TAG_INTEGER ) || ( attribute->Tag == IPP_TAG_ENUM ) ) &&
@@ -903,7 +918,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 
 	operation_reply = ( validate ) || ( list_jobs ) || ( request->Operation == IPP_IDENTIFY_PRINTER ) ||
 		( IPP_JobAction( request->Operation ) != NULL );
-	job_options = ( request->Sides ) || ( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit );
+	job_options = ( request->Sides ) || ( request->Media ) || ( request->Quality ) || ( request->ResolutionUnit ) || ( request->ColorMode );
 
 	unsupported = FALSE;
 

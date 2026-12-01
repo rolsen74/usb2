@@ -770,11 +770,13 @@ USB2Legacy ipp 0 validate application/pdf --quality high
 USB2Legacy ipp 0 validate application/pdf --resolution 600 1200 dpi
 USB2Legacy ipp 0 validate application/pdf --sides two-sided-long-edge
 USB2Legacy ipp 0 validate application/pdf --media iso_a4_210x297mm
+USB2Legacy ipp 0 validate application/pdf --color-mode monochrome
 USB2Legacy ipp 0 print WORK:document.pdf
 USB2Legacy ipp 0 print WORK:document.pwg image/pwg-raster
 USB2Legacy ipp 0 print WORK:document.pdf --copies 2
 USB2Legacy ipp 0 print WORK:document.pdf --sides two-sided-long-edge --copies 2
 USB2Legacy ipp 0 print WORK:document.pdf --media iso_a4_210x297mm
+USB2Legacy ipp 0 print WORK:document.pdf --color-mode color
 USB2Legacy ipp 0 status JOB-ID
 USB2Legacy ipp 0 cancel JOB-ID
 USB2Legacy ipp 0 hold JOB-ID
@@ -786,7 +788,8 @@ interface. Use `info` to see its state, supported document formats, copy
 range and default count, and supported and default sides when returned
 by the printer. It also shows the supported, loaded, and default paper
 reported by the printer, along with supported and default print quality
-and resolution. Resolution is shown as cross-feed by feed in dots per
+and resolution, and the supported and default color modes. Resolution
+is shown as cross-feed by feed in dots per
 inch (dpi) or dots per centimeter (dpcm). For format-specific job options,
 use `validate` with the desired document format.
 [IPP job template attributes](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2)
@@ -850,6 +853,11 @@ quality if the requested values conflict.
 support the requested option with the document format. The same strict
 fidelity, embedded document precedence, and queue guidance apply.
 [IPP sides attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.8)
+
+`--color-mode` requests `monochrome` or `color` on both `validate` and
+`print` with strict attribute fidelity. Use `info` to see the modes the
+printer advertises. The printer handles color processing.
+[PWG 5100.13 print color mode](https://ftp.pwg.org/pub/pwg/candidates/cs-ippnodriver20-20230301-5100.13.pdf#page=33)
 
 Use each job option once, in any order. For `validate`, put the options
 after the required MIME type. For `print`, put them after the file path
