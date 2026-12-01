@@ -47,6 +47,7 @@ SEC_RODATA static const U16 VideoCommands[] = { NSCMD_DEVICEQUERY,
 												VIDEO_CMD_GET_CAPTURE_STATS,
 												VIDEO_CMD_GET_BRIGHTNESS,
 												VIDEO_CMD_GET_CONTRAST,
+												VIDEO_CMD_GET_GAIN,
 												0 };
 
 // --

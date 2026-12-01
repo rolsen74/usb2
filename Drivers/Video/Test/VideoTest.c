@@ -254,7 +254,7 @@ U64 captureStart;
 U64 captureEnd;
 	S32 written;
 	S32 closed;
-LONG options[8];
+LONG options[9];
 U32 processing_value;
 STR processing_name;
 LONG mode;
@@ -274,6 +274,7 @@ U32 camera;
 	options[5] = 0;
 	options[6] = 0;
 	options[7] = 0;
+	options[8] = 0;
 	mode = 0;
 	unit = 0;
 	setmode = FALSE;
@@ -285,7 +286,7 @@ U32 camera;
 
 	if ( argc )
 	{
-		args = ReadArgs( "SAVE/S,MODES/S,MODE/K/N,UNIT/K/N,CAMERAS/S,TRACE/S,BRIGHTNESS/S,CONTRAST/S", options, NULL );
+		args = ReadArgs( "SAVE/S,MODES/S,MODE/K/N,UNIT/K/N,CAMERAS/S,TRACE/S,BRIGHTNESS/S,CONTRAST/S,GAIN/S", options, NULL );
 
 		if ( ! args )
 		{
@@ -322,16 +323,16 @@ U32 camera;
 		}
 	}
 
-	query_control = options[6] || options[7];
+	query_control = ( options[6] != 0 ) + ( options[7] != 0 ) + ( options[8] != 0 );
 
 	if ( ( mode < 0 ) || ( ( unit < 0 ) && ( unit != USB2_UNIT_FIRST || options[3] ) ) || ( unit >= VIDEO_MAX_UNITS ) ||
 		( ( options[1] ) && ( ( options[0] ) || ( setmode ) ) ) ||
 		( ( options[4] ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( setunit ) ) ) ||
-		( ( options[6] ) && ( options[7] ) ) ||
+		( query_control > 1 ) ||
 		( ( query_control ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( options[4] ) ) ) )
 	{
 		Printf( "Use USB2VideoTest CAMERAS, USB2VideoTest [UNIT number] MODES,\n"
-			"USB2VideoTest [UNIT number] BRIGHTNESS or CONTRAST,\n"
+			"USB2VideoTest [UNIT number] BRIGHTNESS, CONTRAST or GAIN,\n"
 			"or USB2VideoTest [UNIT number] [MODE number] [SAVE].\n" );
 
 		return ( result );
@@ -443,8 +444,8 @@ U32 camera;
 
 	if ( query_control )
 	{
-		processing_name = options[7] ? "contrast" : "brightness";
-		ioreq->io_Command = options[7] ? VIDEO_CMD_GET_CONTRAST : VIDEO_CMD_GET_BRIGHTNESS;
+		processing_name = options[8] ? "gain" : options[7] ? "contrast" : "brightness";
+		ioreq->io_Command = options[8] ? VIDEO_CMD_GET_GAIN : options[7] ? VIDEO_CMD_GET_CONTRAST : VIDEO_CMD_GET_BRIGHTNESS;
 		ioreq->io_Data = &processing_value;
 		ioreq->io_Length = sizeof( processing_value );
 
@@ -452,9 +453,9 @@ U32 camera;
 
 		if ( ( ! error ) && ( ioreq->io_Actual == sizeof( processing_value ) ) )
 		{
-			if ( options[7] )
+			if ( ( options[7] ) || ( options[8] ) )
 			{
-				Printf( "Unit %ld contrast %lu\n", unit, processing_value );
+				Printf( "Unit %ld %s %lu\n", unit, processing_name, processing_value );
 			}
 			else
 			{

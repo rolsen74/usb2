@@ -26,6 +26,7 @@
 #define UVC_GET_INFO 0x86
 #define UVC_BRIGHTNESS_SELECTOR 0x0200
 #define UVC_CONTRAST_SELECTOR 0x0300
+#define UVC_GAIN_SELECTOR 0x0400
 #define UVC_CONTROL_TIMEOUT 500000U
 
 // --
@@ -81,7 +82,7 @@ SourceID( const U8 *entity, U16 version )
 // --
 
 static U8
-ProcessingUnit( const U8 *header, U32 size, U8 terminal, U8 mask )
+ProcessingUnit( const U8 *header, U32 size, U8 terminal, U8 bit )
 {
 	const U8 *entities[256];
 	const U8 *desc;
@@ -149,7 +150,7 @@ ProcessingUnit( const U8 *header, U32 size, U8 terminal, U8 mask )
 				return ( 0 );
 			}
 
-			if ( ( desc[7] ) && ( desc[8] & mask ) )
+			if ( ( bit / 8 < desc[7] ) && ( desc[8 + bit / 8] & ( 1U << ( bit % 8 ) ) ) )
 			{
 				if ( processing )
 				{
@@ -172,7 +173,7 @@ ProcessingUnit( const U8 *header, U32 size, U8 terminal, U8 mask )
 // --
 
 static U16
-ProcessingIndex( struct VideoUnit *unit, U8 mask )
+ProcessingIndex( struct VideoUnit *unit, U8 bit )
 {
 	const U8 *desc;
 	const U8 *header;
@@ -268,7 +269,7 @@ ProcessingIndex( struct VideoUnit *unit, U8 mask )
 		return ( 0 );
 	}
 
-	interface = ProcessingUnit( header, total, terminal, mask );
+	interface = ProcessingUnit( header, total, terminal, bit );
 
 	return ( interface ? ( (U16) interface << 8 ) | entity : 0 );
 }
@@ -313,10 +314,10 @@ Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 	struct USB2_Interface *interface;
 
 	S32 value;
-	S32 contrast;
 	S8 error;
 	U16 index;
 	U16 selector;
+	U8 bit;
 	U8 info;
 	U8 data[2];
 
@@ -340,10 +341,25 @@ Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 		return ( IOERR_NOCMD );
 	}
 
-	contrast = request->io_Command == VIDEO_CMD_GET_CONTRAST;
-	selector = contrast ? UVC_CONTRAST_SELECTOR : UVC_BRIGHTNESS_SELECTOR;
+	switch ( request->io_Command )
+	{
+		case VIDEO_CMD_GET_CONTRAST:
+			selector = UVC_CONTRAST_SELECTOR;
+			bit = 1;
+			break;
 
-	index = ProcessingIndex( unit, contrast ? 2 : 1 );
+		case VIDEO_CMD_GET_GAIN:
+			selector = UVC_GAIN_SELECTOR;
+			bit = 9;
+			break;
+
+		default:
+			selector = UVC_BRIGHTNESS_SELECTOR;
+			bit = 0;
+			break;
+	}
+
+	index = ProcessingIndex( unit, bit );
 
 	if ( ! index )
 	{
@@ -386,7 +402,7 @@ Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 
 	value = Video_LE16( data );
 
-	if ( ( ! contrast ) && ( value >= 0x8000 ) )
+	if ( ( selector == UVC_BRIGHTNESS_SELECTOR ) && ( value >= 0x8000 ) )
 	{
 		value -= 0x10000;
 	}

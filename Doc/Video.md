@@ -128,6 +128,8 @@ to four bytes. Use `USB2VideoTest UNIT 1 CONTRAST` to read unsigned
 contrast from a single contrast-capable Processing Unit on the same
 control path. `VIDEO_CMD_GET_CONTRAST` returns the value in a `U32`
 buffer with the same request and idle-unit requirements.
+`USB2VideoTest UNIT 1 GAIN` reads unsigned gain through
+`VIDEO_CMD_GET_GAIN`, with the same `U32` output and idle-unit requirements.
 
 Run `USB2VideoTest MODES` in a Shell to list resolutions and frame rates
 for the camera selected by [USB2Prefs](USB2Prefs.md), or unit 0 when the
