@@ -77,7 +77,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_GDB] = { "USB GNU Remote Debug", 0xdc, 2, 1 },
 		[LEGACY_RNDIS] = { "RNDIS Control", USBCLASS_Miscellaneous, 4, -1 },
 		[LEGACY_IPP] = { "IPP over USB", USBCLASS_Printer, 1, 4 },
-		[LEGACY_NCM] = { "CDC NCM", USBCLASS_CDC_Control, 0x0d, 0 }
+		[LEGACY_NCM] = { "CDC NCM", USBCLASS_CDC_Control, 0x0d, 0 },
+		[LEGACY_BULK_DISPLAY] = { "VESA Bulk Display", USBCLASS_Bulk_Display, 0, 0 }
 	};
 
 	const char *name;
@@ -115,7 +116,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		memset( &target, 0, sizeof( target ) );
 
 		if ( ! USB2_Ifc_FindTags( USB2Tag_Find_Index, index, USB2Tag_Find_Copy, &target.Interface,
-			( ( mode == LEGACY_UVC ) || ( iccd ) || ( mode == LEGACY_NCM ) ) ? USB2Tag_Find_SeeClaimed : TAG_IGNORE, FALSE, TAG_END ) )
+			( ( mode == LEGACY_UVC ) || ( iccd ) || ( mode == LEGACY_NCM ) || ( mode == LEGACY_BULK_DISPLAY ) ) ? USB2Tag_Find_SeeClaimed : TAG_IGNORE, FALSE, TAG_END ) )
 		{
 			break;
 		}
@@ -129,7 +130,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			matched = ( mode == LEGACY_MCTP ) ? ( Legacy_MCTPMatch( &target ) > 0 ) :
 				Legacy_Match( &target, base_class, subclass, protocol,
 				( mode <= LEGACY_WAMP ) || ( mode == LEGACY_HEALTHCARE ),
-				( mode == LEGACY_IPP ) || ( mode == LEGACY_HEALTHCARE ) ? -1 : 0 );
+				( mode == LEGACY_IPP ) || ( mode == LEGACY_HEALTHCARE ) || ( mode == LEGACY_BULK_DISPLAY ) ? -1 : 0 );
 		}
 
 		if ( ( ! matched ) && ( mode == LEGACY_GDB ) )
@@ -338,6 +339,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 					result = Legacy_UVCProcessing( reg, &target, argv[3], argv[4], argc == 6 ? argv[5] : NULL );
 				}
 			}
+			else if ( mode == LEGACY_BULK_DISPLAY )
+			{
+				result = Legacy_BulkDisplayWatch( reg, &target, argv[4], argc == 6 ? argv[5] : NULL );
+			}
 			else if ( mode == LEGACY_NCM )
 			{
 				result = Legacy_NCMCapabilities( reg, &target );
@@ -506,6 +511,12 @@ Mode( int argc, char **argv )
 			( ( argc == 6 ) && ( ! strcmp( argv[3], "--count" ) ) ) ) )
 	{
 		return ( LEGACY_VISION_STREAM );
+	}
+
+	if ( ( ! strcmp( argv[1], "bdp" ) ) && ( ( argc == 2 ) ||
+		( ( ( argc == 5 ) || ( argc == 6 ) ) && ( ! strcmp( argv[3], "watch" ) ) ) ) )
+	{
+		return ( LEGACY_BULK_DISPLAY );
 	}
 
 	if ( ! strcmp( argv[1], "uvc" ) )
@@ -727,6 +738,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision INDEX write-stack ADDRESS FILE ADDRESS FILE [ADDRESS FILE ...]"
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
 			"\nUSB2Legacy vision-event INDEX --count COUNT [FILE]"
+			"\nUSB2Legacy bdp [INDEX watch ALTERNATE [COUNT]]"
 			"\nUSB2Legacy uvc [INDEX brightness|brightness-info UNIT]"
 			"\nUSB2Legacy uvc INDEX contrast|contrast-info UNIT"
 			"\nUSB2Legacy uvc INDEX gain|gain-info UNIT"

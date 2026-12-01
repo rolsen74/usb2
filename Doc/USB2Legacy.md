@@ -625,6 +625,25 @@ unconfirmed power-off cause the command to fail. The tool sends the
 command once per invocation. Physical reader testing is pending.
 [USB-IF ICCD Rev 1.0, §6.2.2](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=35)
 
+## VESA Bulk Display
+
+```text
+USB2Legacy bdp
+USB2Legacy bdp INDEX watch ALTERNATE [COUNT]
+```
+
+List unclaimed Bulk Display interfaces with `bdp`. Choose an alternate
+setting with a stream map and a shared interrupt IN endpoint in
+USB2Analyzer. The monitor waits up to two seconds per USB read and
+defaults to one notification. COUNT can be 1 through 256.
+
+Response-ready messages show the mapped stream sink and either the
+inline response bytes or the size of the pending response. Event
+messages show the inline event bytes. The event wrapper reserves its
+sink-index byte. The monitor only reads the notification endpoint and
+restores the previous alternate setting afterward.
+[VESA USB BDP Device Specification §3.3](https://manuals.plus/m/5455708ed0a5f0129752e9b8f6aa4b6da458431f02ac7039748d00335db37bbb)
+
 ## UVC brightness
 
 ```text
