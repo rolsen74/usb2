@@ -183,6 +183,7 @@ SEC_CODE U32 Audio_ProbeEncodings( struct AudioUnit *unit );
 SEC_CODE U32 Audio_EncodingOptions( struct AudioUnit *unit, U32 encoding, U32 rate );
 SEC_CODE S32 Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoint );
 SEC_CODE U32 Audio_ClockRate( struct AudioUnit *unit );
+SEC_CODE void Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE void Audio_ClockValidity( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE U32 Audio_EntityControl( struct AudioUnit *unit, U8 interface, U8 entity,
 	U16 selector, U8 request, U32 read, U8 *buffer, U16 length );

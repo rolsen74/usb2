@@ -64,6 +64,17 @@ Use `USB2AudioTest LIST` to find an endpoint ID and run
 `USB2AudioTest CLOCK INPUT ID` or `USB2AudioTest CLOCK OUTPUT ID`.
 The diagnostic reads the clock without starting PCM transfers.
 
+`USB2AudioTest CLOCKRATE INPUT ID` and `USB2AudioTest CLOCKRATE OUTPUT ID`
+read the live sampling frequency of the selected UAC2 Clock Source.
+`AUDIO_CMD_GET_CLOCK_RATE` takes an `IOStdReq` and a buffer of at least
+four bytes. An idle stream returns a native `U32` frequency in Hz and
+sets `io_Actual` to four bytes. Fixed and writable Clock Sources use
+the same read-only request. The unit must have no active USB audio
+transfers, including the input queue that can remain active between reads.
+`CMD_RESET` drains that queue. The command returns `IOERR_UNITBUSY` for
+an active stream, `IOERR_NOCMD` when no UAC2 Clock Source is selected,
+and `AUDIO_ERR_CLOCK_QUERY` for a failed or short control reply.
+
 On a UAC1 or UAC2 endpoint with a single identifiable master mute,
 `AUDIO_CMD_GET_MUTE` returns `struct AudioMute` with byte values for
 muted and writable. `AUDIO_CMD_SET_MUTE` takes one byte, 0 to unmute or

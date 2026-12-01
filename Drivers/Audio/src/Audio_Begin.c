@@ -199,6 +199,10 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			Audio_GainRanges( unit, ioreq );
 		}
+		else if ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_RATE )
+		{
+			Audio_QueryClockRate( unit, ioreq );
+		}
 		else if ( ! unit->Stream )
 		{
 			ioreq->io_Error = IOERR_UNITBUSY;
@@ -350,7 +354,7 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			ioreq->io_Error = IOERR_ABORTED;
 
-			if ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES )
+			if ( ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES ) || ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_RATE ) )
 			{
 				ioreq->io_Actual = 0;
 			}

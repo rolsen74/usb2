@@ -61,6 +61,8 @@
 // its header size. io_Actual is the valid byte count on success, or the required
 // byte count on IOERR_BADLENGTH when the header fits but the subranges do not.
 #define AUDIO_CMD_GET_GAIN_RANGES 0x800e
+// On an idle UAC2 stream, return its selected Clock Source CUR as a native U32 in Hz.
+#define AUDIO_CMD_GET_CLOCK_RATE 0x800f
 #define AUDIO_GAIN_MAX_RANGES 32U
 #define AUDIO_GAIN_SILENCE (-32768)
 #define AUDIO_ENDPOINT_VERSION 1

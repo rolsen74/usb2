@@ -20,17 +20,86 @@ ReadLE32( const U8 *data )
 
 // --
 
-SEC_CODE U32
-Audio_ClockRate( struct AudioUnit *unit )
+static S32
+ReadClockRate( struct AudioUnit *unit, U32 *value )
 {
 	U8 rate[4];
 
 	if ( Audio_EntityControl( unit, unit->ClockInterface, unit->ClockEntity, 0x0100, 1, TRUE, rate, sizeof( rate ) ) != sizeof( rate ) )
 	{
-		return ( 0 );
+		return ( FALSE );
 	}
 
-	return ( ReadLE32( rate ) );
+	*value = ReadLE32( rate );
+
+	return ( TRUE );
+}
+
+// --
+
+SEC_CODE U32
+Audio_ClockRate( struct AudioUnit *unit )
+{
+	U32 value;
+
+	return ( ReadClockRate( unit, &value ) ? value : 0 );
+}
+
+// --
+
+SEC_CODE void
+Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq )
+{
+	struct USB2_IORequest *control;
+
+	U32 value;
+
+	if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < sizeof( value ) ) )
+	{
+		ioreq->io_Error = IOERR_BADLENGTH;
+
+		return;
+	}
+
+	if ( unit->Detached )
+	{
+		ioreq->io_Error = USB2Err_Device_Detached;
+
+		return;
+	}
+
+	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! unit->ClockEntity ) )
+	{
+		ioreq->io_Error = IOERR_NOCMD;
+
+		return;
+	}
+
+	if ( ( ! unit->Stream ) || ( unit->ReadActive ) || ( unit->ReadCount ) || ( unit->WriteCount ) )
+	{
+		ioreq->io_Error = IOERR_UNITBUSY;
+
+		return;
+	}
+
+	if ( ! ReadClockRate( unit, &value ) )
+	{
+		control = unit->Register->Res_Control->IORequests[0];
+		ioreq->io_Error = control->io_Error == USB2Err_Device_Detached ? USB2Err_Device_Detached : AUDIO_ERR_CLOCK_QUERY;
+
+		return;
+	}
+
+	if ( ioreq->io_Flags & AUDIO_IO_ABORT )
+	{
+		ioreq->io_Error = IOERR_ABORTED;
+
+		return;
+	}
+
+	CopyMem( &value, ioreq->io_Data, sizeof( value ) );
+
+	ioreq->io_Actual = sizeof( value );
 }
 
 // --

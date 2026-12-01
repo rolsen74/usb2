@@ -977,33 +977,42 @@ Audio_ParseEncoding( const char *name )
 // --
 
 static S32
-Audio_TestClock( struct IOStdReq *ioreq )
+Audio_TestClock( struct IOStdReq *ioreq, S32 frequency )
 {
-	U32 valid;
+	U32 value;
 	S32 error;
+	const char *label;
 
-	valid = 0;
-	ioreq->io_Command = AUDIO_CMD_GET_CLOCK_VALIDITY;
-	ioreq->io_Data = &valid;
-	ioreq->io_Length = sizeof( valid );
+	label = frequency ? "frequency" : "validity";
+	value = 0;
+	ioreq->io_Command = frequency ? AUDIO_CMD_GET_CLOCK_RATE : AUDIO_CMD_GET_CLOCK_VALIDITY;
+	ioreq->io_Data = &value;
+	ioreq->io_Length = sizeof( value );
 
 	error = DoIO( (PTR) ioreq );
 
 	if ( error == IOERR_NOCMD )
 	{
-		Printf( "Clock validity is unavailable on this stream or audio driver.\n" );
+		Printf( "Clock %s is unavailable on this stream or audio driver.\n", label );
 
 		return ( RETURN_WARN );
 	}
 
-	if ( ( error ) || ( ioreq->io_Actual != sizeof( valid ) ) || ( valid > 1 ) )
+	if ( ( error ) || ( ioreq->io_Actual != sizeof( value ) ) || ( ( ! frequency ) && ( value > 1 ) ) )
 	{
-		Printf( "Clock validity query failed (error %ld).\n", error );
+		Printf( "Clock %s query failed (error %ld).\n", label, error );
 
 		return ( RETURN_FAIL );
 	}
 
-	Printf( "USB audio clock is %s.\n", valid ? "valid" : "invalid" );
+	if ( frequency )
+	{
+		Printf( "USB audio clock frequency %lu Hz.\n", value );
+	}
+	else
+	{
+		Printf( "USB audio clock is %s.\n", value ? "valid" : "invalid" );
+	}
 
 	return ( RETURN_OK );
 }
@@ -1177,10 +1186,10 @@ S32 error;
 	encoding = 0;
 	padding = 0;
 
-	if ( ( argc == 4 ) && ( ! strcasecmp( argv[1], "CLOCK" ) ) &&
+	if ( ( argc == 4 ) && ( ( ! strcasecmp( argv[1], "CLOCK" ) ) || ( ! strcasecmp( argv[1], "CLOCKRATE" ) ) ) &&
 		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
 	{
-		clock = TRUE;
+		clock = ! strcasecmp( argv[1], "CLOCKRATE" ) ? 2 : 1;
 		playback = ! strcasecmp( argv[2], "OUTPUT" );
 		endpoint = argv[3];
 		openFlags = AUDIO_OPEN_NATIVE_PCM;
@@ -1299,7 +1308,7 @@ S32 error;
 	{
 		Printf( "Usage: USB2AudioTest [LIST|PLAY [WAV file]|AHI [STEREO|VOLUME [8|16|24|32]|RECORD|DUPLEX]|CHECK|INPUT ID|OUTPUT ID [WAV file]]\n" );
 		Printf( "       USB2AudioTest NATIVE INPUT|OUTPUT ID [S8|U8|S16|S24|S24_32|S32]\n" );
-		Printf( "       USB2AudioTest CLOCK INPUT|OUTPUT ID\n" );
+		Printf( "       USB2AudioTest CLOCK|CLOCKRATE INPUT|OUTPUT ID\n" );
 		Printf( "       USB2AudioTest MUTE INPUT|OUTPUT ID [ON|OFF]\n" );
 		Printf( "       USB2AudioTest GAINRANGES INPUT|OUTPUT ID\n" );
 
@@ -1371,7 +1380,7 @@ S32 error;
 
 	if ( clock )
 	{
-		result = Audio_TestClock( ioreq );
+		result = Audio_TestClock( ioreq, clock == 2 );
 
 		goto close_device;
 	}
