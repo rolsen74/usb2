@@ -24,6 +24,8 @@
 #define MBIM_CID_REGISTER_STATE 9U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
+#define MBIM_CID_IP_CONFIGURATION 15U
+#define MBIM_STATUS_CONTEXT_NOT_ACTIVATED 16U
 #define MBIM_CID_DEVICE_SERVICES 16U
 #define MBIM_CID_PACKET_STATISTICS 20U
 #define MBIM_CID_SMS_CONFIGURATION 1U
@@ -74,17 +76,22 @@ static const char * const RegisterModes[] =
 // --
 
 static U32
-ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid, const U32 *value )
+ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid, U32 type, const U8 *info, U16 info_size, U32 *status )
 {
-	U8 request[MBIM_COMMAND_HEADER + 4];
+	U8 request[MBIM_COMMAND_HEADER + MBIM_IP_INFO_SIZE];
 	U32 transaction;
 	U32 length;
 	U16 size;
 
-	size = MBIM_COMMAND_HEADER;
+	if ( info_size > sizeof( request ) - MBIM_COMMAND_HEADER )
+	{
+		return ( 0 );
+	}
+
+	size = MBIM_COMMAND_HEADER + info_size;
 	transaction = ++session->Transaction;
 
-	memset( request, 0, sizeof( request ) );
+	memset( request, 0, MBIM_COMMAND_HEADER );
 
 	Put32( request + 12, 1 );
 
@@ -92,15 +99,13 @@ ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid,
 
 	Put32( request + 36, cid );
 
-	if ( value )
+	Put32( request + 40, type );
+
+	Put32( request + 44, info_size );
+
+	if ( info_size )
 	{
-		size += 4;
-
-		Put32( request + 40, 1 );
-
-		Put32( request + 44, 4 );
-
-		Put32( request + MBIM_COMMAND_HEADER, *value );
+		memcpy( request + MBIM_COMMAND_HEADER, info, info_size );
 	}
 
 	if ( ! MBIM_Exchange( session, request, 3, size, transaction ) )
@@ -112,8 +117,17 @@ ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid,
 
 	if ( ( length < MBIM_COMMAND_HEADER ) || ( Get32( buffer + 12 ) != 1 ) || ( Get32( buffer + 16 ) ) ||
 		( memcmp( buffer + 20, service, MBIM_UUID_SIZE ) ) ||
-		( Get32( buffer + 36 ) != cid ) || ( Get32( buffer + 40 ) ) ||
+		( Get32( buffer + 36 ) != cid ) ||
 		( Get32( buffer + 44 ) > length - MBIM_COMMAND_HEADER ) )
+	{
+		return ( 0 );
+	}
+
+	if ( status )
+	{
+		*status = Get32( buffer + 40 );
+	}
+	else if ( Get32( buffer + 40 ) )
 	{
 		return ( 0 );
 	}
@@ -126,7 +140,7 @@ ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid,
 static U32
 BasicQuery( struct Session *session, U8 *buffer, U32 cid )
 {
-	return ( ServiceCommand( session, buffer, BasicConnect, cid, NULL ) );
+	return ( ServiceCommand( session, buffer, BasicConnect, cid, 0, NULL, 0, NULL ) );
 }
 
 // --
@@ -228,6 +242,7 @@ ReadRadioState( const U8 *buffer, U32 length, U32 *hardware, U32 *software )
 static BOOL
 RadioProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 {
+	U8 setting[4];
 	U32 wanted;
 	U32 hardware;
 	U32 software;
@@ -241,7 +256,9 @@ RadioProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 
 	if ( set )
 	{
-		length = ServiceCommand( session, buffer, BasicConnect, MBIM_CID_RADIO_STATE, &wanted );
+		Put32( setting, wanted );
+
+		length = ServiceCommand( session, buffer, BasicConnect, MBIM_CID_RADIO_STATE, 1, setting, sizeof( setting ), NULL );
 
 		confirmed = ( ReadRadioState( buffer, length, &hardware, &software ) ) && ( software == wanted );
 
@@ -1066,6 +1083,177 @@ ShowSMSConfiguration( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
+ValidIPv4Array( U32 offset, U32 count, U32 stride, U32 size )
+{
+	return ( ( count ) && ( offset >= MBIM_IP_INFO_SIZE ) && ( offset <= size ) &&
+		( ! ( offset & 3 ) ) && ( count <= ( size - offset ) / stride ) );
+}
+
+// --
+
+static void
+PrintIPv4( const char *label, const U8 *address )
+{
+	Printf( "%s %lu.%lu.%lu.%lu", label, (U32) address[0], (U32) address[1],
+		(U32) address[2], (U32) address[3] );
+}
+
+// --
+
+static BOOL
+IPv4Overlap( U32 first, U32 first_size, U32 second, U32 second_size )
+{
+	return ( ( first < second + second_size ) && ( second < first + first_size ) );
+}
+
+// --
+
+static BOOL
+ShowIPv4Configuration( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+	const U8 *address;
+
+	U32 size;
+	U32 flags;
+	U32 address_count;
+	U32 address_offset;
+	U32 gateway_offset;
+	U32 dns_count;
+	U32 dns_offset;
+	U32 idx;
+	U32 prefix;
+
+	if ( length < MBIM_COMMAND_HEADER + MBIM_IP_INFO_SIZE )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	if ( ( size != length - MBIM_COMMAND_HEADER ) || ( Get32( info ) ) )
+	{
+		return ( FALSE );
+	}
+
+	flags = Get32( info + 4 );
+	address_count = Get32( info + 12 );
+	address_offset = Get32( info + 16 );
+	gateway_offset = Get32( info + 28 );
+	dns_count = Get32( info + 36 );
+	dns_offset = Get32( info + 40 );
+
+	if ( ( ( flags & 1 ) && ( ! ValidIPv4Array( address_offset, address_count, 8, size ) ) ) ||
+		( ( flags & 2 ) && ( ! ValidIPv4Array( gateway_offset, 1, 4, size ) ) ) ||
+		( ( flags & 4 ) && ( ! ValidIPv4Array( dns_offset, dns_count, 4, size ) ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( ( ( flags & 3 ) == 3 ) && ( IPv4Overlap( address_offset, address_count * 8, gateway_offset, 4 ) ) ) ||
+		( ( ( flags & 5 ) == 5 ) && ( IPv4Overlap( address_offset, address_count * 8, dns_offset, dns_count * 4 ) ) ) ||
+		( ( ( flags & 6 ) == 6 ) && ( IPv4Overlap( gateway_offset, 4, dns_offset, dns_count * 4 ) ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( flags & 1 )
+	{
+		for ( idx = 0; idx < address_count; idx++ )
+		{
+			if ( Get32( info + address_offset + idx * 8 ) > 32 )
+			{
+				return ( FALSE );
+			}
+		}
+	}
+
+	Printf( "MBIM interface %lu, IPv4 session 0\n", (U32) session->Interface );
+
+	if ( flags & 1 )
+	{
+		for ( idx = 0; idx < address_count; idx++ )
+		{
+			address = info + address_offset + idx * 8;
+
+			prefix = Get32( address );
+
+			PrintIPv4( "Address", address + 4 );
+
+			Printf( "/%lu\n", prefix );
+		}
+	}
+
+	if ( flags & 2 )
+	{
+		PrintIPv4( "Gateway", info + gateway_offset );
+
+		Printf( "\n" );
+	}
+
+	if ( flags & 4 )
+	{
+		for ( idx = 0; idx < dns_count; idx++ )
+		{
+			PrintIPv4( "DNS", info + dns_offset + idx * 4 );
+
+			Printf( "\n" );
+		}
+	}
+
+	if ( flags & 8 )
+	{
+		Printf( "MTU %lu bytes\n", Get32( info + 52 ) );
+	}
+
+	if ( ! ( flags & 15 ) )
+	{
+		Printf( "IPv4 configuration unavailable.\n" );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
+IPv4Probe( struct Session *session, U8 *buffer )
+{
+	U8 request[MBIM_IP_INFO_SIZE];
+	U32 length;
+	U32 status;
+
+	memset( request, 0, sizeof( request ) );
+
+	length = ServiceCommand( session, buffer, BasicConnect, MBIM_CID_IP_CONFIGURATION, 0,
+		request, sizeof( request ), &status );
+
+	if ( ! length )
+	{
+		return ( FALSE );
+	}
+
+	if ( status == MBIM_STATUS_CONTEXT_NOT_ACTIVATED )
+	{
+		Printf( "MBIM interface %lu, IPv4 session 0 is inactive.\n", (U32) session->Interface );
+
+		return ( TRUE );
+	}
+
+	if ( status )
+	{
+		FPrintf( ErrorOutput(), "IPv4 configuration query failed with MBIM status %lu.\n", status );
+
+		return ( FALSE );
+	}
+
+	return ( ShowIPv4Configuration( session, buffer, length ) );
+}
+
+// --
+
+static BOOL
 ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 {
 	U32 length;
@@ -1128,9 +1316,12 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			return ( ShowPreferredProviders( session, buffer, length ) );
 
 		case MBIM_PROBE_SMS_CONFIGURATION:
-			length = ServiceCommand( session, buffer, SMSService, MBIM_CID_SMS_CONFIGURATION, NULL );
+			length = ServiceCommand( session, buffer, SMSService, MBIM_CID_SMS_CONFIGURATION, 0, NULL, 0, NULL );
 
 			return ( ShowSMSConfiguration( session, buffer, length ) );
+
+		case MBIM_PROBE_IPV4_CONFIGURATION:
+			return ( IPv4Probe( session, buffer ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );
