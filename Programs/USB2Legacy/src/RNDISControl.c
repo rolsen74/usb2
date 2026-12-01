@@ -21,7 +21,9 @@
 #define RNDIS_STATUS_NOT_SUPPORTED 0xC00000BBU
 #define RNDIS_STATUS_INVALID_OID 0xC0010017U
 #define RNDIS_OID_SUPPORTED_LIST 0x00010101U
+#define RNDIS_OID_MAXIMUM_FRAME_SIZE 0x00010106U
 #define RNDIS_OID_LINK_SPEED 0x00010107U
+#define RNDIS_OID_MAXIMUM_TOTAL_SIZE 0x00010111U
 #define RNDIS_OID_MEDIA_STATE 0x00010114U
 #define RNDIS_OID_PHYSICAL_MEDIUM 0x00010202U
 
@@ -55,6 +57,13 @@ static const char * const PhysicalMedia[] =
 	[18] = "wired connection-oriented WAN",
 	[19] = "other",
 	[20] = "native 802.15.4"
+};
+
+static const char * const DiagnosticNames[] =
+{
+	[LEGACY_RNDIS_LINK] = "link",
+	[LEGACY_RNDIS_PHYSICAL_MEDIUM] = "physical medium",
+	[LEGACY_RNDIS_FRAME_LIMITS] = "frame limit"
 };
 
 // --
@@ -258,6 +267,10 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 
 		printf( "%s %s (0x%08X)\n", label, medium ? medium : "unknown", (unsigned) value );
 	}
+	else if ( ( oid == RNDIS_OID_MAXIMUM_FRAME_SIZE ) || ( oid == RNDIS_OID_MAXIMUM_TOTAL_SIZE ) )
+	{
+		printf( "%s %u bytes\n", label, (unsigned) value );
+	}
 	else
 	{
 		switch ( value )
@@ -296,10 +309,14 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 media_state;
 	S32 link_speed;
 	S32 physical_medium;
+	S32 frame_size;
+	S32 total_size;
 
 	media_state = FALSE;
 	link_speed = FALSE;
 	physical_medium = FALSE;
+	frame_size = FALSE;
+	total_size = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -327,8 +344,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 
 	if ( ( mode != LEGACY_RNDIS_OIDS ) && ( Read32( reply + 24 ) != RNDIS_DEVICE_CONNECTIONLESS ) )
 	{
-		fputs( mode == LEGACY_RNDIS_LINK ? "RNDIS link diagnostics require a connectionless device.\n" :
-			"RNDIS physical medium diagnostics require a connectionless device.\n", stderr );
+		fprintf( stderr, "RNDIS %s diagnostics require a connectionless device.\n", DiagnosticNames[mode] );
 
 		return ( FALSE );
 	}
@@ -354,6 +370,11 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		{
 			physical_medium |= oid == RNDIS_OID_PHYSICAL_MEDIUM;
 		}
+		else if ( mode == LEGACY_RNDIS_FRAME_LIMITS )
+		{
+			frame_size |= oid == RNDIS_OID_MAXIMUM_FRAME_SIZE;
+			total_size |= oid == RNDIS_OID_MAXIMUM_TOTAL_SIZE;
+		}
 		else
 		{
 			printf( "OID 0x%08X\n", (unsigned) oid );
@@ -369,6 +390,13 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	if ( mode == LEGACY_RNDIS_PHYSICAL_MEDIUM )
 	{
 		return ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_PHYSICAL_MEDIUM, "Physical medium", physical_medium ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_FRAME_LIMITS )
+	{
+		return ( ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_MAXIMUM_FRAME_SIZE,
+			"Maximum frame size", frame_size ) ) && ( ShowOIDValue( reg, events, number, id, reply,
+			RNDIS_OID_MAXIMUM_TOTAL_SIZE, "Maximum total packet size", total_size ) ) );
 	}
 
 	return ( TRUE );
