@@ -88,6 +88,11 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( USB2_CDC_UNSUPPORTED );
 	}
 
+	if ( ( cdc->Info.SubClass == 0x04 ) && ( ! CDC_ISDNRequest( cdc, request ) ) )
+	{
+		return ( USB2_CDC_UNSUPPORTED );
+	}
+
 	if ( cdc->Info.SubClass == 0x01 )
 	{
 		if ( ( ( command->Request == 0x10 ) || ( command->Request == 0x15 ) ) &&

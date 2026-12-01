@@ -80,22 +80,35 @@ Audio uses separate interfaces. Physical device testing is pending.
 
 ## Multi-Channel Control (02 04)
 
-Use `37` to set an ISDN unit parameter, `38` to read it, and `39` to
-restore its default. The low byte of VALUE is the entity ID and the
-high byte is the parameter index. `notify` reads CDC notifications when
-an interrupt endpoint is available.
+Run `USB2CDC members DEVICE` to see the management capabilities, USB
+and network terminals, protocol and extension units, and their child
+entity IDs on the default control alternate. Use the required request
+`0x38` to read a unit parameter. When advertised, `0x37` sets a parameter
+and `0x39` restores its default without a payload.
+The low byte of VALUE is the unit's entity ID and the high byte is the
+parameter index. For example, `0x0207` selects parameter 2 on unit 7.
+The unit's protocol or vendor specification defines its parameter indices
+and payload format. `notify` uses the common CDC notification reader
+when the control interface has an interrupt endpoint.
 
 ```text
 USB2CDC send DEVICE INTERFACE ALTERNATE FILE
 USB2CDC receive DEVICE INTERFACE ALTERNATE LENGTH FILE
+USB2CDC activate DEVICE INTERFACE ALTERNATE
 USB2CDC idle DEVICE
 ```
 
-Select a CDC Data interface listed under this control interface in
-the USB Union descriptor, and choose an alternate setting with bulk
-endpoints. The driver keeps each selected data interface active between
-commands. `idle` releases them. Applications supply the link protocol
-and packet format used by their ISDN hardware.
+Select a CDC Data interface from the control interface's USB Union.
+`members` lists each alternate's endpoint types and directions. A supported
+alternate uses bulk endpoints only, with at least one endpoint and at
+most one per direction.
+`activate` opens the channel before the first transfer. Different data
+interfaces can remain active at the same time. `idle` returns them to
+alternate zero and releases them. This deactivates the device's protocol
+stack when alternate zero has no endpoints. If a reset fails, retry `idle`.
+Applications supply the link protocol and packet format used by the ISDN
+hardware. Isochronous configurations require separate support. Physical
+device testing is pending.
 
 ## CAPI Control (02 05)
 

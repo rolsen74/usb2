@@ -17,9 +17,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../../inc_Private/usb2_cdc_isdn.h"
+
 // --
 
 #define CDC_LIST_CAPACITY 64
+
+void ShowISDNDescriptor( const U8 *desc );
+void ShowISDNEndpoint( const U8 *desc );
 
 static const char *const ResultNames[] =
 {
@@ -239,6 +244,7 @@ PrintGUID( const U8 *guid )
 static S32
 ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 {
+	struct CDCISDNTopology topology;
 	struct USB2_CDCCommand command;
 
 	const U8 *desc;
@@ -253,6 +259,9 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 	S32 found;
 	S32 result;
 	S32 model_found;
+	S32 isdn;
+
+	isdn = target->SubClass == 0x04;
 
 	data = malloc( USB2_CDC_MAX_TRANSFER );
 
@@ -281,6 +290,20 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 
 	memset( members, 0, sizeof( members ) );
 
+	if ( isdn )
+	{
+		if ( ! CDC_ISDNTopology( data, size, target->InterfaceNumber, &topology ) )
+		{
+			fputs( "Invalid ISDN configuration descriptors.\n", stderr );
+
+			free( data );
+
+			return ( USB2_CDC_IO_ERROR );
+		}
+
+		memcpy( members, topology.Members, sizeof( members ) );
+	}
+
 	selected = FALSE;
 	found = FALSE;
 	model_found = FALSE;
@@ -306,7 +329,11 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 		}
 		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length >= 3 ) )
 		{
-			if ( ( target->SubClass == 0x0a ) && ( desc[2] == 0x12 ) )
+			if ( isdn )
+			{
+				ShowISDNDescriptor( desc );
+			}
+			else if ( ( target->SubClass == 0x0a ) && ( desc[2] == 0x12 ) )
 			{
 				if ( ( length != 21 ) || ( model_found ) )
 				{
@@ -377,6 +404,8 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 		return ( Report( USB2_CDC_IO_ERROR ) );
 	}
 
+	selected = FALSE;
+
 	for ( offset = 0; offset + 2 <= size; offset += length )
 	{
 		desc = data + offset;
@@ -387,14 +416,22 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 			break;
 		}
 
-		if ( ( desc[1] == DSCTYPE_Interface ) && ( length >= 9 ) &&
-			( members[desc[2]] ) && ( desc[2] != target->InterfaceNumber ) )
+		if ( desc[1] == DSCTYPE_Interface )
 		{
-			printf( "Interface %u, alternate %u, class %02X %02X %02X, endpoints %u\n",
-				(unsigned) desc[2], (unsigned) desc[3], (unsigned) desc[5],
-				(unsigned) desc[6], (unsigned) desc[7], (unsigned) desc[4] );
+			selected = ( length >= 9 ) && ( members[desc[2]] ) && ( desc[2] != target->InterfaceNumber );
 
-			found = TRUE;
+			if ( selected )
+			{
+				printf( "Interface %u, alternate %u, class %02X %02X %02X, endpoints %u\n",
+					(unsigned) desc[2], (unsigned) desc[3], (unsigned) desc[5],
+					(unsigned) desc[6], (unsigned) desc[7], (unsigned) desc[4] );
+
+				found = TRUE;
+			}
+		}
+		else if ( ( isdn ) && ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) && ( length >= 7 ) )
+		{
+			ShowISDNEndpoint( desc );
 		}
 	}
 

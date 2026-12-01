@@ -9,6 +9,7 @@
 // --
 
 #include "inc/CDC.h"
+#include "../../../inc_Private/usb2_cdc_isdn.h"
 
 // --
 
@@ -50,9 +51,9 @@ static const struct CDCControlRule Rules[] =
 	{ 0x03, USB2_CDC_WRITE, 0x36, 1, 65535, 0 },
 
 	// CDC Multi-Channel Control (ISDN)
-	{ 0x04, USB2_CDC_WRITE, 0x37, 1, 65535, 65535 },
-	{ 0x04, USB2_CDC_READ, 0x38, 1, 65535, 65535 },
-	{ 0x04, USB2_CDC_WRITE, 0x39, 0, 0, 65535 },
+	{ 0x04, USB2_CDC_WRITE, CDC_ISDN_SET_UNIT, 1, 65535, 65535 },
+	{ 0x04, USB2_CDC_READ, CDC_ISDN_GET_UNIT, 1, 65535, 65535 },
+	{ 0x04, USB2_CDC_WRITE, CDC_ISDN_CLEAR_UNIT, 0, 0, 65535 },
 
 	// CDC CAPI Control
 	{ 0x05, USB2_CDC_READ, 0x3A, 64, 64, 0 },

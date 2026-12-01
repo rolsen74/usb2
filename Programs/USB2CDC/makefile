@@ -10,7 +10,7 @@ endif
 
 CFLAGS := -O2 -Wall -Wextra -MMD -MP -mcrt=newlib -I../../inc_Public -D__USE_INLINE__
 SOURCES := $(sort $(wildcard src/*.c))
-OBJECTS := $(patsubst src/%.c,$(OBJDIR)/%.o,$(SOURCES))
+OBJECTS := $(patsubst src/%.c,$(OBJDIR)/%.o,$(SOURCES)) $(OBJDIR)/ISDNTopology.o
 
 .PHONY: all clean
 
@@ -21,6 +21,10 @@ $(TOOL_BINDIR)/$(TARGET): $(OBJECTS)
 	$(CC) -mcrt=newlib -o $@ $(OBJECTS)
 
 $(OBJDIR)/%.o: src/%.c makefile
+	mkdir -p $(OBJDIR)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(OBJDIR)/ISDNTopology.o: ../../Drivers/CDCControl/src/ISDNTopology.c makefile
 	mkdir -p $(OBJDIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 

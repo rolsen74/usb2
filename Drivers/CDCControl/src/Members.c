@@ -9,6 +9,7 @@
 // --
 
 #include "inc/CDC.h"
+#include "../../../inc_Private/usb2_cdc_isdn.h"
 
 // --
 
@@ -51,6 +52,78 @@ CDC_HasMember( const struct CDCInterface *cdc, U8 number )
 	}
 
 	return ( FALSE );
+}
+
+// --
+
+U8
+CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate )
+{
+	struct CDCISDNTopology topology;
+
+	const U8 *desc;
+	U32 offset;
+	U32 length;
+	U8 expected;
+	U8 directions;
+	U8 direction;
+	S32 selected;
+	S32 found;
+
+	expected = 0;
+	directions = 0;
+	selected = FALSE;
+	found = FALSE;
+
+	if ( ( ! CDC_ISDNTopology( cdc->Config, cdc->ConfigSize, cdc->Info.InterfaceNumber, &topology ) ) ||
+		( ! topology.Members[number] ) )
+	{
+		return ( 0 );
+	}
+
+	for ( offset = 0; offset + 2 <= cdc->ConfigSize; offset += length )
+	{
+		desc = cdc->Config + offset;
+		length = desc[0];
+
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			selected = ( desc[2] == number ) && ( desc[3] == alternate );
+
+			if ( selected )
+			{
+				if ( ( found ) || ( ! desc[4] ) || ( desc[4] > 2 ) ||
+					( desc[5] != USBCLASS_CDC_Data ) || ( desc[6] ) )
+				{
+					return ( 0 );
+				}
+
+				expected = desc[4];
+				found = TRUE;
+			}
+		}
+		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
+		{
+			if ( ( length < 7 ) || ( ! ( desc[2] & EPADR_EndPoint_Mask ) ) || ( desc[2] & 0x70 ) ||
+				( ! ( desc[4] | ( desc[5] & 7 ) ) ) ||
+				( ( desc[3] & EPATT_Type_Mask ) != EPATT_Type_Bulk ) )
+			{
+				return ( 0 );
+			}
+
+			direction = ( desc[2] & EPADR_Dir_Mask ) ? CDC_ISDN_BULK_IN : CDC_ISDN_BULK_OUT;
+
+			if ( ( directions & direction ) || ( ! expected ) )
+			{
+				return ( 0 );
+			}
+
+			directions |= direction;
+			expected--;
+		}
+	}
+
+	return ( ( ( found ) && ( ! expected ) ) ? directions : 0 );
 }
 
 // --
