@@ -23,7 +23,11 @@ static const char *const PrinterAttributes[] =
 	"printer-is-accepting-jobs",
 	"document-format-supported",
 	"ipp-versions-supported",
-	"operations-supported"
+	"operations-supported",
+	"copies-supported",
+	"copies-default",
+	"sides-supported",
+	"sides-default"
 };
 
 // --

@@ -22,6 +22,7 @@
 #define IPP_TAG_INTEGER 0x21
 #define IPP_TAG_BOOLEAN 0x22
 #define IPP_TAG_ENUM 0x23
+#define IPP_TAG_RANGE 0x33
 #define IPP_TAG_BEGIN_COLLECTION 0x34
 #define IPP_TAG_END_COLLECTION 0x37
 #define IPP_TAG_KEYWORD 0x44
@@ -301,8 +302,49 @@ ShowJob( const struct IPPJob *job )
 // --
 
 static void
-ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length )
+ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U8 group )
 {
+	U32 lower;
+	U32 upper;
+
+	if ( Named( name, length, "copies-supported" ) )
+	{
+		if ( ( group == IPP_PRINTER_GROUP ) && ( attribute->NameLength ) &&
+			( attribute->Tag == IPP_TAG_RANGE ) && ( attribute->ValueLength == 8 ) )
+		{
+			lower = Integer( attribute->Value );
+
+			upper = Integer( attribute->Value + 4 );
+
+			if ( ( lower ) && ( lower <= upper ) && ( upper <= IPP_COPIES_MAX ) )
+			{
+				printf( "copies-supported %u-%u\n", (unsigned) lower, (unsigned) upper );
+			}
+		}
+
+		return;
+	}
+
+	if ( ( Named( name, length, "copies-default" ) ) &&
+		( ( group != IPP_PRINTER_GROUP ) || ( ! attribute->NameLength ) ||
+			( attribute->Tag != IPP_TAG_INTEGER ) || ( attribute->ValueLength != 4 ) ||
+			( ! Integer( attribute->Value ) ) || ( Integer( attribute->Value ) > IPP_COPIES_MAX ) ) )
+	{
+		return;
+	}
+
+	if ( Named( name, length, "sides-default" ) && ( ! attribute->NameLength ) )
+	{
+		return;
+	}
+
+	if ( ( ( Named( name, length, "sides-supported" ) ) || ( Named( name, length, "sides-default" ) ) ) &&
+		( ( group != IPP_PRINTER_GROUP ) || ( attribute->Tag != IPP_TAG_KEYWORD ) ||
+			( ! Keyword( attribute->Value, attribute->ValueLength ) ) ) )
+	{
+		return;
+	}
+
 	if ( ( ( attribute->Tag == IPP_TAG_INTEGER ) || ( attribute->Tag == IPP_TAG_ENUM ) ) &&
 		( attribute->ValueLength == 4 ) )
 	{
@@ -672,7 +714,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			if ( ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES ) &&
 				( ( group == IPP_PRINTER_GROUP ) || ( group == IPP_JOB_GROUP ) ) )
 			{
-				ShowPrinter( &attribute, name, name_length );
+				ShowPrinter( &attribute, name, name_length, group );
 			}
 			else if ( ( group == IPP_JOB_GROUP ) && ( ! RecordJob( job, &attribute, name, name_length, start, data ) ) )
 			{

@@ -633,7 +633,12 @@ USB2Legacy ipp 0 release JOB-ID
 ```
 
 Select a printer interface by index. A printer may list more than one
-interface. Use `info` to see its state and supported document formats.
+interface. Use `info` to see its state, supported document formats, copy
+range and default count, and supported and default sides when returned
+by the printer. For format-specific job options, use `validate` with
+the desired document format.
+[IPP job template attributes](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2)
+
 `identify` asks the printer to identify itself using its configured
 defaults, such as flashing lights, making a sound, or displaying a
 message. The tool sends an anonymous request. Printers can require
