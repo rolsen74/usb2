@@ -544,6 +544,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
 			"\nUSB2Legacy mctp INDEX get-uuid OWNER EID"
+			"\nUSB2Legacy mctp INDEX get-network-id SOURCE-EID PEER-EID"
 			"\nUSB2Legacy mctp INDEX get-types OWNER EID"
 			"\nUSB2Legacy mctp INDEX get-version OWNER EID [TYPE]"
 			"\nUSB2Legacy mctp INDEX get-rate-limit OWNER EID"

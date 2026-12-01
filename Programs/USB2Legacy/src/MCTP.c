@@ -242,6 +242,10 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 	{
 		mode = MCTP_CONTROL_UUID;
 	}
+	else if ( ! strcmp( argv[0], "get-network-id" ) )
+	{
+		mode = MCTP_CONTROL_NETWORK_ID;
+	}
 	else if ( ! strcmp( argv[0], "get-types" ) )
 	{
 		mode = MCTP_CONTROL_TYPES;

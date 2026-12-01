@@ -213,6 +213,7 @@ Physical bridge testing is pending.
 USB2Legacy mctp
 USB2Legacy mctp INDEX get-eid OWNER
 USB2Legacy mctp INDEX get-uuid OWNER EID
+USB2Legacy mctp INDEX get-network-id SOURCE-EID PEER-EID
 USB2Legacy mctp INDEX get-types OWNER EID
 USB2Legacy mctp INDEX get-version OWNER EID [TYPE]
 USB2Legacy mctp INDEX get-rate-limit OWNER EID
@@ -241,6 +242,12 @@ it is unassigned. Pass its current assigned EID to `get-uuid` to read
 and display the hyphenated UUID through the selected interface. The query
 leaves EID assignments unchanged. Physical UUID query testing is pending.
 [DMTF DSP0236 §12.6](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.2.pdf#page=73)
+
+`get-network-id` queries the network UUID from a directly attached,
+assigned peer that exposes it, typically the network's topmost bus
+owner. Pass the local source EID and the assigned peer EID. Both must be
+distinct and between 8 and 254. The query leaves EID assignments unchanged.
+[DMTF DSP0236 §12.17](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=87)
 
 `get-types` uses that assigned EID to list the endpoint's message types
 on the selected USB interface. It accepts a single MCTP control response

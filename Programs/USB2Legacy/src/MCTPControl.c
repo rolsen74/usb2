@@ -236,7 +236,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 	S32 found;
 	S32 assigned_query;
 
-	assigned_query = ( command == MCTP_GET_UUID ) || ( command == MCTP_GET_TYPES ) ||
+	assigned_query = ( command == MCTP_GET_UUID ) || ( command == MCTP_GET_NETWORK_ID ) || ( command == MCTP_GET_TYPES ) ||
 		( command == MCTP_GET_VERSION ) || ( command == MCTP_QUERY_RATE_LIMIT ) || ( command == MCTP_GET_VENDOR_SUPPORT );
 
 	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
@@ -431,11 +431,11 @@ ExpectResponse( struct MCTPControl *control, U8 command, U8 destination, U8 endp
 // --
 
 static void
-ShowUUID( U8 endpoint, const U8 *uuid )
+ShowUUID( U8 endpoint, const char *label, const U8 *uuid )
 {
 	U32 idx;
 
-	printf( "MCTP endpoint ID %u UUID ", (unsigned) endpoint );
+	printf( "MCTP endpoint ID %u %s ", (unsigned) endpoint, label );
 
 	for ( idx = 0; idx < MCTP_UUID_SIZE; idx++ )
 	{
@@ -688,14 +688,18 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 	control.Instance = ( seed ^ ( seed >> 10 ) ) & MCTP_INSTANCE_MASK;
 	control.Tag = ( seed >> 7 ) & MCTP_TAG_MASK;
 
-	if ( mode == MCTP_CONTROL_UUID )
+	if ( ( mode == MCTP_CONTROL_UUID ) || ( mode == MCTP_CONTROL_NETWORK_ID ) )
 	{
-		if ( ! ExpectResponse( &control, MCTP_GET_UUID, endpoint, endpoint, 1 + MCTP_UUID_SIZE ) )
+		U8 command;
+
+		command = ( mode == MCTP_CONTROL_UUID ) ? MCTP_GET_UUID : MCTP_GET_NETWORK_ID;
+
+		if ( ! ExpectResponse( &control, command, endpoint, endpoint, 1 + MCTP_UUID_SIZE ) )
 		{
 			return ( FALSE );
 		}
 
-		ShowUUID( endpoint, control.Response + 1 );
+		ShowUUID( endpoint, mode == MCTP_CONTROL_UUID ? "UUID" : "network UUID", control.Response + 1 );
 
 		return ( TRUE );
 	}
