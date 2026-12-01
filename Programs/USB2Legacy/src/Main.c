@@ -317,8 +317,13 @@ Mode( int argc, char **argv )
 		return ( LEGACY_HEALTHCARE );
 	}
 
-	if ( ( ! strcmp( argv[1], "bridge" ) ) && ( argc <= 5 ) )
+	if ( ! strcmp( argv[1], "bridge" ) )
 	{
+		if ( argc > 5 )
+		{
+			return ( ( ( argc == 7 ) && ( ! strcmp( argv[3], "source-pdo" ) ) ) ? LEGACY_BRIDGE : 0 );
+		}
+
 		if ( ( argc == 4 ) &&
 			( ( ! strcmp( argv[3], "connector-capabilities" ) ) || ( ! strcmp( argv[3], "source-pdo" ) ) ||
 				( ! strcmp( argv[3], "sink-pdo" ) ) ) )
@@ -488,7 +493,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy phdc INDEX send ENDPOINT QOS METADATA INPUT [INPUT ...]"
 			"\nUSB2Legacy phdc INDEX receive ENDPOINT LIMIT PREFIX [LENGTH ...]"
 			"\nUSB2Legacy phdc INDEX interrupt ENDPOINT LIMIT OUTPUT"
-			"\nUSB2Legacy bridge [INDEX [capabilities | connector-capabilities CONNECTOR | status CONNECTOR | source-pdo CONNECTOR | sink-pdo CONNECTOR]]"
+			"\nUSB2Legacy bridge [INDEX [capabilities | connector-capabilities CONNECTOR | status CONNECTOR | source-pdo CONNECTOR [OFFSET COUNT] | sink-pdo CONNECTOR]]"
 			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
 			"\nUSB2Legacy mctp INDEX get-uuid OWNER EID"
