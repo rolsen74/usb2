@@ -782,8 +782,9 @@ handles document rendering.
 returned by the printer. It shows each available ID, state, and state
 reasons. `jobs completed` lists up to 64 visible completed, canceled, or
 aborted jobs the printer has retained. The lists and `status JOB-ID`
-show completed impressions and media sheets when reported by the
-printer, including zero and explicitly unknown values.
+show completed impressions and media sheets, and processed job data in
+units of 1024 octets, when reported by the printer. They display zero and
+explicitly unknown values as reported.
 
 `validate` asks the printer to check the specified MIME type with strict
 attribute fidelity. It sends no document data and creates no print job.

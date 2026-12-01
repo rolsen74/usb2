@@ -52,13 +52,20 @@ struct IPPAttribute
 	U8 Tag;
 };
 
+static const char *const JobCounters[] =
+{
+	"job-impressions-completed",
+	"job-media-sheets-completed",
+	"job-k-octets-processed"
+};
+
 struct IPPJob
 {
 	const U8 *Reasons;
 	const U8 *ReasonsEnd;
 	U32 ID;
 	U32 State;
-	U32 Counters[2];
+	U32 Counters[sizeof( JobCounters ) / sizeof( *JobCounters )];
 	U32 CounterMask;
 };
 
@@ -74,7 +81,6 @@ struct IPPPrinter
 };
 
 static const char * const QualityNames[] = { "draft", "normal", "high" };
-static const char *const JobCounters[] = { "job-impressions-completed", "job-media-sheets-completed" };
 
 // --
 
