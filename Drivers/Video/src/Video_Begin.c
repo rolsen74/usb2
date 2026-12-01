@@ -183,7 +183,7 @@ S8 error;
 			}
 		}
 		else if ( ( ioreq->io_Command == VIDEO_CMD_GET_BRIGHTNESS ) || ( ioreq->io_Command == VIDEO_CMD_GET_CONTRAST ) ||
-			( ioreq->io_Command == VIDEO_CMD_GET_GAIN ) )
+			( ioreq->io_Command == VIDEO_CMD_GET_GAIN ) || ( ioreq->io_Command == VIDEO_CMD_GET_SATURATION ) )
 		{
 			ioreq->io_Error = Video_Get_Processing_Control( unit, ioreq );
 

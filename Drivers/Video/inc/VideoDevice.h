@@ -10,10 +10,10 @@
 
 #define VIDEO_DEVICE_NAME "usb2video.device"
 #define VIDEO_DEVICE_VERSION 1
-#define VIDEO_DEVICE_REVISION 13
+#define VIDEO_DEVICE_REVISION 14
 #define VIDEO_UNIT_LIST_REVISION 5
 #define VIDEO_RECONNECT_REVISION 9
-#define VIDEO_DEVICE_ID VIDEO_DEVICE_NAME " 1.13 (1.12.2026)"
+#define VIDEO_DEVICE_ID VIDEO_DEVICE_NAME " 1.14 (1.12.2026)"
 #define VIDEO_FRAME_TIMEOUT_SECONDS 10
 #define VIDEO_ERR_FRAME_TIMEOUT (-45)
 #define VIDEO_MAX_UNITS 16
@@ -38,6 +38,8 @@
 #define VIDEO_CMD_GET_CONTRAST 0x8008
 // Read the unsigned UVC gain into a U32. Requires an idle unit.
 #define VIDEO_CMD_GET_GAIN 0x8009
+// Read the unsigned UVC saturation into a U32. Requires an idle unit.
+#define VIDEO_CMD_GET_SATURATION 0x800a
 #define VIDEO_ISO_BUFFERS 3
 #define VIDEO_FORMAT_MJPEG 1
 #define VIDEO_FORMAT_YUY2 2

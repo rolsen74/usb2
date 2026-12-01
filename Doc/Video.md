@@ -130,6 +130,8 @@ control path. `VIDEO_CMD_GET_CONTRAST` returns the value in a `U32`
 buffer with the same request and idle-unit requirements.
 `USB2VideoTest UNIT 1 GAIN` reads unsigned gain through
 `VIDEO_CMD_GET_GAIN`, with the same `U32` output and idle-unit requirements.
+`USB2VideoTest UNIT 1 SATURATION` reads unsigned saturation through
+`VIDEO_CMD_GET_SATURATION` with the same requirements.
 
 Run `USB2VideoTest MODES` in a Shell to list resolutions and frame rates
 for the camera selected by [USB2Prefs](USB2Prefs.md), or unit 0 when the

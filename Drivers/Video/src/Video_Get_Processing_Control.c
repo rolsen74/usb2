@@ -27,6 +27,7 @@
 #define UVC_BRIGHTNESS_SELECTOR 0x0200
 #define UVC_CONTRAST_SELECTOR 0x0300
 #define UVC_GAIN_SELECTOR 0x0400
+#define UVC_SATURATION_SELECTOR 0x0700
 #define UVC_CONTROL_TIMEOUT 500000U
 
 // --
@@ -351,6 +352,11 @@ Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 		case VIDEO_CMD_GET_GAIN:
 			selector = UVC_GAIN_SELECTOR;
 			bit = 9;
+			break;
+
+		case VIDEO_CMD_GET_SATURATION:
+			selector = UVC_SATURATION_SELECTOR;
+			bit = 3;
 			break;
 
 		default:
