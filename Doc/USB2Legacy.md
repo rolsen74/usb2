@@ -148,6 +148,8 @@ USB2Legacy bridge INDEX sink-pdo CONNECTOR
 USB2Legacy bridge INDEX sink-pdo CONNECTOR OFFSET COUNT
 USB2Legacy bridge INDEX partner-source-pdo CONNECTOR
 USB2Legacy bridge INDEX partner-source-pdo CONNECTOR OFFSET COUNT
+USB2Legacy bridge INDEX partner-sink-pdo CONNECTOR
+USB2Legacy bridge INDEX partner-sink-pdo CONNECTOR OFFSET COUNT
 ```
 
 The descriptor lists the bridge version and connector mask. Each set bit
@@ -177,6 +179,10 @@ raw 32-bit PDO or reports an empty result. With `OFFSET COUNT`, it reads
 one page using an offset of 0–255 and a count of 1–14. The bridge may
 return fewer entries, including an empty page. Attachment and role can
 change between the status check and the PDO read.
+
+`partner-sink-pdo` reads Sink PDOs when the local connector is supplying
+power to an attached USB PD partner. It accepts the same first-PDO and
+page forms.
 
 Live queries set the bridge's Platform Policy Manager (PPM) notification
 mask to command completion only. Once the bridge confirms the acknowledgment

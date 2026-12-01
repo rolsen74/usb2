@@ -536,11 +536,13 @@ ReadLocalPDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 n
 // --
 
 static S32
-ReadPartnerSourcePDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U32 connectors,
+ReadPartnerPDO( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, U32 connectors,
 	U32 parameters, U8 expected, U8 *data, U8 *actual )
 {
 	U32 connector;
 	U8 status;
+	S32 source;
+	S32 provider;
 
 	connector = parameters & 0x7f;
 
@@ -550,11 +552,14 @@ ReadPartnerSourcePDO( struct USB2_Register *reg, struct USB2_EPResource *resourc
 	}
 
 	status = data[2];
+	source = ( parameters & PPM_SOURCE_PDOS ) != 0;
+	provider = ( status & PPM_STATUS_PROVIDER ) != 0;
 
 	if ( ( ! ( status & PPM_STATUS_CONNECTED ) ) || ( ( status & PPM_STATUS_MODE_MASK ) != PPM_STATUS_PD ) ||
-		( status & PPM_STATUS_PROVIDER ) )
+		( provider == source ) )
 	{
-		fprintf( stderr, "Connector %u must be consuming power from a connected PD partner.\n", (unsigned) connector );
+		fprintf( stderr, "Connector %u must be %s a connected PD partner.\n",
+			(unsigned) connector, source ? "consuming power from" : "supplying power to" );
 
 		return ( FALSE );
 	}
@@ -654,13 +659,13 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 			expected = PPM_STATUS_SIZE;
 		}
 		else if ( ( ! strcmp( argv[0], "source-pdo" ) ) || ( ! strcmp( argv[0], "sink-pdo" ) ) ||
-			( ! strcmp( argv[0], "partner-source-pdo" ) ) )
+			( ! strcmp( argv[0], "partner-source-pdo" ) ) || ( ! strcmp( argv[0], "partner-sink-pdo" ) ) )
 		{
 			command = PPM_GET_PDOS;
 
-			partner = ! strcmp( argv[0], "partner-source-pdo" );
+			partner = ! strncmp( argv[0], "partner-", 8 );
 
-			source = strcmp( argv[0], "sink-pdo" ) != 0;
+			source = ( ! strcmp( argv[0], "source-pdo" ) ) || ( ! strcmp( argv[0], "partner-source-pdo" ) );
 
 			if ( ( argc == 4 ) && ( ( ! Legacy_Number( argv[2], 255, &pdo_offset ) ) ||
 				( ! Legacy_Number( argv[3], PPM_MAX_DATA / PPM_PDO_SIZE, &pdo_count ) ) || ( ! pdo_count ) ) )
@@ -700,7 +705,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 
 			if ( partner )
 			{
-				result = ReadPartnerSourcePDO( reg, resource, target->Interface.IFC_Num, connectors,
+				result = ReadPartnerPDO( reg, resource, target->Interface.IFC_Num, connectors,
 					parameters, expected, data, &actual );
 			}
 			else
@@ -731,7 +736,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		{
 			const char *kind;
 
-			kind = "partner Source";
+			kind = source ? "partner Source" : "partner Sink";
 
 			if ( ! partner )
 			{
