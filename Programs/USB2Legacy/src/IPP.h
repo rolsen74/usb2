@@ -23,6 +23,7 @@
 #define IPP_TAG_LOCALIZED_NAME 0x36
 #define IPP_TAG_NAME 0x42
 #define IPP_TAG_ENUM 0x23
+#define IPP_PRIORITY_MAX 100U
 #define IPP_FINISHINGS_MAX 8U
 #define IPP_FINISHINGS_NONE 3U
 #define IPP_TAG_KEYWORD 0x44
@@ -58,6 +59,7 @@ struct IPPRequest
 	U32 RequestID;
 	U32 JobID;
 	U32 Copies;
+	U32 Priority;
 	U32 Quality;
 	U32 NumberUp;
 	U32 Finishings[IPP_FINISHINGS_MAX];

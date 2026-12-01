@@ -1111,6 +1111,13 @@ requests stapling and punching. The option requests strict attribute
 fidelity, so the printer can reject an unsupported combination.
 [IPP finishings attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.6)
 
+Use `--priority 1-100` with `validate` or `print` to request a job
+priority. Printer attributes show the default and the number of priority
+levels when available. The tool requests strict attribute fidelity so a
+printer can reject an unsupported priority attribute. Printers that support
+priority map the submitted value to their available levels.
+[IPP job priority](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.1)
+
 Use the other job options once, in any order. For `validate`, put the options
 after the required MIME type. For `print`, put them after the file path
 and optional MIME type. If the file name is a job option, use a qualified

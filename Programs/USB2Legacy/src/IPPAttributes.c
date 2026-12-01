@@ -114,6 +114,8 @@ struct IPPPrinter
 	S32 NumberUpDefaultShown;
 	S32 OrientationDefaultShown;
 	S32 OutputBinDefaultShown;
+	S32 PriorityDefault;
+	S32 PrioritySupported;
 };
 
 enum IPPMediaMember
@@ -1763,6 +1765,26 @@ ShowOutputBin( struct IPPAttribute attribute, const U8 *name, U32 length, const 
 // --
 
 static void
+RecordPriority( const struct IPPAttribute *attribute, S32 *priority )
+{
+	U32 value;
+
+	if ( ( *priority ) || ( ! attribute->NameLength ) ||
+		( attribute->Tag != IPP_TAG_INTEGER ) || ( attribute->ValueLength != 4 ) )
+	{
+		*priority = -1;
+
+		return;
+	}
+
+	value = Integer( attribute->Value );
+
+	*priority = ( value ) && ( value <= IPP_PRIORITY_MAX ) ? (S32) value : -1;
+}
+
+// --
+
+static void
 ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U8 group, struct IPPPrinter *printer )
 {
 	const U8 **first;
@@ -1915,6 +1937,17 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 					ShowMedia( attribute, name, length, FALSE );
 				}
 			}
+		}
+
+		return;
+	}
+
+	if ( ( Named( name, length, "job-priority-default" ) ) || ( Named( name, length, "job-priority-supported" ) ) )
+	{
+		if ( group == IPP_PRINTER_GROUP )
+		{
+			RecordPriority( attribute, Named( name, length, "job-priority-default" ) ?
+				&printer->PriorityDefault : &printer->PrioritySupported );
 		}
 
 		return;
@@ -2249,6 +2282,16 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 			}
 			else if ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES )
 			{
+				if ( printer.PriorityDefault > 0 )
+				{
+					printf( "job-priority-default %u\n", (unsigned) printer.PriorityDefault );
+				}
+
+				if ( printer.PrioritySupported > 0 )
+				{
+					printf( "job-priority-supported %u priority levels\n", (unsigned) printer.PrioritySupported );
+				}
+
 				ShowLoadedMedia( &printer );
 			}
 			else if ( list_jobs )
