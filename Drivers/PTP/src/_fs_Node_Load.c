@@ -72,14 +72,14 @@ IndexObject( struct NameIndex *names, struct FS_ObjNode *child )
 
 // --
 
-static S32
-HasHandle( struct NameIndex *names, struct FS_ObjNode *parent, U32 id )
+static struct FS_ObjNode *
+FindHandle( const struct NameIndex *names, struct FS_ObjNode *parent, U32 id )
 {
 	struct FS_ObjNode *child;
 
 	U32 bucket;
 
-	if ( names->Handles )
+	if ( ( names ) && ( names->Handles ) )
 	{
 		bucket = ( id ^ ( id >> 16 ) ) & names->Mask;
 
@@ -87,7 +87,7 @@ HasHandle( struct NameIndex *names, struct FS_ObjNode *parent, U32 id )
 		{
 			if ( child->on_Handle == id )
 			{
-				return ( TRUE );
+				return ( child );
 			}
 		}
 	}
@@ -97,12 +97,12 @@ HasHandle( struct NameIndex *names, struct FS_ObjNode *parent, U32 id )
 		{
 			if ( child->on_Handle == id )
 			{
-				return ( TRUE );
+				return ( child );
 			}
 		}
 	}
 
-	return ( FALSE );
+	return ( NULL );
 }
 
 // --
@@ -131,7 +131,55 @@ FindIndexedName( struct NameIndex *names, struct FS_ObjNode *parent, STR name, U
 // --
 
 static S32
-AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *names, U32 id, S32 refresh, U64 serial )
+PublishObject( struct FS_Struct *fs, struct FS_ObjNode *node, struct FS_ObjNode *previous, const struct CommandMessage *request )
+{
+	struct CameraInfoNode *camera;
+	struct FS_ObjNode *parent;
+
+	S32 error;
+
+	parent = node->on_Parent_dir;
+	camera = node->on_CameraRoot->on_Camera;
+	error = 0;
+
+	ObtainSemaphore( &camera->cin_Gate );
+
+	if ( ( ! camera->cin_Online ) || ( request->cm_Generation != camera->cin_StorageGeneration ) ||
+		( ! _fs_Object_Current( camera, parent, FALSE ) ) )
+	{
+		error = ERROR_DEVICE_NOT_MOUNTED;
+	}
+	else if ( ( node->on_ObjectSerial < camera->cin_RescanSerial ) ||
+		( ! _fs_Object_Current( camera, node, TRUE ) ) )
+	{
+		error = ERROR_OBJECT_NOT_FOUND;
+	}
+	else
+	{
+		if ( previous )
+		{
+			_fs_Object_Retire( fs, previous );
+		}
+
+		_fs_Object_Track( camera, node );
+
+		AddTail( &parent->on_Content_List, &node->on_Node );
+	}
+
+	ReleaseSemaphore( &camera->cin_Gate );
+
+	if ( error )
+	{
+		_fs_Node_Delete( fs, node );
+	}
+
+	return ( error );
+}
+
+// --
+
+static S32
+AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *names, struct FS_ObjNode *previous, U32 id, S32 refresh, S32 reconcile )
 {
 	struct FS_ObjNode *node;
 	struct FS_ObjNode *ancestor;
@@ -157,7 +205,7 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 		}
 	}
 
-	if ( ( refresh ) && ( HasHandle( names, parent, id ) ) )
+	if ( ( refresh ) && ( ! previous ) && ( FindHandle( names, parent, id ) ) )
 	{
 		return ( 0 );
 	}
@@ -177,7 +225,7 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 	{
 		FreeVec( request.cm_Data );
 
-		return ( request.cm_Response == PTP_Response_InvalidHandle ? 0 : error );
+		return ( ( request.cm_Response == PTP_Response_InvalidHandle ) && ( ! reconcile ) ? 0 : error );
 	}
 
 	data = request.cm_Data;
@@ -188,6 +236,8 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 
 		return ( ERROR_OBJECT_WRONG_TYPE );
 	}
+
+	format = data[4] | ( (U16) data[5] << 8 );
 
 	if ( refresh )
 	{
@@ -200,15 +250,28 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 
 		if ( ( Read32( data ) != parent->on_Storage ) || ( parent_handle != parent->on_Handle ) )
 		{
+			if ( previous )
+			{
+				parent->on_ReconcilePending = TRUE;
+			}
+
 			FreeVec( data );
 
-			return ( 0 );
+			return ( reconcile ? ERROR_OBJECT_NOT_FOUND : 0 );
 		}
+	}
+
+	if ( ( previous ) && ( ( previous->on_Type != FSO_TYPE_FILE ) != ( format == 0x3001 ) ) )
+	{
+		parent->on_ReconcilePending = TRUE;
+
+		FreeVec( data );
+
+		return ( ERROR_OBJECT_WRONG_TYPE );
 	}
 
 	length = data[52];
 	size = Read32( data + 8 );
-	format = data[4] | ( (U16) data[5] << 8 );
 
 	if ( ( 53 + length * 2 > request.cm_Actual ) || ( length && ( data[51 + length * 2] || data[52 + length * 2] ) ) )
 	{
@@ -230,6 +293,11 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 
 	unique = NULL;
 	node = index ? FindIndexedName( names, parent, name, index ) : NULL;
+
+	if ( node == previous )
+	{
+		node = NULL;
+	}
 
 	if ( ( node ) && ( node->on_Handle == id ) )
 	{
@@ -260,7 +328,7 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 
 			node = FindIndexedName( names, parent, unique, strlen( unique ) );
 
-			if ( ! node )
+			if ( ( ! node ) || ( node == previous ) )
 			{
 				break;
 			}
@@ -290,7 +358,7 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 	node->on_StorageRoot = parent->on_StorageRoot;
 	node->on_Storage = parent->on_Storage;
 	node->on_Handle = id;
-	node->on_ObjectSerial = serial;
+	node->on_ObjectSerial = request.cm_ObjectSerial;
 	node->on_Depth = parent->on_Depth + 1;
 
 	if ( format != 0x3001 )
@@ -299,11 +367,14 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 		node->on_File_Size = size;
 	}
 
-	AddTail( &parent->on_Content_List, &node->on_Node );
+	error = PublishObject( fs, node, previous, &request );
 
-	IndexObject( names, node );
+	if ( ! error )
+	{
+		IndexObject( names, node );
+	}
 
-	return ( 0 );
+	return ( error );
 }
 
 // --
@@ -312,6 +383,7 @@ static S32
 DirectoryNotices( struct FS_ObjNode *node, U64 *serial, struct PTPObjectNotice *notices, U32 *count, S32 *rescan )
 {
 	struct CameraInfoNode *camera;
+	struct FS_ObjNode *child;
 	const struct PTPObjectNotice *notice;
 
 	U32 idx;
@@ -324,7 +396,7 @@ DirectoryNotices( struct FS_ObjNode *node, U64 *serial, struct PTPObjectNotice *
 
 	ObtainSemaphore( &camera->cin_Gate );
 
-	pending = camera->cin_PendingNoticeCount != 0;
+	pending = ( camera->cin_PendingNoticeCount != 0 ) || ( camera->cin_ResolvingNotice.Serial != 0 );
 
 	ReleaseSemaphore( &camera->cin_Gate );
 
@@ -344,16 +416,63 @@ DirectoryNotices( struct FS_ObjNode *node, U64 *serial, struct PTPObjectNotice *
 
 	if ( node->on_Loaded )
 	{
-		*rescan = node->on_NoticeSerial < camera->cin_RescanSerial;
+		*rescan = ( node->on_ReconcilePending ) || ( node->on_NoticeSerial < camera->cin_RescanSerial );
 
 		for ( idx = 0; idx < camera->cin_ObjectNoticeCount; idx++ )
 		{
 			notice = &camera->cin_ObjectNotices[idx];
 
-			if ( ( notice->Serial > node->on_NoticeSerial ) && ( ( notice->Removed ) ||
-				( ( notice->Storage == node->on_Storage ) && ( notice->Parent == node->on_Handle ) ) ) )
+			if ( notice->Serial <= node->on_NoticeSerial )
 			{
-				notices[ ( *count )++ ] = *notice;
+				continue;
+			}
+
+			if ( notice->Kind == PTP_NOTICE_REMOVED )
+			{
+				notices[( *count )++] = *notice;
+			}
+			else if ( ( notice->Storage == node->on_Storage ) && ( notice->Parent == node->on_Handle ) )
+			{
+				if ( notice->Kind == PTP_NOTICE_CHANGED )
+				{
+					child = FindHandle( NULL, node, notice->Handle );
+
+					if ( ( child ) && ( child->on_ObjectSerial >= notice->Serial ) )
+					{
+						continue;
+					}
+
+					if ( ( ! child ) || ( ( child->on_Type != FSO_TYPE_FILE ) != ( notice->Format == 0x3001 ) ) )
+					{
+						*rescan = TRUE;
+					}
+				}
+
+				notices[( *count )++] = *notice;
+			}
+		}
+
+		for ( child = (PTR)GetHead( &node->on_Content_List ); ( child ) && ( ! *rescan ); child = (PTR)GetSucc( &child->on_Node ) )
+		{
+			if ( ( child->on_ChangeSerial <= child->on_ObjectSerial ) || ( child->on_ChangeSerial > *serial ) )
+			{
+				continue;
+			}
+
+			for ( idx = 0; idx < *count; idx++ )
+			{
+				notice = &notices[idx];
+
+				if ( ( notice->Kind == PTP_NOTICE_CHANGED ) && ( notice->Handle == child->on_Handle ) &&
+					( notice->Serial == child->on_ChangeSerial ) )
+				{
+					break;
+				}
+			}
+
+			if ( idx == *count )
+			{
+				*rescan = TRUE;
 			}
 		}
 	}
@@ -459,7 +578,7 @@ ReconcileHandles( struct FS_Struct *fs, struct FS_ObjNode *node, struct CommandM
 
 	for ( idx = 0; idx < notice_count; idx++ )
 	{
-		if ( notices[idx].Removed )
+		if ( notices[idx].Kind == PTP_NOTICE_REMOVED )
 		{
 			RemoveObject( fs, node, &notices[idx] );
 		}
@@ -476,7 +595,8 @@ ReconcileHandles( struct FS_Struct *fs, struct FS_ObjNode *node, struct CommandM
 
 		// When removal history is lost, even a present handle may identify a new object.
 		if ( ( ! child->on_Pending ) &&
-			( ( ( child->on_ObjectSerial < camera->cin_LostRemovalSerial ) &&
+			( ( child->on_ChangeSerial > child->on_ObjectSerial ) ||
+			  ( ( child->on_ObjectSerial < camera->cin_LostRemovalSerial ) &&
 				( node->on_NoticeSerial < camera->cin_LostRemovalSerial ) ) ||
 			  ( ! bsearch( &child->on_Handle, handles, count, sizeof( *handles ), CompareHandles ) ) ) )
 		{
@@ -504,6 +624,7 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	U32 id;
 	U32 buckets;
 	U32 notice_count;
+	U32 newer;
 	U64 serial;
 	S32 rescan;
 	S32 retry;
@@ -539,13 +660,34 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	{
 		for ( index = 0; index < notice_count; index++ )
 		{
-			if ( notices[index].Removed )
+			if ( notices[index].Kind == PTP_NOTICE_REMOVED )
 			{
 				RemoveObject( fs, node, &notices[index] );
 			}
 			else
 			{
-				error = AddObject( fs, node, &names, notices[index].Handle, TRUE, notices[index].Serial );
+				for ( newer = index + 1; newer < notice_count; newer++ )
+				{
+					if ( ( notices[newer].Handle == notices[index].Handle ) &&
+						( ( notices[index].Kind == PTP_NOTICE_ADDED ) || ( notices[newer].Kind != PTP_NOTICE_ADDED ) ) )
+					{
+						break;
+					}
+				}
+
+				if ( newer < notice_count )
+				{
+					continue;
+				}
+
+				child = NULL;
+
+				if ( notices[index].Kind == PTP_NOTICE_CHANGED )
+				{
+					child = FindHandle( &names, node, notices[index].Handle );
+				}
+
+				error = AddObject( fs, node, &names, child, notices[index].Handle, TRUE, notices[index].Kind == PTP_NOTICE_CHANGED );
 
 				if ( error == ERROR_DEVICE_NOT_MOUNTED )
 				{
@@ -604,6 +746,8 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 
 	if ( rescan )
 	{
+		node->on_ReconcilePending = TRUE;
+
 		error = ReconcileHandles( fs, node, &request, count, notices, notice_count );
 
 		if ( error )
@@ -644,7 +788,7 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 			continue;
 		}
 
-		error = AddObject( fs, node, &names, id, node->on_Loaded, serial );
+		error = AddObject( fs, node, &names, NULL, id, node->on_Loaded, rescan );
 
 		if ( ( error ) && ( ( ! node->on_Loaded ) || ( error == ERROR_DEVICE_NOT_MOUNTED ) ) )
 		{
@@ -665,6 +809,7 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	else if ( ( ! error ) && ( ! retry ) )
 	{
 		node->on_Loaded = TRUE;
+		node->on_ReconcilePending = FALSE;
 		node->on_NoticeSerial = serial;
 		node->on_CheckedSerial = serial;
 	}

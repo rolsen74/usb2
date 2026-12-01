@@ -27,6 +27,8 @@ _fs_Node_Delete( struct FS_Struct *fs, struct FS_ObjNode *node )
 		_fs_Node_Delete( fs, child );
 	}
 
+	_fs_Object_Untrack( node );
+
 	if ( node->on_Name )
 	{
 		FreeVec( node->on_Name );

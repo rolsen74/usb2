@@ -19,6 +19,7 @@ DiscardNotices( struct CameraInfoNode *camera )
 	camera->cin_ResolvedSerial = camera->cin_RescanSerial;
 	camera->cin_PendingNoticeCount = 0;
 	camera->cin_ObjectNoticeCount = 0;
+	camera->cin_ResolvingNotice.Serial = 0;
 	camera->cin_LostRemovalCount = 0;
 	camera->cin_LostRemovalSerial = 0;
 }
@@ -26,7 +27,7 @@ DiscardNotices( struct CameraInfoNode *camera )
 // --
 
 static void
-QueueObject( struct CameraInfoNode *camera, U32 handle, S32 removed )
+QueueObject( struct CameraInfoNode *camera, U32 handle, enum PTPObjectNoticeKind kind )
 {
 	struct PTPObjectNotice *notice;
 
@@ -45,7 +46,7 @@ QueueObject( struct CameraInfoNode *camera, U32 handle, S32 removed )
 
 		if ( notice->Handle == handle )
 		{
-			if ( notice->Removed == removed )
+			if ( ( notice->Kind == kind ) && ( kind != PTP_NOTICE_CHANGED ) )
 			{
 				ReleaseSemaphore( &camera->cin_Gate );
 
@@ -72,9 +73,15 @@ QueueObject( struct CameraInfoNode *camera, U32 handle, S32 removed )
 	notice = &camera->cin_PendingNotices[camera->cin_PendingNoticeCount++];
 	notice->Serial = ++camera->cin_NoticeSerial;
 	notice->Handle = handle;
-	notice->Removed = removed;
+	notice->Kind = kind;
 	notice->Storage = 0;
 	notice->Parent = 0;
+	notice->Format = 0;
+
+	if ( kind == PTP_NOTICE_CHANGED )
+	{
+		_fs_Object_MarkChanged( camera, notice );
+	}
 
 	ReleaseSemaphore( &camera->cin_Gate );
 }
@@ -155,11 +162,13 @@ _usb_Read_Events( struct USB_Struct *us, struct USB2_IORequest *io )
 			code = us->us_EventData[6] | ( (U16) us->us_EventData[7] << 8 );
 			us->us_EventUsed = 0;
 
-			if ( ( type == CTYPE_Event ) && ( length == 16 ) && ( ( code == PTP_Event_ObjectAdded ) || ( code == PTP_Event_ObjectRemoved ) ) )
+			if ( ( type == CTYPE_Event ) && ( length == 16 ) &&
+				( ( code == PTP_Event_ObjectAdded ) || ( code == PTP_Event_ObjectRemoved ) || ( code == PTP_Event_ObjectInfoChanged ) ) )
 			{
 				memcpy( &storage, us->us_EventData + 12, sizeof( storage ) );
 
-				QueueObject( camera, LE_SWAP32( storage ), code == PTP_Event_ObjectRemoved );
+				QueueObject( camera, LE_SWAP32( storage ), code == PTP_Event_ObjectAdded ? PTP_NOTICE_ADDED :
+					( code == PTP_Event_ObjectRemoved ? PTP_NOTICE_REMOVED : PTP_NOTICE_CHANGED ) );
 			}
 			else if ( ( type == CTYPE_Event ) && ( length >= 16 ) &&
 				( ( code == PTP_Event_StoreAdded ) || ( code == PTP_Event_StoreRemoved ) ) )

@@ -43,15 +43,16 @@ Directory listings are cached for each mounted store. Removing media
 invalidates the old directory tree and its open handles when the driver
 receives a removal event or observes the storage ID disappear. If USB event
 monitoring is unavailable, a cached storage ID list can be reused for up to
-two seconds. A fresh listing incorporates the device's `ObjectAdded`
-and `ObjectRemoved` notices. When an object or directory is removed,
-its old locks can still be closed safely. Further reads through those
-locks fail, and unrelated cached objects and open files stay available.
+two seconds. A fresh listing incorporates the device's `ObjectAdded`,
+`ObjectRemoved`, and `ObjectInfoChanged` notices. When a file changes,
+the driver refreshes its directory, even if the filename and size are
+unchanged. Reopen the file to read its updated contents. Reads through old
+locks on removed or changed objects fail. Those locks can still be closed
+safely, and unrelated cached objects and open files stay available.
 If the notice queue overflows, a subsequent read or listing first
 reconciles affected ancestor directories against complete handle lists. If the driver can no longer identify which removal notices were lost, it
 rebuilds the affected cache and old locks may need to be reopened.
-Reconnect to refresh renames, changes the device did not
-report, or a same-ID swap missed by polling.
+Reconnect to refresh changes the device did not report or a same-ID swap missed by polling.
 Characters that cannot be represented in an Amiga filename are replaced
 with underscores.
 

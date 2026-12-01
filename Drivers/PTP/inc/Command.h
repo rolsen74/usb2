@@ -19,6 +19,14 @@
 
 #define PTP_MAX_REMOVALS 16
 #define PTP_MAX_OBJECT_NOTICES 32
+#define PTP_CACHED_BUCKETS 64
+
+enum PTPObjectNoticeKind
+{
+	PTP_NOTICE_ADDED,
+	PTP_NOTICE_REMOVED,
+	PTP_NOTICE_CHANGED
+};
 
 struct PTPObjectNotice
 {
@@ -26,7 +34,8 @@ struct PTPObjectNotice
 	U32 Handle;
 	U32 Storage;
 	U32 Parent;
-	S32 Removed;
+	U16 Format;
+	enum PTPObjectNoticeKind Kind;
 };
 
 struct CameraInfoNode
@@ -34,6 +43,8 @@ struct CameraInfoNode
 	struct MsgPort *		cin_MsgPort;
 	struct SignalSemaphore	cin_Gate;
 	struct FS_ObjNode *		cin_DirNode;
+	struct FS_ObjNode *cin_CachedObjects[PTP_CACHED_BUCKETS];
+	struct PTPObjectNotice cin_ResolvingNotice;
 	struct PTPObjectNotice cin_ObjectNotices[PTP_MAX_OBJECT_NOTICES];
 	struct PTPObjectNotice cin_PendingNotices[PTP_MAX_OBJECT_NOTICES];
 	struct PTPObjectNotice cin_LostRemovals[PTP_MAX_OBJECT_NOTICES];

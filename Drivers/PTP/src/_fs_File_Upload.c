@@ -58,6 +58,7 @@ ObjectFormat( STR name )
 S32
 _fs_File_Upload( struct FS_Struct *fs, struct FS_ObjLock *lock )
 {
+	struct CameraInfoNode *camera;
 	struct FS_ObjNode *node;
 	struct CommandMessage request;
 
@@ -181,9 +182,35 @@ _fs_File_Upload( struct FS_Struct *fs, struct FS_ObjLock *lock )
 
 	if ( ! error )
 	{
-		node->on_Pending = FALSE;
+		camera = node->on_CameraRoot->on_Camera;
 
-		DateStamp( & node->on_Parent_dir->on_Date );
+		ObtainSemaphore( &camera->cin_Gate );
+
+		if ( ( ! camera->cin_Online ) || ( request.cm_Generation != camera->cin_StorageGeneration ) ||
+			( node->on_ObjectSerial < camera->cin_LostRemovalSerial ) ||
+			( ! _fs_Object_Current( camera, node, TRUE ) ) )
+		{
+			error = ERROR_DEVICE_NOT_MOUNTED;
+		}
+		else
+		{
+			node->on_Pending = FALSE;
+
+			// A creation notification may have arrived before this node entered the index.
+			if ( ( node->on_ObjectSerial < camera->cin_RescanSerial ) || ( ! _fs_Object_Current( camera, node, TRUE ) ) )
+			{
+				node->on_ChangeSerial = camera->cin_NoticeSerial;
+			}
+
+			_fs_Object_Track( camera, node );
+		}
+
+		ReleaseSemaphore( &camera->cin_Gate );
+
+		if ( ! error )
+		{
+			DateStamp( & node->on_Parent_dir->on_Date );
+		}
 	}
 
 	return ( error );

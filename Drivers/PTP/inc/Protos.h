@@ -125,6 +125,9 @@ S32 _fs_Camera_Request( struct CameraInfoNode *camera, struct CommandMessage *re
 S32 _fs_Store_Removed( U32 storage, const U32 *removals, U32 count );
 S32 _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node );
 S32 _fs_Node_Online( struct FS_ObjNode *node );
+void _fs_Object_Track( struct CameraInfoNode *camera, struct FS_ObjNode *node );
+void _fs_Object_Untrack( struct FS_ObjNode *node );
+void _fs_Object_MarkChanged( struct CameraInfoNode *camera, const struct PTPObjectNotice *notice );
 S32 _fs_Object_Current( const struct CameraInfoNode *camera, const struct FS_ObjNode *node, S32 allow_rescan );
 S32 _fs_Object_Refresh( struct FS_Struct *fs, struct FS_ObjNode *node );
 void _fs_Object_Retire( struct FS_Struct *fs, struct FS_ObjNode *node );

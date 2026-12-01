@@ -24,7 +24,7 @@ _usb_Forget_Notice( struct CameraInfoNode *camera, const struct PTPObjectNotice 
 		camera->cin_RescanSerial = notice->Serial;
 	}
 
-	if ( ! notice->Removed )
+	if ( notice->Kind != PTP_NOTICE_REMOVED )
 	{
 		return;
 	}
@@ -82,6 +82,26 @@ RetainNotice( struct CameraInfoNode *camera, const struct PTPObjectNotice *notic
 
 // --
 
+static S32
+NewerNotice( const struct CameraInfoNode *camera, const struct PTPObjectNotice *notice )
+{
+	U32 idx;
+
+	for ( idx = 0 ; idx < camera->cin_PendingNoticeCount ; idx++ )
+	{
+		if ( ( camera->cin_PendingNotices[idx].Handle == notice->Handle ) &&
+			( camera->cin_PendingNotices[idx].Serial > notice->Serial ) &&
+			( ( notice->Kind != PTP_NOTICE_CHANGED ) || ( camera->cin_PendingNotices[idx].Kind == PTP_NOTICE_CHANGED ) ) )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 void
 _usb_Resolve_Objects( struct USB_Struct *us )
 {
@@ -89,11 +109,14 @@ _usb_Resolve_Objects( struct USB_Struct *us )
 	struct PTPObjectNotice notice;
 	struct CommandMessage request;
 
+	U64 skipped_change;
 	U32 budget;
 	U32 generation;
+	S32 valid;
 
 	camera = &us->us_CameraNode;
-	budget = camera->cin_PendingNoticeCount;
+	budget = PTP_MAX_OBJECT_NOTICES;
+	skipped_change = 0;
 
 	while ( ( budget-- ) && ( camera->cin_PendingNoticeCount ) && ( ! us->us_Detached ) && ( ! us->us_TransportFailed ) )
 	{
@@ -106,7 +129,7 @@ _usb_Resolve_Objects( struct USB_Struct *us )
 		memmove( camera->cin_PendingNotices, camera->cin_PendingNotices + 1,
 			camera->cin_PendingNoticeCount * sizeof( notice ) );
 
-		if ( notice.Removed )
+		if ( notice.Kind == PTP_NOTICE_REMOVED )
 		{
 			RetainNotice( camera, &notice );
 
@@ -116,6 +139,8 @@ _usb_Resolve_Objects( struct USB_Struct *us )
 
 			continue;
 		}
+
+		camera->cin_ResolvingNotice = notice;
 
 		ReleaseSemaphore( &camera->cin_Gate );
 
@@ -134,11 +159,25 @@ _usb_Resolve_Objects( struct USB_Struct *us )
 
 		ObtainSemaphore( &camera->cin_Gate );
 
-		if ( ( ! us->us_Detached ) && ( notice.Serial > camera->cin_RescanSerial ) )
+		camera->cin_ResolvingNotice.Serial = 0;
+
+		if ( ( ! us->us_Detached ) && ( notice.Serial > camera->cin_RescanSerial ) &&
+			( NewerNotice( camera, &notice ) ) )
 		{
-			if ( ( generation == camera->cin_StorageGeneration ) &&
-				( ! request.cm_Error ) && ( request.cm_Actual >= 53 ) )
+			if ( notice.Kind == PTP_NOTICE_CHANGED )
 			{
+				skipped_change = notice.Serial;
+			}
+		}
+		else if ( ( ! us->us_Detached ) && ( notice.Serial > camera->cin_RescanSerial ) )
+		{
+			valid = ( generation == camera->cin_StorageGeneration ) &&
+				( ! request.cm_Error ) && ( request.cm_Data ) && ( request.cm_Actual >= 53 );
+
+			if ( valid )
+			{
+				notice.Format = request.cm_Data[4] | ( (U16) request.cm_Data[5] << 8 );
+
 				memcpy( &notice.Storage, request.cm_Data, sizeof( notice.Storage ) );
 
 				memcpy( &notice.Parent, request.cm_Data + 38, sizeof( notice.Parent ) );
@@ -151,20 +190,44 @@ _usb_Resolve_Objects( struct USB_Struct *us )
 					notice.Parent = 0;
 				}
 
+				if ( notice.Kind == PTP_NOTICE_CHANGED )
+				{
+					valid = ( notice.Storage ) && ( notice.Storage != 0xffffffffU ) && ( notice.Parent != notice.Handle );
+				}
+			}
+
+			if ( valid )
+			{
 				RetainNotice( camera, &notice );
 			}
-			else if ( ( generation != camera->cin_StorageGeneration ) ||
+			else if ( ( notice.Kind == PTP_NOTICE_CHANGED ) || ( generation != camera->cin_StorageGeneration ) ||
 				( request.cm_Response != PTP_Response_InvalidHandle ) )
 			{
 				camera->cin_RescanSerial = notice.Serial;
 			}
+		}
 
+		if ( notice.Serial > camera->cin_ResolvedSerial )
+		{
 			camera->cin_ResolvedSerial = notice.Serial;
 		}
 
 		ReleaseSemaphore( &camera->cin_Gate );
 
 		FreeVec( request.cm_Data );
+	}
+
+	if ( ( camera->cin_PendingNoticeCount ) && ( skipped_change ) )
+	{
+		ObtainSemaphore( &camera->cin_Gate );
+
+		// If the budget expired before resolving a successor, use a validated scan.
+		if ( skipped_change > camera->cin_RescanSerial )
+		{
+			camera->cin_RescanSerial = skipped_change;
+		}
+
+		ReleaseSemaphore( &camera->cin_Gate );
 	}
 }
 
