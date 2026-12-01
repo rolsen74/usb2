@@ -582,6 +582,7 @@ testing is pending.
 USB2Legacy iccd-b
 USB2Legacy iccd-b 0 power-off-status
 USB2Legacy iccd-b 0 atr
+USB2Legacy iccd-b 0 apdu "00 A4 00 00 02 3F 00"
 ```
 
 The first command lists unclaimed Version B interfaces with their own
@@ -595,8 +596,17 @@ reads and validates its Answer to Reset. When the card reports busy, the
 tool follows its polling delay within a five-second window and a fixed
 attempt limit. It attempts power-off and verifies the virtually absent
 state after every activation attempt. It prints a valid ATR if available
-and returns failure if cleanup remains unconfirmed. Physical reader
-testing is pending.
+and returns failure if cleanup remains unconfirmed.
+
+`apdu` requires a Version B interface that advertises T=1 APDU exchange.
+It starts with a fresh card activation and exchanges one unchained
+short APDU (4–261 command bytes). Supply hexadecimal byte pairs as one
+argument, either contiguous or separated by spaces. The tool prints any
+response data and shows `SW1` and `SW2` on a separate line. A complete
+response counts as a successful exchange even when the status words report
+a card error. USB transfer errors, chained or malformed responses, and
+unconfirmed power-off cause the command to fail. The tool sends the
+command once per invocation. Physical reader testing is pending.
 [USB-IF ICCD Rev 1.0, §6.2.2](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=35)
 
 ## UVC brightness
