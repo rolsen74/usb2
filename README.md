@@ -114,12 +114,12 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x02` | `0x02` | Partial (Untested) | Wireless USB Wire Adapter Multifunction Peripheral. Adapter and remote-pipe inspection. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x03` | `0x01` | Partial (Untested) | Wireless USB Cable-Based Association. Wired request and response transport. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x04` | `0x01` | Supported (Untested) | RNDIS over Ethernet. [RNDIS](Doc/CDC_ECM.md) |
-| `0xEF` | `0x04` | `0x02` | Partial (Untested) | RNDIS over Wi-Fi. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x03` | Partial (Untested) | RNDIS over WiMAX. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x04` | Partial (Untested) | RNDIS over WWAN. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x05` | Partial (Untested) | RNDIS carrying raw IPv4 datagrams. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x06` | Partial (Untested) | RNDIS carrying raw IPv6 datagrams. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
-| `0xEF` | `0x04` | `0x07` | Partial (Untested) | RNDIS over GPRS. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x04` | `0x02` | Partial (Untested) | RNDIS over Wi-Fi. Control and capability queries, plus link state and speed when supported. [USB2Legacy](Doc/USB2Legacy.md#rndis-media-control) |
+| `0xEF` | `0x04` | `0x03` | Partial (Untested) | RNDIS over WiMAX. Control and capability queries, plus link state and speed when supported. [USB2Legacy](Doc/USB2Legacy.md#rndis-media-control) |
+| `0xEF` | `0x04` | `0x04` | Partial (Untested) | RNDIS over WWAN. Control and capability queries, plus link state and speed when supported. [USB2Legacy](Doc/USB2Legacy.md#rndis-media-control) |
+| `0xEF` | `0x04` | `0x05` | Partial (Untested) | RNDIS carrying raw IPv4 datagrams. Control and capability queries, plus link state and speed when supported. [USB2Legacy](Doc/USB2Legacy.md#rndis-media-control) |
+| `0xEF` | `0x04` | `0x06` | Partial (Untested) | RNDIS carrying raw IPv6 datagrams. Control and capability queries, plus link state and speed when supported. [USB2Legacy](Doc/USB2Legacy.md#rndis-media-control) |
+| `0xEF` | `0x04` | `0x07` | Partial (Untested) | RNDIS over GPRS. Control and capability queries, plus link state and speed when supported. [USB2Legacy](Doc/USB2Legacy.md#rndis-media-control) |
 | `0xEF` | `0x05` | `0x00` | Supported (Untested) | USB3 Vision GenCP memory control. Register reads, acknowledged writes, and stacked operations on cameras that advertise them. [USB2Legacy](Doc/USB2Legacy.md#usb3-vision-control) |
 | `0xEF` | `0x05` | `0x01` | Partial (Untested) | USB3 Vision single or counted capture of enabled event notifications without acknowledgments. [USB2Legacy](Doc/USB2Legacy.md#usb3-vision-events) |
 | `0xEF` | `0x05` | `0x02` | Partial (Untested) | USB3 Vision single-frame capture from a configured stream. [USB2Legacy](Doc/USB2Legacy.md) |

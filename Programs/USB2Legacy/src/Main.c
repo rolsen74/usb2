@@ -225,7 +225,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_RNDIS )
 			{
-				result = Legacy_RNDIS( reg, &target );
+				result = Legacy_RNDIS( reg, &target, argc == 4 );
 			}
 			else if ( mode == LEGACY_GDB )
 			{
@@ -399,7 +399,8 @@ Mode( int argc, char **argv )
 		return ( LEGACY_GDB );
 	}
 
-	if ( ( ! strcmp( argv[1], "rndis" ) ) && ( argc <= 3 ) )
+	if ( ( ! strcmp( argv[1], "rndis" ) ) &&
+		( ( argc <= 3 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "link" ) ) ) ) )
 	{
 		return ( LEGACY_RNDIS );
 	}
@@ -491,7 +492,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbci [INDEX (profile | application-info | send FILE | receive FILE)]"
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
-			"\nUSB2Legacy rndis [INDEX]"
+			"\nUSB2Legacy rndis [INDEX [link]]"
 			"\nUSB2Legacy ipp [INDEX [info | jobs | print FILE [MIME-TYPE] | validate MIME-TYPE]]"
 			"\nUSB2Legacy ipp INDEX (status | cancel | hold | release) JOB-ID" );
 

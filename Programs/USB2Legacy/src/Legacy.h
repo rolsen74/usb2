@@ -96,7 +96,7 @@ S32 Legacy_Recovery( struct USB2_Register *reg, const struct LegacyTarget *targe
 struct USB2_EPResource *Legacy_InterruptInput( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_InterruptRead( struct USB2_EPResource *resource, U8 *data, U32 length );
 S32 Legacy_InterruptTransfer( struct USB2_EPResource *resource, U8 *data, U32 length, S32 read );
-S32 Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target );
+S32 Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target, S32 link );
 S32 Legacy_GDB( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_DVBDiscover( const struct LegacyTarget *target, struct LegacyDVBFunction *function );
 S32 Legacy_DVBMedia( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

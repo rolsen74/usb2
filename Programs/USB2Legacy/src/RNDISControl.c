@@ -17,6 +17,19 @@
 #define RNDIS_QUERY 4
 #define RNDIS_COMPLETE 0x80000000U
 #define RNDIS_CAPACITY 4096
+#define RNDIS_DEVICE_CONNECTIONLESS 0x00000001U
+#define RNDIS_STATUS_NOT_SUPPORTED 0xC00000BBU
+#define RNDIS_STATUS_INVALID_OID 0xC0010017U
+#define RNDIS_OID_SUPPORTED_LIST 0x00010101U
+#define RNDIS_OID_LINK_SPEED 0x00010107U
+#define RNDIS_OID_MEDIA_STATE 0x00010114U
+
+enum RNDISQueryResult
+{
+	RNDIS_QUERY_FAILED,
+	RNDIS_QUERY_OK,
+	RNDIS_QUERY_UNSUPPORTED
+};
 
 // --
 
@@ -98,14 +111,6 @@ WaitReply( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number
 
 		if ( ( Read32( data ) == ( command | RNDIS_COMPLETE ) ) && ( Read32( data + 8 ) == id ) )
 		{
-			if ( Read32( data + 12 ) )
-			{
-				fprintf( stderr, "RNDIS command %u returned status 0x%08X.\n",
-					(unsigned) command, (unsigned) Read32( data + 12 ) );
-
-				return ( 0 );
-			}
-
 			return ( length );
 		}
 	}
@@ -115,16 +120,166 @@ WaitReply( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number
 
 // --
 
-static S32
-Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U8 *reply )
+static enum RNDISQueryResult
+Query( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U32 id, U32 oid,
+	U8 *reply, const U8 **info, U32 *size )
 {
 	U8 query[28];
 	U32 length;
 	U32 offset;
-	U32 count;
+	U32 status;
+
+	memset( query, 0, sizeof( query ) );
+
+	Write32( query + 12, oid );
+
+	if ( ! Send( reg, number, RNDIS_QUERY, id, query, sizeof( query ) ) )
+	{
+		return ( RNDIS_QUERY_FAILED );
+	}
+
+	length = WaitReply( reg, events, number, RNDIS_QUERY, id, reply );
+
+	if ( length < 24 )
+	{
+		return ( RNDIS_QUERY_FAILED );
+	}
+
+	status = Read32( reply + 12 );
+
+	*size = Read32( reply + 16 );
+
+	offset = Read32( reply + 20 );
+
+	// InformationBufferOffset is relative to RequestId at byte eight.
+	*info = NULL;
+
+	if ( *size )
+	{
+		if ( ( offset < 16 ) || ( offset > length - 8 ) || ( *size > length - 8 - offset ) )
+		{
+			return ( RNDIS_QUERY_FAILED );
+		}
+
+		*info = reply + 8 + offset;
+	}
+	else if ( offset )
+	{
+		return ( RNDIS_QUERY_FAILED );
+	}
+
+	if ( ( ! *size ) && ( ( status == RNDIS_STATUS_NOT_SUPPORTED ) || ( status == RNDIS_STATUS_INVALID_OID ) ) )
+	{
+		return ( RNDIS_QUERY_UNSUPPORTED );
+	}
+
+	if ( status )
+	{
+		fprintf( stderr, "RNDIS OID 0x%08X returned status 0x%08X.\n", (unsigned) oid, (unsigned) status );
+
+		return ( RNDIS_QUERY_FAILED );
+	}
+
+	return ( RNDIS_QUERY_OK );
+}
+
+// --
+
+static S32
+ShowLinkValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U32 *id, U8 *reply,
+	U32 oid, const char *label, S32 advertised )
+{
+	enum RNDISQueryResult status;
+
+	const U8 *info;
+	U32 size;
+	U32 value;
+
+	if ( ! advertised )
+	{
+		printf( "%s unavailable (OID absent from supported list)\n", label );
+
+		return ( TRUE );
+	}
+
+	status = Query( reg, events, number, ( *id )++, oid, reply, &info, &size );
+
+	if ( status == RNDIS_QUERY_UNSUPPORTED )
+	{
+		printf( "%s unavailable (OID unsupported by device)\n", label );
+
+		return ( TRUE );
+	}
+
+	if ( ( status != RNDIS_QUERY_OK ) || ( size != 4 ) )
+	{
+		fprintf( stderr, "%s query failed.\n", label );
+
+		return ( FALSE );
+	}
+
+	value = Read32( info );
+
+	if ( oid == RNDIS_OID_LINK_SPEED )
+	{
+		printf( "%s %llu bps\n", label, (unsigned long long) value * 100 );
+	}
+	else
+	{
+		switch ( value )
+		{
+			case 0:
+				printf( "%s connected\n", label );
+
+				break;
+
+			case 1:
+				printf( "%s disconnected\n", label );
+
+				break;
+
+			default:
+				printf( "%s unknown (%u)\n", label, (unsigned) value );
+
+				break;
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U8 *reply, U32 *id, S32 link )
+{
+	const U8 *info;
+	U32 status;
+	U32 length;
+	U32 size;
 	U32 idx;
+	U32 oid;
+	S32 media_state;
+	S32 link_speed;
+
+	media_state = FALSE;
+	link_speed = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
+
+	if ( ! length )
+	{
+		return ( FALSE );
+	}
+
+	status = Read32( reply + 12 );
+
+	if ( status )
+	{
+		fprintf( stderr, "RNDIS initialization returned status 0x%08X.\n", (unsigned) status );
+
+		return ( FALSE );
+	}
 
 	if ( length < 52 )
 	{
@@ -134,34 +289,40 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	printf( "RNDIS %u.%u, medium %u, maximum transfer %u bytes\n", (unsigned) Read32( reply + 16 ),
 		(unsigned) Read32( reply + 20 ), (unsigned) Read32( reply + 28 ), (unsigned) Read32( reply + 36 ) );
 
-	memset( query, 0, sizeof( query ) );
-
-	Write32( query + 12, 0x00010101 );
-
-	if ( ! Send( reg, number, RNDIS_QUERY, 2, query, sizeof( query ) ) )
+	if ( ( link ) && ( Read32( reply + 24 ) != RNDIS_DEVICE_CONNECTIONLESS ) )
 	{
+		fputs( "RNDIS link diagnostics require a connectionless device.\n", stderr );
+
 		return ( FALSE );
 	}
 
-	length = WaitReply( reg, events, number, RNDIS_QUERY, 2, reply );
-
-	if ( length < 24 )
+	if ( ( Query( reg, events, number, ( *id )++, RNDIS_OID_SUPPORTED_LIST, reply, &info, &size ) != RNDIS_QUERY_OK ) ||
+		( ! size ) || ( size % 4 ) )
 	{
+		fputs( "RNDIS supported OID list query failed.\n", stderr );
+
 		return ( FALSE );
 	}
 
-	count = Read32( reply + 16 );
-
-	offset = Read32( reply + 20 );
-
-	if ( ( count % 4 ) || ( offset < 16 ) || ( offset > length - 8 ) || ( count > length - 8 - offset ) )
+	for ( idx = 0; idx < size; idx += 4 )
 	{
-		return ( FALSE );
+		oid = Read32( info + idx );
+
+		if ( link )
+		{
+			media_state |= oid == RNDIS_OID_MEDIA_STATE;
+			link_speed |= oid == RNDIS_OID_LINK_SPEED;
+		}
+		else
+		{
+			printf( "OID 0x%08X\n", (unsigned) oid );
+		}
 	}
 
-	for ( idx = 0; idx < count; idx += 4 )
+	if ( link )
 	{
-		printf( "OID 0x%08X\n", (unsigned) Read32( reply + 8 + offset + idx ) );
+		return ( ( ShowLinkValue( reg, events, number, id, reply, RNDIS_OID_MEDIA_STATE, "Media state", media_state ) ) &&
+			( ShowLinkValue( reg, events, number, id, reply, RNDIS_OID_LINK_SPEED, "Maximum link speed", link_speed ) ) );
 	}
 
 	return ( TRUE );
@@ -170,13 +331,14 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 // --
 
 S32
-Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target )
+Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target, S32 link )
 {
 	struct USB2_EPResource *events;
 
 	U8 init[24];
 	U8 halt[12];
 	U8 *reply;
+	U32 id;
 	U16 number;
 	S32 result;
 	S32 stopped;
@@ -195,6 +357,7 @@ Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target )
 	if ( reply )
 	{
 		number = target->Interface.IFC_Num;
+		id = 2;
 
 		memset( init, 0, sizeof( init ) );
 
@@ -204,9 +367,9 @@ Legacy_RNDIS( struct USB2_Register *reg, const struct LegacyTarget *target )
 
 		if ( Send( reg, number, RNDIS_INIT, 1, init, sizeof( init ) ) )
 		{
-			result = Describe( reg, events, number, reply );
+			result = Describe( reg, events, number, reply, &id, link );
 
-			stopped = Send( reg, number, RNDIS_HALT, 3, halt, sizeof( halt ) );
+			stopped = Send( reg, number, RNDIS_HALT, id, halt, sizeof( halt ) );
 
 			result = result && stopped;
 		}

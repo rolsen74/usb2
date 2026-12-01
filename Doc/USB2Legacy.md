@@ -531,14 +531,20 @@ response. An interactive debugging session needs a GDB transport client.
 ```text
 USB2Legacy rndis
 USB2Legacy rndis 0
+USB2Legacy rndis 0 link
 ```
 
 The tool lists RNDIS control interfaces with USB protocol codes 02 through
-07. Select an interface to initialize its control channel, display the
-reported medium and supported OIDs, then close the control channel.
+07. `rndis INDEX` shows the reported medium and supported OIDs.
+`rndis INDEX link` uses that OID list to query the media connection state
+and maximum link speed in bits per second on connectionless devices.
+An absent OID or an unsupported reply is reported as unavailable. A failed
+transfer, malformed reply, or other device error ends the diagnostics.
+Both commands attempt to close the control channel after sending initialization.
 Network association, cellular sessions, and IP traffic are outside this
 diagnostic tool.
 [Microsoft RNDIS USB control-channel mapping](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/control-channel-characteristics)
+[Microsoft link speed OID](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-link-speed)
 
 ## IPP over USB
 
