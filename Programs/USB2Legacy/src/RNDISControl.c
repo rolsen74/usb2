@@ -28,6 +28,8 @@
 #define RNDIS_OID_MAXIMUM_TOTAL_SIZE 0x00010111U
 #define RNDIS_OID_MEDIA_STATE 0x00010114U
 #define RNDIS_OID_PHYSICAL_MEDIUM 0x00010202U
+#define RNDIS_OID_COUNTER_FIRST 0x00020101U
+#define RNDIS_OID_COUNTER_LAST 0x00020105U
 #define RNDIS_OID_PERMANENT_ADDRESS 0x01010101U
 #define RNDIS_OID_CURRENT_ADDRESS 0x01010102U
 
@@ -69,7 +71,13 @@ static const char * const DiagnosticNames[] =
 	[LEGACY_RNDIS_PHYSICAL_MEDIUM] = "physical medium",
 	[LEGACY_RNDIS_FRAME_LIMITS] = "frame limit",
 	[LEGACY_RNDIS_HARDWARE_STATUS] = "hardware status",
-	[LEGACY_RNDIS_STATION_ADDRESSES] = "station address"
+	[LEGACY_RNDIS_STATION_ADDRESSES] = "station address",
+	[LEGACY_RNDIS_PACKET_COUNTERS] = "packet counter"
+};
+
+static const char *const CounterNames[] =
+{
+	"Transmit successes", "Receive successes", "Transmit errors", "Receive errors", "Receive drops (no buffer)"
 };
 
 static const char * const HardwareStates[] =
@@ -241,8 +249,10 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	U32 size;
 	U32 value;
 	S32 address;
+	S32 counter;
 
 	address = ( oid == RNDIS_OID_PERMANENT_ADDRESS ) || ( oid == RNDIS_OID_CURRENT_ADDRESS );
+	counter = ( oid >= RNDIS_OID_COUNTER_FIRST ) && ( oid <= RNDIS_OID_COUNTER_LAST );
 
 	if ( ! advertised )
 	{
@@ -260,7 +270,8 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 		return ( TRUE );
 	}
 
-	if ( ( status != RNDIS_QUERY_OK ) || ( size != ( address ? 6U : 4U ) ) )
+	if ( ( status != RNDIS_QUERY_OK ) ||
+		( ( size != ( address ? 6U : 4U ) ) && ( ( ! counter ) || ( size != 8 ) ) ) )
 	{
 		fprintf( stderr, "%s query failed.\n", label );
 
@@ -276,6 +287,22 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	}
 
 	value = Read32( info );
+
+	if ( counter )
+	{
+		U64 count;
+
+		count = value;
+
+		if ( size == 8 )
+		{
+			count |= (U64) Read32( info + 4 ) << 32;
+		}
+
+		printf( "%s %llu\n", label, (unsigned long long) count );
+
+		return ( TRUE );
+	}
 
 	if ( oid == RNDIS_OID_LINK_SPEED )
 	{
@@ -334,6 +361,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	U32 size;
 	U32 idx;
 	U32 oid;
+	U32 counters;
 	S32 media_state;
 	S32 link_speed;
 	S32 physical_medium;
@@ -351,6 +379,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	hardware_status = FALSE;
 	permanent_address = FALSE;
 	current_address = FALSE;
+	counters = 0;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -425,6 +454,13 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 			permanent_address |= oid == RNDIS_OID_PERMANENT_ADDRESS;
 			current_address |= oid == RNDIS_OID_CURRENT_ADDRESS;
 		}
+		else if ( mode == LEGACY_RNDIS_PACKET_COUNTERS )
+		{
+			if ( ( oid >= RNDIS_OID_COUNTER_FIRST ) && ( oid <= RNDIS_OID_COUNTER_LAST ) )
+			{
+				counters |= 1U << ( oid - RNDIS_OID_COUNTER_FIRST );
+			}
+		}
 		else
 		{
 			printf( "OID 0x%08X\n", (unsigned) oid );
@@ -460,6 +496,18 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		return ( ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_PERMANENT_ADDRESS,
 			"Permanent station address", permanent_address ) ) && ( ShowOIDValue( reg, events, number, id, reply,
 			RNDIS_OID_CURRENT_ADDRESS, "Current station address", current_address ) ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_PACKET_COUNTERS )
+	{
+		for ( idx = 0; idx < sizeof( CounterNames ) / sizeof( *CounterNames ); idx++ )
+		{
+			if ( ! ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_COUNTER_FIRST + idx,
+				CounterNames[idx], ( counters & ( 1U << idx ) ) != 0 ) )
+			{
+				return ( FALSE );
+			}
+		}
 	}
 
 	return ( TRUE );

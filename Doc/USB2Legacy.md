@@ -715,6 +715,7 @@ USB2Legacy rndis 0 physical-medium
 USB2Legacy rndis 0 frame-limits
 USB2Legacy rndis 0 hardware-status
 USB2Legacy rndis 0 station-addresses
+USB2Legacy rndis 0 packet-counters
 ```
 
 The tool lists RNDIS control interfaces with USB protocol codes 02 through
@@ -746,6 +747,14 @@ addresses on connectionless devices that initialize with the 802.3
 medium. An absent or unsupported OID is displayed as unavailable. The
 command only queries addresses.
 [Microsoft Remote NDIS 802.3 OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/802-3-oids)
+
+`rndis INDEX packet-counters` shows device-reported transmit and receive
+successes and errors, plus the receive no-buffer count.
+Use it on an idle, unclaimed connectionless device. The device must
+advertise each queried OID. Unavailable counters are identified separately
+from reported zero values, and the tool accepts 32-bit and 64-bit counters.
+[Microsoft Remote NDIS statistics OIDs](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/general-statistic-oids)
+[Microsoft NDIS counter widths](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/ndis-general-statistics-oids)
 
 ## IPP over USB
 

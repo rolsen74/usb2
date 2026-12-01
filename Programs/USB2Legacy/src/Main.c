@@ -251,6 +251,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				{
 					query = LEGACY_RNDIS_STATION_ADDRESSES;
 				}
+				else if ( ( argc == 4 ) && ( ! strcmp( argv[3], "packet-counters" ) ) )
+				{
+					query = LEGACY_RNDIS_PACKET_COUNTERS;
+				}
 
 				result = Legacy_RNDIS( reg, &target, query );
 			}
@@ -461,7 +465,7 @@ Mode( int argc, char **argv )
 		( ( argc <= 3 ) || ( ( argc == 4 ) &&
 			( ( ! strcmp( argv[3], "link" ) ) || ( ! strcmp( argv[3], "physical-medium" ) ) ||
 				( ! strcmp( argv[3], "frame-limits" ) ) || ( ! strcmp( argv[3], "hardware-status" ) ) ||
-				( ! strcmp( argv[3], "station-addresses" ) ) ) ) ) )
+				( ! strcmp( argv[3], "station-addresses" ) ) || ( ! strcmp( argv[3], "packet-counters" ) ) ) ) ) )
 	{
 		return ( LEGACY_RNDIS );
 	}
@@ -582,7 +586,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy dvbci [INDEX (profile | application-info | ca-info | send FILE | receive FILE)]"
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"
-			"\nUSB2Legacy rndis [INDEX [link|physical-medium|frame-limits|hardware-status|station-addresses]]"
+			"\nUSB2Legacy rndis [INDEX [link|physical-medium|frame-limits|hardware-status|station-addresses|packet-counters]]"
 			"\nUSB2Legacy ehset arm"
 			"\nUSB2Legacy ipp [INDEX [info | identify | jobs [completed]]]"
 			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm]"
