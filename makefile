@@ -113,7 +113,7 @@ LDFLAGS		+= -Wl,--cref,-M,-Map=$(MAPFILE)
 
 # Print mass storage diagnostics on serial
 MSD_DEBUG	?= 1
-MSD_UAS		?= 0
+MSD_UAS		?= 1
 
 # Add extra error code checks, 
 # for higher Stability and larger Binary file
