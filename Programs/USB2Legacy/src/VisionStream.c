@@ -39,9 +39,13 @@ struct VisionFrameMetadata
 	U32 PixelFormat;
 	U32 Width;
 	U32 Height;
+	U32 OffsetX;
+	U32 OffsetY;
+	U16 PaddingX;
 	U16 Type;
 	S32 HasTimestamp;
 	S32 HasImage;
+	S32 HasImageRegion;
 };
 
 // --
@@ -310,6 +314,17 @@ ReadFrameMetadata( struct VisionFrameMetadata *metadata, const U8 *leader, U32 l
 		metadata->Width = Legacy_VisionLE( leader + 32, 4 );
 		metadata->Height = Legacy_VisionLE( leader + 36, 4 );
 		metadata->HasImage = TRUE;
+
+		if ( length >= 50 )
+		{
+			metadata->OffsetX = Legacy_VisionLE( leader + 40, 4 );
+
+			metadata->OffsetY = Legacy_VisionLE( leader + 44, 4 );
+
+			metadata->PaddingX = Legacy_VisionLE( leader + 48, 2 );
+
+			metadata->HasImageRegion = TRUE;
+		}
 	}
 }
 
@@ -329,6 +344,12 @@ ShowFrameMetadata( const struct VisionFrameMetadata *metadata )
 	{
 		printf( ", pixel format 0x%08X, %u x %u", (unsigned) metadata->PixelFormat,
 			(unsigned) metadata->Width, (unsigned) metadata->Height );
+	}
+
+	if ( metadata->HasImageRegion )
+	{
+		printf( ", offset %u x %u, X padding %u bytes", (unsigned) metadata->OffsetX,
+			(unsigned) metadata->OffsetY, (unsigned) metadata->PaddingX );
 	}
 
 	putchar( '\n' );
