@@ -53,6 +53,10 @@ Capabilities, and closes it. The single-fragment response supplies the
 device type, cellular, voice, SIM and data classes, maximum sessions,
 and SMS and control capabilities. The tool shows raw values alongside
 recognized base MBIM capability flags.
+When the optional Device Caps strings are well formed, it also shows
+the reported firmware and hardware information. Non-ASCII and control
+units are shown as `\uXXXX` escapes. The device identifier stays out of
+the output.
 
 Run `Tools/USB2MBIM radio-state` on an idle, unclaimed modem in native
 MBIM mode to query the hardware and software radio states separately.

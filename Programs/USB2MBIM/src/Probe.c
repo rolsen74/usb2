@@ -25,6 +25,7 @@
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
 #define MBIM_CID_DEVICE_SERVICES 16U
+#define MBIM_DEVICE_CAPS_INFO_SIZE 64U
 #define MBIM_SIGNAL_UNKNOWN 99U
 #define MBIM_PIN_INFO_SIZE 12U
 #define MBIM_PIN_ATTEMPTS_UNKNOWN 0xffffffffU
@@ -98,6 +99,11 @@ BasicQuery( struct Session *session, U8 *buffer, U32 cid )
 // --
 
 static void
+ShowDeviceVersions( const U8 *info, U32 size );
+
+// --
+
+static void
 ShowCapabilityFlags( const char *label, U32 flags, const char *const *names, U32 count )
 {
 	U32 idx;
@@ -129,8 +135,16 @@ ShowCapabilities( struct Session *session, const U8 *buffer, U32 length )
 	const U8 *info;
 	U32 device;
 	U32 voice;
+	U32 size;
 
-	if ( ( ! length ) || ( Get32( buffer + 44 ) < 64 ) )
+	if ( ! length )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+
+	if ( size < MBIM_DEVICE_CAPS_INFO_SIZE )
 	{
 		return ( FALSE );
 	}
@@ -153,6 +167,8 @@ ShowCapabilities( struct Session *session, const U8 *buffer, U32 length )
 	ShowCapabilityFlags( "SMS capabilities", Get32( info + 20 ), sms_caps, sizeof( sms_caps ) / sizeof( *sms_caps ) );
 
 	ShowCapabilityFlags( "Control capabilities", Get32( info + 24 ), control_caps, sizeof( control_caps ) / sizeof( *control_caps ) );
+
+	ShowDeviceVersions( info, size );
 
 	return ( TRUE );
 }
@@ -461,21 +477,21 @@ ShowRegisterState( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
-ValidProviderString( U32 offset, U32 length, U32 size )
+ValidInfoString( U32 offset, U32 length, U32 size, U32 minimum )
 {
 	if ( ! length )
 	{
 		return ( ! offset );
 	}
 
-	return ( ( offset >= MBIM_PROVIDER_INFO_SIZE ) && ( ! ( offset & 3 ) ) &&
+	return ( ( offset >= minimum ) && ( ! ( offset & 3 ) ) &&
 		( ! ( length & 1 ) ) && ( offset <= size ) && ( length <= size - offset ) );
 }
 
 // --
 
 static void
-ShowProviderString( const char *label, const U8 *data, U32 size )
+ShowInfoString( const char *label, const U8 *data, U32 size )
 {
 	static const char hex[] = "0123456789ABCDEF";
 
@@ -518,6 +534,60 @@ ShowProviderString( const char *label, const U8 *data, U32 size )
 
 // --
 
+static void
+ShowDeviceVersions( const U8 *info, U32 size )
+{
+	static const struct
+	{
+		U32 MaxLength;
+		const char *Label;
+	} fields[] =
+	{
+		{ 22, NULL },
+		{ 36, NULL },
+		{ 60, "Firmware information" },
+		{ 60, "Hardware information" }
+	};
+
+	U32 offsets[sizeof( fields ) / sizeof( *fields )];
+	U32 lengths[sizeof( fields ) / sizeof( *fields )];
+	U32 idx;
+	U32 prior;
+
+	// CustomDataClass, DeviceId, FirmwareInfo and HardwareInfo share one buffer.
+	for ( idx = 0; idx < sizeof( fields ) / sizeof( *fields ); idx++ )
+	{
+		offsets[idx] = Get32( info + 32 + idx * 8 );
+
+		lengths[idx] = Get32( info + 36 + idx * 8 );
+
+		if ( ( lengths[idx] > fields[idx].MaxLength ) ||
+			( ! ValidInfoString( offsets[idx], lengths[idx], size, MBIM_DEVICE_CAPS_INFO_SIZE ) ) )
+		{
+			return;
+		}
+
+		for ( prior = 0; prior < idx; prior++ )
+		{
+			if ( ( lengths[idx] ) && ( lengths[prior] ) &&
+				( offsets[idx] < offsets[prior] + lengths[prior] ) && ( offsets[prior] < offsets[idx] + lengths[idx] ) )
+			{
+				return;
+			}
+		}
+	}
+
+	for ( idx = 0; idx < sizeof( fields ) / sizeof( *fields ); idx++ )
+	{
+		if ( ( fields[idx].Label ) && ( lengths[idx] ) )
+		{
+			ShowInfoString( fields[idx].Label, info + offsets[idx], lengths[idx] );
+		}
+	}
+}
+
+// --
+
 static BOOL
 ValidProvider( const U8 *info, U32 size )
 {
@@ -539,8 +609,8 @@ ValidProvider( const U8 *info, U32 size )
 
 	name_length = Get32( info + 16 );
 
-	if ( ( ! ValidProviderString( id_offset, id_length, size ) ) ||
-		( ! ValidProviderString( name_offset, name_length, size ) ) )
+	if ( ( ! ValidInfoString( id_offset, id_length, size, MBIM_PROVIDER_INFO_SIZE ) ) ||
+		( ! ValidInfoString( name_offset, name_length, size, MBIM_PROVIDER_INFO_SIZE ) ) )
 	{
 		return ( FALSE );
 	}
@@ -559,9 +629,9 @@ ValidProvider( const U8 *info, U32 size )
 static void
 ShowProvider( const U8 *info )
 {
-	ShowProviderString( "Provider ID", info + Get32( info ), Get32( info + 4 ) );
+	ShowInfoString( "Provider ID", info + Get32( info ), Get32( info + 4 ) );
 
-	ShowProviderString( "Provider name", info + Get32( info + 12 ), Get32( info + 16 ) );
+	ShowInfoString( "Provider name", info + Get32( info + 12 ), Get32( info + 16 ) );
 }
 
 // --
