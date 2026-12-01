@@ -22,6 +22,7 @@
 #define MCTP_VENDOR_PCI 0
 #define MCTP_VENDOR_IANA 1
 #define MCTP_VENDOR_LAST 0xff
+#define MCTP_ROUTING_ENTRY_SIZE 6U
 // DSP0236 section 11.6 limits the control packet payload to 64 bytes.
 #define MCTP_CONTROL_RESPONSE_MAX ( 64U - 3 )
 
@@ -107,7 +108,7 @@ Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endpoin
 	{
 		size += 2;
 	}
-	else if ( ( command == MCTP_GET_VERSION ) || ( command == MCTP_GET_VENDOR_SUPPORT ) )
+	else if ( ( command == MCTP_GET_VERSION ) || ( command == MCTP_GET_VENDOR_SUPPORT ) || ( command == MCTP_GET_ROUTING_TABLE ) )
 	{
 		size++;
 	}
@@ -127,7 +128,7 @@ Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endpoin
 		packet[11] = 0; // Set EID without forcing assignment
 		packet[12] = endpoint;
 	}
-	else if ( ( command == MCTP_GET_VERSION ) || ( command == MCTP_GET_VENDOR_SUPPORT ) )
+	else if ( ( command == MCTP_GET_VERSION ) || ( command == MCTP_GET_VENDOR_SUPPORT ) || ( command == MCTP_GET_ROUTING_TABLE ) )
 	{
 		packet[11] = command == MCTP_GET_VERSION ? MCTP_BASE_VERSION : 0;
 	}
@@ -199,6 +200,42 @@ ValidVersionList( const U8 *data, U32 length )
 // --
 
 static S32
+ValidRoutingTable( const U8 *data, U32 length )
+{
+	U32 entry;
+	U32 offset;
+	U32 size;
+
+	if ( length < 3 )
+	{
+		return ( FALSE );
+	}
+
+	offset = 3;
+
+	for ( entry = 0; entry < data[2]; entry++ )
+	{
+		if ( length - offset < MCTP_ROUTING_ENTRY_SIZE )
+		{
+			return ( FALSE );
+		}
+
+		size = MCTP_ROUTING_ENTRY_SIZE + data[offset + 5];
+
+		if ( size > length - offset )
+		{
+			return ( FALSE );
+		}
+
+		offset += size;
+	}
+
+	return ( offset == length );
+}
+
+// --
+
+static S32
 ValidResponse( U8 command, const U8 *data, U32 length, U8 expected )
 {
 	switch ( command )
@@ -212,6 +249,9 @@ ValidResponse( U8 command, const U8 *data, U32 length, U8 expected )
 		case MCTP_GET_VENDOR_SUPPORT:
 			return ( ( ( length == 7 ) && ( data[2] == MCTP_VENDOR_PCI ) && ( ( data[3] != 0xff ) || ( data[4] != 0xff ) ) ) ||
 				( ( length == 9 ) && ( data[2] == MCTP_VENDOR_IANA ) ) );
+
+		case MCTP_GET_ROUTING_TABLE:
+			return ( ValidRoutingTable( data, length ) );
 
 		default:
 			return ( length == expected );
@@ -237,7 +277,8 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 	S32 assigned_query;
 
 	assigned_query = ( command == MCTP_GET_UUID ) || ( command == MCTP_GET_NETWORK_ID ) || ( command == MCTP_GET_TYPES ) ||
-		( command == MCTP_GET_VERSION ) || ( command == MCTP_QUERY_RATE_LIMIT ) || ( command == MCTP_GET_VENDOR_SUPPORT );
+		( command == MCTP_GET_VERSION ) || ( command == MCTP_QUERY_RATE_LIMIT ) || ( command == MCTP_GET_VENDOR_SUPPORT ) ||
+		( command == MCTP_GET_ROUTING_TABLE );
 
 	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
 	{
@@ -379,7 +420,7 @@ Request( struct MCTPControl *control, U8 command, U8 destination, U8 endpoint, U
 
 	size = Legacy_MCTPRequest( packet, control->Owner, command, destination, endpoint, control->Instance, control->Tag );
 
-	if ( ( command == MCTP_GET_VERSION ) || ( command == MCTP_GET_VENDOR_SUPPORT ) )
+	if ( ( command == MCTP_GET_VERSION ) || ( command == MCTP_GET_VENDOR_SUPPORT ) || ( command == MCTP_GET_ROUTING_TABLE ) )
 	{
 		packet[MCTP_CONTROL_HEADER] = control->Selector;
 	}
@@ -664,9 +705,54 @@ ShowRateLimit( U8 endpoint, const U8 *response )
 
 // --
 
+static void
+ShowRoutingTable( U8 endpoint, const U8 *response )
+{
+	const U8 *entry;
+	U32 index;
+	U32 byte;
+
+	printf( "MCTP endpoint ID %u, %u routing entries\n", (unsigned) endpoint, (unsigned) response[2] );
+
+	entry = response + 3;
+
+	for ( index = 0; index < response[2]; index++ )
+	{
+		printf( "  EID %u, count %u, type %u, %s, port %u, binding 0x%02X, medium 0x%02X, address",
+			(unsigned) entry[1], (unsigned) entry[0], (unsigned) ( entry[2] >> 6 ),
+			( entry[2] & 0x20 ) ? "static" : "dynamic", (unsigned) ( entry[2] & 0x1f ),
+			(unsigned) entry[3], (unsigned) entry[4] );
+
+		for ( byte = 0; byte < entry[5]; byte++ )
+		{
+			printf( " %02X", (unsigned) entry[MCTP_ROUTING_ENTRY_SIZE + byte] );
+		}
+
+		if ( ! entry[5] )
+		{
+			fputs( " none", stdout );
+		}
+
+		putchar( '\n' );
+
+		entry += MCTP_ROUTING_ENTRY_SIZE + entry[5];
+	}
+
+	if ( response[1] == 0xff )
+	{
+		puts( "End of routing table" );
+	}
+	else
+	{
+		printf( "Next handle 0x%02X\n", (unsigned) response[1] );
+	}
+}
+
+// --
+
 S32
 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint,
-	enum MCTPControlMode mode, U8 version_type )
+	enum MCTPControlMode mode, U8 selector )
 {
 	struct MCTPControl control;
 
@@ -684,7 +770,7 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 	control.In = in;
 	control.Out = out;
 	control.Owner = owner;
-	control.Selector = version_type;
+	control.Selector = selector;
 	control.Instance = ( seed ^ ( seed >> 10 ) ) & MCTP_INSTANCE_MASK;
 	control.Tag = ( seed >> 7 ) & MCTP_TAG_MASK;
 
@@ -723,7 +809,7 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 			return ( FALSE );
 		}
 
-		ShowVersions( endpoint, version_type, control.Response );
+		ShowVersions( endpoint, selector, control.Response );
 
 		return ( TRUE );
 	}
@@ -743,6 +829,18 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 	if ( mode == MCTP_CONTROL_VENDOR_SUPPORT )
 	{
 		return ( ShowVendorSupport( &control, endpoint ) );
+	}
+
+	if ( mode == MCTP_CONTROL_ROUTING_TABLE )
+	{
+		if ( ! ExpectResponse( &control, MCTP_GET_ROUTING_TABLE, endpoint, endpoint, 0 ) )
+		{
+			return ( FALSE );
+		}
+
+		ShowRoutingTable( endpoint, control.Response );
+
+		return ( TRUE );
 	}
 
 	if ( ! endpoint )

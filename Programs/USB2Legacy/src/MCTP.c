@@ -167,7 +167,7 @@ Receive( struct USB2_EPResource *resource, const char *path )
 
 static S32
 Control( struct USB2_Register *reg, const struct LegacyTarget *target, U8 owner, U8 endpoint,
-	enum MCTPControlMode mode, U8 version_type )
+	enum MCTPControlMode mode, U8 selector )
 {
 	struct USB2_EPResource *in;
 	struct USB2_EPResource *out;
@@ -189,7 +189,7 @@ Control( struct USB2_Register *reg, const struct LegacyTarget *target, U8 owner,
 	{
 		if ( ( in->EndPointMax == MCTP_USB_PACKET ) && ( out->EndPointMax == MCTP_USB_PACKET ) )
 		{
-			result = Legacy_MCTPControl( in, out, owner, endpoint, mode, version_type );
+			result = Legacy_MCTPControl( in, out, owner, endpoint, mode, selector );
 		}
 
 		if ( out->IORequests[0]->io_Error == USB2Err_Host_Stall )
@@ -221,7 +221,7 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 	U8 endpoint;
 	U32 owner;
 	U32 target_eid;
-	U32 version_type;
+	U32 selector;
 	S32 read;
 	S32 framed;
 	S32 discover;
@@ -236,7 +236,7 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 	discover = ! strcmp( argv[0], "discover" );
 
 	mode = MCTP_CONTROL_EID;
-	version_type = MCTP_BASE_VERSION;
+	selector = MCTP_BASE_VERSION;
 
 	if ( ! strcmp( argv[0], "get-uuid" ) )
 	{
@@ -256,8 +256,8 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 
 		if ( argc == 4 )
 		{
-			if ( ( ! Legacy_Number( argv[3], MCTP_BASE_VERSION, &version_type ) ) ||
-				( ( version_type > MCTP_VERSION_TYPE_MAX ) && ( version_type != MCTP_BASE_VERSION ) ) )
+			if ( ( ! Legacy_Number( argv[3], MCTP_BASE_VERSION, &selector ) ) ||
+				( ( selector > MCTP_VERSION_TYPE_MAX ) && ( selector != MCTP_BASE_VERSION ) ) )
 			{
 				fputs( "MCTP version type must be 0x00 through 0x7D or 0xFF.\n", stderr );
 
@@ -274,6 +274,23 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 	else if ( ! strcmp( argv[0], "get-vendor-support" ) )
 	{
 		mode = MCTP_CONTROL_VENDOR_SUPPORT;
+	}
+	else if ( ! strcmp( argv[0], "get-routing-table" ) )
+	{
+		mode = MCTP_CONTROL_ROUTING_TABLE;
+		selector = 0;
+
+		if ( argc == 4 )
+		{
+			if ( ! Legacy_Number( argv[3], 0xfe, &selector ) )
+			{
+				fputs( "MCTP routing table handle must be 0x00 through 0xFE.\n", stderr );
+
+				return ( FALSE );
+			}
+
+			argc--;
+		}
 	}
 
 	needs_eid = ( discover ) || ( mode != MCTP_CONTROL_EID );
@@ -294,7 +311,7 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 			return ( FALSE );
 		}
 
-		return ( Control( reg, target, owner, target_eid, mode, version_type ) );
+		return ( Control( reg, target, owner, target_eid, mode, selector ) );
 	}
 
 	read = ! strcmp( argv[0], "receive" );

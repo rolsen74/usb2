@@ -226,6 +226,7 @@ USB2Legacy mctp INDEX get-types OWNER EID
 USB2Legacy mctp INDEX get-version OWNER EID [TYPE]
 USB2Legacy mctp INDEX get-rate-limit OWNER EID
 USB2Legacy mctp INDEX get-vendor-support OWNER EID
+USB2Legacy mctp INDEX get-routing-table OWNER EID [HANDLE]
 USB2Legacy mctp INDEX discover OWNER EID
 USB2Legacy mctp owner OWNER FIRST LAST
 USB2Legacy mctp INDEX send PACKET
@@ -290,6 +291,13 @@ query follows the peer's selectors from zero and prints entries as they
 arrive. A failed later exchange leaves the earlier entries in the Shell
 output and returns failure.
 [DMTF DSP0236 §12.9](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=78)
+
+`get-routing-table` reads one page from a directly attached, assigned
+MCTP bridge or bus owner. Start with the default handle of zero. If the
+tool prints a next handle, pass that value in the next invocation.
+Each entry includes its EID range, type, port, binding, medium, and
+raw physical address.
+[DMTF DSP0236 §12.13](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=84)
 
 If this host owns the MCTP bus, use `discover` with an unused EID to
 prepare that interface for discovery, assign its ID with the standard

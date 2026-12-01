@@ -403,7 +403,7 @@ Mode( int argc, char **argv )
 	}
 
 	if ( ( ! strcmp( argv[1], "mctp" ) ) && ( ( argc == 2 ) || ( argc == 5 ) || ( argc == 6 ) ||
-		( ( argc == 7 ) && ( ! strcmp( argv[3], "get-version" ) ) ) ) )
+		( ( argc == 7 ) && ( ( ! strcmp( argv[3], "get-version" ) ) || ( ! strcmp( argv[3], "get-routing-table" ) ) ) ) ) )
 	{
 		return ( LEGACY_MCTP );
 	}
@@ -607,6 +607,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp INDEX get-version OWNER EID [TYPE]"
 			"\nUSB2Legacy mctp INDEX get-rate-limit OWNER EID"
 			"\nUSB2Legacy mctp INDEX get-vendor-support OWNER EID"
+			"\nUSB2Legacy mctp INDEX get-routing-table OWNER EID [HANDLE]"
 			"\nUSB2Legacy mctp INDEX discover OWNER EID"
 			"\nUSB2Legacy mctp owner OWNER FIRST LAST"
 			"\nUSB2Legacy i3c [INDEX [capabilities [FILE] | targets [FILE] | target-details | buffer-available | init | notify | exchange INPUT OUTPUT LIMIT]]"

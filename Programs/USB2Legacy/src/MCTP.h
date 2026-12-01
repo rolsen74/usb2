@@ -29,6 +29,7 @@
 #define MCTP_VERSION_TYPE_MAX 0x7d
 #define MCTP_GET_TYPES 0x05
 #define MCTP_GET_VENDOR_SUPPORT 0x06
+#define MCTP_GET_ROUTING_TABLE 0x0a
 #define MCTP_GET_NETWORK_ID 0x0e
 #define MCTP_QUERY_RATE_LIMIT 0x11
 #define MCTP_BROADCAST 0xff
@@ -48,7 +49,8 @@ enum MCTPControlMode
 	MCTP_CONTROL_TYPES,
 	MCTP_CONTROL_VERSION,
 	MCTP_CONTROL_RATE_LIMIT,
-	MCTP_CONTROL_VENDOR_SUPPORT
+	MCTP_CONTROL_VENDOR_SUPPORT,
+	MCTP_CONTROL_ROUTING_TABLE
 };
 
 S32 Legacy_MCTPValidFrames( const U8 *data, U32 size );
@@ -59,6 +61,6 @@ S32 Legacy_MCTPIsNotify( const U8 *packet, U8 owner );
 void Legacy_MCTPNotifyReply( U8 *reply, const U8 *packet, U8 owner );
 S32 Legacy_MCTPMatch( struct LegacyTarget *target );
 S32 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint,
-	enum MCTPControlMode mode, U8 version_type );
+	enum MCTPControlMode mode, U8 selector );
 
 #endif
