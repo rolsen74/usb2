@@ -550,7 +550,7 @@ Mode( int argc, char **argv )
 		return ( LEGACY_EHSET );
 	}
 
-	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 30 ) )
+	if ( ( ! strcmp( argv[1], "ipp" ) ) && ( argc <= 32 ) )
 	{
 		if ( argc >= 7 )
 		{
@@ -559,7 +559,7 @@ Mode( int argc, char **argv )
 				( ! strcmp( argv[argc - 2], "--color-mode" ) ) || ( ! strcmp( argv[argc - 2], "--number-up" ) ) ||
 				( ! strcmp( argv[argc - 2], "--orientation" ) ) || ( ! strcmp( argv[argc - 2], "--job-name" ) ) ||
 				( ! strcmp( argv[argc - 2], "--output-bin" ) ) || ( ! strcmp( argv[argc - 2], "--output-bin-name" ) ) ||
-				( ! strcmp( argv[argc - 2], "--output-bin-language" ) ) ||
+				( ! strcmp( argv[argc - 2], "--output-bin-language" ) ) || ( ! strcmp( argv[argc - 2], "--finishings" ) ) ||
 				( ( argc >= 9 ) && ( ! strcmp( argv[argc - 4], "--resolution" ) ) ) ) &&
 				( ( ! strcmp( argv[3], "print" ) ) ||
 					( ( argc & 1 ) && ( ! strcmp( argv[3], "validate" ) ) ) ) ) ? LEGACY_IPP : 0 );
@@ -692,8 +692,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy printer-id UNIT"
 			"\nUSB2Legacy scsi-serial UNIT"
 			"\nUSB2Legacy ipp [INDEX [info | supplies | identify | jobs [completed]]]"
-			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]]"
-			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]]"
+			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]"
+			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]"
 			"\nUSB2Legacy ipp INDEX (status | cancel | hold | release) JOB-ID" );
 
 		return ( RETURN_WARN );

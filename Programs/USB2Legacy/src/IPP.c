@@ -49,7 +49,9 @@ static const char *const PrinterAttributes[] =
 	"printer-resolution-supported",
 	"printer-resolution-default",
 	"output-bin-supported",
-	"output-bin-default"
+	"output-bin-default",
+	"finishings-default",
+	"finishings-supported"
 };
 
 // --
@@ -93,7 +95,7 @@ IPP_JobOptions( const struct IPPRequest *request )
 {
 	return ( ( request->Sides ) || ( request->Media ) || ( request->Quality ) ||
 		( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp ) ||
-		( request->Orientation ) || ( request->OutputBin ) );
+		( request->Orientation ) || ( request->OutputBin ) || ( request->Finishings ) );
 }
 
 // --
@@ -308,6 +310,16 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = Attribute( data, 0x32, "printer-resolution", resolution, sizeof( resolution ) );
 	}
 
+	if ( request->Finishings )
+	{
+		number[0] = request->Finishings >> 24;
+		number[1] = request->Finishings >> 16;
+		number[2] = request->Finishings >> 8;
+		number[3] = request->Finishings;
+
+		data = Attribute( data, IPP_TAG_ENUM, "finishings", number, sizeof( number ) );
+	}
+
 	if ( request->OutputBin )
 	{
 		data = EncodeOutputBin( data, request );
@@ -325,9 +337,10 @@ static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
 	// The previous 921-byte maximum includes the 14-byte default job name.
-	// Allow the output-bin header, name, and a nameWithLanguage value.
+	// Allow the output-bin nameWithLanguage and finishings attributes.
 	U8 body[921 - ( sizeof( "USB2 print job" ) - 1 ) + IPP_JOB_NAME_MAX +
-		5 + sizeof( "output-bin" ) - 1 + 4 + IPP_LANGUAGE_MAX + IPP_OUTPUT_BIN_MAX];
+		5 + sizeof( "output-bin" ) - 1 + 4 + IPP_LANGUAGE_MAX + IPP_OUTPUT_BIN_MAX +
+		5 + sizeof( "finishings" ) - 1 + 4];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -790,6 +803,16 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 				return ( 0 );
 			}
 		}
+		else if ( ! strcmp( option, "--finishings" ) )
+		{
+			if ( ( request->Finishings ) || ( value[strspn( value, "0123456789" )] ) ||
+				( ! Legacy_Number( value, 0x7fffffffU, &request->Finishings ) ) || ( ! request->Finishings ) )
+			{
+				fputs( "Specify --finishings once with a positive decimal enum value.\n", stderr );
+
+				return ( FALSE );
+			}
+		}
 		else if ( ! strcmp( option, "--orientation" ) )
 		{
 			U32 index;
@@ -925,7 +948,7 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		( ! strcmp( argv[1], "--resolution" ) ) || ( ! strcmp( argv[1], "--color-mode" ) ) ||
 		( ! strcmp( argv[1], "--number-up" ) ) || ( ! strcmp( argv[1], "--orientation" ) ) ||
 		( ! strcmp( argv[1], "--output-bin" ) ) || ( ! strcmp( argv[1], "--output-bin-name" ) ) ||
-		( ! strcmp( argv[1], "--output-bin-language" ) ) )
+		( ! strcmp( argv[1], "--output-bin-language" ) ) || ( ! strcmp( argv[1], "--finishings" ) ) )
 	{
 		fputs( "Print requires a file path before the job options.\n", stderr );
 

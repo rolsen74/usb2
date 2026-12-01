@@ -24,7 +24,6 @@
 #define IPP_TAG_NO_VALUE 0x13
 #define IPP_TAG_INTEGER 0x21
 #define IPP_TAG_BOOLEAN 0x22
-#define IPP_TAG_ENUM 0x23
 #define IPP_TAG_OCTET_STRING 0x30
 #define IPP_TAG_RESOLUTION 0x32
 #define IPP_TAG_RANGE 0x33
@@ -104,6 +103,8 @@ struct IPPPrinter
 	const U8 *NumberUpSupported;
 	const U8 *OrientationSupported;
 	const U8 *OutputBinSupported;
+	const U8 *FinishingsDefault;
+	const U8 *FinishingsSupported;
 	const U8 *Language;
 	U32 LanguageLength;
 	S32 MediaDefaultShown;
@@ -1581,6 +1582,26 @@ ShowNumberUp( const struct IPPAttribute *attribute, S32 supported )
 
 // --
 
+static void
+ShowFinishings( const struct IPPAttribute *attribute, const U8 *name, U32 length )
+{
+	U32 value;
+
+	if ( ( attribute->Tag != IPP_TAG_ENUM ) || ( attribute->ValueLength != 4 ) )
+	{
+		return;
+	}
+
+	value = Integer( attribute->Value );
+
+	if ( ( value ) && ( value <= 0x7fffffffU ) )
+	{
+		printf( "%.*s %u\n", (int) length, (const char *) name, (unsigned) value );
+	}
+}
+
+// --
+
 static S32
 ShowOrientation( const struct IPPAttribute *attribute, const U8 *name, U32 length )
 {
@@ -1844,6 +1865,14 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 	{
 		first = &printer->OutputBinSupported;
 	}
+	else if ( Named( name, length, "finishings-default" ) )
+	{
+		first = &printer->FinishingsDefault;
+	}
+	else if ( Named( name, length, "finishings-supported" ) )
+	{
+		first = &printer->FinishingsSupported;
+	}
 
 	if ( first )
 	{
@@ -1876,6 +1905,10 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 				else if ( first == &printer->OutputBinSupported )
 				{
 					ShowOutputBin( *attribute, name, length, printer );
+				}
+				else if ( ( first == &printer->FinishingsDefault ) || ( first == &printer->FinishingsSupported ) )
+				{
+					ShowFinishings( attribute, name, length );
 				}
 				else
 				{

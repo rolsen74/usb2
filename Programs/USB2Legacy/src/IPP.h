@@ -22,6 +22,7 @@
 #define IPP_LANGUAGE_MAX 63U
 #define IPP_TAG_LOCALIZED_NAME 0x36
 #define IPP_TAG_NAME 0x42
+#define IPP_TAG_ENUM 0x23
 #define IPP_TAG_KEYWORD 0x44
 #define IPP_ORIENTATION_FIRST 3U
 #define IPP_ORIENTATION_COUNT 4U
@@ -57,6 +58,7 @@ struct IPPRequest
 	U32 Copies;
 	U32 Quality;
 	U32 NumberUp;
+	U32 Finishings;
 	U8 Orientation;
 	U32 Resolution[2];
 	U8 ResolutionUnit;

@@ -1067,6 +1067,12 @@ the default request language, English. The printer must accept the
 requested bin under strict attribute fidelity.
 [PWG output-bin extension](https://ftp.pwg.org/pub/pwg/candidates/cs-ippoutputbin10-20010207-5100.2.pdf#page=5)
 
+Use `info` to list the printer's default and supported finishing enum
+values. Pass one advertised value with `--finishings ENUM` to
+`validate` or `print`. For example, `--finishings 4` requests stapling
+from a printer that advertises it. The option requests strict attribute fidelity.
+[IPP finishings attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.6)
+
 Use each job option once, in any order. For `validate`, put the options
 after the required MIME type. For `print`, put them after the file path
 and optional MIME type. If the file name is a job option, use a qualified
