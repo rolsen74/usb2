@@ -25,6 +25,8 @@
 #define MCTP_GET_EID 0x02
 #define MCTP_GET_UUID 0x03
 #define MCTP_GET_VERSION 0x04
+#define MCTP_BASE_VERSION 0xff
+#define MCTP_VERSION_TYPE_MAX 0x7d
 #define MCTP_GET_TYPES 0x05
 #define MCTP_BROADCAST 0xff
 #define MCTP_SINGLE 0xc0
@@ -51,6 +53,6 @@ S32 Legacy_MCTPIsNotify( const U8 *packet, U8 owner );
 void Legacy_MCTPNotifyReply( U8 *reply, const U8 *packet, U8 owner );
 S32 Legacy_MCTPMatch( struct LegacyTarget *target );
 S32 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint,
-	enum MCTPControlMode mode );
+	enum MCTPControlMode mode, U8 version_type );
 
 #endif

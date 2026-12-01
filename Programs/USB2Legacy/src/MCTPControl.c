@@ -17,7 +17,6 @@
 // --
 
 #define MCTP_POOL_STATUS 0x03
-#define MCTP_BASE_VERSION 0xff
 #define MCTP_VERSION_SIZE 4U
 // DSP0236 section 11.6 limits the control packet payload to 64 bytes.
 #define MCTP_CONTROL_RESPONSE_MAX ( 64U - 3 )
@@ -27,6 +26,7 @@ struct MCTPControl
 	struct USB2_EPResource *In;
 	struct USB2_EPResource *Out;
 	U8 Owner;
+	U8 VersionType;
 	U8 Instance;
 	U8 Tag;
 	U8 Response[MCTP_CONTROL_RESPONSE_MAX];
@@ -365,6 +365,11 @@ Request( struct MCTPControl *control, U8 command, U8 destination, U8 endpoint, U
 
 	size = Legacy_MCTPRequest( packet, control->Owner, command, destination, endpoint, control->Instance, control->Tag );
 
+	if ( command == MCTP_GET_VERSION )
+	{
+		packet[MCTP_CONTROL_HEADER] = control->VersionType;
+	}
+
 	for ( attempt = 0; attempt <= retries; attempt++ )
 	{
 		if ( ( CheckSignal( SIGBREAKF_CTRL_C ) ) ||
@@ -480,12 +485,19 @@ ShowVersionNumber( U8 number )
 // --
 
 static void
-ShowVersions( U8 endpoint, const U8 *response )
+ShowVersions( U8 endpoint, U8 version_type, const U8 *response )
 {
 	const U8 *version;
 	U32 idx;
 
-	printf( "MCTP endpoint ID %u base versions:", (unsigned) endpoint );
+	if ( version_type == MCTP_BASE_VERSION )
+	{
+		printf( "MCTP endpoint ID %u base versions:", (unsigned) endpoint );
+	}
+	else
+	{
+		printf( "MCTP endpoint ID %u message type 0x%02X versions:", (unsigned) endpoint, (unsigned) version_type );
+	}
 
 	for ( idx = 0; idx < response[1]; idx++ )
 	{
@@ -518,7 +530,8 @@ ShowVersions( U8 endpoint, const U8 *response )
 // --
 
 S32
-Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint, enum MCTPControlMode mode )
+Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint,
+	enum MCTPControlMode mode, U8 version_type )
 {
 	struct MCTPControl control;
 
@@ -536,6 +549,7 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 	control.In = in;
 	control.Out = out;
 	control.Owner = owner;
+	control.VersionType = version_type;
 	control.Instance = ( seed ^ ( seed >> 10 ) ) & MCTP_INSTANCE_MASK;
 	control.Tag = ( seed >> 7 ) & MCTP_TAG_MASK;
 
@@ -570,7 +584,7 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 			return ( FALSE );
 		}
 
-		ShowVersions( endpoint, control.Response );
+		ShowVersions( endpoint, version_type, control.Response );
 
 		return ( TRUE );
 	}

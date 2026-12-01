@@ -335,7 +335,8 @@ Mode( int argc, char **argv )
 		return ( LEGACY_BRIDGE );
 	}
 
-	if ( ( ! strcmp( argv[1], "mctp" ) ) && ( ( argc == 2 ) || ( argc == 5 ) || ( argc == 6 ) ) )
+	if ( ( ! strcmp( argv[1], "mctp" ) ) && ( ( argc == 2 ) || ( argc == 5 ) || ( argc == 6 ) ||
+		( ( argc == 7 ) && ( ! strcmp( argv[3], "get-version" ) ) ) ) )
 	{
 		return ( LEGACY_MCTP );
 	}
@@ -500,7 +501,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
 			"\nUSB2Legacy mctp INDEX get-uuid OWNER EID"
 			"\nUSB2Legacy mctp INDEX get-types OWNER EID"
-			"\nUSB2Legacy mctp INDEX get-version OWNER EID"
+			"\nUSB2Legacy mctp INDEX get-version OWNER EID [TYPE]"
 			"\nUSB2Legacy mctp INDEX discover OWNER EID"
 			"\nUSB2Legacy mctp owner OWNER FIRST LAST"
 			"\nUSB2Legacy i3c [INDEX [capabilities FILE | targets [FILE] | init | notify | exchange INPUT OUTPUT LIMIT]]"
