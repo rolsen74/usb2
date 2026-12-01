@@ -179,6 +179,7 @@ USB2Legacy mctp
 USB2Legacy mctp INDEX get-eid OWNER
 USB2Legacy mctp INDEX get-uuid OWNER EID
 USB2Legacy mctp INDEX get-types OWNER EID
+USB2Legacy mctp INDEX get-version OWNER EID
 USB2Legacy mctp INDEX discover OWNER EID
 USB2Legacy mctp owner OWNER FIRST LAST
 USB2Legacy mctp INDEX send PACKET
@@ -210,6 +211,12 @@ packet and reports the type codes beyond MCTP control itself. The
 standalone query requires an interface that the running bus owner or
 another client has not claimed.
 [DMTF DSP0236 §12.8](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=77)
+
+`get-version` lists the MCTP base specification versions reported by an
+assigned endpoint, in the order returned. It accepts up to 14 entries
+in a single control response packet on an unclaimed interface. The query
+leaves the endpoint's assignment in place.
+[DMTF DSP0236 §12.7](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.3.pdf#page=74)
 
 If this host owns the MCTP bus, use `discover` with an unused EID to
 prepare that interface for discovery, assign its ID with the standard

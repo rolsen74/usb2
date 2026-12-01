@@ -24,6 +24,7 @@
 #define MCTP_SET_EID 0x01
 #define MCTP_GET_EID 0x02
 #define MCTP_GET_UUID 0x03
+#define MCTP_GET_VERSION 0x04
 #define MCTP_GET_TYPES 0x05
 #define MCTP_BROADCAST 0xff
 #define MCTP_SINGLE 0xc0
@@ -38,7 +39,8 @@ enum MCTPControlMode
 {
 	MCTP_CONTROL_EID,
 	MCTP_CONTROL_UUID,
-	MCTP_CONTROL_TYPES
+	MCTP_CONTROL_TYPES,
+	MCTP_CONTROL_VERSION
 };
 
 S32 Legacy_MCTPValidFrames( const U8 *data, U32 size );

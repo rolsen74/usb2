@@ -17,6 +17,8 @@
 // --
 
 #define MCTP_POOL_STATUS 0x03
+#define MCTP_BASE_VERSION 0xff
+#define MCTP_VERSION_SIZE 4U
 // DSP0236 section 11.6 limits the control packet payload to 64 bytes.
 #define MCTP_CONTROL_RESPONSE_MAX ( 64U - 3 )
 
@@ -95,7 +97,16 @@ Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endpoin
 {
 	U8 size;
 
-	size = MCTP_CONTROL_HEADER + ( command == MCTP_SET_EID ? 2 : 0 );
+	size = MCTP_CONTROL_HEADER;
+
+	if ( command == MCTP_SET_EID )
+	{
+		size += 2;
+	}
+	else if ( command == MCTP_GET_VERSION )
+	{
+		size++;
+	}
 
 	Legacy_MCTPFrameHeader( packet, size );
 
@@ -111,6 +122,10 @@ Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endpoin
 	{
 		packet[11] = 0; // Set EID without forcing assignment
 		packet[12] = endpoint;
+	}
+	else if ( command == MCTP_GET_VERSION )
+	{
+		packet[11] = MCTP_BASE_VERSION;
 	}
 
 	return ( size );
@@ -143,6 +158,61 @@ ValidTypeList( const U8 *data, U32 length )
 // --
 
 static S32
+ValidVersionBCD( U8 value )
+{
+	return ( ( ( value & 15 ) <= 9 ) && ( ( value <= 0x99 ) || ( value >= 0xf0 ) ) );
+}
+
+// --
+
+static S32
+ValidVersionList( const U8 *data, U32 length )
+{
+	const U8 *version;
+	U32 idx;
+
+	if ( ( length < 2 ) || ( ! data[1] ) || ( length != 2 + data[1] * MCTP_VERSION_SIZE ) )
+	{
+		return ( FALSE );
+	}
+
+	for ( idx = 2; idx < length; idx += MCTP_VERSION_SIZE )
+	{
+		version = data + idx;
+
+		if ( ( ! ValidVersionBCD( version[0] ) ) || ( ! ValidVersionBCD( version[1] ) ) ||
+			( ( version[2] != 0xff ) && ( ! ValidVersionBCD( version[2] ) ) ) ||
+			( ( version[3] ) && ( ! ( ( ( version[3] >= 'a' ) && ( version[3] <= 'z' ) ) ||
+				( ( version[3] >= 'A' ) && ( version[3] <= 'Z' ) ) ) ) ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ValidResponse( U8 command, const U8 *data, U32 length, U8 expected )
+{
+	switch ( command )
+	{
+		case MCTP_GET_TYPES:
+			return ( ValidTypeList( data, length ) );
+
+		case MCTP_GET_VERSION:
+			return ( ValidVersionList( data, length ) );
+
+		default:
+			return ( length == expected );
+	}
+}
+
+// --
+
+static S32
 WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U64 deadline )
 {
 	struct USB2_IORequest *io;
@@ -156,6 +226,9 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 	U32 timeout;
 	S32 actual;
 	S32 found;
+	S32 assigned_query;
+
+	assigned_query = ( command == MCTP_GET_UUID ) || ( command == MCTP_GET_TYPES ) || ( command == MCTP_GET_VERSION );
 
 	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
 	{
@@ -203,7 +276,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 				continue;
 			}
 
-			if ( ( command != MCTP_GET_EID ) && ( command != MCTP_GET_UUID ) && ( command != MCTP_GET_TYPES ) &&
+			if ( ( command != MCTP_GET_EID ) && ( ! assigned_query ) &&
 				( Legacy_MCTPIsNotify( packet, control->Owner ) ) )
 			{
 				now = Legacy_MCTPNow();
@@ -229,7 +302,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 				( ( packet[7] & ( MCTP_TAG_OWNER | MCTP_TAG_MASK ) ) == control->Tag ) &&
 				( ( packet[9] & ( MCTP_REQUEST | MCTP_DATAGRAM | MCTP_INSTANCE_MASK ) ) == control->Instance ) &&
 				( packet[10] == command ) &&
-				( ( ( command != MCTP_GET_UUID ) && ( command != MCTP_GET_TYPES ) ) || ( packet[6] == endpoint ) ) &&
+				( ( ! assigned_query ) || ( packet[6] == endpoint ) ) &&
 				( ( command != MCTP_GET_EID ) || ( ! endpoint ) || ( packet[6] == endpoint ) ) )
 			{
 				response_length = size - MCTP_CONTROL_HEADER;
@@ -247,8 +320,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 					return ( -1 );
 				}
 
-				if ( command == MCTP_GET_TYPES ? ! ValidTypeList( packet + MCTP_CONTROL_HEADER, response_length ) :
-					response_length != length )
+				if ( ! ValidResponse( command, packet + MCTP_CONTROL_HEADER, response_length, length ) )
 				{
 					return ( -1 );
 				}
@@ -392,6 +464,59 @@ ShowTypeList( U8 endpoint, const U8 *response )
 
 // --
 
+static void
+ShowVersionNumber( U8 number )
+{
+	if ( number >= 0xf0 )
+	{
+		putchar( '0' + ( number & 15 ) );
+	}
+	else
+	{
+		printf( "%02X", (unsigned) number );
+	}
+}
+
+// --
+
+static void
+ShowVersions( U8 endpoint, const U8 *response )
+{
+	const U8 *version;
+	U32 idx;
+
+	printf( "MCTP endpoint ID %u base versions:", (unsigned) endpoint );
+
+	for ( idx = 0; idx < response[1]; idx++ )
+	{
+		version = response + 2 + idx * MCTP_VERSION_SIZE;
+
+		putchar( ' ' );
+
+		ShowVersionNumber( version[0] );
+
+		putchar( '.' );
+
+		ShowVersionNumber( version[1] );
+
+		if ( version[2] != 0xff )
+		{
+			putchar( '.' );
+
+			ShowVersionNumber( version[2] );
+		}
+
+		if ( version[3] )
+		{
+			putchar( version[3] );
+		}
+	}
+
+	putchar( '\n' );
+}
+
+// --
+
 S32
 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint, enum MCTPControlMode mode )
 {
@@ -434,6 +559,18 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 		}
 
 		ShowTypeList( endpoint, control.Response );
+
+		return ( TRUE );
+	}
+
+	if ( mode == MCTP_CONTROL_VERSION )
+	{
+		if ( ! ExpectResponse( &control, MCTP_GET_VERSION, endpoint, endpoint, 0 ) )
+		{
+			return ( FALSE );
+		}
+
+		ShowVersions( endpoint, control.Response );
 
 		return ( TRUE );
 	}

@@ -243,6 +243,10 @@ Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 	{
 		mode = MCTP_CONTROL_TYPES;
 	}
+	else if ( ! strcmp( argv[0], "get-version" ) )
+	{
+		mode = MCTP_CONTROL_VERSION;
+	}
 
 	needs_eid = ( discover ) || ( mode != MCTP_CONTROL_EID );
 
