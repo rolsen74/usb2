@@ -35,6 +35,19 @@ The command supports master volume or a mono channel control on a simple
 UAC1 or UAC2 signal path. AHI keeps its software playback and capture gain
 controls available on every compatible stream.
 
+Run `USB2AudioTest GAINRANGES INPUT ID` or `USB2AudioTest GAINRANGES OUTPUT ID` for
+a UAC2 endpoint with a hardware volume feature selected by the driver.
+The diagnostic reports the current value and up to 32 ordered subranges
+in 1/256 dB. A zero step denotes a fixed value, and the USB silence code
+is reported separately. The endpoint must have no active client read or
+write. Applications can use `AUDIO_CMD_GET_GAIN_RANGES`. If the caller
+supplies at least the result header, a too-small buffer returns
+`IOERR_BADLENGTH` with the required size in `io_Actual` and copies no data.
+The query returns `IOERR_NOCMD` for a non-UAC2 unit or an unselected
+Feature Unit, and `AUDIO_ERR_GAIN_QUERY` for failed transfers or invalid
+replies, including more than 32 subranges. The legacy gain commands use
+one range with a uniform step.
+
 On an open output, `AUDIO_CMD_GET_PLAYBACK_INFO` returns the current format,
 USB service interval, intervals per write batch, and queue depth from the
 active Audio backend. Use the command result to detect support when the stack

@@ -195,6 +195,10 @@ Audio_Begin( struct AudioUnit *unit )
 				ioreq->io_Error = IOERR_NOCMD;
 			}
 		}
+		else if ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES )
+		{
+			Audio_GainRanges( unit, ioreq );
+		}
 		else if ( ! unit->Stream )
 		{
 			ioreq->io_Error = IOERR_UNITBUSY;
@@ -345,6 +349,11 @@ Audio_Begin( struct AudioUnit *unit )
 		if ( ioreq->io_Flags & AUDIO_IO_ABORT )
 		{
 			ioreq->io_Error = IOERR_ABORTED;
+
+			if ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES )
+			{
+				ioreq->io_Actual = 0;
+			}
 		}
 
 		ReplyMsg( (PTR) ioreq );

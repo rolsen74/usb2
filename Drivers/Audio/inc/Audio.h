@@ -199,6 +199,8 @@ SEC_CODE S32 Audio_EndpointOpen( struct AudioBase *base, struct IORequest *ioreq
 SEC_CODE void Audio_EndpointRates( struct AudioUnit *unit );
 SEC_CODE S32 Audio_Rate_Valid( struct AudioUnit *unit, U32 sample_rate );
 SEC_CODE void Audio_FindGain( struct AudioUnit *unit, U32 configSize );
+SEC_CODE S32 Audio_GainValue( const U8 *data );
+SEC_CODE void Audio_GainRanges( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE void Audio_GainCommand( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE void Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE void Audio_Read_Start( struct AudioUnit *unit );

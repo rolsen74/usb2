@@ -14,6 +14,7 @@
 #include <devices/usb2.h>
 #include <exec/execbase.h>
 #include <interfaces/ahi.h>
+#include <stddef.h>
 #include <string.h>
 #include <strings.h>
 #include "../inc/AudioDevice.h"
@@ -1075,6 +1076,61 @@ Audio_TestMute( struct IOStdReq *ioreq, const char *state )
 
 // --
 
+static S32
+Audio_TestGainRanges( struct IOStdReq *ioreq )
+{
+	struct AudioGainRanges gain;
+	const struct AudioGainSubrange *range;
+
+	U32 size;
+	U32 index;
+	S32 error;
+
+	ioreq->io_Command = AUDIO_CMD_GET_GAIN_RANGES;
+	ioreq->io_Data = &gain;
+	ioreq->io_Length = sizeof( gain );
+
+	error = DoIO( (PTR) ioreq );
+
+	if ( error == IOERR_NOCMD )
+	{
+		Printf( "UAC2 hardware-volume ranges are unavailable on this endpoint.\n" );
+
+		return ( RETURN_WARN );
+	}
+
+	size = offsetof( struct AudioGainRanges, Ranges );
+
+	if ( ( error ) || ( ioreq->io_Actual < size ) || ( ! gain.Count ) || ( gain.Count > AUDIO_GAIN_MAX_RANGES ) ||
+		( ioreq->io_Actual != size + gain.Count * sizeof( *range ) ) )
+	{
+		Printf( "Hardware-volume query failed (error %ld).\n", error );
+
+		return ( RETURN_FAIL );
+	}
+
+	if ( gain.Current == AUDIO_GAIN_SILENCE )
+	{
+		Printf( "Current hardware gain is silence.\n" );
+	}
+	else
+	{
+		Printf( "Current hardware gain %ld in units of 1/256 dB.\n", gain.Current );
+	}
+
+	for ( index = 0; index < gain.Count; index++ )
+	{
+		range = &gain.Ranges[index];
+
+		Printf( "Range %lu: %ld to %ld, step %ld in units of 1/256 dB.\n",
+			index + 1, range->Minimum, range->Maximum, range->Step );
+	}
+
+	return ( RETURN_OK );
+}
+
+// --
+
 int
 main( int argc, char **argv )
 {
@@ -1104,6 +1160,7 @@ S32 check;
 S32 list;
 S32 clock;
 S32 mute;
+S32 gain_ranges;
 S32 error;
 
 	result = RETURN_FAIL;
@@ -1115,6 +1172,7 @@ S32 error;
 	list = FALSE;
 	clock = FALSE;
 	mute = FALSE;
+	gain_ranges = FALSE;
 	openFlags = 0;
 	encoding = 0;
 	padding = 0;
@@ -1123,6 +1181,14 @@ S32 error;
 		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
 	{
 		clock = TRUE;
+		playback = ! strcasecmp( argv[2], "OUTPUT" );
+		endpoint = argv[3];
+		openFlags = AUDIO_OPEN_NATIVE_PCM;
+	}
+	else if ( ( argc == 4 ) && ( ! strcasecmp( argv[1], "GAINRANGES" ) ) &&
+		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
+	{
+		gain_ranges = TRUE;
 		playback = ! strcasecmp( argv[2], "OUTPUT" );
 		endpoint = argv[3];
 		openFlags = AUDIO_OPEN_NATIVE_PCM;
@@ -1235,6 +1301,7 @@ S32 error;
 		Printf( "       USB2AudioTest NATIVE INPUT|OUTPUT ID [S8|U8|S16|S24|S24_32|S32]\n" );
 		Printf( "       USB2AudioTest CLOCK INPUT|OUTPUT ID\n" );
 		Printf( "       USB2AudioTest MUTE INPUT|OUTPUT ID [ON|OFF]\n" );
+		Printf( "       USB2AudioTest GAINRANGES INPUT|OUTPUT ID\n" );
 
 		return ( result );
 	}
@@ -1312,6 +1379,13 @@ S32 error;
 	if ( mute )
 	{
 		result = Audio_TestMute( ioreq, mute_state );
+
+		goto close_device;
+	}
+
+	if ( gain_ranges )
+	{
+		result = Audio_TestGainRanges( ioreq );
 
 		goto close_device;
 	}

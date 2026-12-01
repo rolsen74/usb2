@@ -244,6 +244,9 @@ build_audio: | build_dir_tree
 	$(MAKE) -f makefile clean && \
 	$(MAKE) -f makefile && \
 	cp USB2AudioTest $(BINDIR)/usb2/Tools
+	mkdir -p $(addprefix $(BINDIR)/usb2/SDK/include/,devices interfaces)
+	cp inc_Public/devices/usb2audio.h $(BINDIR)/usb2/SDK/include/devices
+	cp inc_Public/interfaces/usb2media.h $(BINDIR)/usb2/SDK/include/interfaces
 	@echo "Audio done"
 
 ###########################################################################

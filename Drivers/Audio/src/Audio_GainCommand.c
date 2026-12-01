@@ -12,8 +12,8 @@
 
 // --
 
-static S32
-GainValue( const U8 *data )
+SEC_CODE S32
+Audio_GainValue( const U8 *data )
 {
 	U32 word;
 
@@ -51,7 +51,7 @@ GainControl( struct AudioUnit *unit, U8 code, S32 *value )
 		return ( FALSE );
 	}
 
-	*value = GainValue( data );
+	*value = Audio_GainValue( data );
 
 	return ( TRUE );
 }
@@ -78,9 +78,9 @@ GainRange( struct AudioUnit *unit, struct AudioGain *gain )
 		return ( FALSE );
 	}
 
-	gain->Minimum = GainValue( range + 2 );
+	gain->Minimum = Audio_GainValue( range + 2 );
 
-	gain->Maximum = GainValue( range + 4 );
+	gain->Maximum = Audio_GainValue( range + 4 );
 
 	gain->Step = range[6] | ( (U32) range[7] << 8 );
 

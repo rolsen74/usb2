@@ -32,6 +32,7 @@ SEC_RODATA static const U16 AudioCommands[] = { NSCMD_DEVICEQUERY,
 												AUDIO_CMD_GET_CLOCK_VALIDITY,
 												AUDIO_CMD_GET_MUTE,
 												AUDIO_CMD_SET_MUTE,
+												AUDIO_CMD_GET_GAIN_RANGES,
 												0 };
 
 SEC_RODATA static const U16 VideoCommands[] = { NSCMD_DEVICEQUERY,

@@ -57,6 +57,12 @@
 // Both require no active client read or write.
 #define AUDIO_CMD_GET_MUTE 0x800c
 #define AUDIO_CMD_SET_MUTE 0x800d
+// On an idle UAC2 unit, io_Data points to an AudioGainRanges buffer of at least
+// its header size. io_Actual is the valid byte count on success, or the required
+// byte count on IOERR_BADLENGTH when the header fits but the subranges do not.
+#define AUDIO_CMD_GET_GAIN_RANGES 0x800e
+#define AUDIO_GAIN_MAX_RANGES 32U
+#define AUDIO_GAIN_SILENCE (-32768)
 #define AUDIO_ENDPOINT_VERSION 1
 // Enumeration version 2 includes native-only interfaces. Record size is unchanged.
 #define AUDIO_ENDPOINT_NATIVE_VERSION 2
@@ -90,6 +96,7 @@
 #define AUDIO_ERR_FEEDBACK (-45)
 #define AUDIO_ERR_CLOCK_QUERY (-46)
 #define AUDIO_ERR_MUTE_CONTROL (-47)
+#define AUDIO_ERR_GAIN_QUERY (-48)
 
 struct AudioFormat
 {
@@ -122,6 +129,22 @@ struct AudioGain
 	S32 Maximum;
 	S32 Current;
 	S32 Step;
+};
+
+struct AudioGainSubrange
+{
+	S32 Minimum;
+	S32 Maximum;
+	S32 Step;
+};
+
+// Values use 1/256 dB. Current can be AUDIO_GAIN_SILENCE.
+// A single-value subrange has equal endpoints and a zero Step.
+struct AudioGainRanges
+{
+	S32 Current;
+	U32 Count;
+	struct AudioGainSubrange Ranges[AUDIO_GAIN_MAX_RANGES];
 };
 
 struct AudioEndpoint
