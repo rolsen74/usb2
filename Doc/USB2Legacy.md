@@ -323,10 +323,12 @@ USB2Legacy i3c INDEX transfer ADDRESS write INPUT read LENGTH OUTPUT
 ```
 
 `capabilities` reports the advertised device role and the primary
-controller's single-lane SDR support and rates. The no-table reply is
+controller's target knowledge, bus initialization mode, handoff, Hot-Join,
+in-band interrupts, and single-lane SDR support and rates. The no-table reply is
 reported as an assumed basic I3C primary controller. A short table or
-a table with a reserved header field is marked partial. The query leaves
-bus initialization to the separate `init` command.
+a table with a reserved header field is marked partial. The summary
+reports the advertised initialization mode. Use the separate `init`
+command to send a software trigger.
 `capabilities FILE` and `targets FILE` save the raw USB I3C tables.
 `targets` without a file lists the current addresses and device types.
 `target-details` also reports the Bus and Device Characteristic Registers

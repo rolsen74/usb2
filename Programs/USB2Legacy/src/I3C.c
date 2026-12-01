@@ -16,6 +16,10 @@
 #define I3C_INITIALIZE_BUS 0x05
 #define I3C_CLASS_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
 #define I3C_BUS_INITIALIZATION_STATUS 1
+#define I3C_CAP_HANDOFF 0x10
+#define I3C_CAP_HOT_JOIN 0x20
+#define I3C_CAP_IBI 0x40
+#define I3C_CAP_AUTO_INIT 0x80
 
 // --
 
@@ -97,6 +101,8 @@ Legacy_I3CReadCapabilities( struct USB2_Register *reg, U16 number, struct I3CCap
 
 		if ( valid )
 		{
+			capabilities->DataType = ( data[2] >> 2 ) & 3;
+			capabilities->ControllerFlags = data[6] & 0xf0;
 			capabilities->Modes = data[24];
 			capabilities->Rates = data[25] & 0x7f;
 
@@ -126,6 +132,7 @@ ShowCapabilities( struct USB2_Register *reg, U16 number )
 
 	static const char *const roles[] = { NULL, "primary controller", "target", "secondary-controller-capable target" };
 	static const char *const rates[] = { "2 MHz", "4 MHz", "6 MHz", "8 MHz", "up to 12.5 MHz" };
+	static const char *const knowledge[] = { "unspecified", "known to controller", "unknown to controller", "supplied by host" };
 	U32 idx;
 
 	if ( ! Legacy_I3CReadCapabilities( reg, number, &capabilities ) )
@@ -153,6 +160,16 @@ ShowCapabilities( struct USB2_Register *reg, U16 number )
 	{
 		return ( TRUE );
 	}
+
+	printf( "Target knowledge: %s\n", knowledge[ capabilities.DataType ] );
+
+	printf( "Bus initialization: %s\n",
+		( capabilities.ControllerFlags & I3C_CAP_AUTO_INIT ) ? "automatic" : "software trigger" );
+
+	printf( "Controller handoff: %s, Hot-Join: %s, in-band interrupts: %s\n",
+		( capabilities.ControllerFlags & I3C_CAP_HANDOFF ) ? "supported" : "not advertised",
+		( capabilities.ControllerFlags & I3C_CAP_HOT_JOIN ) ? "supported" : "not advertised",
+		( capabilities.ControllerFlags & I3C_CAP_IBI ) ? "supported" : "not advertised" );
 
 	printf( "Single-lane SDR: %s\n", ( capabilities.Modes & 1 ) ? "supported" : "not advertised" );
 

@@ -19,6 +19,8 @@ struct I3CCapabilities
 {
 	U32 CustomRate[2];
 	U8 Role;
+	U8 DataType;
+	U8 ControllerFlags;
 	U8 Modes;
 	U8 Rates;
 	S32 Basic;
