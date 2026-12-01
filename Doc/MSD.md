@@ -47,6 +47,12 @@ A zero optimal length or granularity means the LUN supplies no value.
 This query does not change the driver's request sizing.
 [T10 Block Limits VPD](https://www.t10.org/ftp/t10/document.03/03-028r2.pdf#page=3) · [Block Limits zero values](https://www.seagate.com/files/staticfiles/support/docs/manual/Interface%20manuals/100293068h.pdf#page=354)
 
+Run `USB2Legacy scsi-block-characteristics UNIT` to read VPD page 0xB1
+from a direct-access USB mass storage LUN that advertises it. The command
+displays the nominal rotation rate or non-rotating status and nominal
+form factor. Unreported and reserved values are shown separately.
+[Seagate SCSI Commands Reference §4.4.3](https://www.seagate.com/files/staticfiles/support/docs/manual/Interface%20manuals/100293068h.pdf#page=351)
+
 ## UFI floppy geometry
 
 For UFI drives on CB, CBI, and Bulk-Only Transport, `TD_GETGEOMETRY`

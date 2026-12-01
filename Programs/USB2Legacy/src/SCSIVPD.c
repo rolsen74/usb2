@@ -18,6 +18,7 @@
 #define VPD_HEADER 4U
 #define VPD_SUPPORTED 0x00
 #define VPD_BLOCK_LIMITS_MIN 12U
+#define VPD_BLOCK_CHARACTERISTICS_LENGTH 60U
 
 enum VPDResult
 {
@@ -333,6 +334,60 @@ ShowBlockLimits( const U8 *data, U32 size, U32 unit )
 // --
 
 static S32
+ShowBlockCharacteristics( const U8 *data, U32 size, U32 unit )
+{
+	static const char *const form_factors[] =
+	{
+		"not reported", "5.25 inch", "3.5 inch", "2.5 inch", "1.8 inch", "less than 1.8 inch"
+	};
+
+	U16 rate;
+	U8 form;
+
+	if ( size != VPD_BLOCK_CHARACTERISTICS_LENGTH )
+	{
+		fputs( "Invalid length for SCSI Block Device Characteristics VPD page.\n", stderr );
+
+		return ( RETURN_FAIL );
+	}
+
+	rate = ( (U16) data[0] << 8 ) | data[1];
+	form = data[3] & 0x0f;
+
+	printf( "Unit %lu SCSI block device characteristics\n", (unsigned long) unit );
+
+	if ( ! rate )
+	{
+		puts( "  Medium rotation rate not reported" );
+	}
+	else if ( rate == 1 )
+	{
+		puts( "  Non-rotating medium" );
+	}
+	else if ( ( rate < 0x0401 ) || ( rate == 0xffff ) )
+	{
+		printf( "  Medium rotation rate code 0x%04X (reserved)\n", (unsigned) rate );
+	}
+	else
+	{
+		printf( "  Nominal medium rotation rate %u rpm\n", (unsigned) rate );
+	}
+
+	if ( form < sizeof( form_factors ) / sizeof( *form_factors ) )
+	{
+		printf( "  Nominal form factor %s\n", form_factors[form] );
+	}
+	else
+	{
+		printf( "  Nominal form factor code 0x%X (reserved)\n", (unsigned) form );
+	}
+
+	return ( RETURN_OK );
+}
+
+// --
+
+static S32
 ShowVPD( struct IOStdReq *request, U32 unit, enum LegacySCSIVPD page, const char *label )
 {
 	enum VPDResult result;
@@ -342,15 +397,17 @@ ShowVPD( struct IOStdReq *request, U32 unit, enum LegacySCSIVPD page, const char
 	const U8 *data;
 	U32 size;
 	S32 shown;
+	S32 block_page;
 
 	header = (const U8 *) buffer;
 	data = header + VPD_HEADER;
+	block_page = ( page == LEGACY_SCSI_BLOCK_LIMITS ) || ( page == LEGACY_SCSI_BLOCK_CHARACTERISTICS );
 
 	result = ReadPage( request, buffer, VPD_SUPPORTED, &size );
 
 	if ( result == VPD_OK )
 	{
-		if ( ( ( page != LEGACY_SCSI_BLOCK_LIMITS ) || ( ! ( header[0] & 0x1f ) ) ) &&
+		if ( ( ( ! block_page ) || ( ! ( header[0] & 0x1f ) ) ) &&
 			( memchr( data, page, size ) ) )
 		{
 			result = ReadPage( request, buffer, page, &size );
@@ -366,16 +423,23 @@ ShowVPD( struct IOStdReq *request, U32 unit, enum LegacySCSIVPD page, const char
 		return ( RETURN_FAIL );
 	}
 
-	if ( ( result == VPD_OK ) && ( page == LEGACY_SCSI_BLOCK_LIMITS ) )
+	if ( ( result == VPD_OK ) && ( block_page ) )
 	{
 		if ( header[0] & 0x1f )
 		{
-			fputs( "Unexpected peripheral type in SCSI Block Limits VPD reply.\n", stderr );
+			fputs( page == LEGACY_SCSI_BLOCK_LIMITS ?
+				"Unexpected peripheral type in SCSI Block Limits VPD reply.\n" :
+				"Unexpected peripheral type in SCSI Block Device Characteristics VPD reply.\n", stderr );
 
 			return ( RETURN_FAIL );
 		}
 
-		return ( ShowBlockLimits( data, size, unit ) );
+		if ( page == LEGACY_SCSI_BLOCK_LIMITS )
+		{
+			return ( ShowBlockLimits( data, size, unit ) );
+		}
+
+		return ( ShowBlockCharacteristics( data, size, unit ) );
 	}
 
 	shown = RETURN_WARN;
@@ -420,6 +484,7 @@ Legacy_SCSIVPD( const char *unit_text, enum LegacySCSIVPD page )
 	S32 error;
 
 	label = page == LEGACY_SCSI_BLOCK_LIMITS ? "block-limits" :
+		page == LEGACY_SCSI_BLOCK_CHARACTERISTICS ? "block-characteristics" :
 		page == LEGACY_SCSI_DESIGNATORS ? "designators" : "serial";
 
 	if ( ! Legacy_Number( unit_text, LEGACY_LIMIT, &unit ) )
