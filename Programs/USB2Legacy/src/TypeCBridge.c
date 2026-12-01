@@ -605,6 +605,15 @@ ShowPDO( const U8 *data, S32 source )
 		printf( ", Variable Supply %u-%u mV, %s current %u mA", (unsigned) minimum_voltage, (unsigned) maximum_voltage,
 			source ? "maximum" : "operating", (unsigned) limit * 10 );
 	}
+	else if ( ( source ) && ( ! ( pdo & 0x30000000U ) ) )
+	{
+		maximum_voltage = ( ( pdo >> 17 ) & 0xff ) * 100;
+		minimum_voltage = ( ( pdo >> 8 ) & 0xff ) * 100;
+		limit = ( pdo & 0x7f ) * 50;
+
+		printf( ", SPR PPS %u-%u mV, maximum current %u mA%s", (unsigned) minimum_voltage,
+			(unsigned) maximum_voltage, (unsigned) limit, ( pdo & 0x08000000U ) ? ", power limited" : "" );
+	}
 
 	putchar( '\n' );
 }

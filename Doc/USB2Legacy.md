@@ -189,6 +189,10 @@ objects report voltage in mV and current in mA. Battery objects report
 the voltage range in mV and power in mW. Source PDOs report maximum
 current or power. Sink PDOs report operating current or power.
 
+Local and partner Source queries also show the SPR PPS voltage range,
+maximum current, and whether the PDO reports a power limit. Other
+augmented PDOs are shown as raw words.
+
 Live queries set the bridge's Platform Policy Manager (PPM) notification
 mask to command completion only. Once the bridge confirms the acknowledgment
 of a failed command, USB2Legacy requests the saved error status. It prints
