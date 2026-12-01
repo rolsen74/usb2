@@ -312,7 +312,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_ICCD )
 			{
-				result = Legacy_ICCDStatus( reg, &target );
+				result = ! strcmp( argv[3], "atr" ) ? Legacy_ICCDAtr( reg, &target ) :
+					Legacy_ICCDStatus( reg, &target );
 			}
 			else if ( mode == LEGACY_ICCD_B )
 			{
@@ -475,7 +476,8 @@ Mode( int argc, char **argv )
 	}
 
 	if ( ( ! strcmp( argv[1], "iccd" ) ) &&
-		( ( argc == 2 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "status" ) ) ) ) )
+		( ( argc == 2 ) || ( ( argc == 4 ) &&
+			( ( ! strcmp( argv[3], "status" ) ) || ( ! strcmp( argv[3], "atr" ) ) ) ) ) )
 	{
 		return ( LEGACY_ICCD );
 	}
@@ -631,7 +633,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy uvc INDEX set-contrast UNIT VALUE"
 			"\nUSB2Legacy uvc INDEX set-gain UNIT VALUE"
 			"\nUSB2Legacy uvc INDEX set-brightness UNIT VALUE"
-			"\nUSB2Legacy iccd [INDEX status]"
+			"\nUSB2Legacy iccd [INDEX status|atr]"
 			"\nUSB2Legacy iccd-b [INDEX power-off-status]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"

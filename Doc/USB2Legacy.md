@@ -549,13 +549,20 @@ testing is pending.
 ```text
 USB2Legacy iccd
 USB2Legacy iccd 0 status
+USB2Legacy iccd 0 atr
 ```
 
 The first command lists unclaimed ICCD Version A interfaces. The second
 claims the selected interface for one `GET_ICC_STATUS` request and releases
 it after the reply. It shows the raw execution status byte and labels defined states,
-including the busy counter. The command scope is status only. Physical
-reader testing is pending.
+including the busy counter.
+
+`atr` powers the card off to establish the initial state, waits for the
+ready-to-send-ATR status, activates it, and validates and displays its
+Answer to Reset. It attempts to power off
+after activation even if the ATR exchange fails. An unconfirmed power-off
+is reported separately and causes a failing exit status. Physical reader
+testing is pending.
 [USB-IF ICCD Rev 1.0, §§4.3 and 6.2.1](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=26)
 
 ## ICCD Version B (0B 00 02)
