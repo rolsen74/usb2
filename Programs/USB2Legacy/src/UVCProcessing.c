@@ -23,6 +23,7 @@
 #define UVC_GET_INFO 0x86
 #define UVC_GET_DEF 0x87
 #define UVC_BRIGHTNESS_SELECTOR 0x0200
+#define UVC_CONTRAST_SELECTOR 0x0300
 #define UVC_INFO_GET 0x01
 #define UVC_INFO_SET 0x02
 #define UVC_INFO_SET_DISABLED 0x24
@@ -33,7 +34,7 @@
 // --
 
 static S32
-ControlHasBrightness( const U8 *data, U32 size, U32 unit )
+ControlSupported( const U8 *data, U32 size, U32 unit, U8 mask )
 {
 	const U8 *desc;
 	U32 offset;
@@ -73,7 +74,7 @@ ControlHasBrightness( const U8 *data, U32 size, U32 unit )
 		if ( ( length >= 4 ) && ( desc[2] >= 2 ) && ( desc[2] <= 7 ) && ( desc[3] == unit ) )
 		{
 			if ( ( supported ) || ( desc[2] != UVC_PROCESSING_UNIT ) || ( length <= minimum ) || ( ! desc[7] ) ||
-				( desc[7] > length - minimum ) || ( ! ( desc[8] & 1 ) ) )
+				( desc[7] > length - minimum ) || ( ! ( desc[8] & mask ) ) )
 			{
 				return ( FALSE );
 			}
@@ -88,7 +89,7 @@ ControlHasBrightness( const U8 *data, U32 size, U32 unit )
 // --
 
 static S32
-HasBrightness( const struct LegacyTarget *target, U32 unit )
+HasControl( const struct LegacyTarget *target, U32 unit, U8 mask )
 {
 	const U8 *desc;
 	U8 *config;
@@ -119,7 +120,7 @@ HasBrightness( const struct LegacyTarget *target, U32 unit )
 		if ( ( length >= 9 ) && ( desc[1] == DSCTYPE_Interface ) && ( desc[2] == target->Interface.IFC_Num ) &&
 			( ! desc[3] ) && ( desc[5] == USBCLASS_Video ) && ( desc[6] == UVC_CONTROL_SUBCLASS ) )
 		{
-			supported = ControlHasBrightness( desc + length, size - offset - length, unit );
+			supported = ControlSupported( desc + length, size - offset - length, unit, mask );
 
 			break;
 		}
@@ -133,18 +134,18 @@ HasBrightness( const struct LegacyTarget *target, U32 unit )
 // --
 
 static S32
-ReadBrightness( struct USB2_Register *reg, U16 index, U8 request, S32 *value )
+ReadControl( struct USB2_Register *reg, U16 index, U16 selector, U8 request, S32 *value )
 {
 	U8 data[2];
 
-	if ( Legacy_Control( reg, UVC_CONTROL_IN, request, UVC_BRIGHTNESS_SELECTOR, index, data, sizeof( data ) ) != sizeof( data ) )
+	if ( Legacy_Control( reg, UVC_CONTROL_IN, request, selector, index, data, sizeof( data ) ) != sizeof( data ) )
 	{
 		return ( FALSE );
 	}
 
 	*value = data[0] | ( (U32) data[1] << 8 );
 
-	if ( *value >= 0x8000 )
+	if ( ( selector == UVC_BRIGHTNESS_SELECTOR ) && ( *value >= 0x8000 ) )
 	{
 		*value -= 0x10000;
 	}
@@ -155,32 +156,32 @@ ReadBrightness( struct USB2_Register *reg, U16 index, U8 request, S32 *value )
 // --
 
 static S32
-ShowBrightnessInfo( struct USB2_Register *reg, U16 index, U32 unit, U32 number )
+ShowControlInfo( struct USB2_Register *reg, U16 index, U16 selector, const char *name )
 {
 	S32 minimum;
 	S32 maximum;
 	S32 resolution;
 	S32 default_value;
 
-	if ( ( ! ReadBrightness( reg, index, UVC_GET_MIN, &minimum ) ) ||
-		( ! ReadBrightness( reg, index, UVC_GET_MAX, &maximum ) ) ||
-		( ! ReadBrightness( reg, index, UVC_GET_RES, &resolution ) ) ||
-		( ! ReadBrightness( reg, index, UVC_GET_DEF, &default_value ) ) )
+	if ( ( ! ReadControl( reg, index, selector, UVC_GET_MIN, &minimum ) ) ||
+		( ! ReadControl( reg, index, selector, UVC_GET_MAX, &maximum ) ) ||
+		( ! ReadControl( reg, index, selector, UVC_GET_RES, &resolution ) ) ||
+		( ! ReadControl( reg, index, selector, UVC_GET_DEF, &default_value ) ) )
 	{
-		fputs( "Could not read UVC brightness limits and default.\n", stderr );
+		fprintf( stderr, "Could not read UVC %s limits and default.\n", name );
 
 		return ( FALSE );
 	}
 
 	if ( ( minimum > maximum ) || ( resolution != 1 ) || ( default_value < minimum ) || ( default_value > maximum ) )
 	{
-		fputs( "Invalid UVC brightness limits, resolution or default.\n", stderr );
+		fprintf( stderr, "Invalid UVC %s limits, resolution or default.\n", name );
 
 		return ( FALSE );
 	}
 
-	printf( "UVC interface %u, Processing Unit %u, brightness minimum %d, maximum %d, resolution %d, default %d\n",
-		(unsigned) number, (unsigned) unit, (int) minimum, (int) maximum, (int) resolution, (int) default_value );
+	printf( "UVC interface %u, Processing Unit %u, %s minimum %d, maximum %d, resolution %d, default %d\n",
+		(unsigned) index & 0xff, (unsigned) index >> 8, name, (int) minimum, (int) maximum, (int) resolution, (int) default_value );
 
 	return ( TRUE );
 }
@@ -231,8 +232,8 @@ SetBrightness( struct USB2_Register *reg, U16 index, U8 info, S32 value )
 		return ( FALSE );
 	}
 
-	if ( ( ! ReadBrightness( reg, index, UVC_GET_MIN, &minimum ) ) ||
-		( ! ReadBrightness( reg, index, UVC_GET_MAX, &maximum ) ) || ( minimum > maximum ) )
+	if ( ( ! ReadControl( reg, index, UVC_BRIGHTNESS_SELECTOR, UVC_GET_MIN, &minimum ) ) ||
+		( ! ReadControl( reg, index, UVC_BRIGHTNESS_SELECTOR, UVC_GET_MAX, &maximum ) ) || ( minimum > maximum ) )
 	{
 		fputs( "Could not read valid UVC brightness limits.\n", stderr );
 
@@ -257,7 +258,7 @@ SetBrightness( struct USB2_Register *reg, U16 index, U8 info, S32 value )
 		return ( FALSE );
 	}
 
-	if ( ! ReadBrightness( reg, index, UVC_GET_CUR, &actual ) )
+	if ( ! ReadControl( reg, index, UVC_BRIGHTNESS_SELECTOR, UVC_GET_CUR, &actual ) )
 	{
 		fputs( "Could not read back UVC brightness. The change could not be confirmed.\n", stderr );
 
@@ -277,14 +278,26 @@ SetBrightness( struct USB2_Register *reg, U16 index, U8 info, S32 value )
 // --
 
 S32
-Legacy_UVCBrightness( struct USB2_Register *reg, const struct LegacyTarget *target, const char *unit_text,
-	S32 show_info, const char *set_text )
+Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *target, const char *command,
+	const char *unit_text, const char *set_text )
 {
+	const char *name;
 	U32 unit;
 	U16 index;
+	U16 selector;
 	U8 info;
+	U8 mask;
+	S32 contrast;
+	S32 show_info;
 	S32 value;
 
+	contrast = ( ! strcmp( command, "contrast" ) ) || ( ! strcmp( command, "contrast-info" ) );
+
+	show_info = ! strcmp( command, contrast ? "contrast-info" : "brightness-info" );
+
+	name = contrast ? "contrast" : "brightness";
+	selector = contrast ? UVC_CONTRAST_SELECTOR : UVC_BRIGHTNESS_SELECTOR;
+	mask = contrast ? 2 : 1;
 	value = 0;
 
 	if ( ( set_text ) && ( ! ParseBrightness( set_text, &value ) ) )
@@ -301,32 +314,32 @@ Legacy_UVCBrightness( struct USB2_Register *reg, const struct LegacyTarget *targ
 		return ( FALSE );
 	}
 
-	if ( ! HasBrightness( target, unit ) )
+	if ( ! HasControl( target, unit, mask ) )
 	{
-		fputs( "Selected UVC Processing Unit does not advertise brightness.\n", stderr );
+		fprintf( stderr, "Selected UVC Processing Unit does not advertise %s.\n", name );
 
 		return ( FALSE );
 	}
 
 	index = ( unit << 8 ) | target->Interface.IFC_Num;
 
-	if ( Legacy_Control( reg, UVC_CONTROL_IN, UVC_GET_INFO, UVC_BRIGHTNESS_SELECTOR, index, &info, 1 ) != 1 )
+	if ( Legacy_Control( reg, UVC_CONTROL_IN, UVC_GET_INFO, selector, index, &info, 1 ) != 1 )
 	{
-		fputs( "Could not read UVC brightness capabilities.\n", stderr );
+		fprintf( stderr, "Could not read UVC %s capabilities.\n", name );
 
 		return ( FALSE );
 	}
 
 	if ( ! ( info & UVC_INFO_GET ) )
 	{
-		fputs( "Selected UVC Processing Unit does not support brightness GET requests.\n", stderr );
+		fprintf( stderr, "Selected UVC Processing Unit does not support %s GET requests.\n", name );
 
 		return ( FALSE );
 	}
 
 	if ( show_info )
 	{
-		return ( ShowBrightnessInfo( reg, index, unit, target->Interface.IFC_Num ) );
+		return ( ShowControlInfo( reg, index, selector, name ) );
 	}
 
 	if ( set_text )
@@ -336,15 +349,15 @@ Legacy_UVCBrightness( struct USB2_Register *reg, const struct LegacyTarget *targ
 			return ( FALSE );
 		}
 	}
-	else if ( ! ReadBrightness( reg, index, UVC_GET_CUR, &value ) )
+	else if ( ! ReadControl( reg, index, selector, UVC_GET_CUR, &value ) )
 	{
-		fputs( "Could not read current UVC brightness.\n", stderr );
+		fprintf( stderr, "Could not read current UVC %s.\n", name );
 
 		return ( FALSE );
 	}
 
-	printf( "UVC interface %u, Processing Unit %u, brightness %d\n",
-		(unsigned) target->Interface.IFC_Num, (unsigned) unit, (int) value );
+	printf( "UVC interface %u, Processing Unit %u, %s %d\n",
+		(unsigned) target->Interface.IFC_Num, (unsigned) unit, name, (int) value );
 
 	return ( TRUE );
 }

@@ -526,6 +526,8 @@ USB2Legacy uvc
 USB2Legacy uvc INDEX brightness UNIT
 USB2Legacy uvc INDEX brightness-info UNIT
 USB2Legacy uvc INDEX set-brightness UNIT VALUE
+USB2Legacy uvc INDEX contrast UNIT
+USB2Legacy uvc INDEX contrast-info UNIT
 ```
 
 The list shows unclaimed VideoControl interfaces. Choose an idle camera. Use the
@@ -540,6 +542,12 @@ within the range reported by the camera. The unit must allow GET and
 synchronous SET. The command writes once and displays the confirmed value.
 It returns an error if readback is missing or differs from the requested value.
 [USB-IF UVC 1.5 document set, §§4.1.2 and 4.2.2.3.2](https://www.usb.org/document-library/video-class-v15-document-set)
+
+`contrast` reads the current unsigned contrast value for a Processing Unit
+that advertises contrast and allows GET. `contrast-info` shows the minimum,
+maximum, resolution and default for that unit. The contrast commands only
+query the camera.
+[USB-IF UVC 1.5 §4.2.2.3.3](https://www.usb.org/document-library/video-class-v15-document-set)
 
 ## USB3 Vision Events
 
