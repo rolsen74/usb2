@@ -23,6 +23,7 @@
 #define VISION_PAYLOAD_IMAGE_CHUNK 0x4001
 #define VISION_MONO8 0x01080001U
 #define VISION_RGB8 0x02180014U
+#define VISION_BGR8 0x02180015U
 #define VISION_IMAGE_LEADER_SIZE 52
 
 struct VisionStream
@@ -355,7 +356,7 @@ ShowFrameMetadata( const struct VisionFrameMetadata *metadata )
 		{ 0x0108000a, "BayerGB8" },
 		{ 0x0108000b, "BayerBG8" },
 		{ VISION_RGB8, "RGB8" },
-		{ 0x02180015, "BGR8" }
+		{ VISION_BGR8, "BGR8" }
 	};
 
 	U32 idx;
@@ -555,11 +556,12 @@ ReadFrame( struct USB2_EPResource *in, const struct VisionStream *layout, U8 *pa
 static S32
 CanSaveImage( const struct VisionFrameMetadata *metadata, U32 length, U32 channels )
 {
-	U32 format;
+	S32 format;
 
-	format = channels == 1 ? VISION_MONO8 : VISION_RGB8;
+	format = channels == 1 ? ( metadata->PixelFormat == VISION_MONO8 ) :
+		( ( metadata->PixelFormat == VISION_RGB8 ) || ( metadata->PixelFormat == VISION_BGR8 ) );
 
-	return ( ( metadata->Type == VISION_PAYLOAD_IMAGE ) && ( metadata->PixelFormat == format ) &&
+	return ( ( metadata->Type == VISION_PAYLOAD_IMAGE ) && ( format ) &&
 		( metadata->HasCompleteImageLeader ) && ( ! metadata->PaddingX ) && ( metadata->HasActualHeight ) &&
 		( metadata->Width ) && ( metadata->Height ) && ( metadata->ActualHeight == metadata->Height ) &&
 		( metadata->Width <= VISION_STREAM_MAX / metadata->Height ) &&
@@ -654,6 +656,8 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 	U32 header_max;
 	U32 valid;
 	U32 captured;
+	U32 sample;
+	U8 red;
 	S32 interrupted;
 	S32 cleaned;
 
@@ -766,9 +770,19 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 		if ( ( channels ) && ( ! CanSaveImage( &metadata, valid, channels ) ) )
 		{
 			fprintf( stderr, "%s output requires a complete %s image with unpadded rows.\n",
-				channels == 1 ? "PGM" : "PPM", channels == 1 ? "Mono8" : "RGB8" );
+				channels == 1 ? "PGM" : "PPM", channels == 1 ? "Mono8" : "RGB8 or BGR8" );
 
 			break;
+		}
+
+		if ( ( channels == 3 ) && ( metadata.PixelFormat == VISION_BGR8 ) )
+		{
+			for ( sample = 0; sample < valid; sample += 3 )
+			{
+				red = buffer[sample + 2];
+				buffer[sample + 2] = buffer[sample];
+				buffer[sample] = red;
+			}
 		}
 
 		if ( ( Interrupted() ) || ( ! SaveFrame( output, staging, buffer, valid, &metadata, channels ) ) )
