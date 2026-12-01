@@ -19,6 +19,7 @@
 #define PPM_ACK 0x04
 #define PPM_ENABLE 0x05
 #define PPM_CAPABILITY 0x06
+#define PPM_CONNECTOR_CAPABILITY 0x07
 #define PPM_STATUS 0x12
 #define PPM_ACKNOWLEDGED 0x20
 #define PPM_COMPLETED 0x80
@@ -175,6 +176,55 @@ Query( struct USB2_Register *reg, struct USB2_EPResource *resource, U16 number, 
 
 // --
 
+// Bit order and applicable operation modes from Bridge 1.1 Table 4-18.
+static const struct
+{
+	const char *Name;
+	U8 ValidModes;
+} ConnectorFeatures[] =
+{
+	{ "Rp only", 0 },
+	{ "Rd only", 0 },
+	{ "Dual role (Rp/Rd)", 0 },
+	{ "Analog Audio Accessory Mode", 0 },
+	{ "Debug Accessory Mode", 0 },
+	{ "USB 2.0", 0 },
+	{ "USB 3.2", 0 },
+	{ "Alternate Mode", 0 },
+	{ "Power provider", 0x05 },
+	{ "Power consumer", 0x06 },
+	{ "Swap to DFP (host data role)", 0x07 },
+	{ "Swap to UFP (device data role)", 0x07 },
+	{ "Swap to source", 0x04 },
+	{ "Swap to sink", 0x04 },
+};
+
+// --
+
+static void
+ShowConnectorCapability( U32 connector, const U8 *data )
+{
+	U32 flags;
+	U32 index;
+	U8 modes;
+
+	modes = data[0];
+	flags = modes | ( (U32) data[1] << 8 );
+
+	printf( "Connector %u capabilities 0x%04X\n", (unsigned) connector, (unsigned) flags );
+
+	for ( index = 0; index < sizeof( ConnectorFeatures ) / sizeof( *ConnectorFeatures ); index++ )
+	{
+		if ( ( flags & ( 1U << index ) ) &&
+			( ( ! ConnectorFeatures[index].ValidModes ) || ( modes & ConnectorFeatures[index].ValidModes ) ) )
+		{
+			printf( "  %s\n", ConnectorFeatures[index].Name );
+		}
+	}
+}
+
+// --
+
 S32
 Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
 {
@@ -215,11 +265,23 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		command = PPM_CAPABILITY;
 		expected = 16;
 	}
-	else if ( ( argc == 2 ) && ( ! strcmp( argv[0], "status" ) ) &&
-		( Legacy_Number( argv[1], 15, &connector ) ) && ( connector ) && ( connectors & ( 1U << connector ) ) )
+	else if ( ( argc == 2 ) && ( Legacy_Number( argv[1], 15, &connector ) ) &&
+		( connector ) && ( connectors & ( 1U << connector ) ) )
 	{
-		command = PPM_STATUS;
-		expected = 9;
+		if ( ! strcmp( argv[0], "connector-capabilities" ) )
+		{
+			command = PPM_CONNECTOR_CAPABILITY;
+			expected = 2;
+		}
+		else if ( ! strcmp( argv[0], "status" ) )
+		{
+			command = PPM_STATUS;
+			expected = 9;
+		}
+		else
+		{
+			return ( FALSE );
+		}
 	}
 	else
 	{
@@ -246,6 +308,10 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		{
 			printf( "%u connectors, attributes %02X%02X%02X%02X\n",
 				data[4] & 127, data[3], data[2], data[1], data[0] );
+		}
+		else if ( command == PPM_CONNECTOR_CAPABILITY )
+		{
+			ShowConnectorCapability( connector, data );
 		}
 		else
 		{

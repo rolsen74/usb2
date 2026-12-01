@@ -140,15 +140,23 @@ The application supplies the healthcare message format, such as IEEE
 USB2Legacy bridge
 USB2Legacy bridge INDEX
 USB2Legacy bridge INDEX capabilities
+USB2Legacy bridge INDEX connector-capabilities CONNECTOR
 USB2Legacy bridge INDEX status CONNECTOR
 ```
 
-The descriptor lists the bridge version and connector mask. The live
-queries enable command-completion notifications on the bridge's PPM and
-report its capabilities or a connector's attachment and power status.
-Run these queries when USB2 is the bridge's policy manager. Authentication,
-firmware update, and ongoing policy management are outside this tool.
+The descriptor lists the bridge version and connector mask. Each set bit
+identifies a connector by its bit position. For example, mask `000A`
+advertises connectors 1 and 3. `capabilities` shows the platform's connector
+count and raw attribute flags. `connector-capabilities` reports supported
+modes, power roles, and role swaps for an advertised connector. `status`
+reports the connector's current attachment and power state.
+
+Live queries set the bridge's Platform Policy Manager notification mask
+to command completion only. Run them when USB2 owns host-side policy
+for the bridge. Authentication, firmware update, and ongoing policy
+management are outside this tool.
 Physical bridge testing is pending.
+[USB Type-C Bridge Class Specification v1.1](https://www.usb.org/document-library/usb-type-cr-bridge-specification-v11)
 
 ## MCTP over USB (14 00 01 and 14 01 01)
 
