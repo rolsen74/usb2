@@ -14,7 +14,8 @@
 
 #define MBIM_CID_DEVICE_CAPS 1U
 #define MBIM_CID_RADIO_STATE 3U
-#define MBIM_COMMAND_HEADER 48U
+#define MBIM_CID_SIGNAL_STATE 11U
+#define MBIM_SIGNAL_UNKNOWN 99U
 
 // --
 
@@ -60,9 +61,9 @@ BasicQuery( struct Session *session, U8 *buffer, U32 cid )
 // --
 
 static BOOL
-ShowCapabilities( struct Session *session, U8 *buffer )
+ShowCapabilities( struct Session *session, const U8 *buffer, U32 length )
 {
-	if ( ( ! BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS ) ) || ( Get32( buffer + 44 ) < 64 ) )
+	if ( ( ! length ) || ( Get32( buffer + 44 ) < 64 ) )
 	{
 		return ( FALSE );
 	}
@@ -76,13 +77,10 @@ ShowCapabilities( struct Session *session, U8 *buffer )
 // --
 
 static BOOL
-ShowRadioState( struct Session *session, U8 *buffer )
+ShowRadioState( struct Session *session, const U8 *buffer, U32 length )
 {
 	U32 hardware;
 	U32 software;
-	U32 length;
-
-	length = BasicQuery( session, buffer, MBIM_CID_RADIO_STATE );
 
 	if ( ( length != MBIM_COMMAND_HEADER + 8 ) || ( Get32( buffer + 44 ) != 8 ) )
 	{
@@ -106,8 +104,89 @@ ShowRadioState( struct Session *session, U8 *buffer )
 
 // --
 
+static BOOL
+ShowSignalState( struct Session *session, const U8 *buffer, U32 length )
+{
+	U32 rssi;
+	U32 error_rate;
+
+	if ( ( length != MBIM_COMMAND_HEADER + MBIM_SIGNAL_INFO_SIZE ) ||
+		( Get32( buffer + 44 ) != MBIM_SIGNAL_INFO_SIZE ) )
+	{
+		return ( FALSE );
+	}
+
+	rssi = Get32( buffer + MBIM_COMMAND_HEADER );
+
+	error_rate = Get32( buffer + MBIM_COMMAND_HEADER + 4 );
+
+	if ( ( ( rssi > 31 ) && ( rssi != MBIM_SIGNAL_UNKNOWN ) ) ||
+		( ( error_rate > 7 ) && ( error_rate != MBIM_SIGNAL_UNKNOWN ) ) )
+	{
+		return ( FALSE );
+	}
+
+	Printf( "MBIM interface %lu, RSSI ", (U32) session->Interface );
+
+	if ( rssi == MBIM_SIGNAL_UNKNOWN )
+	{
+		Printf( "unavailable" );
+	}
+	else if ( ! rssi )
+	{
+		Printf( "-113 dBm or lower" );
+	}
+	else if ( rssi == 31 )
+	{
+		Printf( "-51 dBm or higher" );
+	}
+	else
+	{
+		Printf( "%ld dBm", (S32) rssi * 2 - 113 );
+	}
+
+	if ( error_rate == MBIM_SIGNAL_UNKNOWN )
+	{
+		Printf( ", error rate unavailable\n" );
+	}
+	else
+	{
+		Printf( ", error rate code %lu\n", error_rate );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
+ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
+{
+	U32 length;
+
+	switch ( mode )
+	{
+		case MBIM_PROBE_RADIO:
+			length = BasicQuery( session, buffer, MBIM_CID_RADIO_STATE );
+
+			return ( ShowRadioState( session, buffer, length ) );
+
+		case MBIM_PROBE_SIGNAL:
+			length = BasicQuery( session, buffer, MBIM_CID_SIGNAL_STATE );
+
+			return ( ShowSignalState( session, buffer, length ) );
+
+		default:
+			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );
+
+			return ( ShowCapabilities( session, buffer, length ) );
+	}
+}
+
+// --
+
 S32
-MBIM_Probe( struct USB2_Interface *ifc, U16 size, BOOL radio_state )
+MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 {
 	struct Session session;
 	struct Message *msg;
@@ -148,7 +227,7 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, BOOL radio_state )
 
 			if ( opened )
 			{
-				if ( radio_state ? ShowRadioState( &session, buffer ) : ShowCapabilities( &session, buffer ) )
+				if ( ShowProbe( &session, buffer, mode ) )
 				{
 					result = RETURN_OK;
 				}

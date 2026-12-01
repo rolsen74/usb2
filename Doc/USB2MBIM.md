@@ -55,7 +55,15 @@ classes, and maximum sessions from a single-fragment response.
 Run `Tools/USB2MBIM radio-state` on an idle, unclaimed modem in native
 MBIM mode to query the hardware and software radio states separately.
 Modems without a hardware radio switch report the hardware state as `on`.
-The query sends no radio or mobile data settings. Opening and closing
-the MBIM control session can end modem-side data contexts left active
-by another client. Physical modem testing is pending.
+The query sends no radio or mobile data settings.
 [MBIM Radio State query](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mb-radio-state#mbim_cid_radio_state)
+
+Run `Tools/USB2MBIM signal-state` on an idle, unclaimed native MBIM modem
+to read a signal snapshot. It reports RSSI in dBm and the modem's coded
+error rate. Unknown measurements are shown as unavailable. The probe
+uses one base MBIM 1.0 response fragment and sends no reporting settings.
+The modem must advertise a control message size of at least 68 bytes.
+[USB-IF MBIM compliance tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=20)
+
+Opening and closing the MBIM control session can end modem-side data
+contexts left active by another client. Physical modem testing is pending.

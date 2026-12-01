@@ -19,18 +19,21 @@ static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.0 (29.11.2
 // --
 
 static U16
-FindModem( struct USB2_Interface *ifc, BOOL native_only )
+FindModem( struct USB2_Interface *ifc, enum MBIMProbeMode mode )
 {
 	U32 index;
+	U16 minimum;
 	U16 size;
+
+	minimum = mode == MBIM_PROBE_SIGNAL ? MBIM_COMMAND_HEADER + MBIM_SIGNAL_INFO_SIZE : 64;
 
 	for ( index = 0; USB2_Ifc_FindTags( USB2Tag_Find_Class, USBCLASS_CDC_Control,
 		USB2Tag_Find_SubClass, MBIM_SUBCLASS, USB2Tag_Find_SeeClaimed, FALSE,
 		USB2Tag_Find_Index, index, USB2Tag_Find_Copy, ifc, TAG_END ) == ifc; index++ )
 	{
-		size = MBIM_ControlSize( ifc, native_only );
+		size = MBIM_ControlSize( ifc, mode != MBIM_PROBE_CAPABILITIES );
 
-		if ( size >= 64 )
+		if ( size >= minimum )
 		{
 			return ( size );
 		}
@@ -46,16 +49,24 @@ main( int argc, char **argv )
 {
 	struct IORequest *request;
 	struct USB2_Interface ifc;
+	enum MBIMProbeMode mode;
 
 	S32 result;
-	BOOL radio_state;
 	U16 size;
 
-	radio_state = ( argc == 2 ) && ( ! strcmp( argv[1], "radio-state" ) );
+	mode = MBIM_PROBE_CAPABILITIES;
 
-	if ( ( argc > 1 ) && ( ! radio_state ) )
+	if ( ( argc == 2 ) && ( ! strcmp( argv[1], "radio-state" ) ) )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state]\n" );
+		mode = MBIM_PROBE_RADIO;
+	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "signal-state" ) ) )
+	{
+		mode = MBIM_PROBE_SIGNAL;
+	}
+	else if ( argc > 1 )
+	{
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | signal-state]\n" );
 
 		return ( RETURN_FAIL );
 	}
@@ -75,11 +86,11 @@ main( int argc, char **argv )
 
 		if ( IUSB2 )
 		{
-			size = FindModem( &ifc, radio_state );
+			size = FindModem( &ifc, mode );
 
 			if ( size )
 			{
-				result = MBIM_Probe( &ifc, size, radio_state );
+				result = MBIM_Probe( &ifc, size, mode );
 			}
 
 			DropInterface( (PTR) IUSB2 );
