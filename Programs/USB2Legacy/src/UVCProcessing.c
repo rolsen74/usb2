@@ -189,13 +189,18 @@ ShowControlInfo( struct USB2_Register *reg, U16 index, U16 selector, const char 
 // --
 
 static S32
-ParseBrightness( const char *text, S32 *value )
+ParseControlValue( const char *text, S32 contrast, S32 *value )
 {
 	const char *digits;
 	char *end;
 	long parsed;
 
-	digits = ( ( text[0] == '-' ) || ( text[0] == '+' ) ) ? text + 1 : text;
+	digits = text;
+
+	if ( ( ! contrast ) && ( ( text[0] == '-' ) || ( text[0] == '+' ) ) )
+	{
+		digits++;
+	}
 
 	if ( ( *digits < '0' ) || ( *digits > '9' ) )
 	{
@@ -204,7 +209,7 @@ ParseBrightness( const char *text, S32 *value )
 
 	parsed = strtol( text, &end, 10 );
 
-	if ( ( *end ) || ( parsed < -32768 ) || ( parsed > 32767 ) )
+	if ( ( *end ) || ( parsed < ( contrast ? 0 : -32768 ) ) || ( parsed > ( contrast ? 65535 : 32767 ) ) )
 	{
 		return ( FALSE );
 	}
@@ -217,7 +222,7 @@ ParseBrightness( const char *text, S32 *value )
 // --
 
 static S32
-SetBrightness( struct USB2_Register *reg, U16 index, U8 info, S32 value )
+SetControl( struct USB2_Register *reg, U16 index, U16 selector, const char *name, U8 info, S32 value )
 {
 	U8 data[2];
 	U16 raw;
@@ -227,22 +232,22 @@ SetBrightness( struct USB2_Register *reg, U16 index, U8 info, S32 value )
 
 	if ( ( ! ( info & UVC_INFO_SET ) ) || ( info & ( UVC_INFO_SET_DISABLED | UVC_INFO_ASYNC ) ) )
 	{
-		fputs( "Selected UVC brightness control does not allow synchronous SET requests.\n", stderr );
+		fprintf( stderr, "Selected UVC %s control does not allow synchronous SET requests.\n", name );
 
 		return ( FALSE );
 	}
 
-	if ( ( ! ReadControl( reg, index, UVC_BRIGHTNESS_SELECTOR, UVC_GET_MIN, &minimum ) ) ||
-		( ! ReadControl( reg, index, UVC_BRIGHTNESS_SELECTOR, UVC_GET_MAX, &maximum ) ) || ( minimum > maximum ) )
+	if ( ( ! ReadControl( reg, index, selector, UVC_GET_MIN, &minimum ) ) ||
+		( ! ReadControl( reg, index, selector, UVC_GET_MAX, &maximum ) ) || ( minimum > maximum ) )
 	{
-		fputs( "Could not read valid UVC brightness limits.\n", stderr );
+		fprintf( stderr, "Could not read valid UVC %s limits.\n", name );
 
 		return ( FALSE );
 	}
 
 	if ( ( value < minimum ) || ( value > maximum ) )
 	{
-		fprintf( stderr, "UVC brightness must be between %d and %d for this unit.\n", (int) minimum, (int) maximum );
+		fprintf( stderr, "UVC %s must be between %d and %d for this unit.\n", name, (int) minimum, (int) maximum );
 
 		return ( FALSE );
 	}
@@ -251,23 +256,23 @@ SetBrightness( struct USB2_Register *reg, U16 index, U8 info, S32 value )
 	data[0] = raw;
 	data[1] = raw >> 8;
 
-	if ( Legacy_Control( reg, UVC_CONTROL_OUT, UVC_SET_CUR, UVC_BRIGHTNESS_SELECTOR, index, data, sizeof( data ) ) != sizeof( data ) )
+	if ( Legacy_Control( reg, UVC_CONTROL_OUT, UVC_SET_CUR, selector, index, data, sizeof( data ) ) != sizeof( data ) )
 	{
-		fputs( "UVC brightness SET request failed. The change could not be confirmed.\n", stderr );
+		fprintf( stderr, "UVC %s SET request failed. The change could not be confirmed.\n", name );
 
 		return ( FALSE );
 	}
 
-	if ( ! ReadControl( reg, index, UVC_BRIGHTNESS_SELECTOR, UVC_GET_CUR, &actual ) )
+	if ( ! ReadControl( reg, index, selector, UVC_GET_CUR, &actual ) )
 	{
-		fputs( "Could not read back UVC brightness. The change could not be confirmed.\n", stderr );
+		fprintf( stderr, "Could not read back UVC %s. The change could not be confirmed.\n", name );
 
 		return ( FALSE );
 	}
 
 	if ( actual != value )
 	{
-		fprintf( stderr, "UVC brightness change could not be confirmed. Requested %d, read back %d.\n", (int) value, (int) actual );
+		fprintf( stderr, "UVC %s change could not be confirmed. Requested %d, read back %d.\n", name, (int) value, (int) actual );
 
 		return ( FALSE );
 	}
@@ -291,7 +296,8 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 	S32 show_info;
 	S32 value;
 
-	contrast = ( ! strcmp( command, "contrast" ) ) || ( ! strcmp( command, "contrast-info" ) );
+	contrast = ( ! strcmp( command, "contrast" ) ) || ( ! strcmp( command, "contrast-info" ) ) ||
+		( ! strcmp( command, "set-contrast" ) );
 
 	show_info = ! strcmp( command, contrast ? "contrast-info" : "brightness-info" );
 
@@ -300,9 +306,10 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 	mask = contrast ? 2 : 1;
 	value = 0;
 
-	if ( ( set_text ) && ( ! ParseBrightness( set_text, &value ) ) )
+	if ( ( set_text ) && ( ! ParseControlValue( set_text, contrast, &value ) ) )
 	{
-		fputs( "UVC brightness must be a decimal integer from -32768 to 32767.\n", stderr );
+		fputs( contrast ? "UVC contrast must be a decimal integer from 0 to 65535.\n" :
+			"UVC brightness must be a decimal integer from -32768 to 32767.\n", stderr );
 
 		return ( FALSE );
 	}
@@ -344,7 +351,7 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 
 	if ( set_text )
 	{
-		if ( ! SetBrightness( reg, index, info, value ) )
+		if ( ! SetControl( reg, index, selector, name, info, value ) )
 		{
 			return ( FALSE );
 		}
