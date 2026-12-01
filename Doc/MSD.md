@@ -56,12 +56,16 @@ with it plugged in after boot.
 To build with a single-command USB Attached SCSI transport for high-speed
 devices, use `make -f makefile_archive MSD_UAS=1`. USB2 selects a
 SCSI transparent UAS alternate setting with all four required bulk pipes,
-then exposes LUN 0 through `usb2disk.device`. UAS takes precedence over BOT
-on eligible high-speed interfaces. If a transport error leaves the command
-state uncertain, reconnect the device before retrying.
+then issues SCSI REPORT LUNS before publishing units through
+`usb2disk.device`. Sparse peripheral-addressed LUNs on bus zero are
+supported. A device that returns an unsupported-command sense code
+uses LUN 0. UAS takes precedence over BOT on eligible high-speed
+interfaces. If a transport error leaves the command state uncertain,
+reconnect the device before retrying.
 
 SuperSpeed UAS requires bulk streams. Use a device with a BOT alternate
 setting for SuperSpeed storage on this stack. On emulated AmigaOS 4.1,
-QEMU's `usb-uas` and `usb-bot` each passed a 512-byte read, write, and
-readback on EHCI. The test used `MSD_UAS=1` and one LUN per device.
-Physical UAS validation is pending.
+QEMU's `usb-uas` on EHCI exposed sparse LUNs 0 and 3. Both passed
+independent 512-byte read, write, and readback checks. Both open UAS
+units rejected reads after detach, and the separate `usb-bot` unit
+remained readable. Physical UAS validation is pending.

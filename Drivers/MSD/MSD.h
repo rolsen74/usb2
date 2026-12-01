@@ -20,6 +20,10 @@
 // --
 
 #define MAX_MSD_UNITS		32
+#ifdef MSD_UAS
+#define MSD_UAS_LUNS 256
+#define MSD_UAS_SENSE_MAX 252
+#endif
 
 #define MSD_Device_Name		"usb2disk.device"
 #define MSD_Device_Version	1
@@ -289,7 +293,7 @@ struct MSDDisk
 	U8 msddisk_Detached;
 	U8 msddisk_Released;
 #ifdef MSD_UAS
-	U8 msddisk_UASSense[252];
+	U8 msddisk_UASSense[MSD_UAS_SENSE_MAX];
 	U8 msddisk_UASSenseLength;
 #endif
 #ifdef MSD_DEBUG
@@ -431,7 +435,18 @@ S32 MSD_SCSI_Write16 ( struct USBBase * usbbase, struct MSDDisk * msddisk, struc
 S32 MSD_Disk_TestUnitReady ( struct USBBase * usbbase, struct MSDDisk * msddisk );
 SEC_CODE U32 MSD_SCSI_UnformattedMedia( struct USBBase *usbbase, struct MSDDisk *msddisk );
 #ifdef MSD_UAS
+struct MSDUASResult
+{
+	S32 USBError;
+	U8 Status;
+	U8 SenseLength;
+	U8 Sense[MSD_UAS_SENSE_MAX];
+};
+
 SEC_CODE S32 MSD_UAS_Open( struct USBBase *usbbase, struct MSDDevice *msddev, struct USB2_DriverMessage *msg );
+SEC_CODE S32 MSD_UAS_Exchange( struct USBBase *usbbase, struct MSDDevice *msddev, U8 lun,
+	struct DoBulkStruct *dbs, struct MSDUASResult *result );
+SEC_CODE S32 MSD_UAS_ReportLuns( struct USBBase *usbbase, struct MSDDevice *msddev, U8 *present );
 SEC_CODE S32 MSD_UAS_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkStruct *dbs );
 #endif
 SEC_CODE S32 MSD_Disk_ApplySense( struct USBBase *usbbase, struct MSDDisk *msddisk, const U8 *sense, U32 length );

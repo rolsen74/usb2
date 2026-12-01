@@ -75,6 +75,9 @@ U32 ifcnr;
 S32 error;
 U32 lun;
 S32 avoid_uas;
+#ifdef MSD_UAS
+U8 present[MSD_UAS_LUNS / 8];
+#endif
 
 	TASK_NAME_ENTER( "MSD_Device_Alloc" );
 	USBERROR( "MSD : MSD_Device_Alloc" );
@@ -184,7 +187,13 @@ S32 avoid_uas;
 		{
 			// These command workarounds come from the Bulk-Only tables.
 			msddev->msddev_Quirks = 0;
-			MaxLun = 0;
+			if ( ! MSD_UAS_ReportLuns( usbbase, msddev, present ) )
+			{
+				error = TRUE;
+				goto bailout;
+			}
+
+			MaxLun = MSD_UAS_LUNS - 1;
 			goto allocate_disks;
 		}
 
@@ -286,6 +295,20 @@ allocate_disks:
 	for ( lun = 0; ( lun <= MaxLun ) && ( ! msddev->msddev_Detached ) &&
 		( ! msddev->msddev_Register->reg_Function->fkt_Detach ); lun++ )
 	{
+#ifdef MSD_UAS
+		if ( msddev->msddev_UASCommand )
+		{
+			if ( msddev->msddev_RecoveryRequired )
+			{
+				break;
+			}
+
+			if ( ! ( present[lun / 8] & ( 1U << ( lun % 8 ) ) ) )
+			{
+				continue;
+			}
+		}
+#endif
 		msddisk = MSD_Disk_Alloc( usbbase, msddev, lun );
 
 		if ( ! msddisk )
@@ -296,6 +319,13 @@ allocate_disks:
 
 		NODE_ADDTAIL( & msddev->msddev_MSDDisk_Header, & msddisk->msddisk_Node );
 	}
+
+#ifdef MSD_UAS
+	if ( ( msddev->msddev_UASCommand ) && ( msddev->msddev_RecoveryRequired ) )
+	{
+		goto bailout;
+	}
+#endif
 
 	if ( ( ! Header_Head( &msddev->msddev_MSDDisk_Header ) ) || ( msddev->msddev_Detached ) ||
 		( msddev->msddev_Register->reg_Function->fkt_Detach ) )
