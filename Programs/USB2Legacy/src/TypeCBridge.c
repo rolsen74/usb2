@@ -8,25 +8,16 @@
 
 // --
 
-#include "Legacy.h"
+#include "TypeCBridge.h"
 
 // --
 
 #define BRIDGE_CLASS 0x12
 #define BRIDGE_PPM 0x01
-#define BRIDGE_NOTIFY_PPM 0x01
-#define BRIDGE_SEND_PPM 0x01
-#define PPM_ACK 0x04
-#define PPM_ENABLE 0x05
 #define PPM_CAPABILITY 0x06
 #define PPM_CONNECTOR_CAPABILITY 0x07
 #define PPM_GET_PDOS 0x10
-#define PPM_STATUS 0x12
 #define PPM_GET_ERROR_STATUS 0x13
-#define PPM_BUSY 0x10
-#define PPM_ACKNOWLEDGED 0x20
-#define PPM_ERROR 0x40
-#define PPM_COMPLETED 0x80
 #define PPM_ERROR_STATUS_LENGTH 16
 #define PPM_BC_SUPPORTED 0x02
 #define PPM_PD_SUPPORTED 0x04
@@ -34,7 +25,6 @@
 #define PPM_SINK_MODES 0x06
 #define PPM_POWER_PROVIDER 0x01
 #define PPM_POWER_CONSUMER 0x02
-#define PPM_STATUS_SIZE 9U
 #define PPM_STATUS_MODE_MASK 0x07U
 #define PPM_STATUS_PD 0x03U
 #define PPM_STATUS_CONNECTED 0x08U
@@ -438,8 +428,8 @@ ShowConnectorCapability( U32 connector, const U8 *data )
 
 // --
 
-static void
-ShowConnectorStatus( U32 connector, const U8 *data )
+void
+Legacy_BridgeShowStatus( U32 connector, const U8 *data )
 {
 	static const char * const power_modes[] =
 	{
@@ -717,6 +707,11 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		return ( FALSE );
 	}
 
+	if ( ! strcmp( argv[0], "watch" ) )
+	{
+		return ( Legacy_BridgeWatch( reg, target, connectors, argc - 1, argv + 1 ) );
+	}
+
 	connector = 0;
 	expected = 0;
 	source = FALSE;
@@ -863,7 +858,7 @@ Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int
 		}
 		else
 		{
-			ShowConnectorStatus( connector, data );
+			Legacy_BridgeShowStatus( connector, data );
 		}
 	}
 

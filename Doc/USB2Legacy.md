@@ -142,6 +142,7 @@ USB2Legacy bridge INDEX
 USB2Legacy bridge INDEX capabilities
 USB2Legacy bridge INDEX connector-capabilities CONNECTOR
 USB2Legacy bridge INDEX status CONNECTOR
+USB2Legacy bridge INDEX watch COUNT [SECONDS]
 USB2Legacy bridge INDEX source-pdo CONNECTOR
 USB2Legacy bridge INDEX source-pdo CONNECTOR OFFSET COUNT
 USB2Legacy bridge INDEX source-pdo-advertised CONNECTOR [OFFSET COUNT]
@@ -153,6 +154,16 @@ USB2Legacy bridge INDEX partner-source-pdo CONNECTOR OFFSET COUNT
 USB2Legacy bridge INDEX partner-sink-pdo CONNECTOR
 USB2Legacy bridge INDEX partner-sink-pdo CONNECTOR OFFSET COUNT
 ```
+
+`watch` reads up to 64 connector changes. For each change it prints the
+status-change bitmap and current connection, partner, and power state.
+The timeout defaults to 30 seconds and accepts values from 1 to 120.
+Ctrl+C also ends the watch. The tool acknowledges a connector only after
+reading its status and tries to restore command-completion-only
+notifications on exit while the bridge is attached. If an outstanding
+acknowledgment cannot be resolved, the tool reports an unconfirmed restore.
+Additional connector changes that arrive as the watch ends remain pending
+on the bridge.
 
 The descriptor lists the bridge version and connector mask. Each set bit
 identifies a connector by its bit position. For example, mask `000A`

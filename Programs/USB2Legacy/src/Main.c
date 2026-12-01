@@ -397,6 +397,11 @@ Mode( int argc, char **argv )
 			( ! strcmp( argv[3], "sink-pdo" ) ) || ( ! strcmp( argv[3], "partner-source-pdo" ) ) ||
 			( ! strcmp( argv[3], "partner-sink-pdo" ) ) );
 
+		if ( ( argc >= 4 ) && ( ! strcmp( argv[3], "watch" ) ) )
+		{
+			return ( ( ( argc == 5 ) || ( argc == 6 ) ) ? LEGACY_BRIDGE : 0 );
+		}
+
 		if ( argc > 5 )
 		{
 			return ( ( ( argc == 7 ) && ( pdo ) ) ? LEGACY_BRIDGE : 0 );
@@ -616,6 +621,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy phdc INDEX receive ENDPOINT LIMIT PREFIX [LENGTH ...]"
 			"\nUSB2Legacy phdc INDEX interrupt ENDPOINT LIMIT OUTPUT"
 			"\nUSB2Legacy bridge [INDEX [capabilities | connector-capabilities CONNECTOR | status CONNECTOR | source-pdo CONNECTOR [OFFSET COUNT] | sink-pdo CONNECTOR [OFFSET COUNT] | partner-source-pdo CONNECTOR [OFFSET COUNT] | partner-sink-pdo CONNECTOR [OFFSET COUNT]]]"
+			"\nUSB2Legacy bridge INDEX watch COUNT [SECONDS]"
 			"\nUSB2Legacy bridge INDEX source-pdo-advertised|source-pdo-maximum CONNECTOR [OFFSET COUNT]"
 			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
