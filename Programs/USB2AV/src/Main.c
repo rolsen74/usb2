@@ -44,7 +44,8 @@ Number( const char *text, U32 limit, U32 *value )
 	errno = 0;
 	number = strtoul( text, &end, ( text[0] == '0' && ( text[1] == 'x' || text[1] == 'X' ) ) ? 16 : 10 );
 
-	if ( ( errno ) || ( text == end ) || ( *end ) || ( number > limit ) || ( *text == '-' ) )
+	if ( ( errno ) || ( text == end ) || ( *end ) || ( number > limit ) ||
+		( text[strspn( text, " \t\r\n\v\f" )] == '-' ) )
 	{
 		return ( FALSE );
 	}
@@ -61,7 +62,7 @@ Usage( void )
 {
 	puts( "USB2AV list\n"
 		"USB2AV description DEVICE FILE\n"
-		"USB2AV get DEVICE ENTITY SELECTOR FILE [REQUESTFILE]\n"
+		"USB2AV get DEVICE ENTITY SELECTOR FILE [REQUESTFILE] [--address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL]\n"
 		"USB2AV set DEVICE ENTITY SELECTOR FILE\n"
 		"USB2AV capture DEVICE INTERFACE ALTERNATE PACKETS FILE" );
 }
@@ -220,8 +221,30 @@ RunControl( struct USB2AVIFace *av, const struct USB2_AVInfo *target, int argc, 
 	U32 actual;
 	U32 entity;
 	U32 selector;
+	U32 input_pin;
+	U32 input_channel;
+	U32 output_channel;
 	U32 capacity;
 	S32 result;
+
+	input_pin = 0;
+	input_channel = 0;
+	output_channel = 0;
+
+	if ( ( get ) && ( ( argc == 10 ) || ( argc == 11 ) ) )
+	{
+		if ( ( strcmp( argv[argc - 4], "--address" ) ) ||
+			( ! Number( argv[argc - 3], 65535, &input_pin ) ) ||
+			( ! Number( argv[argc - 2], 65535, &input_channel ) ) ||
+			( ! Number( argv[argc - 1], 65535, &output_channel ) ) )
+		{
+			Usage();
+
+			return ( USB2_AV_BAD_ARGUMENT );
+		}
+
+		argc -= 4;
+	}
 
 	if ( ( ( argc != 6 ) && ( ( ! get ) || ( argc != 7 ) ) ) ||
 		( ! Number( argv[3], 65535, &entity ) ) || ( ! entity ) ||
@@ -233,6 +256,7 @@ RunControl( struct USB2AVIFace *av, const struct USB2_AVInfo *target, int argc, 
 	}
 
 	command = (struct USB2_AVCommand) { .Entity = entity, .Selector = selector,
+		.InputPin = input_pin, .InputChannel = input_channel, .OutputChannel = output_channel,
 		.Type = get ? USB2_AV_GET : USB2_AV_SET, .Property = USB2_AV_CURRENT };
 	size = 0;
 	input = NULL;

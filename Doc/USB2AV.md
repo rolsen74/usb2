@@ -10,6 +10,8 @@ interfaces are `10 02 10` for video and `10 03 10` for audio.
 USB2AV list
 USB2AV description 0 RAM:av-description.xml
 USB2AV get 0 ENTITY SELECTOR RAM:reply.bin
+USB2AV get 0 ENTITY SELECTOR RAM:reply.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
+USB2AV get 0 ENTITY SELECTOR RAM:reply.bin RAM:request.bin --address INPUT-PIN INPUT-CHANNEL OUTPUT-CHANNEL
 USB2AV set 0 ENTITY SELECTOR RAM:request.bin
 USB2AV capture 0 INTERFACE ALTERNATE 1024 RAM:packets.bin
 ```
@@ -19,12 +21,14 @@ USB2AV capture 0 INTERFACE ALTERNATE 1024 RAM:packets.bin
 Use the document to find entity IDs, controls, and stream configurations.
 Numbers can be written in decimal or with a `0x` hexadecimal prefix.
 
-`get` and `set` operate on the current property at pin and channel zero.
-`get` can also take an optional request payload file after the output path.
+`get` and `set` address the current property at pin and channel zero by
+default. For `get`, pass `--address` with the input pin, input channel,
+and output channel from the device description. Each value may be 0
+through 65535. Place the option after the output file or the optional
+request payload file.
 Payloads use the binary layout for the chosen control. That includes the
 payloads of Video over Bulk framebuffer controls on devices that expose them.
-The SDK interface also accepts explicit pin and channel numbers and the
-next property.
+The SDK interface also supports the next property.
 
 For isochronous capture, select the stream configuration through the
 device's Stream Selector control if needed. Pass the associated USB
