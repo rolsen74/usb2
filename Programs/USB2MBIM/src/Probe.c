@@ -1082,47 +1082,135 @@ ShowSMSConfiguration( struct Session *session, const U8 *buffer, U32 length )
 
 // --
 
-static BOOL
-ValidIPv4Array( U32 offset, U32 count, U32 stride, U32 size )
+enum IPRegionType
 {
-	return ( ( count ) && ( offset >= MBIM_IP_INFO_SIZE ) && ( offset <= size ) &&
-		( ! ( offset & 3 ) ) && ( count <= ( size - offset ) / stride ) );
+	IP_ADDRESSES,
+	IP_GATEWAY,
+	IP_DNS,
+	IP_REGION_COUNT
+};
+
+struct IPRegion
+{
+	U32 Offset;
+	U32 Size;
+};
+
+// --
+
+static BOOL
+IPOverlap( const struct IPRegion *first, const struct IPRegion *second )
+{
+	return ( ( first->Size ) && ( second->Size ) &&
+		( first->Offset < second->Offset + second->Size ) && ( second->Offset < first->Offset + first->Size ) );
+}
+
+// --
+
+static BOOL
+ReadIPRegions( const U8 *info, U32 size, BOOL ipv6, U32 flags, struct IPRegion *regions )
+{
+	U32 offsets[IP_REGION_COUNT];
+	U32 counts[IP_REGION_COUNT];
+	U32 strides[IP_REGION_COUNT];
+	U32 offset;
+	U32 shift;
+	U32 idx;
+	U32 prior;
+
+	shift = ipv6 ? 4 : 0;
+	counts[IP_GATEWAY] = 1;
+	strides[IP_GATEWAY] = ipv6 ? 16 : 4;
+	strides[IP_ADDRESSES] = strides[IP_GATEWAY] + 4;
+	strides[IP_DNS] = strides[IP_GATEWAY];
+
+	offsets[IP_ADDRESSES] = Get32( info + 16 + 2 * shift );
+
+	offsets[IP_GATEWAY] = Get32( info + 28 + shift );
+
+	offsets[IP_DNS] = Get32( info + 40 + 2 * shift );
+
+	counts[IP_ADDRESSES] = Get32( info + 12 + 2 * shift );
+
+	counts[IP_DNS] = Get32( info + 36 + 2 * shift );
+
+	memset( regions, 0, IP_REGION_COUNT * sizeof( *regions ) );
+
+	for ( idx = 0; idx < IP_REGION_COUNT; idx++ )
+	{
+		if ( ! ( flags & ( 1U << idx ) ) )
+		{
+			continue;
+		}
+
+		offset = offsets[idx];
+
+		if ( ( ! counts[idx] ) || ( offset < MBIM_IP_INFO_SIZE ) || ( offset > size ) ||
+			( offset & 3 ) || ( counts[idx] > ( size - offset ) / strides[idx] ) )
+		{
+			return ( FALSE );
+		}
+
+		regions[idx].Offset = offset;
+		regions[idx].Size = counts[idx] * strides[idx];
+
+		for ( prior = 0; prior < idx; prior++ )
+		{
+			if ( IPOverlap( &regions[idx], &regions[prior] ) )
+			{
+				return ( FALSE );
+			}
+		}
+	}
+
+	return ( TRUE );
 }
 
 // --
 
 static void
-PrintIPv4( const char *label, const U8 *address )
+PrintIP( const char *label, const U8 *address, BOOL ipv6 )
 {
-	Printf( "%s %lu.%lu.%lu.%lu", label, (U32) address[0], (U32) address[1],
-		(U32) address[2], (U32) address[3] );
+	U32 idx;
+	U32 word;
+
+	if ( ipv6 )
+	{
+		Printf( "%s ", label );
+
+		for ( idx = 0; idx < 16; idx += 2 )
+		{
+			word = ( (U32) address[idx] << 8 ) | address[idx + 1];
+
+			Printf( idx ? ":%lx" : "%lx", word );
+		}
+	}
+	else
+	{
+		Printf( "%s %lu.%lu.%lu.%lu", label, (U32) address[0], (U32) address[1],
+			(U32) address[2], (U32) address[3] );
+	}
 }
 
 // --
 
 static BOOL
-IPv4Overlap( U32 first, U32 first_size, U32 second, U32 second_size )
+ShowIPConfiguration( struct Session *session, const U8 *buffer, U32 length, BOOL ipv6 )
 {
-	return ( ( first < second + second_size ) && ( second < first + first_size ) );
-}
+	struct IPRegion regions[IP_REGION_COUNT];
+	struct IPRegion ipv4[IP_REGION_COUNT];
 
-// --
-
-static BOOL
-ShowIPv4Configuration( struct Session *session, const U8 *buffer, U32 length )
-{
 	const U8 *info;
 	const U8 *address;
-
+	const char *family;
 	U32 size;
 	U32 flags;
-	U32 address_count;
-	U32 address_offset;
-	U32 gateway_offset;
-	U32 dns_count;
-	U32 dns_offset;
+	U32 shift;
+	U32 address_size;
+	U32 stride;
+	U32 offset;
 	U32 idx;
-	U32 prefix;
+	U32 prior;
 
 	if ( length < MBIM_COMMAND_HEADER + MBIM_IP_INFO_SIZE )
 	{
@@ -1137,79 +1225,78 @@ ShowIPv4Configuration( struct Session *session, const U8 *buffer, U32 length )
 		return ( FALSE );
 	}
 
-	flags = Get32( info + 4 );
-	address_count = Get32( info + 12 );
-	address_offset = Get32( info + 16 );
-	gateway_offset = Get32( info + 28 );
-	dns_count = Get32( info + 36 );
-	dns_offset = Get32( info + 40 );
+	shift = ipv6 ? 4 : 0;
+	family = ipv6 ? "IPv6" : "IPv4";
+	address_size = ipv6 ? 16 : 4;
+	stride = address_size + 4;
 
-	if ( ( ( flags & 1 ) && ( ! ValidIPv4Array( address_offset, address_count, 8, size ) ) ) ||
-		( ( flags & 2 ) && ( ! ValidIPv4Array( gateway_offset, 1, 4, size ) ) ) ||
-		( ( flags & 4 ) && ( ! ValidIPv4Array( dns_offset, dns_count, 4, size ) ) ) )
+	flags = Get32( info + 4 + shift );
+
+	if ( ! ReadIPRegions( info, size, ipv6, flags, regions ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( ( ( ( flags & 3 ) == 3 ) && ( IPv4Overlap( address_offset, address_count * 8, gateway_offset, 4 ) ) ) ||
-		( ( ( flags & 5 ) == 5 ) && ( IPv4Overlap( address_offset, address_count * 8, dns_offset, dns_count * 4 ) ) ) ||
-		( ( ( flags & 6 ) == 6 ) && ( IPv4Overlap( gateway_offset, 4, dns_offset, dns_count * 4 ) ) ) )
+	if ( ( ipv6 ) && ( flags & 7 ) )
 	{
-		return ( FALSE );
-	}
-
-	if ( flags & 1 )
-	{
-		for ( idx = 0; idx < address_count; idx++ )
+		if ( ! ReadIPRegions( info, size, FALSE, Get32( info + 4 ), ipv4 ) )
 		{
-			if ( Get32( info + address_offset + idx * 8 ) > 32 )
+			return ( FALSE );
+		}
+
+		for ( idx = 0; idx < IP_REGION_COUNT; idx++ )
+		{
+			for ( prior = 0; prior < IP_REGION_COUNT; prior++ )
 			{
-				return ( FALSE );
+				if ( IPOverlap( &regions[idx], &ipv4[prior] ) )
+				{
+					return ( FALSE );
+				}
 			}
 		}
 	}
 
-	Printf( "MBIM interface %lu, IPv4 session 0\n", (U32) session->Interface );
-
-	if ( flags & 1 )
+	for ( offset = 0; offset < regions[IP_ADDRESSES].Size; offset += stride )
 	{
-		for ( idx = 0; idx < address_count; idx++ )
+		if ( Get32( info + regions[IP_ADDRESSES].Offset + offset ) > address_size * 8 )
 		{
-			address = info + address_offset + idx * 8;
-
-			prefix = Get32( address );
-
-			PrintIPv4( "Address", address + 4 );
-
-			Printf( "/%lu\n", prefix );
+			return ( FALSE );
 		}
 	}
 
-	if ( flags & 2 )
+	Printf( "MBIM interface %lu, %s session 0\n", (U32) session->Interface, family );
+
+	for ( offset = 0; offset < regions[IP_ADDRESSES].Size; offset += stride )
 	{
-		PrintIPv4( "Gateway", info + gateway_offset );
+		address = info + regions[IP_ADDRESSES].Offset + offset;
+
+		PrintIP( "Address", address + 4, ipv6 );
+
+		Printf( "/%lu\n", Get32( address ) );
+	}
+
+	if ( regions[IP_GATEWAY].Size )
+	{
+		PrintIP( "Gateway", info + regions[IP_GATEWAY].Offset, ipv6 );
 
 		Printf( "\n" );
 	}
 
-	if ( flags & 4 )
+	for ( offset = 0; offset < regions[IP_DNS].Size; offset += address_size )
 	{
-		for ( idx = 0; idx < dns_count; idx++ )
-		{
-			PrintIPv4( "DNS", info + dns_offset + idx * 4 );
+		PrintIP( "DNS", info + regions[IP_DNS].Offset + offset, ipv6 );
 
-			Printf( "\n" );
-		}
+		Printf( "\n" );
 	}
 
 	if ( flags & 8 )
 	{
-		Printf( "MTU %lu bytes\n", Get32( info + 52 ) );
+		Printf( "MTU %lu bytes\n", Get32( info + 52 + shift ) );
 	}
 
 	if ( ! ( flags & 15 ) )
 	{
-		Printf( "IPv4 configuration unavailable.\n" );
+		Printf( "%s configuration unavailable.\n", family );
 	}
 
 	return ( TRUE );
@@ -1218,11 +1305,14 @@ ShowIPv4Configuration( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
-IPv4Probe( struct Session *session, U8 *buffer )
+IPProbe( struct Session *session, U8 *buffer, BOOL ipv6 )
 {
 	U8 request[MBIM_IP_INFO_SIZE];
+	const char *family;
 	U32 length;
 	U32 status;
+
+	family = ipv6 ? "IPv6" : "IPv4";
 
 	memset( request, 0, sizeof( request ) );
 
@@ -1236,19 +1326,19 @@ IPv4Probe( struct Session *session, U8 *buffer )
 
 	if ( status == MBIM_STATUS_CONTEXT_NOT_ACTIVATED )
 	{
-		Printf( "MBIM interface %lu, IPv4 session 0 is inactive.\n", (U32) session->Interface );
+		Printf( "MBIM interface %lu, %s session 0 is inactive.\n", (U32) session->Interface, family );
 
 		return ( TRUE );
 	}
 
 	if ( status )
 	{
-		FPrintf( ErrorOutput(), "IPv4 configuration query failed with MBIM status %lu.\n", status );
+		FPrintf( ErrorOutput(), "%s configuration query failed with MBIM status %lu.\n", family, status );
 
 		return ( FALSE );
 	}
 
-	return ( ShowIPv4Configuration( session, buffer, length ) );
+	return ( ShowIPConfiguration( session, buffer, length, ipv6 ) );
 }
 
 // --
@@ -1321,7 +1411,10 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			return ( ShowSMSConfiguration( session, buffer, length ) );
 
 		case MBIM_PROBE_IPV4_CONFIGURATION:
-			return ( IPv4Probe( session, buffer ) );
+			return ( IPProbe( session, buffer, FALSE ) );
+
+		case MBIM_PROBE_IPV6_CONFIGURATION:
+			return ( IPProbe( session, buffer, TRUE ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );

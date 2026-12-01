@@ -164,10 +164,12 @@ The probe accepts fragmented replies and omits the service-center
 address from the output. The query leaves the modem's SMS settings intact.
 [libmbim SMS Configuration](https://www.freedesktop.org/software/libmbim/libmbim-glib/latest/libmbim-glib-SMS.html#mbim-message-sms-configuration-response-parse)
 
-Run `Tools/USB2MBIM ipv4-configuration` on an idle, unclaimed native
-modem to query session 0. The output shows the addresses and prefixes,
+Run `Tools/USB2MBIM ipv4-configuration` or
+`Tools/USB2MBIM ipv6-configuration` on an idle, unclaimed native modem
+to query session 0 for the selected address family. The output shows the addresses and prefixes,
 gateway, DNS servers, and MTU that the modem reports as available.
 The query accepts fragmented replies and starts no data connection. If the
 modem reports that session 0 has no active data context, the tool displays
 that state and exits successfully.
 The existing control session opening and closing behavior applies.
+[libmbim IP Configuration](https://www.freedesktop.org/software/libmbim/libmbim-glib/latest/libmbim-glib-Basic-Connect.html#mbim-message-ip-configuration-response-parse)
