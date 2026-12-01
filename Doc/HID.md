@@ -51,6 +51,7 @@ on HID class `0x03` controllers with PID output or feature reports.
 USB2Gamepads PID
 USB2Gamepads PID GET INDEX FILE
 USB2Gamepads PID SET INDEX FILE
+USB2Gamepads PID POOL INDEX
 ```
 
 The first command lists report indices, interface IDs, report types,
@@ -61,9 +62,15 @@ list again after a controller connects or disconnects.
 
 Native clients enumerate reports with `USB2Tag_Attr_PIDReports` and
 transfer them with `USB2Tag_Attr_PIDTransfer` on the interface ID.
-The latter returns the full buffer size on success. A feature read
+The transfer returns the full buffer size on success. A feature read
 fills the transfer's data buffer in place. The stack serializes the
 control requests with the HID worker while input stays available.
+
+Use `PID POOL INDEX` on a listed PID Pool Feature report to read the
+advertised RAM pool size, simultaneous effect count, and management
+and sharing flags. Fields are shown when the descriptor defines them.
+Native clients can query `USB2Tag_Attr_PIDPools` on the interface ID for
+the field locations, keyed by report ID.
 The calling application manages effect allocation, timing, and cleanup.
 AmigaInput force-feedback integration and hardware validation are pending.
 

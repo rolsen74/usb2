@@ -13,6 +13,83 @@
 
 // --
 
+SEC_CODE static void
+AddPoolFields( struct HID_ReportLayout *layout, struct pintern *pi, U32 offset )
+{
+	struct HID_UsageNode *un;
+
+	static const U32 usages[HID_PID_POOL_FIELDS] = { 0x000f0080, 0x000f0083, 0x000f00a9, 0x000f00aa };
+	U32 index;
+	U32 position;
+	U32 count;
+	U32 span;
+	U32 width;
+	U32 last;
+	U32 first;
+	U32 maximum;
+
+	if ( ( pi->pool_nested ) || ( pi->pool_delimiter ) ||
+		( ( layout->PIDPoolCollection ) && ( layout->PIDPoolCollection != pi->pool_collection ) ) )
+	{
+		layout->PIDPoolAmbiguous = TRUE;
+
+		return;
+	}
+
+	layout->PIDPoolCollection = pi->pool_collection;
+
+	if ( ( pi->uval & 0x103 ) != 2 )
+	{
+		return;
+	}
+
+	count = pi->gn->ReportCount;
+	width = pi->gn->ReportSize;
+	position = 0;
+	last = 0;
+
+	for ( un = Header_Head( &pi->usages ); ( un ) && ( position < count ); un = Node_Next( un ) )
+	{
+		// Resolve short usages on the page active at the Feature item.
+		first = ( un->Extended & 1 ) ? un->Min : pi->gn->UsagePage | ( un->Min & 0xffff );
+		maximum = ( un->Extended & 2 ) ? un->Max : pi->gn->UsagePage | ( un->Max & 0xffff );
+
+		if ( maximum < first )
+		{
+			layout->PIDPoolAmbiguous = TRUE;
+
+			return;
+		}
+
+		span = MIN( (U64) maximum - first + 1, count - position );
+		last = first + span - 1;
+
+		for ( index = 0; index < HID_PID_POOL_FIELDS; index++ )
+		{
+			if ( ( usages[index] < first ) || ( usages[index] > last ) )
+			{
+				continue;
+			}
+
+			// HID repeats the final usage when it declares fewer usages than fields.
+			if ( ( layout->PIDPoolSize[index] ) || ( width > 32 ) ||
+				( ( usages[index] == last ) && ( position + span < count ) && ( ! Node_Next( un ) ) ) )
+			{
+				layout->PIDPoolAmbiguous = TRUE;
+
+				return;
+			}
+
+			layout->PIDPoolOffset[index] = offset + ( position + ( usages[index] - first ) ) * width;
+			layout->PIDPoolSize[index] = width;
+		}
+
+		position += span;
+	}
+}
+
+// --
+
 SEC_CODE static S32
 AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum HID_ReportType type )
 {
@@ -65,6 +142,11 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 
 	layout->Bits[type] = offset + size;
 
+	if ( ( type == HID_Report_Feature ) && ( pi->pool_depth ) && ( ! ( pi->uval & 1 ) ) )
+	{
+		AddPoolFields( layout, pi, offset );
+	}
+
 	if ( ( type != HID_Report_Input ) && ( ! ( pi->uval & 1 ) ) )
 	{
 		for ( un = Header_Head( &pi->usages ); un; un = Node_Next( un ) )
@@ -75,7 +157,7 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 			}
 		}
 
-		if ( ( un ) || ( pi->pid_depth ) )
+		if ( ( un ) || ( pi->pid_depth ) || ( pi->pool_depth ) )
 		{
 			layout->PIDTypes |= 1U << type;
 			hd->GamepadPID |= ( type == HID_Report_Output ) ? USB2_GAMEPAD_PID_OUTPUT : USB2_GAMEPAD_PID_FEATURE;
@@ -134,6 +216,7 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 	struct HID_UsageNode *un;
 
 	S32 error;
+	U32 usage;
 
 	error = FALSE;
 
@@ -153,6 +236,26 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 
 		case 10: // Collection
 			un = Header_Head( &pi->usages );
+
+			usage = 0;
+
+			if ( ( un ) && ( un->Max == un->Min ) )
+			{
+				usage = ( un->Extended & 1 ) ? un->Min : pi->gn->UsagePage | ( un->Min & 0xffff );
+			}
+
+			if ( ( pi->uval == 2 ) && ( usage == 0x000f007f ) )
+			{
+				if ( ! pi->pool_depth )
+				{
+					pi->pool_depth = pi->level + 1;
+					pi->pool_collection++;
+				}
+				else if ( ! pi->pool_nested )
+				{
+					pi->pool_nested = pi->level + 1;
+				}
+			}
 
 			if ( ( ! pi->pid_depth ) && ( un ) && ( ( un->Min >> 16 ) == 0x0f ) )
 			{
@@ -210,6 +313,16 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 				pi->pid_depth = 0;
 			}
 
+			if ( pi->level == pi->pool_depth )
+			{
+				pi->pool_depth = 0;
+			}
+
+			if ( pi->level == pi->pool_nested )
+			{
+				pi->pool_nested = 0;
+			}
+
 			if ( ! --pi->level )
 			{
 				pi->rn = NULL;
@@ -223,6 +336,8 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 	}
 
 	pi->usageflag = 0;
+	pi->usage_extended = 0;
+	pi->pool_delimiter = FALSE;
 
 	return ( error );
 }

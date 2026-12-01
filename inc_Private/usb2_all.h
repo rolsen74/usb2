@@ -197,6 +197,7 @@ SEC_CODE void USB2_GetDevicePolicy( struct USBBase *usbbase, const struct USB2Un
 	struct USB2_DevicePolicy *policy, struct USB2_DeviceDefaults *defaults );
 #ifdef DRV_HID
 SEC_CODE U32 HID_PID_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
+SEC_CODE U32 HID_PID_Pools( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
 SEC_CODE U32 HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size );
 SEC_CODE void HID_Set_NumLock( struct USBBase *usbbase, U32 mode, S32 live );
 SEC_CODE void HID_Set_CapsLock( struct USBBase *usbbase, U32 mode, S32 live );

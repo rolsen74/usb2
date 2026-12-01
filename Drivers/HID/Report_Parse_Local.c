@@ -260,7 +260,7 @@ S32 error;
 				HID_DEBUG( usbbase->usb_IExec->DebugPrintF( "\n" ); )
 			}
 
-			if ( Report_Add_Usage( usbbase, hd, list, pi->uval, pi->uval ))
+			if ( Report_Add_Usage( usbbase, hd, list, pi->uval, pi->uval, pi->len == 4 ? 3 : 0 ))
 			{
 //				usbbase->usb_IExec->DebugPrintF( "Error Adding Usage Node\n" );
 				goto bailout;
@@ -277,6 +277,7 @@ S32 error;
 			{
 				pi->minusage = pi->uval;
 				pi->usageflag |= 0x01;
+				pi->usage_extended = ( pi->usage_extended & 2 ) | ( pi->len == 4 ? 1 : 0 );
 
 				HID_DEBUG( usbbase->usb_IExec->DebugPrintF( "Local - Usage Minimum (%08lx)\n", pi->uval ); )
 			}
@@ -284,19 +285,27 @@ S32 error;
 			{
 				pi->maxusage = pi->uval;
 				pi->usageflag |= 0x02;
+				pi->usage_extended = ( pi->usage_extended & 1 ) | ( pi->len == 4 ? 2 : 0 );
 
 				HID_DEBUG( usbbase->usb_IExec->DebugPrintF( "Local - Usage Maximum (%08lx)\n", pi->uval ); )
 			}
 
 			if ( pi->usageflag == 3 )
 			{
-				if ( Report_Add_Usage( usbbase, hd, list, pi->minusage, pi->maxusage ))
+				if ( ( pi->pool_depth ) && ( ! pi->usage_extended ) )
+				{
+					pi->minusage = pi->gn->UsagePage | ( pi->minusage & 0xffff );
+					pi->maxusage = pi->gn->UsagePage | ( pi->maxusage & 0xffff );
+				}
+
+				if ( Report_Add_Usage( usbbase, hd, list, pi->minusage, pi->maxusage, pi->usage_extended ))
 				{
 //					usbbase->usb_IExec->DebugPrintF( "Error Adding Usage Node\n" );
 					goto bailout;
 				}
 
 				pi->usageflag = 0;
+				pi->usage_extended = 0;
 			}
 			break;
 		}
@@ -389,7 +398,11 @@ S32 error;
 			break;
 		}
 
-//		case 10: // Delimiter
+		case 10: // Delimiter
+		{
+			pi->pool_delimiter = TRUE;
+			break;
+		}
 
 		default:
 		{

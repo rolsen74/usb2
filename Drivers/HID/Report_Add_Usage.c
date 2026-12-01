@@ -13,7 +13,7 @@
 
 // --
 
-SEC_CODE S32 Report_Add_Usage( struct USBBase *usbbase, struct HIDData *hd, struct USB2_Header *list, U32 minusage, U32 maxusage )
+SEC_CODE S32 Report_Add_Usage( struct USBBase *usbbase, struct HIDData *hd, struct USB2_Header *list, U32 minusage, U32 maxusage, U8 extended )
 {
 struct HID_UsageNode *un;
 S32 error;
@@ -39,6 +39,7 @@ S32 error;
 
 	un->Min	= minusage;
 	un->Max	= maxusage;
+	un->Extended = extended;
 
 	NODE_ADDTAIL( list, un );
 

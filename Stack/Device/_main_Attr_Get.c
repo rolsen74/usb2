@@ -202,6 +202,11 @@ PTR mem;
 			return ( HID_PID_Snapshot( usbbase, id, buffer, buffersize ) );
 		}
 
+		case USB2Tag_Attr_PIDPools:
+		{
+			return ( HID_PID_Pools( usbbase, id, buffer, buffersize ) );
+		}
+
 		case USB2Tag_Attr_HIDGamepads:
 		case USB2Tag_Attr_HIDGamepadCaps:
 		{

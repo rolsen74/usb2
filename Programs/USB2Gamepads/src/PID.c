@@ -94,6 +94,147 @@ ReportFile( struct USB2IFace *usb2, const struct USB2_PIDReport *report, S32 rea
 
 // --
 
+static S32
+ShowPool( struct USB2IFace *usb2, const struct USB2_PIDReport *report )
+{
+	struct USB2_PIDPool *pools;
+	struct USB2_PIDPool *pool;
+	struct USB2_PIDTransfer *transfer;
+
+	static const char *const labels[] =
+	{
+		"RAM pool size", "Simultaneous effects maximum", "Device-managed pool", "Shared parameter blocks"
+	};
+	U32 size;
+	U32 count;
+	U32 index;
+	U32 slot;
+	U32 bit;
+	U32 start;
+	U32 width;
+	U32 value;
+	U32 values[USB2_PID_POOL_FIELD_COUNT];
+	S32 valid;
+
+	if ( ( report->ReportType != USB2_PID_FEATURE ) || ( ! report->Length ) )
+	{
+		return ( FALSE );
+	}
+
+	size = usb2->USB2_Attr_Get( report->InterfaceID, USB2Tag_Attr_PIDPools, NULL, 0 );
+
+	if ( ( ! size ) || ( size % sizeof( *pools ) ) || ( size > 256 * sizeof( *pools ) ) )
+	{
+		return ( FALSE );
+	}
+
+	pools = AllocVecTags( size, TAG_END );
+
+	if ( ! pools )
+	{
+		return ( FALSE );
+	}
+
+	count = usb2->USB2_Attr_Get( report->InterfaceID, USB2Tag_Attr_PIDPools, pools, size );
+	transfer = NULL;
+	valid = FALSE;
+
+	if ( ( count > size ) || ( count % sizeof( *pools ) ) )
+	{
+		goto bailout;
+	}
+
+	count /= sizeof( *pools );
+
+	for ( index = 0; index < count; index++ )
+	{
+		if ( pools[index].ReportID == report->ReportID )
+		{
+			break;
+		}
+	}
+
+	if ( index == count )
+	{
+		goto bailout;
+	}
+
+	pool = &pools[index];
+
+	if ( pool->Length != report->Length )
+	{
+		goto bailout;
+	}
+
+	for ( slot = 0; slot < USB2_PID_POOL_FIELD_COUNT; slot++ )
+	{
+		width = pool->BitSize[slot];
+		start = pool->BitOffset[slot];
+
+		if ( ( width ) && ( ( width > 32 ) || ( start < ( report->ReportID ? 8U : 0U ) ) ||
+			( start >= report->Length * 8U ) || ( width > report->Length * 8U - start ) ) )
+		{
+			goto bailout;
+		}
+	}
+
+	size = sizeof( *transfer ) + report->Length;
+
+	transfer = AllocVecTags( size, AVT_ClearWithValue, 0, TAG_END );
+
+	if ( ! transfer )
+	{
+		goto bailout;
+	}
+
+	transfer->ReportID = report->ReportID;
+	transfer->ReportType = USB2_PID_FEATURE;
+	transfer->Read = TRUE;
+
+	if ( usb2->USB2_Attr_Set( report->InterfaceID, USB2Tag_Attr_PIDTransfer, transfer, size ) != size )
+	{
+		goto bailout;
+	}
+
+	for ( slot = 0; slot < USB2_PID_POOL_FIELD_COUNT; slot++ )
+	{
+		value = 0;
+		start = pool->BitOffset[slot];
+		width = pool->BitSize[slot];
+
+		for ( bit = 0; bit < width; bit++ )
+		{
+			value |= (U32) ( ( transfer->Data[( start + bit ) / 8] >> ( ( start + bit ) % 8 ) ) & 1U ) << bit;
+		}
+
+		if ( ( slot >= USB2_PID_POOL_DEVICE_MANAGED ) && ( value > 1 ) )
+		{
+			goto bailout;
+		}
+
+		values[slot] = value;
+	}
+
+	for ( slot = 0; slot < USB2_PID_POOL_FIELD_COUNT; slot++ )
+	{
+		if ( pool->BitSize[slot] )
+		{
+			Printf( "%s %lu\n", labels[slot], values[slot] );
+		}
+	}
+
+	valid = TRUE;
+
+bailout:
+	FreeVec( transfer );
+
+	FreeVec( pools );
+
+	return ( valid );
+}
+
+// --
+
 S32
 USB2Gamepads_PID( struct USB2IFace *usb2, int argc, char **argv )
 {
@@ -147,7 +288,14 @@ USB2Gamepads_PID( struct USB2IFace *usb2, int argc, char **argv )
 
 		if ( ( argv[3][0] >= '0' ) && ( argv[3][0] <= '9' ) && ( ! *end ) && ( index < count ) )
 		{
-			result = ReportFile( usb2, &reports[index], ! strcmp( argv[2], "GET" ), argv[4] ) ? RETURN_OK : RETURN_FAIL;
+			if ( argc == 4 )
+			{
+				result = ShowPool( usb2, &reports[index] ) ? RETURN_OK : RETURN_FAIL;
+			}
+			else
+			{
+				result = ReportFile( usb2, &reports[index], ! strcmp( argv[2], "GET" ), argv[4] ) ? RETURN_OK : RETURN_FAIL;
+			}
 		}
 	}
 

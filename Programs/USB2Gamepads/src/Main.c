@@ -104,9 +104,10 @@ main( int argc, char **argv )
 	S32 result;
 
 	if ( ( argc > 1 ) && ( ( strcmp( argv[1], "PID" ) ) ||
-		( ( argc != 2 ) && ( ( argc != 5 ) || ( ( strcmp( argv[2], "GET" ) ) && ( strcmp( argv[2], "SET" ) ) ) ) ) ) )
+		( ( argc != 2 ) && ( ( argc != 4 ) || ( strcmp( argv[2], "POOL" ) ) ) &&
+			( ( argc != 5 ) || ( ( strcmp( argv[2], "GET" ) ) && ( strcmp( argv[2], "SET" ) ) ) ) ) ) )
 	{
-		PutStr( "USB2Gamepads [PID [GET|SET INDEX FILE]]\n" );
+		PutStr( "USB2Gamepads [PID [GET|SET INDEX FILE | POOL INDEX]]\n" );
 
 		return ( RETURN_WARN );
 	}

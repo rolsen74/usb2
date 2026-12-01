@@ -103,11 +103,17 @@ enum HID_ReportType
 	HID_Report_TypeCount
 };
 
+#define HID_PID_POOL_FIELDS 4
+
 struct HID_ReportLayout
 {
 	struct HID_ReportNode *Owner[HID_Report_TypeCount];
 
 	U32 Bits[HID_Report_TypeCount];
+	U32 PIDPoolOffset[HID_PID_POOL_FIELDS];
+	U32 PIDPoolCollection;
+	U8 PIDPoolSize[HID_PID_POOL_FIELDS];
+	U8 PIDPoolAmbiguous;
 	U8 Keys[32];
 	U8 Media;
 	U8 HasMedia;
@@ -219,6 +225,7 @@ struct HID_UsageNode
 	struct USB2_Node			Node;
 	U32							Min;
 	U32							Max;
+	U8							Extended;
 };
 
 struct pintern
@@ -240,6 +247,10 @@ struct pintern
 	U32 level;
 	U32 finger_depth;
 	U32 pid_depth;
+	U32 pool_depth;
+	U32 pool_nested;
+	U32 pool_collection;
+	U8 pool_delimiter;
 	U32 finger_count;
 	U32 bTag;
 	U32 size;
@@ -250,6 +261,7 @@ struct pintern
 	U8 *data;
 	U8 *end;
 	U8 usageflag;
+	U8 usage_extended;
 	U8 stringflag;
 	U8 designflag;
 };
@@ -330,7 +342,7 @@ SEC_CODE void HID_Keyboard_NotifyLocks( struct USBBase *usbbase, struct HID_Repo
 SEC_CODE void HID_Keyboard_LockLEDs( struct USBBase *usbbase, struct HID_ReportNode *rn );
 SEC_CODE S32 HID_CapsLock_Press( struct USBBase *usbbase, struct HID_ReportNode *rn );
 
-SEC_CODE S32	Report_Add_Usage(		struct USBBase *usbbase, struct HIDData *hd, struct USB2_Header *list, U32 minusage, U32 maxusage );
+SEC_CODE S32	Report_Add_Usage(		struct USBBase *usbbase, struct HIDData *hd, struct USB2_Header *list, U32 minusage, U32 maxusage, U8 extended );
 SEC_CODE S32	Report_Read_Item(		struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi );
 SEC_CODE S32	Report_Read_Report(		struct USBBase *usbbase, struct HIDData *hd, U32 ifcnr );
 SEC_CODE S32	Report_Bind_Drivers(	struct USBBase *usbbase, struct HIDData *hd );

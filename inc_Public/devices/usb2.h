@@ -924,6 +924,8 @@ enum USB2CapsLockMode
 // [S.] Synchronous struct USB2_DFUDetach, by claimed runtime interface ID.
 // Attr_Set returns the struct size when recognized. Check Result for the outcome.
 #define USB2Tag_Attr_DFUDetach ( USB2Tag_Dummy + 286 )
+// [G.] struct USB2_PIDPool[], filtered by interface ID. Copies whole records.
+#define USB2Tag_Attr_PIDPools ( USB2Tag_Dummy + 287 )
 
 enum USB2DFUDetachResult
 {
@@ -962,6 +964,24 @@ struct USB2_PIDTransfer
 	U8 Read;
 	U8 Reserved;
 	U8 Data[];
+};
+
+enum USB2PIDPoolField
+{
+	USB2_PID_POOL_RAM_SIZE,
+	USB2_PID_POOL_MAX_EFFECTS,
+	USB2_PID_POOL_DEVICE_MANAGED,
+	USB2_PID_POOL_SHARED_BLOCKS,
+	USB2_PID_POOL_FIELD_COUNT
+};
+
+struct USB2_PIDPool
+{
+	U32 BitOffset[USB2_PID_POOL_FIELD_COUNT]; // LSB-first from byte 0, including any report ID byte.
+	U8 BitSize[USB2_PID_POOL_FIELD_COUNT]; // Zero means the field is absent.
+	U16 Length; // Includes the report ID byte when ReportID is nonzero.
+	U8 ReportID;
+	U8 Reserved;
 };
 
 #define USB2_MSD_QUIRK_PREFER_BOT   ( 1U << 0 )
