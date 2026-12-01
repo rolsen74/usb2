@@ -18,7 +18,8 @@
 #define VISION_EVENT_MAX 4096
 #define VISION_EVENT_PACKET_MAX 1024
 #define VISION_EVENT_HEADER 12
-#define VISION_EVENT_MIN 24
+#define VISION_EVENT_RECORD_HEADER 12
+#define VISION_EVENT_MIN ( VISION_EVENT_HEADER + VISION_EVENT_RECORD_HEADER )
 
 // --
 
@@ -121,6 +122,35 @@ ReadPacket( struct USB2_EPResource *in, U8 *packet, U32 timeout )
 // --
 
 static S32
+ValidEvents( const U8 *data, U32 size )
+{
+	U32 length;
+
+	// A zero first Event Size identifies a legacy event spanning the payload.
+	if ( ! Legacy_VisionLE( data, 2 ) )
+	{
+		return ( TRUE );
+	}
+
+	while ( size >= VISION_EVENT_RECORD_HEADER )
+	{
+		length = Legacy_VisionLE( data, 2 );
+
+		if ( ( length < VISION_EVENT_RECORD_HEADER ) || ( length > size ) )
+		{
+			return ( FALSE );
+		}
+
+		data += length;
+		size -= length;
+	}
+
+	return ( ! size );
+}
+
+// --
+
+static S32
 ReadEvent( struct USB2_EPResource *in, U8 *packet )
 {
 	U64 now;
@@ -178,7 +208,7 @@ ReadEvent( struct USB2_EPResource *in, U8 *packet )
 
 		if ( ( length ) && ( size >= length ) )
 		{
-			if ( ( size == length ) && ( ! Legacy_VisionLE( packet + 12, 2 ) ) )
+			if ( ( size == length ) && ( ValidEvents( packet + VISION_EVENT_HEADER, length - VISION_EVENT_HEADER ) ) )
 			{
 				return ( size );
 			}
@@ -206,6 +236,41 @@ ReadEvent( struct USB2_EPResource *in, U8 *packet )
 	}
 
 	return ( -1 );
+}
+
+// --
+
+static void
+ShowEvents( const U8 *packet, U32 size )
+{
+	const U8 *data;
+	U32 request;
+	U32 length;
+
+	data = packet + VISION_EVENT_HEADER;
+	size -= VISION_EVENT_HEADER;
+
+	request = Legacy_VisionLE( packet + 10, 2 );
+
+	// ReadEvent has checked all records before we display any of them.
+	while ( size )
+	{
+		length = Legacy_VisionLE( data, 2 );
+
+		if ( ! length )
+		{
+			length = size;
+		}
+
+		printf( "Event 0x%04X, request %u, timestamp 0x%04X%04X%04X%04X ns, %u data bytes\n",
+			(unsigned) Legacy_VisionLE( data + 2, 2 ), (unsigned) request,
+			(unsigned) Legacy_VisionLE( data + 10, 2 ), (unsigned) Legacy_VisionLE( data + 8, 2 ),
+			(unsigned) Legacy_VisionLE( data + 6, 2 ), (unsigned) Legacy_VisionLE( data + 4, 2 ),
+			(unsigned) ( length - VISION_EVENT_RECORD_HEADER ) );
+
+		data += length;
+		size -= length;
+	}
 }
 
 // --
@@ -262,11 +327,7 @@ Capture( struct USB2_EPResource *in, U32 count, const char *path, S32 counted )
 			break;
 		}
 
-		printf( "Event 0x%04X, request %u, timestamp 0x%04X%04X%04X%04X ns, %u data bytes\n",
-			(unsigned) Legacy_VisionLE( packet + 14, 2 ), (unsigned) Legacy_VisionLE( packet + 10, 2 ),
-			(unsigned) Legacy_VisionLE( packet + 22, 2 ), (unsigned) Legacy_VisionLE( packet + 20, 2 ),
-			(unsigned) Legacy_VisionLE( packet + 18, 2 ), (unsigned) Legacy_VisionLE( packet + 16, 2 ),
-			(unsigned) ( actual - VISION_EVENT_MIN ) );
+		ShowEvents( packet, actual );
 
 		captured++;
 	}
@@ -284,7 +345,7 @@ Capture( struct USB2_EPResource *in, U32 count, const char *path, S32 counted )
 
 	if ( counted )
 	{
-		printf( "Captured %u of %u events.\n", (unsigned) captured, (unsigned) count );
+		printf( "Captured %u of %u event messages.\n", (unsigned) captured, (unsigned) count );
 	}
 
 	return ( result );

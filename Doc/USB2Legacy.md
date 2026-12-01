@@ -490,21 +490,23 @@ USB2Legacy vision-event 0 --count COUNT [FILE]
 ```
 
 Enable events on the camera, then select an event interface. The tool
-displays the event ID, request ID, timestamp, and payload length. It
-accepts messages up to 4 KiB in the single-event format with a zero
-Event Size field and no acknowledgment request.
+accepts unacknowledged messages up to 4 KiB in both the legacy single-event
+format and the MultiEvent format from cameras with MultiEvent already
+enabled. It displays each record's event ID, timestamp, and data length
+along with the request ID shared by all records in the message.
 
-Use `--count` with 1 to 65,535 to capture successive notifications.
-Each event has a two-second receive timeout. Timeout, Ctrl-C, or detach
-ends the capture. The command reports how many events it captured and
-returns a failure status if it stopped before reaching the requested
-count. If you supply a file, the tool saves the original messages in
-order. Each starts with a 12-byte header, whose two-byte little-endian
-length at offset 8 gives the bytes that follow that header. The
-single-event file uses the same wire format. A file write error can
+Use `--count` with 1 to 65,535 to capture successive messages. A message
+counts once, even when it contains multiple records. Each message has a
+two-second receive timeout. Timeout, Ctrl-C, or detach ends the capture.
+The command reports how many messages it captured and returns a failure
+status if it stopped before reaching the requested count. If you supply a
+file, the tool saves each validated message in its original wire format.
+Each starts with a 12-byte header whose two-byte little-endian length at
+offset 8 gives the bytes that follow that header. A file write error can
 leave an incomplete final message.
 
 Physical camera testing is pending.
+[GenCP 1.3.1 §4.4.10](https://www.emva.org/wp-content/uploads/GenICam_GenCP_1.3.1.pdf#page=44)
 [Lattice USB3 Vision reference design](https://www.latticesemi.com/-/media/LatticeSemi/Documents/UserManuals/1D3/FPGA-RD-02319-1-1-CrossLinkU-NX-USB3-Vision-Reference-Design.ashx?document_id=54876)
 
 ## USB3 Vision Stream
