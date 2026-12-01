@@ -69,10 +69,10 @@ with it plugged in after boot.
 
 ## Experimental USB Attached SCSI
 
-To build with a single-command USB Attached SCSI transport for high-speed
-devices, use `make -f makefile_archive MSD_UAS=1`. USB2 selects a
-SCSI transparent UAS alternate setting with all four required bulk pipes,
-then issues SCSI REPORT LUNS before publishing units through
+The single-command USB Attached SCSI transport for high-speed devices is
+enabled by default. To disable it, use `make -f makefile_archive MSD_UAS=0`.
+USB2 selects a SCSI transparent UAS alternate setting with all four
+required bulk pipes, then issues SCSI REPORT LUNS before publishing units through
 `usb2disk.device`. Sparse peripheral-addressed LUNs on bus zero are
 supported. A device that returns an unsupported-command sense code
 uses LUN 0. UAS takes precedence over BOT on eligible high-speed

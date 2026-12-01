@@ -87,9 +87,15 @@ MSD_Promote( struct USBBase *usbbase, struct MSDDevice *msddev, U32 mask )
 	handoff.Endpoints[0] = msddev->msddev_Res_Control;
 	handoff.Endpoints[1] = msddev->msddev_Res_Bulk_In;
 	handoff.Endpoints[2] = msddev->msddev_Res_Bulk_Out;
+	handoff.Endpoints[3] = msddev->msddev_Res_CBIStatus;
 #ifdef MSD_UAS
-	handoff.Endpoints[3] = msddev->msddev_UASCommand;
-	handoff.Endpoints[4] = msddev->msddev_UASStatus;
+	// UAS and CBI are mutually exclusive.
+	if ( msddev->msddev_UASCommand )
+	{
+		handoff.Endpoints[3] = msddev->msddev_UASCommand;
+		handoff.Endpoints[4] = msddev->msddev_UASStatus;
+	}
+
 #endif
 	handoff.Pending = mask;
 
