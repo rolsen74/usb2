@@ -357,9 +357,19 @@ Mode( int argc, char **argv )
 		return ( LEGACY_VISION );
 	}
 
-	if ( ( ! strcmp( argv[1], "vision-event" ) ) && ( argc <= 4 ) )
+	if ( ! strcmp( argv[1], "vision-event" ) )
 	{
-		return ( LEGACY_VISION_EVENT );
+		if ( argc < 4 )
+		{
+			return ( LEGACY_VISION_EVENT );
+		}
+
+		if ( ! strcmp( argv[3], "--count" ) )
+		{
+			return ( ( ( argc == 5 ) || ( argc == 6 ) ) ? LEGACY_VISION_EVENT : 0 );
+		}
+
+		return ( argc == 4 ? LEGACY_VISION_EVENT : 0 );
 	}
 
 	if ( ( ! strcmp( argv[1], "vision-stream" ) ) && ( ( argc == 2 ) || ( argc == 4 ) ) )
@@ -472,6 +482,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision INDEX read-stack OUTPUT ADDRESS LENGTH ADDRESS LENGTH [ADDRESS LENGTH ...]"
 			"\nUSB2Legacy vision INDEX write-stack ADDRESS FILE ADDRESS FILE [ADDRESS FILE ...]"
 			"\nUSB2Legacy vision-event [INDEX [FILE]]"
+			"\nUSB2Legacy vision-event INDEX --count COUNT [FILE]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy amp [INDEX]"
 			"\nUSB2Legacy dvbci [INDEX (profile | send FILE | receive FILE)]"

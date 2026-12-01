@@ -121,7 +121,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xEF` | `0x04` | `0x06` | Partial (Untested) | RNDIS carrying raw IPv6 datagrams. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x04` | `0x07` | Partial (Untested) | RNDIS over GPRS. Control and capability queries. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x05` | `0x00` | Supported (Untested) | USB3 Vision GenCP memory control. Register reads, acknowledged writes, and stacked operations on cameras that advertise them. [USB2Legacy](Doc/USB2Legacy.md#usb3-vision-control) |
-| `0xEF` | `0x05` | `0x01` | Partial (Untested) | USB3 Vision event capture for enabled single-event notifications. [USB2Legacy](Doc/USB2Legacy.md) |
+| `0xEF` | `0x05` | `0x01` | Partial (Untested) | USB3 Vision single or counted capture of enabled event notifications without acknowledgments. [USB2Legacy](Doc/USB2Legacy.md#usb3-vision-events) |
 | `0xEF` | `0x05` | `0x02` | Partial (Untested) | USB3 Vision single-frame capture from a configured stream. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x06` | `0x01` | Not implemented | Stream Transport Efficient Protocol (STEP) for content protection. |
 | `0xEF` | `0x06` | `0x02` | Not implemented | STEP RAW content-protection transport. |

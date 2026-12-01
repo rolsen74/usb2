@@ -382,14 +382,26 @@ testing is pending.
 
 ```text
 USB2Legacy vision-event
-USB2Legacy vision-event 0 [EVENT]
+USB2Legacy vision-event 0 [FILE]
+USB2Legacy vision-event 0 --count COUNT [FILE]
 ```
 
-Select an event interface to wait for one enabled notification with no
-acknowledgement request. The tool displays the event ID, timestamp, and
-payload length. Supply a file to save the whole USB3 Vision event message.
-Enable events on the camera before running this command. The tool handles
-single-event messages up to 4 KiB.
+Enable events on the camera, then select an event interface. The tool
+displays the event ID, request ID, timestamp, and payload length. It
+accepts messages up to 4 KiB in the single-event format with a zero
+Event Size field and no acknowledgment request.
+
+Use `--count` with 1 to 65,535 to capture successive notifications.
+Each event has a two-second receive timeout. Timeout, Ctrl-C, or detach
+ends the capture. The command reports how many events it captured and
+returns a failure status if it stopped before reaching the requested
+count. If you supply a file, the tool saves the original messages in
+order. Each starts with a 12-byte header, whose two-byte little-endian
+length at offset 8 gives the bytes that follow that header. The
+single-event file uses the same wire format. A file write error can
+leave an incomplete final message.
+
+Physical camera testing is pending.
 [Lattice USB3 Vision reference design](https://www.latticesemi.com/-/media/LatticeSemi/Documents/UserManuals/1D3/FPGA-RD-02319-1-1-CrossLinkU-NX-USB3-Vision-Reference-Design.ashx?document_id=54876)
 
 ## USB3 Vision Stream
