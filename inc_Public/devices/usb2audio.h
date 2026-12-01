@@ -53,7 +53,8 @@
 #define AUDIO_CMD_SET_ENCODING 0x800a
 // On an open UAC2 stream, return native U32 0 (invalid) or 1 (valid).
 #define AUDIO_CMD_GET_CLOCK_VALIDITY 0x800b
-// On an idle output, GET_MUTE returns AudioMute. SET_MUTE takes one U8 (0 or 1).
+// GET_MUTE returns AudioMute. SET_MUTE takes one U8 (0 or 1).
+// Both require no active client read or write.
 #define AUDIO_CMD_GET_MUTE 0x800c
 #define AUDIO_CMD_SET_MUTE 0x800d
 #define AUDIO_ENDPOINT_VERSION 1

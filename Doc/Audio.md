@@ -51,8 +51,7 @@ Use `USB2AudioTest LIST` to find an endpoint ID and run
 `USB2AudioTest CLOCK INPUT ID` or `USB2AudioTest CLOCK OUTPUT ID`.
 The diagnostic reads the clock without starting PCM transfers.
 
-On an idle UAC1 or UAC2 output with a single identifiable master mute
-across its physical output paths,
+On a UAC1 or UAC2 endpoint with a single identifiable master mute,
 `AUDIO_CMD_GET_MUTE` returns `struct AudioMute` with byte values for
 muted and writable. `AUDIO_CMD_SET_MUTE` takes one byte, 0 to unmute or
 1 to mute. Pass a buffer of at least two bytes for GET or one byte for
@@ -62,10 +61,18 @@ a read-only control returns
 `IOERR_NOCMD`. A failed or malformed USB reply returns
 `AUDIO_ERR_MUTE_CONTROL`. A short or missing buffer returns
 `IOERR_BADLENGTH`, a SET value other than 0 or 1 returns
-`IOERR_BADADDRESS`, and active output returns `IOERR_UNITBUSY`.
+`IOERR_BADADDRESS`, and an active client read or write returns
+`IOERR_UNITBUSY`.
 
-Use `USB2AudioTest LIST` to find the output ID and
-`USB2AudioTest MUTE OUTPUT ID [ON|OFF]` to query or set hardware mute.
+For capture, the driver follows the USB streaming terminal's source path
+to a physical input. The path must identify a single Feature Unit with
+a master mute control.
+Capture samples already buffered by the driver keep their original values
+when the hardware mute changes.
+
+Use `USB2AudioTest LIST` to find the endpoint ID. Run
+`USB2AudioTest MUTE INPUT ID [ON|OFF]` for capture or
+`USB2AudioTest MUTE OUTPUT ID [ON|OFF]` for playback.
 The tool confirms writes by reading back the value. The hardware control
 is independent of AHI software gain. It may affect every stream sharing
 that physical control.
