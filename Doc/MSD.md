@@ -19,6 +19,16 @@ up to the maximum reported by the device and uses LUN 0 if the query fails.
 - CD-ROM media is reported as write-protected. `CMD_UPDATE` synchronizes the
   cache on supported writable devices.
 
+## UFI floppy geometry
+
+For UFI drives on CB, CBI, and Bulk-Only Transport, `TD_GETGEOMETRY`
+reports heads, sectors per track, and cylinders from the drive when the
+Flexible Disk Page agrees with READ CAPACITY. If the page is unavailable
+or inconsistent, the driver continues to report its synthetic geometry.
+A disk change or disconnect during the query returns `TDERR_DiskChanged`.
+
+[USB-IF UFI Flexible Disk Page](https://www.usb.org/sites/default/files/usbmass-ufi10.pdf#page=26)
+
 ## UFI Control/Bulk/Interrupt
 
 USB2 binds full-speed single-LUN UFI floppy devices with protocol 0 and

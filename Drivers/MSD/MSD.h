@@ -398,7 +398,7 @@ S32	 MSD_Cmd_000D_TD_ChangeNum ( struct USBBase * usbbase, struct MSDDevice * ms
 S32	 MSD_Cmd_0012_TD_GetDriveType ( struct USBBase * usbbase UNUSED, struct MSDDevice * msddev, struct IOStdReq * ioreq );
 S32	 MSD_Cmd_0014_TD_AddChangeInt ( struct USBBase * usbbase, struct IOStdReq * ioreq );
 void MSD_Cmd_0015_TD_RemChangeInt ( struct USBBase * usbbase, struct IOStdReq * ioreq );
-S32	 MSD_Cmd_0016_TD_GetGeometry ( struct USBBase * usbbase, struct MSDDevice * msddev UNUSED, struct IOStdReq * ioreq );
+S32	 MSD_Cmd_0016_TD_GetGeometry ( struct USBBase * usbbase, struct MSDDevice * msddev, struct IOStdReq * ioreq );
 S32	 MSD_Cmd_0017_TD_Eject ( struct USBBase * usbbase, struct MSDDevice * msddev, struct IOStdReq * ioreq );
 S32	 MSD_Cmd_0018_TD_Read64 ( struct USBBase * usbbase, struct MSDDevice * msddev UNUSED, struct IOStdReq * ioreq );
 S32	 MSD_Cmd_0019_TD_Write64 ( struct USBBase * usbbase, struct MSDDevice * msddev, struct IOStdReq * ioreq );
