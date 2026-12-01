@@ -135,7 +135,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 
 	if ( ( request->Operation == IPP_PRINT_JOB ) || ( request->Operation == IPP_VALIDATE_JOB ) )
 	{
-		data = TextAttribute( data, 0x42, "job-name", "USB2 print job" );
+		data = TextAttribute( data, 0x42, "job-name", request->JobName ? request->JobName : "USB2 print job" );
 
 		data = TextAttribute( data, 0x49, "document-format", request->Format );
 	}
@@ -157,6 +157,8 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		}
 
 		data = TextAttribute( data, 0x44, "requested-attributes", "job-id" );
+
+		data = TextAttribute( data, 0x44, "", "job-name" );
 
 		data = TextAttribute( data, 0x44, "", "job-state" );
 
@@ -273,8 +275,8 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
-	// Validate with a 255-byte MIME type and all job options needs 921 body bytes.
-	U8 body[921];
+	// The previous 921-byte maximum includes the 14-byte default job name.
+	U8 body[921 - ( sizeof( "USB2 print job" ) - 1 ) + IPP_JOB_NAME_MAX];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -531,33 +533,51 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 	const char *option;
 	const char *value;
 
-	while ( argc >= 4 )
+	while ( argc )
 	{
-		if ( ( argc >= 6 ) && ( ! strcmp( argv[argc - 4], "--resolution" ) ) )
-		{
-			value = argv[argc - 1];
+		option = argv[0];
 
-			if ( ( request->ResolutionUnit ) ||
-				( ! Legacy_Number( argv[argc - 3], 0x7fffffffU, &request->Resolution[0] ) ) ||
-				( ! Legacy_Number( argv[argc - 2], 0x7fffffffU, &request->Resolution[1] ) ) ||
+		if ( ! strcmp( option, "--resolution" ) )
+		{
+			if ( ( argc < 4 ) || ( request->ResolutionUnit ) ||
+				( ! Legacy_Number( argv[1], 0x7fffffffU, &request->Resolution[0] ) ) ||
+				( ! Legacy_Number( argv[2], 0x7fffffffU, &request->Resolution[1] ) ) ||
 				( ! request->Resolution[0] ) || ( ! request->Resolution[1] ) ||
-				( ( strcmp( value, "dpi" ) ) && ( strcmp( value, "dpcm" ) ) ) )
+				( ( strcmp( argv[3], "dpi" ) ) && ( strcmp( argv[3], "dpcm" ) ) ) )
 			{
 				fputs( "Specify --resolution once with two positive integers and dpi or dpcm.\n", stderr );
 
-				return ( 0 );
+				return ( FALSE );
 			}
 
-			request->ResolutionUnit = ! strcmp( value, "dpi" ) ? 3 : 4;
+			request->ResolutionUnit = ! strcmp( argv[3], "dpi" ) ? 3 : 4;
+			argv += 4;
 			argc -= 4;
 
 			continue;
 		}
 
-		option = argv[argc - 2];
-		value = argv[argc - 1];
+		if ( argc < 2 )
+		{
+			fputs( "Missing value for IPP job option.\n", stderr );
 
-		if ( ! strcmp( option, "--copies" ) )
+			return ( FALSE );
+		}
+
+		value = argv[1];
+
+		if ( ! strcmp( option, "--job-name" ) )
+		{
+			if ( ( request->JobName ) || ( ! IPP_ValidJobName( (const U8 *) value, strlen( value ) ) ) )
+			{
+				fputs( "Specify --job-name once with UTF-8 text up to 255 bytes.\n", stderr );
+
+				return ( 0 );
+			}
+
+			request->JobName = value;
+		}
+		else if ( ! strcmp( option, "--copies" ) )
 		{
 			if ( ( request->Copies ) || ( ! Legacy_Number( value, IPP_COPIES_MAX, &request->Copies ) ) || ( ! request->Copies ) )
 			{
@@ -661,13 +681,16 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 		}
 		else
 		{
-			break;
+			fputs( "Unknown IPP job option.\n", stderr );
+
+			return ( FALSE );
 		}
 
+		argv += 2;
 		argc -= 2;
 	}
 
-	return ( argc );
+	return ( TRUE );
 }
 
 // --
@@ -681,6 +704,7 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 
 	const char *format;
 	long size;
+	S32 first_option;
 	S32 result;
 
 	memset( &request, 0, sizeof( request ) );
@@ -730,12 +754,7 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		return ( RunIPP( reg, target, &request ) );
 	}
 
-	if ( ( argc >= 4 ) && ( ( ! strcmp( argv[0], "print" ) ) || ( ! strcmp( argv[0], "validate" ) ) ) )
-	{
-		argc = ReadJobOptions( &request, argc, argv );
-	}
-
-	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "validate" ) ) )
+	if ( ( argc >= 2 ) && ( ! strcmp( argv[0], "validate" ) ) )
 	{
 		format = argv[1];
 
@@ -746,18 +765,23 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 			return ( FALSE );
 		}
 
+		if ( ! ReadJobOptions( &request, argc - 2, argv + 2 ) )
+		{
+			return ( FALSE );
+		}
+
 		request.Operation = IPP_VALIDATE_JOB;
 		request.Format = format;
 
 		return ( RunIPP( reg, target, &request ) );
 	}
 
-	if ( ( argc < 2 ) || ( argc > 3 ) || ( strcmp( argv[0], "print" ) ) )
+	if ( ( argc < 2 ) || ( strcmp( argv[0], "print" ) ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) ||
+	if ( ( ! strcmp( argv[1], "--job-name" ) ) || ( ! strcmp( argv[1], "--copies" ) ) || ( ! strcmp( argv[1], "--sides" ) ) ||
 		( ! strcmp( argv[1], "--media" ) ) || ( ! strcmp( argv[1], "--quality" ) ) ||
 		( ! strcmp( argv[1], "--resolution" ) ) || ( ! strcmp( argv[1], "--color-mode" ) ) ||
 		( ! strcmp( argv[1], "--number-up" ) ) || ( ! strcmp( argv[1], "--orientation" ) ) )
@@ -767,9 +791,17 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		return ( FALSE );
 	}
 
-	format = argc == 3 ? argv[2] : "application/pdf";
+	first_option = 2;
+	format = "application/pdf";
 
-	if ( ( ! ValidMediaType( format ) ) || ( strlen( format ) > 127 ) )
+	if ( ( argc > 2 ) && ( ( strncmp( argv[2], "--", 2 ) ) || ( ValidMediaType( argv[2] ) ) ) )
+	{
+		format = argv[2];
+		first_option++;
+	}
+
+	if ( ( ! ValidMediaType( format ) ) || ( strlen( format ) > 127 ) ||
+		( ! ReadJobOptions( &request, argc - first_option, argv + first_option ) ) )
 	{
 		return ( FALSE );
 	}

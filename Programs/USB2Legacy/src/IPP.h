@@ -17,6 +17,7 @@
 #define IPP_COPIES_MAX 0x7fffffffU
 #define IPP_NUMBER_UP_MAX 0x7fffffffU
 #define IPP_JOB_LIST_MAX 64U
+#define IPP_JOB_NAME_MAX 255U
 #define IPP_ORIENTATION_FIRST 3U
 #define IPP_ORIENTATION_COUNT 4U
 
@@ -59,11 +60,13 @@ struct IPPRequest
 	FILE *File;
 	U32 FileSize;
 	const char *Format;
+	const char *JobName;
 	const char *Sides;
 	const char *Media;
 	const char *ColorMode;
 };
 
+S32 IPP_ValidJobName( const U8 *text, size_t length );
 S32 IPP_Keyword( const U8 *text, size_t length );
 S32 IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity, U32 request_id );
 const char *IPP_JobAction( enum IPPOperation operation );

@@ -876,6 +876,7 @@ USB2Legacy ipp 0 print WORK:document.pdf --sides two-sided-long-edge --copies 2
 USB2Legacy ipp 0 print WORK:document.pdf --media iso_a4_210x297mm
 USB2Legacy ipp 0 print WORK:document.pdf --color-mode color
 USB2Legacy ipp 0 print WORK:document.pdf --number-up 2
+USB2Legacy ipp 0 print WORK:document.pdf --job-name "Monthly report"
 USB2Legacy ipp 0 print WORK:document.pdf --orientation landscape
 USB2Legacy ipp 0 status JOB-ID
 USB2Legacy ipp 0 cancel JOB-ID
@@ -977,6 +978,13 @@ or `reverse-portrait` on both `validate` and `print`. Use `info` to see
 the advertised orientations and default. Support can depend on the document
 format. The option requests strict attribute fidelity.
 [IPP orientation-requested attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.10)
+
+Use `--job-name NAME` with `validate` or `print` to send a UTF-8 job
+name of up to 255 bytes. Quote names containing spaces. The default is
+`USB2 print job`. The `jobs`, `jobs completed`, and `status` commands show
+names returned by the printer. For safe Shell output, bytes outside
+printable ASCII and literal backslashes are shown as `\xHH`.
+[IPP job-name attribute](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.3.5)
 
 Use each job option once, in any order. For `validate`, put the options
 after the required MIME type. For `print`, put them after the file path

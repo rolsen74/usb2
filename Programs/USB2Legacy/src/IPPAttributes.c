@@ -85,6 +85,8 @@ struct IPPJob
 {
 	const U8 *Reasons;
 	const U8 *ReasonsEnd;
+	const U8 *Name;
+	U32 NameLength;
 	U32 ID;
 	U32 State;
 	U32 Counters[sizeof( JobCounters ) / sizeof( *JobCounters )];
@@ -333,7 +335,7 @@ ReadSupply( const struct IPPAttribute *attribute, struct IPPSupply *supply )
 // --
 
 static S32
-ReadSupplyDescription( struct IPPAttribute *attribute )
+ReadLocalizedValue( struct IPPAttribute *attribute, U32 maximum )
 {
 	const U8 *value;
 	U32 language;
@@ -341,12 +343,7 @@ ReadSupplyDescription( struct IPPAttribute *attribute )
 	U32 idx;
 	U8 byte;
 
-	if ( attribute->Tag == IPP_TAG_TEXT )
-	{
-		return ( attribute->ValueLength <= 1023 );
-	}
-
-	if ( ( attribute->Tag != IPP_TAG_LOCALIZED_TEXT ) || ( attribute->ValueLength < 4 ) )
+	if ( attribute->ValueLength < 4 )
 	{
 		return ( FALSE );
 	}
@@ -373,7 +370,7 @@ ReadSupplyDescription( struct IPPAttribute *attribute )
 	value += 2 + language;
 	length = ( (U32) value[0] << 8 ) | value[1];
 
-	if ( ( length > 1023 ) || ( length != attribute->ValueLength - 4 - language ) )
+	if ( ( length > maximum ) || ( length != attribute->ValueLength - 4 - language ) )
 	{
 		return ( FALSE );
 	}
@@ -382,6 +379,19 @@ ReadSupplyDescription( struct IPPAttribute *attribute )
 	attribute->ValueLength = length;
 
 	return ( TRUE );
+}
+
+// --
+
+static S32
+ReadSupplyDescription( struct IPPAttribute *attribute )
+{
+	if ( attribute->Tag == IPP_TAG_TEXT )
+	{
+		return ( attribute->ValueLength <= 1023 );
+	}
+
+	return ( ( attribute->Tag == IPP_TAG_LOCALIZED_TEXT ) && ( ReadLocalizedValue( attribute, 1023 ) ) );
 }
 
 // --
@@ -583,6 +593,121 @@ RecordJobCounter( struct IPPJob *job, const struct IPPAttribute *attribute, S32 
 
 // --
 
+S32
+IPP_ValidJobName( const U8 *text, size_t length )
+{
+	U32 scalar;
+	U32 minimum;
+	U32 count;
+	U8 byte;
+
+	if ( length > IPP_JOB_NAME_MAX )
+	{
+		return ( FALSE );
+	}
+
+	while ( length )
+	{
+		byte = *text++;
+		length--;
+
+		if ( byte < 0x80 )
+		{
+			continue;
+		}
+
+		if ( ( byte >= 0xc2 ) && ( byte <= 0xdf ) )
+		{
+			count = 1;
+			scalar = byte & 0x1f;
+			minimum = 0x80;
+		}
+		else if ( ( byte >= 0xe0 ) && ( byte <= 0xef ) )
+		{
+			count = 2;
+			scalar = byte & 0x0f;
+			minimum = 0x800;
+		}
+		else if ( ( byte >= 0xf0 ) && ( byte <= 0xf4 ) )
+		{
+			count = 3;
+			scalar = byte & 7;
+			minimum = 0x10000;
+		}
+		else
+		{
+			return ( FALSE );
+		}
+
+		if ( count > length )
+		{
+			return ( FALSE );
+		}
+
+		length -= count;
+
+		while ( count-- )
+		{
+			byte = *text++;
+
+			if ( ( byte & 0xc0 ) != 0x80 )
+			{
+				return ( FALSE );
+			}
+
+			scalar = ( scalar << 6 ) | ( byte & 0x3f );
+		}
+
+		if ( ( scalar < minimum ) || ( scalar > 0x10ffff ) || ( ( scalar >= 0xd800 ) && ( scalar <= 0xdfff ) ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+RecordJobName( struct IPPJob *job, const struct IPPAttribute *attribute )
+{
+	struct IPPAttribute name;
+
+	if ( ( ! attribute->NameLength ) || ( job->Name ) )
+	{
+		return ( FALSE );
+	}
+
+	name = *attribute;
+
+	if ( name.Tag == IPP_TAG_LOCALIZED_NAME )
+	{
+		if ( ! ReadLocalizedValue( &name, IPP_JOB_NAME_MAX ) )
+		{
+			return ( FALSE );
+		}
+	}
+	else if ( ( name.Tag != IPP_TAG_NAME ) &&
+		( ( name.ValueLength ) || ( ( name.Tag != IPP_TAG_UNKNOWN ) && ( name.Tag != IPP_TAG_NO_VALUE ) ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ! IPP_ValidJobName( name.Value, name.ValueLength ) )
+	{
+		return ( FALSE );
+	}
+
+	job->Name = name.Value;
+	job->NameLength = ( ( name.Tag == IPP_TAG_UNKNOWN ) || ( name.Tag == IPP_TAG_NO_VALUE ) ) ?
+		IPP_VALUE_UNKNOWN : name.ValueLength;
+
+	return ( TRUE );
+}
+
+// --
+
 static S32
 RecordJob( struct IPPJob *job, const struct IPPAttribute *attribute, const U8 *name,
 	U32 name_length, const U8 *start, const U8 *end, S32 progress )
@@ -675,6 +800,10 @@ RecordJob( struct IPPJob *job, const struct IPPAttribute *attribute, const U8 *n
 
 		job->ReasonsEnd = end;
 	}
+	else if ( ( progress ) && ( Named( name, name_length, "job-name" ) ) )
+	{
+		return ( RecordJobName( job, attribute ) );
+	}
 	else if ( progress )
 	{
 		RecordJobCounter( job, attribute, unknown );
@@ -698,6 +827,29 @@ ShowJob( const struct IPPJob *job )
 
 	const U8 *cursor;
 	U32 idx;
+
+	if ( job->NameLength == IPP_VALUE_UNKNOWN )
+	{
+		puts( "job-name unavailable" );
+	}
+	else if ( job->Name )
+	{
+		fputs( "job-name ", stdout );
+
+		for ( idx = 0; idx < job->NameLength; idx++ )
+		{
+			if ( ( job->Name[idx] < 32 ) || ( job->Name[idx] > 126 ) || ( job->Name[idx] == '\\' ) )
+			{
+				printf( "\\x%02X", (unsigned) job->Name[idx] );
+			}
+			else
+			{
+				putchar( job->Name[idx] );
+			}
+		}
+
+		putchar( '\n' );
+	}
 
 	if ( ( job->State >= 3 ) && ( job->State <= 9 ) )
 	{
