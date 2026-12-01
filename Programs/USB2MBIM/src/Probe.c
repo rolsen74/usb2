@@ -26,6 +26,9 @@
 #define MBIM_CID_SIGNAL_STATE 11U
 #define MBIM_CID_DEVICE_SERVICES 16U
 #define MBIM_CID_PACKET_STATISTICS 20U
+#define MBIM_CID_SMS_CONFIGURATION 1U
+#define MBIM_SMS_CONFIGURATION_SIZE 24U
+#define MBIM_UUID_SIZE 16U
 #define MBIM_DEVICE_CAPS_INFO_SIZE 64U
 #define MBIM_SIGNAL_UNKNOWN 99U
 #define MBIM_PIN_INFO_SIZE 12U
@@ -35,9 +38,14 @@
 
 // --
 
-static const U8 BasicConnect[] =
+static const U8 BasicConnect[MBIM_UUID_SIZE] =
 {
 	0xa2, 0x89, 0xcc, 0x33, 0xbc, 0xbb, 0x8b, 0x4f, 0xb6, 0xb0, 0x13, 0x3e, 0xc2, 0xaa, 0xe6, 0xdf
+};
+
+static const U8 SMSService[MBIM_UUID_SIZE] =
+{
+	0x53, 0x3f, 0xbe, 0xeb, 0x14, 0xfe, 0x44, 0x67, 0x9f, 0x90, 0x33, 0xa2, 0x23, 0xe5, 0x6c, 0x3f
 };
 
 static const char * const PinTypes[] =
@@ -66,7 +74,7 @@ static const char * const RegisterModes[] =
 // --
 
 static U32
-BasicCommand( struct Session *session, U8 *buffer, U32 cid, const U32 *value )
+ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid, const U32 *value )
 {
 	U8 request[MBIM_COMMAND_HEADER + 4];
 	U32 transaction;
@@ -80,7 +88,7 @@ BasicCommand( struct Session *session, U8 *buffer, U32 cid, const U32 *value )
 
 	Put32( request + 12, 1 );
 
-	memcpy( request + 20, BasicConnect, sizeof( BasicConnect ) );
+	memcpy( request + 20, service, MBIM_UUID_SIZE );
 
 	Put32( request + 36, cid );
 
@@ -103,7 +111,7 @@ BasicCommand( struct Session *session, U8 *buffer, U32 cid, const U32 *value )
 	length = MBIM_Response( session, buffer, MBIM_COMMAND_DONE, transaction );
 
 	if ( ( length < MBIM_COMMAND_HEADER ) || ( Get32( buffer + 12 ) != 1 ) || ( Get32( buffer + 16 ) ) ||
-		( memcmp( buffer + 20, BasicConnect, sizeof( BasicConnect ) ) ) ||
+		( memcmp( buffer + 20, service, MBIM_UUID_SIZE ) ) ||
 		( Get32( buffer + 36 ) != cid ) || ( Get32( buffer + 40 ) ) ||
 		( Get32( buffer + 44 ) > length - MBIM_COMMAND_HEADER ) )
 	{
@@ -118,7 +126,7 @@ BasicCommand( struct Session *session, U8 *buffer, U32 cid, const U32 *value )
 static U32
 BasicQuery( struct Session *session, U8 *buffer, U32 cid )
 {
-	return ( BasicCommand( session, buffer, cid, NULL ) );
+	return ( ServiceCommand( session, buffer, BasicConnect, cid, NULL ) );
 }
 
 // --
@@ -233,7 +241,7 @@ RadioProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 
 	if ( set )
 	{
-		length = BasicCommand( session, buffer, MBIM_CID_RADIO_STATE, &wanted );
+		length = ServiceCommand( session, buffer, BasicConnect, MBIM_CID_RADIO_STATE, &wanted );
 
 		confirmed = ( ReadRadioState( buffer, length, &hardware, &software ) ) && ( software == wanted );
 
@@ -1010,6 +1018,54 @@ ShowDeviceServices( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
+ShowSMSConfiguration( struct Session *session, const U8 *buffer, U32 length )
+{
+	const U8 *info;
+
+	U32 size;
+	U32 state;
+	U32 format;
+
+	if ( length < MBIM_COMMAND_HEADER + MBIM_SMS_CONFIGURATION_SIZE )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+
+	if ( size != length - MBIM_COMMAND_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	if ( ! ValidInfoString( Get32( info + 16 ), Get32( info + 20 ), size, MBIM_SMS_CONFIGURATION_SIZE ) )
+	{
+		return ( FALSE );
+	}
+
+	state = Get32( info );
+
+	format = Get32( info + 4 );
+
+	Printf( "MBIM interface %lu, SMS storage %s (%lu), format %s (%lu)\n", (U32) session->Interface,
+		state == 0 ? "not initialized" : state == 1 ? "initialized" : "unknown", state,
+		format == 0 ? "PDU" : format == 1 ? "CDMA" : "unknown", format );
+
+	Printf( "Maximum stored messages %lu\n", Get32( info + 8 ) );
+
+	if ( format == 1 )
+	{
+		Printf( "Maximum CDMA short-message size %lu bytes\n", Get32( info + 12 ) );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
 ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 {
 	U32 length;
@@ -1070,6 +1126,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 			length = BasicQuery( session, buffer, MBIM_CID_PREFERRED_PROVIDERS );
 
 			return ( ShowPreferredProviders( session, buffer, length ) );
+
+		case MBIM_PROBE_SMS_CONFIGURATION:
+			length = ServiceCommand( session, buffer, SMSService, MBIM_CID_SMS_CONFIGURATION, NULL );
+
+			return ( ShowSMSConfiguration( session, buffer, length ) );
 
 		default:
 			length = BasicQuery( session, buffer, MBIM_CID_DEVICE_CAPS );

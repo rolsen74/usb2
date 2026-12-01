@@ -130,9 +130,13 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_PREFERRED_PROVIDERS;
 	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "sms-configuration" ) ) )
+	{
+		mode = MBIM_PROBE_SMS_CONFIGURATION;
+	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers | sms-configuration]\n" );
 
 		return ( RETURN_FAIL );
 	}

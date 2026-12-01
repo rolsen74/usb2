@@ -156,3 +156,10 @@ one complete response fragment and starts no network scan.
 
 Opening and closing the MBIM control session can end modem-side data
 contexts left active by another client. Physical modem testing is pending.
+
+Run `Tools/USB2MBIM sms-configuration` on an idle, unclaimed native
+MBIM modem to query the SMS storage state, message format, and maximum
+stored messages. CDMA replies also report the short-message size limit.
+The probe accepts fragmented replies and omits the service-center
+address from the output. The query leaves the modem's SMS settings intact.
+[libmbim SMS Configuration](https://www.freedesktop.org/software/libmbim/libmbim-glib/latest/libmbim-glib-SMS.html#mbim-message-sms-configuration-response-parse)
