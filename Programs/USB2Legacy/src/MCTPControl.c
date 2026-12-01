@@ -25,7 +25,7 @@ struct MCTPControl
 	U8 Owner;
 	U8 Instance;
 	U8 Tag;
-	U8 Response[4];
+	U8 Response[1 + MCTP_UUID_SIZE];
 };
 
 // --
@@ -176,7 +176,8 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 				continue;
 			}
 
-			if ( ( command != MCTP_GET_EID ) && ( Legacy_MCTPIsNotify( packet, control->Owner ) ) )
+			if ( ( command != MCTP_GET_EID ) && ( command != MCTP_GET_UUID ) &&
+				( Legacy_MCTPIsNotify( packet, control->Owner ) ) )
 			{
 				now = Legacy_MCTPNow();
 
@@ -201,6 +202,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 				( ( packet[7] & ( MCTP_TAG_OWNER | MCTP_TAG_MASK ) ) == control->Tag ) &&
 				( ( packet[9] & ( MCTP_REQUEST | MCTP_DATAGRAM | MCTP_INSTANCE_MASK ) ) == control->Instance ) &&
 				( packet[10] == command ) &&
+				( ( command != MCTP_GET_UUID ) || ( packet[6] == endpoint ) ) &&
 				( ( command != MCTP_GET_EID ) || ( ! endpoint ) || ( packet[6] == endpoint ) ) )
 			{
 				if ( size <= MCTP_CONTROL_HEADER )
@@ -307,8 +309,30 @@ ExpectResponse( struct MCTPControl *control, U8 command, U8 destination, U8 endp
 
 // --
 
+static void
+ShowUUID( U8 endpoint, const U8 *uuid )
+{
+	U32 idx;
+
+	printf( "MCTP endpoint ID %u UUID ", (unsigned) endpoint );
+
+	for ( idx = 0; idx < MCTP_UUID_SIZE; idx++ )
+	{
+		if ( ( idx == 4 ) || ( idx == 6 ) || ( idx == 8 ) || ( idx == 10 ) )
+		{
+			putchar( '-' );
+		}
+
+		printf( "%02x", (unsigned) uuid[idx] );
+	}
+
+	putchar( '\n' );
+}
+
+// --
+
 S32
-Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint )
+Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint, S32 uuid )
 {
 	struct MCTPControl control;
 
@@ -328,6 +352,18 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 	control.Owner = owner;
 	control.Instance = ( seed ^ ( seed >> 10 ) ) & MCTP_INSTANCE_MASK;
 	control.Tag = ( seed >> 7 ) & MCTP_TAG_MASK;
+
+	if ( uuid )
+	{
+		if ( ! ExpectResponse( &control, MCTP_GET_UUID, endpoint, endpoint, sizeof( control.Response ) ) )
+		{
+			return ( FALSE );
+		}
+
+		ShowUUID( endpoint, control.Response + 1 );
+
+		return ( TRUE );
+	}
 
 	if ( ! endpoint )
 	{

@@ -40,6 +40,6 @@ U8 Legacy_MCTPRequest( U8 *packet, U8 owner, U8 command, U8 destination, U8 endp
 S32 Legacy_MCTPIsNotify( const U8 *packet, U8 owner );
 void Legacy_MCTPNotifyReply( U8 *reply, const U8 *packet, U8 owner );
 S32 Legacy_MCTPMatch( struct LegacyTarget *target );
-S32 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint );
+S32 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint, S32 uuid );
 
 #endif

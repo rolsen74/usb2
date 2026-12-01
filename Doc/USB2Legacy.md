@@ -163,6 +163,7 @@ Physical bridge testing is pending.
 ```text
 USB2Legacy mctp
 USB2Legacy mctp INDEX get-eid OWNER
+USB2Legacy mctp INDEX get-uuid OWNER EID
 USB2Legacy mctp INDEX discover OWNER EID
 USB2Legacy mctp owner OWNER FIRST LAST
 USB2Legacy mctp INDEX send PACKET
@@ -180,14 +181,19 @@ commands clear reserved header bits before transmission.
 `receive` saves one USB bulk packet with its validated binding headers
 intact, including each packet if several are packed together.
 
-`get-eid` queries the selected interface's current endpoint ID and reports
-0 if it is unassigned. If this host owns the MCTP bus, use `discover` to
+Use the local bus owner's EID for `OWNER`. Both `OWNER` and an explicit
+endpoint `EID` must be in the range 8 through 254 and distinct from each
+other. `get-eid` queries the directly attached endpoint and reports 0 if
+it is unassigned. Pass its current assigned EID to `get-uuid` to read
+and display the hyphenated UUID through the selected interface. The query
+leaves EID assignments unchanged. Physical UUID query testing is pending.
+[DMTF DSP0236 §12.6](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.2.pdf#page=73)
+
+If this host owns the MCTP bus, use `discover` with an unused EID to
 prepare that interface for discovery, assign its ID with the standard
 Set Endpoint ID operation, and verify the resulting ID. This can change an
 existing assignment from the same bus. If verification fails after Set,
 use `get-eid` to check the device's current state.
-Use the local bus owner's EID for `OWNER` and an unused EID for the endpoint.
-Both values must be distinct and in the range 8 through 254.
 After reconnecting, run `USB2Legacy mctp` again to identify the interface's
 current index before assigning its EID. Each invocation opens and releases
 its own USB resources. After a response timeout, allow six seconds before
