@@ -12,6 +12,7 @@
 #define INTERFACES_USB2SMARTCARD_H
 
 #include <exec/interfaces.h>
+#include <stdint.h>
 
 // --
 
@@ -20,6 +21,9 @@
 #define USB2SMARTCARD_VERSION 1
 #define USB2SMARTCARD_INSTANCE_INTERFACE "ccid-instance"
 #define USB2SMARTCARD_INSTANCE_VERSION 2
+#define USB2SMARTCARD_EVENTS_INTERFACE "ccid-events"
+#define USB2SMARTCARD_EVENTS_VERSION 1
+#define USB2SMARTCARD_EVENT_BYTES 64
 #define USB2SMARTCARD_UNITS 32
 #define USB2SMARTCARD_APDU_MAX 261
 #define USB2SMARTCARD_APDU_RESPONSE_MAX 258
@@ -45,7 +49,9 @@ enum USB2SmartCardResult
 	USB2SC_ProtocolError,
 	USB2SC_ReaderError,
 	USB2SC_BufferTooSmall,
-	USB2SC_Unsupported
+	USB2SC_Unsupported,
+	USB2SC_NoEvent,
+	USB2SC_EventOverflow
 };
 
 enum USB2SmartCardState
@@ -70,6 +76,12 @@ struct USB2SmartCardReply
 	ULONG Length;
 	UBYTE State;
 	UBYTE ReaderError;
+};
+
+struct USB2SmartCardEvent
+{
+	ULONG Slots;
+	UBYTE SlotBits[USB2SMARTCARD_EVENT_BYTES]; // Presence, then change bit, for each slot.
 };
 
 /*
@@ -99,6 +111,21 @@ struct USB2SmartCardIFace
 	LONG APICALL (*CommandInstance)( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 		ULONG slot, enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
 		APTR output, ULONG outputSize, struct USB2SmartCardReply *reply );
+};
+
+struct USB2SmartCardEventIFace
+{
+	struct InterfaceData Data;
+	ULONG APICALL (*Obtain)( struct USB2SmartCardEventIFace *Self );
+	ULONG APICALL (*Release)( struct USB2SmartCardEventIFace *Self );
+	void APICALL (*Expunge)( struct USB2SmartCardEventIFace *Self );
+	struct Interface *APICALL (*Clone)( struct USB2SmartCardEventIFace *Self );
+
+	// GetCursor starts at the next event. Use the ccid-instance reader instance.
+	LONG APICALL (*GetCursor)( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uint64_t *cursor );
+	// Poll without blocking. Overflow moves the cursor to the oldest retained event.
+	LONG APICALL (*ReadEvent)( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance,
+		uint64_t *cursor, struct USB2SmartCardEvent *event );
 };
 
 #endif

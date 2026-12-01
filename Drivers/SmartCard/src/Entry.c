@@ -23,6 +23,12 @@ Run( struct SmartCardReader *reader )
 
 	mask = ( 1UL << reader->Commands->mp_SigBit ) |
 		reader->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C;
+
+	if ( reader->Events )
+	{
+		mask |= reader->Events->MsgPortBit;
+	}
+
 	signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
 
 	for( ;; )
@@ -137,6 +143,7 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	usb = msg->IUSB2;
 	interface = msg->InterfaceDescriptor->InterfaceNumber;
 	reader->USB = usb;
+	reader->Base = base;
 	reader->Interface = interface;
 	success = FALSE;
 
@@ -206,6 +213,8 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 		goto bailout;
 	}
 
+	SmartCard_OpenEvents( reader );
+
 	IExec->ObtainSemaphore( & base->Lock );
 
 	for( unit = 0; unit < USB2SMARTCARD_UNITS; unit++ )
@@ -253,6 +262,8 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	success = TRUE;
 
 bailout:
+	SmartCard_CloseEvents( reader );
+
 	if ( reader->Registration )
 	{
 		usb->USB2_Reg_Unregister( reader->Registration );

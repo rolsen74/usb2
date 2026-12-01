@@ -32,6 +32,11 @@ SmartCard_Notice( struct SmartCardReader *reader, U32 signals )
 
 		IExec->ReplyMsg( (PTR) notice );
 	}
+
+	if ( ! reader->Stopped )
+	{
+		SmartCard_PollEvents( reader );
+	}
 }
 
 // --
@@ -56,6 +61,7 @@ SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endp
 
 	U32 elapsed;
 	U32 signals;
+	U32 mask;
 
 	*actual = 0;
 	signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
@@ -80,12 +86,18 @@ SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endp
 	request->io_Length = length;
 	request->io_Actual = 0;
 	request->io_TimeOut = ( timeout < budget - elapsed ) ? timeout : budget - elapsed;
+	mask = endpoint->MsgPortBit | reader->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C;
+
+	if ( reader->Events )
+	{
+		mask |= reader->Events->MsgPortBit;
+	}
 
 	IExec->SendIO( (PTR) request );
 
 	while( ! IExec->CheckIO( (PTR) request ) )
 	{
-		signals = IExec->Wait( endpoint->MsgPortBit | reader->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C );
+		signals = IExec->Wait( mask );
 
 		SmartCard_Notice( reader, signals );
 

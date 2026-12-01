@@ -221,6 +221,8 @@ build_smartcard: | build_dir_tree
 	$(MAKE) -C Programs/USB2SmartCardTest
 	cp Drivers/SmartCard/bin/cls_SmartCard.Driver Drivers/SmartCard/cls_SmartCard.Class $(BINDIR)/usb2/Libs/USB2
 	cp Programs/USB2SmartCardTest/bin/USB2SmartCardTest $(BINDIR)/usb2/Tools
+	mkdir -p $(BINDIR)/usb2/SDK/include/interfaces
+	cp inc_Public/interfaces/usb2smartcard.h $(BINDIR)/usb2/SDK/include/interfaces
 
 build_wacom: | build_dir_tree
 	$(MAKE) -C Drivers/HID_Wacom

@@ -27,6 +27,7 @@
 #define CCID_COMMAND_US 30000000U
 #define CCID_RECOVERY_US 5000000U
 #define CCID_TIME_UNIT_US 1000000U
+#define CCID_EVENT_HISTORY 16U
 
 struct SmartCardReader
 {
@@ -34,6 +35,8 @@ struct SmartCardReader
 	struct USB2_Register *Registration;
 	struct USB2_EPResource *In;
 	struct USB2_EPResource *Out;
+	struct USB2_EPResource *Events;
+	struct SmartCardDriver *Base;
 	struct USB2IFace *USB;
 	struct TimeRequest *ClockRequest;
 	struct TimerIFace *Clock;
@@ -41,6 +44,11 @@ struct SmartCardReader
 	U8 *Buffer;
 	U32 Instance;
 	U32 ReceiveSize;
+	uint64_t EventNext;
+	struct USB2SmartCardEvent EventHistory[CCID_EVENT_HISTORY];
+	U32 EventCount;
+	LONG EventResult;
+	U8 EventActive;
 	U8 Interface;
 	U8 Sequence;
 	U8 Stopped;
@@ -79,6 +87,12 @@ LONG SmartCard_CommandInstance( struct USB2SmartCardIFace *Self, ULONG unit, ULO
 	enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply );
 void SmartCard_Notice( struct SmartCardReader *reader, U32 signals );
+void SmartCard_OpenEvents( struct SmartCardReader *reader );
+void SmartCard_PollEvents( struct SmartCardReader *reader );
+void SmartCard_CloseEvents( struct SmartCardReader *reader );
+LONG SmartCard_GetCursor( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uint64_t *cursor );
+LONG SmartCard_ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance,
+	uint64_t *cursor, struct USB2SmartCardEvent *event );
 U32 SmartCard_Now( struct SmartCardReader *reader );
 S32 SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endpoint,
 	U16 operation, U8 *buffer, U32 length, U32 start, U32 budget, U32 timeout, U32 *actual );

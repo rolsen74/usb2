@@ -14,6 +14,7 @@ then connect the reader. Run these commands from a Shell in the archive's
 USB2SmartCardTest
 USB2SmartCardTest UNIT=0 SLOT=0
 USB2SmartCardTest UNIT=0 SLOT=0 ATR
+USB2SmartCardTest UNIT=0 WATCH
 ```
 
 The first command lists readers. The second checks whether a card is
@@ -42,8 +43,20 @@ the required capacity in the reply. A transport error after dispatch can
 leave the outcome of an APDU unknown. If the reader cannot recover after
 a fault, reconnect it to register a fresh instance.
 
-The driver is experimental. Card state is queried on demand.
-PC/SC integration, interrupt notifications, PIN-pad commands, TPDU or
+On readers with an interrupt IN endpoint, `WATCH` reports insertions and
+removals across all slots from the time the watch starts. Ctrl+C ends the
+watch. Status and APDU requests can continue while it runs.
+
+Native clients use `ccid-events` version 1 for the same notifications.
+Get the reader instance through `ccid-instance`, then initialize a
+cursor with `GetCursor`. Poll `ReadEvent` for one complete slot-change
+bitmap. `USB2SC_NoEvent` means the cursor is current. The driver retains
+16 frames. On `USB2SC_EventOverflow`, the cursor moves to the oldest
+retained frame. A detached or replaced reader returns `USB2SC_NoReader`.
+An interrupt transfer failure stops event capture with `USB2SC_USBError`
+until the reader is reconnected. Bulk commands remain available.
+
+The driver is experimental. PC/SC integration, PIN-pad commands, TPDU or
 character-level exchanges and extended APDUs are outside this implementation.
 The QEMU `usb-ccid` reader registered and reported an empty slot on AmigaOS 4.1.
 Card power-on,

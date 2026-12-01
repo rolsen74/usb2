@@ -11,6 +11,7 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <interfaces/usb2smartcard.h>
+#include <dos/dos.h>
 #include <stdio.h>
 
 // --
@@ -76,6 +77,96 @@ Probe( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, BOOL atr )
 
 // --
 
+static int
+Watch( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit )
+{
+	struct USB2SmartCardEventIFace *events;
+	struct USB2SmartCardEvent event;
+	struct USB2SmartCardInfo info;
+
+	uint64_t cursor;
+	LONG result;
+	ULONG instance;
+	ULONG slot;
+	UBYTE bits;
+
+	result = card->GetInstance( unit, &info, &instance );
+
+	if ( result != USB2SC_Okay )
+	{
+		printf( "Unit %lu is unavailable (%ld).\n", unit, result );
+
+		return ( RETURN_WARN );
+	}
+
+	events = (APTR) IExec->GetInterface( driver, USB2SMARTCARD_EVENTS_INTERFACE, USB2SMARTCARD_EVENTS_VERSION, NULL );
+
+	if ( ! events )
+	{
+		puts( "The active CCID driver does not provide slot-change events." );
+
+		return ( RETURN_WARN );
+	}
+
+	result = events->GetCursor( unit, instance, &cursor );
+
+	if ( result == USB2SC_Okay )
+	{
+		printf( "Watching Unit %lu for slot changes. Press Ctrl+C to stop.\n", unit );
+
+		while ( ! ( IExec->SetSignal( 0, SIGBREAKF_CTRL_C ) & SIGBREAKF_CTRL_C ) )
+		{
+			result = events->ReadEvent( unit, instance, &cursor, &event );
+
+			if ( result == USB2SC_NoEvent )
+			{
+				IDOS->Delay( 5 );
+			}
+			else if ( result == USB2SC_EventOverflow )
+			{
+				puts( "Slot changes were lost. Resuming at the oldest available event." );
+			}
+			else if ( result == USB2SC_Okay )
+			{
+				if ( event.Slots > 4 * sizeof( event.SlotBits ) )
+				{
+					result = USB2SC_ProtocolError;
+					break;
+				}
+
+				for ( slot = 0; slot < event.Slots; slot++ )
+				{
+					bits = ( event.SlotBits[slot / 4] >> ( ( slot % 4 ) * 2 ) ) & 3;
+
+					if ( bits & 2 )
+					{
+						printf( "Unit %lu slot %lu: card %s.\n", unit, slot, ( bits & 1 ) ? "inserted" : "removed" );
+					}
+				}
+			}
+			else
+			{
+				break;
+			}
+
+			result = USB2SC_Okay;
+		}
+	}
+
+	IExec->DropInterface( (APTR) events );
+
+	if ( result != USB2SC_Okay )
+	{
+		printf( "Unit %lu slot-change watch stopped (%ld).\n", unit, result );
+
+		return ( RETURN_WARN );
+	}
+
+	return ( RETURN_OK );
+}
+
+// --
+
 int
 main( void )
 {
@@ -84,7 +175,7 @@ main( void )
 	struct USB2SmartCardIFace *card;
 	struct USB2SmartCardInfo info;
 
-	LONG values[3];
+	LONG values[4];
 	LONG unit;
 	LONG slot;
 	ULONG found;
@@ -94,10 +185,11 @@ main( void )
 	values[0] = 0;
 	values[1] = 0;
 	values[2] = 0;
+	values[3] = 0;
 	found = 0;
 	result = RETURN_OK;
 
-	args = IDOS->ReadArgs( "UNIT/N,SLOT/N,ATR/S", values, NULL );
+	args = IDOS->ReadArgs( "UNIT/N,SLOT/N,ATR/S,WATCH/S", values, NULL );
 
 	if ( ! args )
 	{
@@ -111,9 +203,10 @@ main( void )
 
 	if ( ( ( values[0] ) && ( ( unit < 0 ) || ( unit >= USB2SMARTCARD_UNITS ) ) ) ||
 		( ( values[1] ) && ( ( unit < 0 ) || ( slot < 0 ) || ( slot > 255 ) ) ) ||
-		( ( values[2] ) && ( unit < 0 ) ) )
+		( ( values[2] ) && ( unit < 0 ) ) ||
+		( ( values[3] ) && ( ( unit < 0 ) || ( values[1] ) || ( values[2] ) ) ) )
 	{
-		puts( "Choose UNIT (0-31) before using SLOT (0-255) or ATR." );
+		puts( "Choose UNIT (0-31) for SLOT (0-255), ATR, or WATCH. WATCH monitors all slots." );
 		result = RETURN_ERROR;
 		goto done;
 	}
@@ -131,7 +224,11 @@ main( void )
 
 	if ( card )
 	{
-		if ( unit >= 0 )
+		if ( values[3] )
+		{
+			result = Watch( driver, card, unit );
+		}
+		else if ( unit >= 0 )
 		{
 			result = Probe( card, unit, slot, values[2] != 0 );
 		}
