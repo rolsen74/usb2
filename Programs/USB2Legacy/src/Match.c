@@ -204,6 +204,7 @@ Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 	endpoints = 0;
 	count = 0;
 	target->ICCDAPDU = FALSE;
+	target->ICCDAPDULimit = 0;
 
 	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, &target->Device, sizeof( target->Device ) ) !=
 		sizeof( target->Device ) )
@@ -250,13 +251,20 @@ Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 				target->Protocol = desc[7];
 			}
 		}
-		else if ( ( selected ) && ( protocol == 2 ) && ( desc[1] == 0x21 ) )
+		else if ( ( selected ) && ( desc[1] == 0x21 ) )
 		{
 			// ICCD Table 5.1-1 specifies T=1 with short or extended APDU exchange.
 			target->ICCDAPDU = ( ! card_descriptor ) && ( length == 54 ) &&
 				( desc[6] == 2 ) && ( ! desc[7] ) && ( ! desc[8] ) && ( ! desc[9] ) &&
 				( desc[40] == 0x40 ) && ( desc[41] == 0x08 ) &&
-				( ( desc[42] == 2 ) || ( desc[42] == 4 ) ) && ( ! desc[43] );
+				( ( desc[42] == 2 ) || ( ( protocol == 2 ) && ( desc[42] == 4 ) ) ) && ( ! desc[43] );
+			target->ICCDAPDULimit = 0;
+
+			if ( ( target->ICCDAPDU ) && ( protocol == 1 ) && ( ! ( desc[46] | desc[47] ) ) )
+			{
+				target->ICCDAPDULimit = desc[44] | ( (U16) desc[45] << 8 );
+			}
+
 			card_descriptor = TRUE;
 		}
 		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )

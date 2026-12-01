@@ -563,6 +563,7 @@ testing is pending.
 USB2Legacy iccd
 USB2Legacy iccd 0 status
 USB2Legacy iccd 0 atr
+USB2Legacy iccd 0 apdu "00 A4 00 00 02 3F 00"
 ```
 
 The first command lists unclaimed ICCD Version A interfaces. The second
@@ -574,8 +575,21 @@ including the busy counter.
 ready-to-send-ATR status, activates it, and validates and displays its
 Answer to Reset. It attempts to power off
 after activation even if the ATR exchange fails. An unconfirmed power-off
-is reported separately and causes a failing exit status. Physical reader
-testing is pending.
+is reported separately and causes a failing exit status.
+
+`apdu` uses Version A interfaces that advertise T=1 short APDU
+exchange. It activates the card, validates the ATR, and sends one
+unchained short APDU. Pass the hexadecimal command as one argument,
+with optional spaces between bytes. The command displays any response
+data and prints the two card status bytes separately. A complete card
+response counts as a successful exchange even when it reports a card
+error. USB transfer errors, chained or malformed responses, and an
+unconfirmed power-off cause the command to fail. Data-bearing replies
+use the reader's advertised maximum message length for the control
+request. That length must fit the 16-bit USB request field and the
+host controller's control-transfer limit (8,192 bytes on OHCI and
+20,480 bytes on EHCI). A failed exchange can occur after the card
+has already processed the command. Physical reader testing is pending.
 [USB-IF ICCD Rev 1.0, §§4.3 and 6.2.1](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=26)
 
 ## ICCD Version B (0B 00 02)
