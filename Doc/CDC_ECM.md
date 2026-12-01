@@ -51,3 +51,12 @@ The same driver ships an MBIM rule for native `02 0E 00` modems. MBIM uses
 NTB16. See [MBIM mobile broadband](USB2MBIM.md) for IPv4 setup and the separate
 modem capability probe.
 [USB-IF CDC class specifications](https://www.usb.org/documents?search=CDC)
+
+Run `USB2Legacy ncm` to list unclaimed interfaces that advertise native
+NCM on alternate setting 0. Run
+`USB2Legacy ncm INDEX capabilities` to read the current operating mode
+and advertised extensions when that alternate is active and the interface
+advertises the NCM 1.1 capability bit. The diagnostic names medium, wake, and offload capabilities and
+prints additional capability bytes in hexadecimal. It uses read-only
+requests and leaves the active transport mode and alternate setting in
+place. [NCM 1.1 extended capability requests](https://www.usb.org/sites/default/files/NCM11.pdf#page=57)

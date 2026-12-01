@@ -75,7 +75,8 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_DVBMEDIA] = { "DVB Common Interface Media", USBCLASS_Miscellaneous, 7, 2 },
 		[LEGACY_GDB] = { "USB GNU Remote Debug", 0xdc, 2, 1 },
 		[LEGACY_RNDIS] = { "RNDIS Control", USBCLASS_Miscellaneous, 4, -1 },
-		[LEGACY_IPP] = { "IPP over USB", USBCLASS_Printer, 1, 4 }
+		[LEGACY_IPP] = { "IPP over USB", USBCLASS_Printer, 1, 4 },
+		[LEGACY_NCM] = { "CDC NCM", USBCLASS_CDC_Control, 0x0d, 0 }
 	};
 
 	const char *name;
@@ -113,7 +114,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		memset( &target, 0, sizeof( target ) );
 
 		if ( ! USB2_Ifc_FindTags( USB2Tag_Find_Index, index, USB2Tag_Find_Copy, &target.Interface,
-			( ( mode == LEGACY_UVC ) || ( iccd ) ) ? USB2Tag_Find_SeeClaimed : TAG_IGNORE, FALSE, TAG_END ) )
+			( ( mode == LEGACY_UVC ) || ( iccd ) || ( mode == LEGACY_NCM ) ) ? USB2Tag_Find_SeeClaimed : TAG_IGNORE, FALSE, TAG_END ) )
 		{
 			break;
 		}
@@ -320,6 +321,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 					result = Legacy_UVCProcessing( reg, &target, argv[3], argv[4], argc == 6 ? argv[5] : NULL );
 				}
 			}
+			else if ( mode == LEGACY_NCM )
+			{
+				result = Legacy_NCMCapabilities( reg, &target );
+			}
 			else if ( mode == LEGACY_ICCD )
 			{
 				result = ! strcmp( argv[3], "atr" ) ? Legacy_ICCDAtr( reg, &target ) :
@@ -501,6 +506,12 @@ Mode( int argc, char **argv )
 		return ( LEGACY_AMP );
 	}
 
+	if ( ( ! strcmp( argv[1], "ncm" ) ) &&
+		( ( argc == 2 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "capabilities" ) ) ) ) )
+	{
+		return ( LEGACY_NCM );
+	}
+
 	if ( ( ! strcmp( argv[1], "iccd" ) ) &&
 		( ( argc == 2 ) || ( ( argc == 4 ) &&
 			( ( ! strcmp( argv[3], "status" ) ) || ( ! strcmp( argv[3], "atr" ) ) ) ) ) )
@@ -680,6 +691,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy iccd [INDEX status|atr]"
 			"\nUSB2Legacy iccd-b [INDEX power-off-status|atr]"
 			"\nUSB2Legacy iccd-b INDEX apdu HEX"
+			"\nUSB2Legacy ncm [INDEX capabilities]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --pgm|--ppm FILE"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"
