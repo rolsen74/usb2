@@ -605,6 +605,247 @@ HID_Fields ( struct DescriptorOutput * out, const U8 * data, U32 length )
 
 // --
 
+static U32
+Bulk_Display_Map( struct DescriptorOutput *out, const U8 *data, U32 length, U32 offset,
+	const U8 *interface, U32 available )
+{
+	const U8 *ep;
+	const char *problem;
+	U32 endpoint_size;
+	U32 endpoint_count;
+	U32 bulk_out;
+	U32 out_addresses;
+	U32 in_addresses;
+	U32 notifications;
+	U32 mapped_endpoints;
+	U32 primary_sinks;
+	U32 secondary_count;
+	U32 expected;
+	U32 index;
+	U32 map;
+	U32 number;
+	U32 sink;
+	U32 bit;
+	U32 cursor;
+	S32 complete;
+	char description[80];
+
+	bulk_out = 0;
+	out_addresses = 0;
+	in_addresses = 0;
+	notifications = 0;
+	endpoint_count = 0;
+	mapped_endpoints = 0;
+	primary_sinks = 0;
+	secondary_count = 0;
+	complete = interface[0] <= available;
+
+	if ( offset != 8 )
+	{
+		return ( offset );
+	}
+
+	for ( cursor = interface[0]; cursor < available; cursor += endpoint_size )
+	{
+		ep = interface + cursor;
+		endpoint_size = ep[0];
+
+		if ( ( endpoint_size < 2 ) || ( endpoint_size > available - cursor ) )
+		{
+			complete = FALSE;
+			break;
+		}
+
+		if ( ( ep[1] == DSCTYPE_Interface ) || ( ep[1] == DSCTYPE_Interface_Association ) ||
+			( ep[1] == DSCTYPE_Configuration ) || ( ep[1] == DSCTYPE_Other_Speed_Configuration ) )
+		{
+			break;
+		}
+
+		if ( ep[1] != DSCTYPE_EndPoint )
+		{
+			continue;
+		}
+
+		endpoint_count++;
+
+		if ( endpoint_size < 7 )
+		{
+			complete = FALSE;
+			continue;
+		}
+
+		number = ep[2] & 15;
+		bit = 1U << number;
+
+		if ( ( ! number ) || ( ep[2] & 0x70 ) )
+		{
+			Note ( out, "BDP endpoint", "Invalid endpoint address" );
+
+			continue;
+		}
+
+		if ( ep[2] & EPADR_Dir_In )
+		{
+			if ( in_addresses & bit )
+			{
+				Note ( out, "BDP endpoint", "Duplicate IN endpoint address" );
+			}
+
+			in_addresses |= bit;
+
+			if ( ( ep[3] & EPATT_Type_Mask ) == EPATT_Type_Interrupt )
+			{
+				notifications++;
+
+				snprintf ( description, sizeof ( description ), "Endpoint 0x%02X, interrupt IN", (unsigned) ep[2] );
+
+				Note ( out, "Shared notification channel", description );
+			}
+		}
+		else
+		{
+			if ( out_addresses & bit )
+			{
+				Note ( out, "BDP endpoint", "Duplicate OUT endpoint address" );
+			}
+
+			out_addresses |= bit;
+
+			if ( ( ep[3] & EPATT_Type_Mask ) == EPATT_Type_Bulk )
+			{
+				bulk_out |= bit;
+			}
+		}
+	}
+
+	if ( endpoint_count < interface[4] )
+	{
+		complete = FALSE;
+	}
+
+	expected = (U32) data[4] + 1;
+
+	if ( expected == 1 )
+	{
+		Note ( out, "bNumStreamSinks", "Expected at least one primary stream sink" );
+	}
+	else if ( expected > 15 )
+	{
+		Note ( out, "bNumStreamSinks", "Too many sinks for the available bulk OUT endpoint numbers" );
+	}
+
+	for ( index = 0; ( index < expected ) && ( length - offset >= 2 ); index++, offset += 2 )
+	{
+		map = Read_Word ( data + offset );
+		number = map & 15;
+		sink = ( map >> 5 ) & 15;
+		bit = 1U << number;
+
+		if ( map & 0x10 )
+		{
+			secondary_count++;
+
+			snprintf ( description, sizeof ( description ), "Shared secondary data, endpoint 0x%02X OUT", (unsigned) number );
+		}
+		else
+		{
+			snprintf ( description, sizeof ( description ), "Primary data, sink %u, endpoint 0x%02X OUT",
+				(unsigned) sink, (unsigned) number );
+		}
+
+		Field ( out, "wStreamSinkMap", 2, map, description );
+
+		if ( map & 0xfe00 )
+		{
+			Note ( out, "wStreamSinkMap", "Reserved bits set" );
+		}
+
+		if ( map & 0x10 )
+		{
+			if ( sink )
+			{
+				Note ( out, "wStreamSinkMap", "Secondary channel must have a zero sink index" );
+			}
+		}
+		else
+		{
+			if ( primary_sinks & ( 1U << sink ) )
+			{
+				Note ( out, "wStreamSinkMap", "Duplicate primary sink index" );
+			}
+
+			primary_sinks |= 1U << sink;
+		}
+
+		problem = NULL;
+
+		if ( ! number )
+		{
+			problem = "Endpoint zero is reserved for control";
+		}
+		else if ( mapped_endpoints & bit )
+		{
+			problem = "Duplicate endpoint mapping";
+		}
+		else if ( ( ! ( bulk_out & bit ) ) && ( out_addresses & bit ) )
+		{
+			problem = "Mapped OUT endpoint is not bulk";
+		}
+		else if ( ( ! ( bulk_out & bit ) ) && ( complete ) )
+		{
+			problem = "Mapped bulk OUT endpoint is absent from this alternate setting";
+		}
+
+		if ( problem )
+		{
+			Note ( out, "wStreamSinkMap", problem );
+		}
+
+		mapped_endpoints |= bit;
+	}
+
+	if ( index != expected )
+	{
+		Note ( out, "wStreamSinkMap", "Truncated map" );
+	}
+	else
+	{
+		if ( length != offset )
+		{
+			Note ( out, "wStreamSinkMap", "Unexpected bytes after the declared map" );
+		}
+
+		if ( secondary_count != 1 )
+		{
+			Note ( out, "wStreamSinkMap", "Expected one shared secondary channel" );
+		}
+
+		if ( bulk_out & ~mapped_endpoints )
+		{
+			Note ( out, "wStreamSinkMap", "This alternate setting has unmapped bulk OUT endpoints" );
+		}
+	}
+
+	if ( endpoint_count > interface[4] )
+	{
+		Note ( out, "BDP endpoints", "More endpoint descriptors than bNumEndpoints" );
+	}
+
+	if ( ! complete )
+	{
+		Note ( out, "BDP endpoints", "Descriptor list is incomplete" );
+	}
+	else if ( notifications != 1 )
+	{
+		Note ( out, "BDP endpoints", "Expected one shared interrupt IN endpoint" );
+	}
+
+	return ( offset );
+}
+
+// --
+
 static void
 Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 speed, S32 interface_only )
 {
@@ -622,6 +863,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 	U32	 first_interface;
 	U32	 last_interface;
 	U32	 total;
+	U32	 scope_end;
 	U32	 decoded;
 	S32	 endpoint;
 	S32	 hid;
@@ -629,6 +871,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 	char description[64];
 
 	offset			= 0;
+	scope_end		= size;
 	child_level		= 1;
 	first_interface = 0;
 	last_interface	= 0;
@@ -755,6 +998,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 			decoded = 9;
 
 			total = Read_Word ( descriptor + 2 );
+			scope_end = ( total <= size - offset ) ? offset + total : size;
 
 			if ( total > size - offset )
 			{
@@ -796,6 +1040,14 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 		else if ( layout )
 		{
 			decoded = Class_Fields_Layout ( out, layout, descriptor, length );
+
+			if ( ( type == 0x21 ) && ( interface ) && ( interface[5] == USBCLASS_Bulk_Display ) )
+			{
+				total = interface - data;
+
+				decoded = Bulk_Display_Map ( out, descriptor, length, decoded, interface,
+					( total < scope_end ) ? scope_end - total : 0 );
+			}
 		}
 		else if ( type == 0x30 )
 		{

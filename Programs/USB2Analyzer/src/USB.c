@@ -703,11 +703,14 @@ Select_Interface_Descriptor( struct USB2_FktNode *node, struct USB2_FktNode *par
 	struct USB2_Config_Desc *config;
 	struct USB2_Interface_Desc *interface;
 
+	const U8 *bytes;
 	U32 number;
+	S32 config_length;
 	S32 length;
 
 	dsc = (PTR) parent->CfgDesc;
 	length = parent->CfgSize;
+	config_length = 0;
 	number = ~0U;
 	node->IfcDesc = NULL;
 	node->IfcSize = 0;
@@ -728,10 +731,12 @@ Select_Interface_Descriptor( struct USB2_FktNode *node, struct USB2_FktNode *par
 		{
 			config = (PTR) dsc;
 			number = config->ConfigurationValue;
+			bytes = (const U8 *) dsc;
+			config_length = bytes[2] | ( (U32) bytes[3] << 8 );
 		}
 		else if ( ( dsc->DescriptorType == DSCTYPE_Interface ) &&
 			( dsc->Length >= sizeof( *interface ) ) &&
-			( number == node->Config ) )
+			( number == node->Config ) && ( dsc->Length <= config_length ) )
 		{
 			interface = (PTR) dsc;
 
@@ -739,12 +744,13 @@ Select_Interface_Descriptor( struct USB2_FktNode *node, struct USB2_FktNode *par
 				( interface->AlternateSetting == msg->nm_Data.nm_Interface.nm_Interface_AltNr ) )
 			{
 				node->IfcDesc = interface;
-				node->IfcSize = length;
+				node->IfcSize = ( config_length < length ) ? config_length : length;
 
 				return;
 			}
 		}
 
+		config_length -= dsc->Length;
 		length -= dsc->Length;
 		dsc = (PTR) ( (U8 *) dsc + dsc->Length );
 	}

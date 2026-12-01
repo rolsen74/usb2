@@ -36,7 +36,10 @@ Use **Up** and **Down** to select visible rows on the active top-left tab.
 In the tree tabs, **Left** collapses the selected branch and **Right** expands it.
 
 For USB Bulk Display interfaces, the analyzer shows the protocol version,
-stream sink count, and endpoint map from the class descriptor.
+stream sink count, each primary sink-to-endpoint mapping, and the shared
+secondary and notification channels. It checks endpoint types and
+directions against the selected alternate setting and flags incomplete
+or conflicting maps.
 
 ## Build and run
 

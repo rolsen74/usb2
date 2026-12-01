@@ -178,19 +178,11 @@ CS_Descriptor( const U8 *data, U32 length )
 
 // --
 
-static U32
-BDP_Stream_Sink_Map( struct DescriptorOutput *out, const U8 *data, U32 length, U32 offset )
-{
-	// One primary channel per sink, plus the shared secondary channel.
-	return ( Descriptor_List( out, data, length, offset,
-		DESC_FIELDS( DESC_BITS(wStreamSinkMap, 2) ), data[4] + 1 ) );
-}
-
 static const struct ClassDescriptor BDPDescriptor =
 {
 	"Bulk Display interface descriptor",
 	DESC_FIELDS( DESC_VERSION(bcdVersion), DESC_BYTE(bNumStreamSinks), DESC_BITS(bReserved, 3) ),
-	BDP_Stream_Sink_Map
+	NULL
 };
 
 // --
