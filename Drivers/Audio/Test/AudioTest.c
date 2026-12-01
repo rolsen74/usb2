@@ -975,6 +975,40 @@ Audio_ParseEncoding( const char *name )
 
 // --
 
+static S32
+Audio_TestClock( struct IOStdReq *ioreq )
+{
+	U32 valid;
+	S32 error;
+
+	valid = 0;
+	ioreq->io_Command = AUDIO_CMD_GET_CLOCK_VALIDITY;
+	ioreq->io_Data = &valid;
+	ioreq->io_Length = sizeof( valid );
+
+	error = DoIO( (PTR) ioreq );
+
+	if ( error == IOERR_NOCMD )
+	{
+		Printf( "Clock validity is unavailable on this stream or audio driver.\n" );
+
+		return ( RETURN_WARN );
+	}
+
+	if ( ( error ) || ( ioreq->io_Actual != sizeof( valid ) ) || ( valid > 1 ) )
+	{
+		Printf( "Clock validity query failed (error %ld).\n", error );
+
+		return ( RETURN_FAIL );
+	}
+
+	Printf( "USB audio clock is %s.\n", valid ? "valid" : "invalid" );
+
+	return ( RETURN_OK );
+}
+
+// --
+
 int
 main( int argc, char **argv )
 {
@@ -1001,6 +1035,7 @@ S32 result;
 S32 playback;
 S32 check;
 S32 list;
+S32 clock;
 S32 error;
 
 	result = RETURN_FAIL;
@@ -1009,11 +1044,20 @@ S32 error;
 	playback = FALSE;
 	check = FALSE;
 	list = FALSE;
+	clock = FALSE;
 	openFlags = 0;
 	encoding = 0;
 	padding = 0;
 
-	if ( ( ( argc == 4 ) || ( argc == 5 ) ) && ( ! strcasecmp( argv[1], "NATIVE" ) ) &&
+	if ( ( argc == 4 ) && ( ! strcasecmp( argv[1], "CLOCK" ) ) &&
+		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
+	{
+		clock = TRUE;
+		playback = ! strcasecmp( argv[2], "OUTPUT" );
+		endpoint = argv[3];
+		openFlags = AUDIO_OPEN_NATIVE_PCM;
+	}
+	else if ( ( ( argc == 4 ) || ( argc == 5 ) ) && ( ! strcasecmp( argv[1], "NATIVE" ) ) &&
 		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
 	{
 		playback = ! strcasecmp( argv[2], "OUTPUT" );
@@ -1103,6 +1147,7 @@ S32 error;
 	{
 		Printf( "Usage: USB2AudioTest [LIST|PLAY [WAV file]|AHI [STEREO|VOLUME [8|16|24|32]|RECORD|DUPLEX]|CHECK|INPUT ID|OUTPUT ID [WAV file]]\n" );
 		Printf( "       USB2AudioTest NATIVE INPUT|OUTPUT ID [S8|U8|S16|S24|S24_32|S32]\n" );
+		Printf( "       USB2AudioTest CLOCK INPUT|OUTPUT ID\n" );
 
 		return ( result );
 	}
@@ -1166,6 +1211,13 @@ S32 error;
 	if ( list )
 	{
 		result = Audio_List( ioreq );
+
+		goto close_device;
+	}
+
+	if ( clock )
+	{
+		result = Audio_TestClock( ioreq );
 
 		goto close_device;
 	}

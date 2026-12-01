@@ -38,6 +38,7 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 	first_interface = 256;
 	streams = 0;
 	unit->ClockWritable = FALSE;
+	unit->ClockValidity = FALSE;
 
 	while( data < limit )
 	{
@@ -138,6 +139,7 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 			unit->ClockEntity = clock;
 			// A clock change can affect every stream in the same clock domain.
 			unit->ClockWritable = ( streams == 1 ) && ( ( entity[5] & 3 ) == 3 );
+			unit->ClockValidity = ( entity[5] & 0x0c ) == 0x04;
 
 			return ( TRUE );
 		}

@@ -219,6 +219,10 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			Audio_PlaybackInfo( unit, ioreq );
 		}
+		else if ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_VALIDITY )
+		{
+			Audio_ClockValidity( unit, ioreq );
+		}
 		else if ( ioreq->io_Command == AUDIO_CMD_QUERY_ENDPOINT )
 		{
 			if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < sizeof( unit->Endpoint ) ) )

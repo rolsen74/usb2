@@ -40,6 +40,17 @@ USB service interval, intervals per write batch, and queue depth from the
 active Audio backend. Use the command result to detect support when the stack
 and class driver come from different builds.
 
+On an open UAC2 stream, `AUDIO_CMD_GET_CLOCK_VALIDITY` reports the
+validity of the selected Clock Source as a native `U32` value of 0 or 1.
+Set `io_Data` to a buffer of at least `sizeof(U32)` bytes and
+`io_Length` to its size. A successful reply sets `io_Actual` to
+`sizeof(U32)`.
+It returns `IOERR_NOCMD` when the source has no read-only Clock Validity
+control, and `AUDIO_ERR_CLOCK_QUERY` for a failed or malformed reply.
+Use `USB2AudioTest LIST` to find an endpoint ID and run
+`USB2AudioTest CLOCK INPUT ID` or `USB2AudioTest CLOCK OUTPUT ID`.
+The diagnostic reads the clock without starting PCM transfers.
+
 ## Build and install
 
 ```sh

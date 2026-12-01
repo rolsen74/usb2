@@ -51,6 +51,8 @@
 // io_Data points to a native U32 encoding. io_Offset is a preferred rate
 // in Hz or zero. Query the active format to read back the selected rate.
 #define AUDIO_CMD_SET_ENCODING 0x800a
+// On an open UAC2 stream, return native U32 0 (invalid) or 1 (valid).
+#define AUDIO_CMD_GET_CLOCK_VALIDITY 0x800b
 #define AUDIO_ENDPOINT_VERSION 1
 // Enumeration version 2 includes native-only interfaces. Record size is unchanged.
 #define AUDIO_ENDPOINT_NATIVE_VERSION 2
@@ -82,6 +84,7 @@
 #define AUDIO_ERR_SHORT_WRITE (-43)
 #define AUDIO_ERR_SHORT_READ (-44)
 #define AUDIO_ERR_FEEDBACK (-45)
+#define AUDIO_ERR_CLOCK_QUERY (-46)
 
 struct AudioFormat
 {
