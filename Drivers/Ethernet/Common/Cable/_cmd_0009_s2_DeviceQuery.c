@@ -23,7 +23,7 @@ s2_DeviceQuery( struct devUnit *unit, struct IOSana2Req *ioreq )
 	{
 		.AddrFieldSize = 48,
 		.MTU = ETHERNET_PAYLOAD_MTU,
-		.BPS = unit->unit_Support_GMII ? 1000000000UL : 100000000UL,
+		.BPS = WIRED_LINK_BPS( unit ),
 		.HardwareType = S2WireType_Ethernet,
 		.RawMTU = ETHERNET_MTU
 	};

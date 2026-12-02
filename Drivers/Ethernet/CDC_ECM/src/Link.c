@@ -19,6 +19,10 @@ NCM_LinkNotify( struct devUnit *unit, const U8 *packet, U32 size, U32 packet_max
 	U32 index;
 	U32 length;
 	U32 payload;
+	U32 downstream;
+	U32 upstream;
+	U32 speed;
+	U64 bps;
 	U8 code;
 
 	notification = unit->unit_NCMNotification;
@@ -56,11 +60,39 @@ NCM_LinkNotify( struct devUnit *unit, const U8 *packet, U32 size, U32 packet_max
 		if ( ( ! code ) && ( CDC_Get16( notification + 2 ) <= 1 ) )
 		{
 			unit->unit_ECMLink = notification[2];
+
+			if ( ! unit->unit_ECMLink )
+			{
+				unit->unit_NCMLinkBPS = 0;
+			}
 		}
-		else if ( ( code == 0x2b ) && ( ! CDC_Get16( notification + 2 ) ) && ( notification[8] <= 1 ) )
+		else if ( ( code == 0x2a ) && ( ! CDC_Get16( notification + 2 ) ) )
 		{
-			// Extended Ethernet speed is in kbps. Zero means no link.
-			unit->unit_ECMLink = CDC_Get32( notification + 10 ) != 0;
+			downstream = CDC_Get32( notification + 8 );
+
+			upstream = CDC_Get32( notification + 12 );
+
+			if ( ( upstream ) && ( ( ! downstream ) || ( upstream < downstream ) ) )
+			{
+				downstream = upstream;
+			}
+
+			unit->unit_NCMLinkBPS = downstream;
+		}
+		else if ( ( code == 0x2b ) && ( unit->unit_NCMExtended ) &&
+			( ! CDC_Get16( notification + 2 ) ) && ( notification[8] <= 1 ) )
+		{
+			// Extended status reports kbps. Ignore the all-ones configuration marker.
+			speed = CDC_Get32( notification + 10 );
+
+			unit->unit_ECMLink = speed != 0;
+			unit->unit_NCMLinkBPS = 0;
+
+			if ( ( notification[8] == 1 ) && ( speed != 0xffffffffU ) )
+			{
+				bps = (U64) speed * 1000;
+				unit->unit_NCMLinkBPS = ( bps > 0xffffffffU ) ? 0xffffffffU : (U32) bps;
+			}
 		}
 
 		length = 0;
@@ -104,7 +136,7 @@ Wired_PHYLink( struct devUnit *unit )
 		{
 			unit->unit_NCMNotifyLength = 0;
 		}
-		else if ( unit->unit_NCMExtended )
+		else if ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM )
 		{
 			if ( io->io_Actual <= notify->EndPointMax )
 			{

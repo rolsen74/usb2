@@ -55,6 +55,8 @@ RecoverEndpoints( struct devUnit *unit )
 void
 Wired_UpdateLink( struct devUnit *unit )
 {
+	U32 previous_bps;
+	U32 events;
 	S32 connected;
 
 	if ( unit->unit_ControlNeedsSetup )
@@ -62,7 +64,11 @@ Wired_UpdateLink( struct devUnit *unit )
 		return;
 	}
 
+	previous_bps = WIRED_LINK_BPS( unit );
+
 	connected = Wired_PHYLink( unit );
+
+	events = WIRED_LINK_BPS( unit ) != previous_bps ? S2EVENT_CONFIGCHANGED : 0;
 
 	if ( ( connected >= 0 ) && ( connected != unit->unit_LinkUp ) )
 	{
@@ -73,7 +79,7 @@ Wired_UpdateLink( struct devUnit *unit )
 			unit->unit_RxRecovery = 0;
 			unit->unit_TxRecovery = 0;
 
-			SignalSanaEvent( unit, S2EVENT_CONNECT );
+			SignalSanaEvent( unit, S2EVENT_CONNECT | events );
 
 			Schedule_RxIOReq( unit );
 
@@ -86,8 +92,12 @@ Wired_UpdateLink( struct devUnit *unit )
 			Sana2_AbortPendingWithReply( & unit->unit_TxList, NULL, NULL,
 				S2ERR_OUTOFSERVICE, S2WERR_UNIT_DISCONNECTED, ReplySanaRequest, unit );
 
-			SignalSanaEvent( unit, S2EVENT_DISCONNECT );
+			SignalSanaEvent( unit, S2EVENT_DISCONNECT | events );
 		}
+	}
+	else if ( events )
+	{
+		SignalSanaEvent( unit, events );
 	}
 
 	if ( unit->unit_Online )

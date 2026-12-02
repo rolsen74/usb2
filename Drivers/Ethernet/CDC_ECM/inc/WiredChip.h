@@ -29,6 +29,7 @@
 	U16 unit_NCMFrame; \
 	U16 unit_NCMTxAlignment; \
 	U16 unit_NCMRxAlignment; \
+	U32 unit_NCMLinkBPS; \
 	U32 unit_NCMOutMax; \
 	U32 unit_CDCReceiveSize; \
 	U32 unit_CDCSendSize; \
@@ -69,6 +70,10 @@
 #define WIRED_UNIT_UNREGISTERING MBIM_Unpublish
 #define WIRED_PAYLOAD_MTU(unit) ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_MBIM ? \
 	( unit )->unit_MBIMMTU : ETHERNET_PAYLOAD_MTU )
+
+#define WIRED_LINK_BPS(unit) ( ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && \
+	( ( unit )->unit_ECMLink ) && ( ( unit )->unit_NCMLinkBPS ) ? \
+	( unit )->unit_NCMLinkBPS : WIRED_DEFAULT_BPS( unit ) )
 
 #define CDC_SUBCLASS_ECM 0x06
 #define CDC_SUBCLASS_EEM 0x0c

@@ -104,6 +104,12 @@ void Wired_UpdateLink( struct devUnit *unit );
 
 S32 Wired_ControlRequest( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length );
 S32 Wired_SetMacAddress( struct devUnit *unit, const U8 *address );
+#define WIRED_DEFAULT_BPS(unit) ( ( unit )->unit_Support_GMII ? 1000000000U : 100000000U )
+
+#ifndef WIRED_LINK_BPS
+#define WIRED_LINK_BPS(unit) WIRED_DEFAULT_BPS( unit )
+#endif
+
 S32 Wired_PHYLink( struct devUnit *unit );
 S32 Wired_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 Wired_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );

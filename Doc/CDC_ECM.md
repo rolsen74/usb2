@@ -53,6 +53,14 @@ and RNDIS. AmigaOS 4.1 in QEMU initialized an RNDIS adapter and registered
 its SANA-II unit. An end-to-end packet exchange in the guest and physical
 adapter testing are pending.
 
+SANA-II device queries report the native NCM adapter's negotiated Ethernet
+rate when supplied by a standard or unified notification. With different
+nonzero upstream and downstream rates, the query returns the lower rate.
+Rates above the 32-bit SANA-II limit are capped. The driver's estimate
+applies while disconnected or when the rate is unavailable. A unified
+notification identifying Virtual Wire also uses the estimate. A change to
+the reported rate raises `S2EVENT_CONFIGCHANGED`. [USB-IF NCM specifications](https://www.usb.org/document-library/usb-communications-class-subclass-specifications-network-control-model-devices-v11) · [SANA-II device query](https://wiki.amigaos.net/wiki/SANA-II_Revision_7)
+
 The same driver ships an MBIM rule for native `02 0E 00` modems. MBIM uses
 NTB16. See [MBIM mobile broadband](USB2MBIM.md) for IPv4 setup and the separate
 modem capability probe.
