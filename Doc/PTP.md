@@ -83,6 +83,12 @@ Copy to an existing directory on a writable camera storage area. For example:
 Copy RAM:IMG_0002.JPG "PTP:Digital Camera/Storage-00010001/DCIM/"
 ```
 
+Storage directories show write access when the device reports that the store
+is writable and supports uploads. The driver checks the destination store
+before staging the file and again before sending it. Both read-only access
+modes are write-protected, including the mode that permits object deletion
+on the device.
+
 The file is staged under `T:` and uploaded when the destination file handle
 closes. `T:` must have space for the full file. Uploads are limited to
 4 GiB minus 13 bytes by the USB PTP container size. A successful close makes

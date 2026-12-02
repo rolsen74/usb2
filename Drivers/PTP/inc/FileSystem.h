@@ -25,6 +25,7 @@ struct FS_StorageSpace
 {
 	U64 Capacity;
 	U64 Free;
+	U16 Access;
 };
 
 struct FS_ObjNode

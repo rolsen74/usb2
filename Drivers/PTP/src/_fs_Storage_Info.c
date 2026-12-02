@@ -27,7 +27,7 @@ StorageValue( const U8 *data )
 
 // --
 
-void
+S32
 _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 id,
 	struct FS_StorageSpace *space, STR description, STR label )
 {
@@ -42,6 +42,7 @@ _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 i
 
 	space->Capacity = 0;
 	space->Free = 0;
+	space->Access = PTP_STORAGE_ACCESS_UNKNOWN;
 
 	if ( description )
 	{
@@ -49,9 +50,9 @@ _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 i
 		label[0] = 0;
 	}
 
-	if ( ! camera->cin_CanReadStorageInfo )
+	if ( ( ! store ) && ( ! camera->cin_CanReadStorageInfo ) )
 	{
-		return;
+		return ( 0 );
 	}
 
 	memset( &request, 0, sizeof( request ) );
@@ -68,6 +69,9 @@ _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 i
 
 	if ( ( ! error ) && ( request.cm_Data ) && ( request.cm_Actual >= PTP_StorageInfo_Strings ) )
 	{
+		space->Access = request.cm_Data[PTP_StorageInfo_Access] |
+			( (U16) request.cm_Data[PTP_StorageInfo_Access + 1] << 8 );
+
 		capacity = StorageValue( request.cm_Data + PTP_StorageInfo_MaxCapacity );
 
 		free_space = StorageValue( request.cm_Data + PTP_StorageInfo_FreeSpace );
@@ -93,8 +97,60 @@ _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 i
 			}
 		}
 	}
+	else if ( ! error )
+	{
+		error = ERROR_OBJECT_WRONG_TYPE;
+	}
 
 	FreeVec( request.cm_Data );
+
+	return ( error );
+}
+
+// --
+
+void
+_fs_Storage_Protection( struct FS_ObjNode *store, struct CameraInfoNode *camera )
+{
+	store->on_Protection |= EXDF_NO_WRITE;
+
+	if ( ( camera->cin_CanUpload ) && ( store->on_StorageSpace.Access == PTP_STORAGE_ACCESS_READ_WRITE ) )
+	{
+		store->on_Protection &= ~EXDF_NO_WRITE;
+	}
+}
+
+// --
+
+S32
+_fs_Storage_RefreshInfo( struct FS_ObjNode *store, U32 now, struct FS_ObjNode *upload_target )
+{
+	struct CameraInfoNode *camera;
+	struct FS_StorageSpace space;
+
+	S32 error;
+
+	camera = store->on_CameraRoot->on_Camera;
+
+	if ( ( ! upload_target ) && ( ( ! camera->cin_CanReadStorageInfo ) || ( now - store->on_StorageChecked < 2 ) ) )
+	{
+		return ( 0 );
+	}
+
+	error = _fs_Storage_Info( camera, upload_target ? upload_target : store, store->on_Storage, &space, NULL, NULL );
+
+	if ( error )
+	{
+		// Keep the last known access when the refresh failed.
+		space.Access = store->on_StorageSpace.Access;
+	}
+
+	store->on_StorageSpace = space;
+	store->on_StorageChecked = now;
+
+	_fs_Storage_Protection( store, camera );
+
+	return ( error );
 }
 
 // --

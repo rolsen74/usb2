@@ -189,6 +189,8 @@ _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 			child->on_StorageChecked = now;
 			child->on_StorageNew = TRUE;
 
+			_fs_Storage_Protection( child, camera );
+
 			// Keep staged names unique under the filesystem semaphore.
 			AddTail( &node->on_Content_List, &child->on_Node );
 		}

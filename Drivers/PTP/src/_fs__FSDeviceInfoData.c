@@ -50,12 +50,7 @@ CameraStorageSpace( struct FS_Struct *fs, struct FS_ObjNode *root, struct FS_Sto
 			continue;
 		}
 
-		if ( now - store->on_StorageChecked >= 2 )
-		{
-			_fs_Storage_Info( camera, store, store->on_Storage, &store->on_StorageSpace, NULL, NULL );
-
-			store->on_StorageChecked = now;
-		}
+		_fs_Storage_RefreshInfo( store, now, NULL );
 
 		AddStorageSpace( &camera_space, &store->on_StorageSpace );
 	}

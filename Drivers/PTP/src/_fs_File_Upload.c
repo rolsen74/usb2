@@ -95,9 +95,11 @@ _fs_File_Upload( struct FS_Struct *fs, struct FS_ObjLock *lock )
 		return ( error );
 	}
 
-	if ( ! _fs_Node_Online( node ) )
+	error = _fs_Storage_CheckWrite( node );
+
+	if ( error )
 	{
-		return ( ERROR_DEVICE_NOT_MOUNTED );
+		return ( error );
 	}
 
 	closed = Close( lock->Cache );

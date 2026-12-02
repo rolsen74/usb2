@@ -19,7 +19,6 @@ _fs_File_Create( struct FS_Struct *fs, S32 *res2, struct FS_ObjLock *rel, STR na
 	struct FS_ObjNode *node;
 	struct FS_ObjLock *lock;
 	struct CameraInfoNode *camera;
-	struct CommandMessage request;
 
 	U32 length;
 	U32 index;
@@ -99,30 +98,7 @@ _fs_File_Create( struct FS_Struct *fs, S32 *res2, struct FS_ObjLock *rel, STR na
 		return ( NULL );
 	}
 
-	memset( & request, 0, sizeof( request ) );
-
-	request.cm_Operation = PTP_Get_Storage_Info;
-	request.cm_ParameterCount = 1;
-	request.cm_Parameters[0] = parent->on_Storage;
-	request.cm_Allocate = TRUE;
-	request.cm_WantData = TRUE;
-	request.cm_Limit = PTP_METADATA_LIMIT;
-
-	*res2 = _fs_Camera_Request_Node( parent, &request );
-
-	if ( ! *res2 )
-	{
-		if ( request.cm_Actual < PTP_StorageInfo_Strings )
-		{
-			*res2 = ERROR_OBJECT_WRONG_TYPE;
-		}
-		else if ( request.cm_Data[4] || request.cm_Data[5] )
-		{
-			*res2 = ERROR_DISK_WRITE_PROTECTED;
-		}
-	}
-
-	FreeVec( request.cm_Data );
+	*res2 = _fs_Storage_CheckWrite( parent );
 
 	if ( *res2 )
 	{

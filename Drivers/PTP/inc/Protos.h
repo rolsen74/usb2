@@ -133,8 +133,11 @@ S32 _fs_Object_Refresh( struct FS_Struct *fs, struct FS_ObjNode *node );
 void _fs_Object_Retire( struct FS_Struct *fs, struct FS_ObjNode *node );
 STR _fs_Camera_Name( struct FS_Struct *fs, struct CameraInfoNode *camera );
 STR _fs_Storage_Name( struct FS_ObjNode *parent, U32 id, struct FS_StorageSpace *space );
-void _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 id,
+S32 _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 id,
 	struct FS_StorageSpace *space, STR description, STR label );
+S32 _fs_Storage_RefreshInfo( struct FS_ObjNode *store, U32 now, struct FS_ObjNode *upload_target );
+S32 _fs_Storage_CheckWrite( struct FS_ObjNode *node );
+void _fs_Storage_Protection( struct FS_ObjNode *store, struct CameraInfoNode *camera );
 U32 _fs_Storage_Time( void );
 STR _fs_Unique_Name( struct FS_ObjNode *parent, STR base );
 U32 _ptp_Read_Name( const U8 *data, U32 remaining, STR name, U32 size );
