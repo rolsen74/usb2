@@ -350,3 +350,19 @@ The controller can be added to a compatible QEMU PCI machine with
 `-device AC97`. Playback on an AmigaOS guest and on physical hardware still
 needs testing. Capture and other AC’97 PCI controllers are outside the
 current driver’s scope.
+
+## Ensoniq AudioPCI ES1370 playback
+
+`Libs/USB2/pci_ES1370.Driver` registers one stereo 16-bit little-endian PCM
+output for an available Ensoniq AudioPCI ES1370 (`1274:5000`). It can
+register alongside the AC’97 driver with the matching `usb2.kmod`.
+Select **Ensoniq AudioPCI ES1370** in
+the Audio page of USB2Prefs and use the USB2 playback mode in AHI preferences.
+
+The DAC2 clock provides native 44.1 kHz and 47.04 kHz. AHI resamples
+48 kHz playback to 47.04 kHz because the hardware divider cannot select
+exactly 48 kHz. Direct `usb2audio.device` clients use the advertised rates.
+
+QEMU exposes this controller with `-device ES1370`. Direct playback at both
+native rates was verified in an AmigaOS 4.1 Sam460ex guest. Physical
+controller playback still needs testing.

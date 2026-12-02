@@ -8,7 +8,7 @@
 
 // --
 
-#include "AC97.h"
+#include "PCIAudio.h"
 
 // --
 
@@ -17,22 +17,22 @@ static const struct AudioEndpoint Output =
 	.Direction = AUDIO_ENDPOINT_OUTPUT,
 	.Transport = AUDIO_TRANSPORT_PCI,
 	.Flags = AUDIO_ENDPOINT_ENCODING_BIT( AUDIO_ENCODING_PCM_S16LE ),
-	.LegacyUnit = AUDIO_UNIT_PCI,
+	.LegacyUnit = PCI_AUDIO_UNIT,
 	.DefaultFormat = {
 		.Encoding = AUDIO_ENCODING_PCM_S16LE,
-		.SampleRate = AC97_RATE,
+		.SampleRate = PCI_AUDIO_RATE,
 		.Channels = 2,
 		.BitsPerSample = 16,
-		.PacketBytes = AC97_BLOCK_BYTES,
-		.VendorID = AC97_VENDOR,
-		.DeviceID = AC97_PRODUCT,
+		.PacketBytes = PCI_AUDIO_BLOCK_BYTES,
+		.VendorID = PCI_AUDIO_VENDOR,
+		.DeviceID = PCI_AUDIO_PRODUCT,
 	},
-	.RateCount = 1,
-	.MinimumRate = AC97_RATE,
-	.MaximumRate = AC97_RATE,
-	.Rates = { AC97_RATE },
-	.ID = AC97_ID,
-	.Name = AC97_TITLE,
+	.RateCount = PCI_AUDIO_RATE_COUNT,
+	.MinimumRate = PCI_AUDIO_MIN_RATE,
+	.MaximumRate = PCI_AUDIO_RATE,
+	.Rates = PCI_AUDIO_RATES,
+	.ID = PCI_AUDIO_ID,
+	.Name = PCI_AUDIO_TITLE,
 };
 
 // --
@@ -44,7 +44,7 @@ MatchesOutput( struct IORequest *request, U32 unit )
 
 	U32 index;
 
-	if ( ( unit == AUDIO_UNIT_PCI ) || ( unit == AUDIO_UNIT_FIRST_OUTPUT ) )
+	if ( ( unit == PCI_AUDIO_UNIT ) || ( unit == AUDIO_UNIT_FIRST_OUTPUT ) )
 	{
 		return ( TRUE );
 	}
@@ -61,9 +61,9 @@ MatchesOutput( struct IORequest *request, U32 unit )
 		return ( FALSE );
 	}
 
-	for( index = 0; index < sizeof( AC97_ID ); index++ )
+	for( index = 0; index < sizeof( PCI_AUDIO_ID ); index++ )
 	{
-		if ( endpoint->ID[index] != AC97_ID[index] )
+		if ( endpoint->ID[index] != PCI_AUDIO_ID[index] )
 		{
 			return ( FALSE );
 		}
@@ -75,9 +75,9 @@ MatchesOutput( struct IORequest *request, U32 unit )
 // --
 
 void
-AC97_DeviceOpen( struct DeviceManagerInterface *self, struct IORequest *request, U32 unit, U32 flags )
+PCIAudio_DeviceOpen( struct DeviceManagerInterface *self, struct IORequest *request, U32 unit, U32 flags )
 {
-	struct AC97Base *base;
+	struct PCIAudioBase *base;
 
 	base = (PTR) self->Data.LibBase;
 	request->io_Error = IOERR_OPENFAIL;
@@ -96,6 +96,7 @@ AC97_DeviceOpen( struct DeviceManagerInterface *self, struct IORequest *request,
 	else if ( ! base->Fault )
 	{
 		base->InUse = TRUE;
+		base->Rate = PCI_AUDIO_RATE;
 		request->io_Error = 0;
 		request->io_Unit = (PTR) base;
 	}
@@ -106,9 +107,9 @@ AC97_DeviceOpen( struct DeviceManagerInterface *self, struct IORequest *request,
 // --
 
 PTR
-AC97_DeviceClose( struct DeviceManagerInterface *self, struct IORequest *request )
+PCIAudio_DeviceClose( struct DeviceManagerInterface *self, struct IORequest *request )
 {
-	struct AC97Base *base;
+	struct PCIAudioBase *base;
 
 	base = (PTR) self->Data.LibBase;
 
@@ -116,7 +117,7 @@ AC97_DeviceClose( struct DeviceManagerInterface *self, struct IORequest *request
 
 	if ( base->InUse )
 	{
-		AC97_Stop( base, IOERR_ABORTED );
+		PCIAudio_Stop( base, IOERR_ABORTED );
 
 		base->InUse = FALSE;
 	}
@@ -131,7 +132,7 @@ AC97_DeviceClose( struct DeviceManagerInterface *self, struct IORequest *request
 // --
 
 static void
-CopyResult( struct AC97Base *base, struct IOStdReq *request, const void *value, U32 length )
+CopyResult( struct PCIAudioBase *base, struct IOStdReq *request, const void *value, U32 length )
 {
 	request->io_Actual = length;
 
@@ -148,7 +149,7 @@ CopyResult( struct AC97Base *base, struct IOStdReq *request, const void *value, 
 // --
 
 static void
-Endpoint( struct AC97Base *base, struct IOStdReq *request )
+Endpoint( struct PCIAudioBase *base, struct IOStdReq *request )
 {
 	struct AudioEndpoint endpoint;
 
@@ -170,11 +171,12 @@ Endpoint( struct AC97Base *base, struct IOStdReq *request )
 // --
 
 static void
-Control( struct AC97Base *base, struct IOStdReq *request )
+Control( struct PCIAudioBase *base, struct IOStdReq *request )
 {
 	struct AudioPlaybackInfo info;
 
 	U32 value;
+	U32 index;
 
 	switch ( request->io_Command )
 	{
@@ -185,7 +187,7 @@ Control( struct AC97Base *base, struct IOStdReq *request )
 			}
 			else
 			{
-				AC97_Stop( base, IOERR_ABORTED );
+				PCIAudio_Stop( base, IOERR_ABORTED );
 
 				if ( base->Fault )
 				{
@@ -199,12 +201,16 @@ Control( struct AC97Base *base, struct IOStdReq *request )
 			break;
 
 		case AUDIO_CMD_QUERY:
-			CopyResult( base, request, &Output.DefaultFormat, sizeof( Output.DefaultFormat ) );
+			info.Format = Output.DefaultFormat;
+			info.Format.SampleRate = base->Rate;
+
+			CopyResult( base, request, &info.Format, sizeof( info.Format ) );
 			break;
 
 		case AUDIO_CMD_GET_PLAYBACK_INFO:
 			info.Format = Output.DefaultFormat;
-			info.IntervalUS = AC97_BATCH_US;
+			info.Format.SampleRate = base->Rate;
+			info.IntervalUS = PCI_AUDIO_BATCH_US;
 			info.PacketsPerWrite = 1;
 			info.MaxQueuedWrites = AUDIO_MAX_QUEUED_WRITES;
 
@@ -232,17 +238,49 @@ Control( struct AC97Base *base, struct IOStdReq *request )
 					break;
 				}
 
-				value = request->io_Offset ? request->io_Offset : AC97_RATE;
+				value = request->io_Offset ? request->io_Offset : base->Rate;
 			}
 
-			if ( value != AC97_RATE )
+			for( index = 0; index < Output.RateCount; index++ )
+			{
+				if ( Output.Rates[index] == value )
+				{
+					break;
+				}
+			}
+
+			if ( index == Output.RateCount )
 			{
 				request->io_Error = AUDIO_ERR_RATE_SETUP;
+
+				break;
 			}
-			else
+
+			if ( ( request->io_Command != AUDIO_CMD_CHECK_RATE ) && ( value != base->Rate ) )
 			{
-				request->io_Actual = sizeof( value );
+				if ( base->Count )
+				{
+					request->io_Error = IOERR_UNITBUSY;
+
+					break;
+				}
+
+				if ( base->Started )
+				{
+					PCIAudio_Stop( base, IOERR_ABORTED );
+				}
+
+				if ( base->Fault )
+				{
+					request->io_Error = AUDIO_ERR_RATE_SETUP;
+
+					break;
+				}
+
+				base->Rate = value;
 			}
+
+			request->io_Actual = sizeof( value );
 			break;
 
 		default:
@@ -254,9 +292,9 @@ Control( struct AC97Base *base, struct IOStdReq *request )
 // --
 
 void
-AC97_BeginIO( struct DeviceManagerInterface *self, struct IORequest *ioreq )
+PCIAudio_BeginIO( struct DeviceManagerInterface *self, struct IORequest *ioreq )
 {
-	struct AC97Base *base;
+	struct PCIAudioBase *base;
 	struct IOStdReq *request;
 
 	BOOL queued;
@@ -289,7 +327,7 @@ AC97_BeginIO( struct DeviceManagerInterface *self, struct IORequest *ioreq )
 	}
 	else if ( ( request->io_Command == CMD_WRITE ) || ( request->io_Command == AUDIO_CMD_QUEUE_WRITE ) )
 	{
-		queued = AC97_Queue( base, request );
+		queued = PCIAudio_Queue( base, request );
 	}
 	else
 	{
@@ -307,9 +345,9 @@ AC97_BeginIO( struct DeviceManagerInterface *self, struct IORequest *ioreq )
 // --
 
 void
-AC97_AbortIO( struct DeviceManagerInterface *self, struct IORequest *request )
+PCIAudio_AbortIO( struct DeviceManagerInterface *self, struct IORequest *request )
 {
-	struct AC97Base *base;
+	struct PCIAudioBase *base;
 
 	U32 index;
 	U32 slot;
@@ -320,12 +358,12 @@ AC97_AbortIO( struct DeviceManagerInterface *self, struct IORequest *request )
 
 	for( index = 0; index < base->Count; index++ )
 	{
-		slot = ( base->Head + index ) % AC97_BUFFER_SLOTS;
+		slot = ( base->Head + index ) % PCI_AUDIO_BUFFER_SLOTS;
 
 		if ( base->Writes[slot].Request == (PTR) request )
 		{
 			// Stop the DMA engine before releasing any client buffers.
-			AC97_Stop( base, IOERR_ABORTED );
+			PCIAudio_Stop( base, IOERR_ABORTED );
 
 			break;
 		}

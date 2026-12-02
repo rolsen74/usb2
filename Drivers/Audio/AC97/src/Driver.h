@@ -1,0 +1,62 @@
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef DRIVERS_AUDIO_AC97_DRIVER_H
+#define DRIVERS_AUDIO_AC97_DRIVER_H
+
+#define PCI_AUDIO_UNIT AUDIO_UNIT_PCI
+#define PCI_AUDIO_DRIVER "pci_AC97.Driver"
+#define PCI_AUDIO_ID "pci-ac97-8086-2415"
+#define PCI_AUDIO_TITLE "Intel 82801AA AC'97"
+#define PCI_AUDIO_VENDOR 0x8086
+#define PCI_AUDIO_PRODUCT 0x2415
+#define PCI_AUDIO_RATE 48000U
+#define PCI_AUDIO_MIN_RATE PCI_AUDIO_RATE
+#define PCI_AUDIO_RATE_COUNT 1
+#define PCI_AUDIO_RATES { PCI_AUDIO_RATE }
+#define PCI_AUDIO_BATCH_US 16000U
+#define PCI_AUDIO_DMA_BYTES ( ( AUDIO_MAX_QUEUED_WRITES + 2 ) * PCI_AUDIO_BLOCK_BYTES )
+#define AC97_DESCRIPTOR_MASK 31U
+
+#define AC97_PO_BDBAR 0x10
+#define AC97_PO_CIV 0x14
+#define AC97_PO_LVI 0x15
+#define AC97_PO_SR 0x16
+#define AC97_PO_PICB 0x18
+#define AC97_PO_CR 0x1b
+#define AC97_GLOB_CNT 0x2c
+#define AC97_GLOB_STA 0x30
+#define AC97_CAS 0x34
+#define AC97_PRIMARY_READY 0x100
+#define AC97_COLD_RESET_RELEASE 0x02
+#define AC97_RESET 0x02
+#define AC97_RUN 0x01
+#define AC97_HALTED 0x01
+#define AC97_CURRENT_EQUALS_LAST 0x02
+#define AC97_LAST_COMPLETE 0x04
+#define AC97_BUFFER_COMPLETE 0x08
+#define AC97_FIFO_ERROR 0x10
+#define AC97_STATUS_CLEAR ( AC97_LAST_COMPLETE | AC97_BUFFER_COMPLETE | AC97_FIFO_ERROR )
+#define AC97_INTERRUPT_ON_COMPLETION ( 1UL << 31 )
+
+struct AC97Descriptor
+{
+	U32 Address;
+	U32 Control;
+};
+
+#define PCI_AUDIO_INDEX_MASK AC97_DESCRIPTOR_MASK
+#define PCI_AUDIO_REVISION 1
+#define PCI_AUDIO_VERSION "1.1"
+
+struct PCIAudioHardware
+{
+	U32 Mixer;
+	U32 Native;
+};
+
+#endif

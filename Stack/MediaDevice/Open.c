@@ -21,9 +21,15 @@ MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request
 
 	struct USB2Prefs prefs;
 
+	U32 first;
+	U32 limit;
+	U32 index;
+	BOOL pciUnit;
+
 	base = (PTR) Self->Data.LibBase;
 	request->io_Unit = NULL;
 	request->io_Error = IOERR_OPENFAIL;
+	pciUnit = ( base->Audio ) && ( number >= AUDIO_UNIT_PCI ) && ( number < AUDIO_UNIT_PCI_END );
 
 	if ( request->io_Message.mn_Length >= sizeof( struct IORequest ) )
 	{
@@ -41,7 +47,7 @@ MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request
 			{
 				backend = MediaDevice_Backend( base );
 
-				if ( ( backend ) && ( ( ! base->Audio ) || ( number != AUDIO_UNIT_PCI ) ) )
+				if ( ( backend ) && ( ! pciUnit ) )
 				{
 					if ( ( ! base->Audio ) && ( number == USB2_DEFAULT_UNIT ) )
 					{
@@ -66,21 +72,23 @@ MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request
 				}
 
 				if ( ( base->Audio ) && ( request->io_Error == IOERR_OPENFAIL ) &&
-					( ( number == AUDIO_UNIT_PCI ) || ( number == AUDIO_UNIT_ENDPOINT ) || ( number == AUDIO_UNIT_FIRST_OUTPUT ) ) )
+					( ( pciUnit ) || ( number == AUDIO_UNIT_ENDPOINT ) || ( number == AUDIO_UNIT_FIRST_OUTPUT ) ) )
 				{
-					base->IExec->ObtainSemaphore( &base->Lock );
+					first = pciUnit ? number - AUDIO_UNIT_PCI : 0;
+					limit = pciUnit ? first + 1 : AUDIO_PCI_UNIT_COUNT;
 
-					backend = base->PCIBackend;
-
-					base->IExec->ReleaseSemaphore( &base->Lock );
-
-					if ( backend )
+					for( index = first; ( index < limit ) && ( request->io_Error == IOERR_OPENFAIL ); index++ )
 					{
-						backend->Open( request, number, flags );
+						backend = MediaDevice_PCIBackend( base, index );
 
-						if ( ! request->io_Error )
+						if ( backend )
 						{
-							request->io_Unit = (PTR) &base->PCIBackend;
+							backend->Open( request, number, flags );
+
+							if ( ! request->io_Error )
+							{
+								request->io_Unit = (PTR) &base->PCIBackends[index];
+							}
 						}
 					}
 				}

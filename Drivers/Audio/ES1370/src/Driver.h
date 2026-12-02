@@ -1,0 +1,68 @@
+/*
+**      -+- Universal serial bus -+-
+** Copyright (c) 2012-2026 by Rene W. Olsen
+**
+** SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef DRIVERS_AUDIO_ES1370_DRIVER_H
+#define DRIVERS_AUDIO_ES1370_DRIVER_H
+
+#define PCI_AUDIO_DRIVER "pci_ES1370.Driver"
+#define PCI_AUDIO_TITLE "Ensoniq AudioPCI ES1370"
+#define PCI_AUDIO_ID "pci-es1370-1274-5000"
+#define PCI_AUDIO_VENDOR 0x1274
+#define PCI_AUDIO_PRODUCT 0x5000
+#define PCI_AUDIO_UNIT AUDIO_UNIT_ES1370
+#define PCI_AUDIO_RATE 47040U
+#define PCI_AUDIO_MIN_RATE 44100U
+#define PCI_AUDIO_RATE_COUNT 2
+#define PCI_AUDIO_RATES { PCI_AUDIO_MIN_RATE, PCI_AUDIO_RATE }
+#define PCI_AUDIO_BATCH_US 16000U
+#define ES_RING_BYTES 65536U
+#define ES_DMA_BURST_BYTES 32U
+#define PCI_AUDIO_DMA_BYTES ( ES_RING_BYTES + ES_DMA_BURST_BYTES )
+#define PCI_AUDIO_MEDIA_INTERFACE USB2_MEDIA_PCI_AUDIO_MULTI_INTERFACE
+#define PCI_AUDIO_POLL_BEFORE_QUEUE
+#define PCI_AUDIO_INDEX_MASK ( PCI_AUDIO_BUFFER_SLOTS - 1 )
+#define PCI_AUDIO_REVISION 0
+#define PCI_AUDIO_VERSION "1.0"
+
+#define ES_CONTROL 0x00
+#define ES_STATUS 0x04
+#define ES_PAGE 0x0c
+#define ES_CODEC 0x10
+#define ES_SERIAL 0x20
+#define ES_DAC2_SAMPLES 0x28
+#define ES_DAC2_ADDRESS 0x38
+#define ES_DAC2_FRAME 0x3c
+#define ES_PAGE_DAC 0x0c
+#define ES_PAGE_PHANTOM 0x0d
+#define ES_PHANTOM_ADDRESS 0x38
+#define ES_PHANTOM_FRAME 0x3c
+
+#define ES_CODEC_ENABLE 0x02
+#define ES_ADC_ENABLE 0x10
+#define ES_DAC2_ENABLE 0x20
+#define ES_DAC1_ENABLE 0x40
+#define ES_CODEC_BUSY ( 1U << 10 )
+#define ES_DAC2_STEREO16 ( 3U << 2 )
+#define ES_DAC2_END_INCREMENT ( 2U << 19 )
+#define ES_CLOCK_SOURCE 1411200U
+#define ES_CLOCK_SHIFT 16U
+#define ES_RING_MASK ( ES_RING_BYTES - 1 )
+#define ES_RING_FRAMES ( ES_RING_BYTES / PCI_AUDIO_FRAME_BYTES )
+
+struct PCIAudioHardware
+{
+	U32 Port;
+	U32 Control;
+	U32 PlayCursor;
+	U32 WriteCursor;
+	U32 Pending;
+	U32 Published;
+	U32 HeadBytes;
+	U32 LastPoll;
+};
+
+#endif

@@ -13,6 +13,7 @@
 
 #include "usb2_all.h"
 #include <devices/usb2defaults.h>
+#include <devices/usb2audio.h>
 #include <interfaces/usb2media.h>
 
 struct MediaBluetooth;
@@ -24,7 +25,7 @@ struct USB2MediaDevice
 	struct ExecIFace *IExec;
 	struct SignalSemaphore Lock;
 	struct DeviceManagerInterface *Backend;
-	struct DeviceManagerInterface *PCIBackend;
+	struct DeviceManagerInterface *PCIBackends[AUDIO_PCI_UNIT_COUNT];
 	struct MediaBluetooth *Bluetooth;
 	const U16 *Commands;
 	BOOL Audio;
@@ -36,6 +37,8 @@ SEC_CODE S32 MediaDevice_Create( struct USBBase *usbbase );
 SEC_CODE BOOL MediaDevice_Register( struct USB2MediaIFace *Self, struct Device *backend );
 SEC_CODE BOOL MediaDevice_RegisterPCI( struct USB2MediaIFace *Self, struct Device *backend );
 SEC_CODE struct DeviceManagerInterface *MediaDevice_IOBackend( struct USB2MediaDevice *base, struct IORequest *request );
+SEC_CODE struct DeviceManagerInterface *MediaDevice_PCIBackend( struct USB2MediaDevice *base, U32 index );
+SEC_CODE S32 MediaAudio_ReadPCIEndpoint( struct USB2MediaDevice *base, struct DeviceManagerInterface *backend, U32 version, struct AudioEndpoint *endpoint );
 SEC_CODE struct DeviceManagerInterface *MediaDevice_Backend( struct USB2MediaDevice *base );
 SEC_CODE void MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request, U32 number, U32 flags );
 SEC_CODE PTR MediaDevice_Close( struct DeviceManagerInterface *Self, struct IORequest *request );

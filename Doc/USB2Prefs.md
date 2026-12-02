@@ -22,8 +22,7 @@ them in the new folder.
 ## Audio
 
 **Connected audio devices** lists the USB playback and capture endpoints
-registered with `usb2audio.device`, the Intel AC’97 playback endpoint when
-present, and the configured Bluetooth output when its adapter is ready. Each row shows the name and type.
+registered with `usb2audio.device`, available PCI playback endpoints, and the configured Bluetooth output when its adapter is ready. Each row shows the name and type.
 The list updates automatically while the Audio page is open. **Refresh**
 checks for changes immediately.
 
@@ -58,7 +57,7 @@ different microphone uses its assigned Unit 2–4 level if available.
 
 These five units are USB2Prefs settings. Direct opens of
 `usb2audio.device` keep their existing device-unit numbering.
-Install USB2Prefs 1.34, `usb2.audio` 6.28, and `usb2.kmod` 1.144 together.
+Install USB2Prefs 1.35, `usb2.audio` 6.29, and `usb2.kmod` 1.145 together.
 
 ## Keyboard
 

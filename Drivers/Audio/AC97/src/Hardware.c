@@ -8,99 +8,18 @@
 
 // --
 
-#include "AC97.h"
-
-// --
-
-static U32
-IORange( struct PCIDevice *device, U32 index, U32 size )
-{
-	struct PCIResourceRange *range;
-
-	U32 address;
-
-	range = device->GetResourceRange( index );
-	address = 0;
-
-	if ( range )
-	{
-		if ( ( range->Flags & PCI_RANGE_IO ) && ( range->Size >= size ) &&
-			( ! ( range->BaseAddress & 1 ) ) && ( range->BaseAddress <= 0xffffffffU - ( size - 1 ) ) )
-		{
-			address = range->BaseAddress;
-		}
-
-		device->FreeResourceRange( range );
-	}
-
-	return ( address );
-}
+#include "PCIAudio.h"
 
 // --
 
 static BOOL
-AllocateDMA( struct AC97Base *base )
-{
-	struct MMUIFace *mmu;
-	struct ExecIFace *exec;
-
-	PTR stack;
-	U32 first;
-	U32 last;
-
-	exec = base->Exec;
-
-	mmu = (PTR) exec->GetInterface( exec->Data.LibBase, "mmu", 1, NULL );
-
-	if ( ! mmu )
-	{
-		return ( FALSE );
-	}
-
-	base->DMA = exec->AllocVecTags( AC97_DMA_BYTES, AVT_Type, MEMF_SHARED, AVT_Contiguous, TRUE,
-		AVT_Lock, TRUE, AVT_PhysicalAlignment, AC97_BLOCK_BYTES, AVT_Alignment, AC97_BLOCK_BYTES,
-		AVT_ClearWithValue, 0, TAG_END );
-
-	first = 0;
-	last = 0;
-
-	if ( base->DMA )
-	{
-		stack = exec->SuperState();
-
-		first = (U32) mmu->GetPhysicalAddress( base->DMA );
-
-		last = (U32) mmu->GetPhysicalAddress( (U8 *) base->DMA + AC97_DMA_BYTES - 1 );
-
-		if ( stack )
-		{
-			exec->UserState( stack );
-		}
-	}
-
-	exec->DropInterface( (PTR) mmu );
-
-	if ( ( ! first ) || ( first % AC97_BLOCK_BYTES ) || ( first > 0xffffffffU - ( AC97_DMA_BYTES - 1 ) ) ||
-		( last != first + AC97_DMA_BYTES - 1 ) )
-	{
-		return ( FALSE );
-	}
-
-	base->DMAAddress = first;
-
-	return ( TRUE );
-}
-
-// --
-
-static BOOL
-AcquireCodec( struct AC97Base *base, struct DOSIFace *dos )
+AcquireCodec( struct PCIAudioBase *base, struct DOSIFace *dos )
 {
 	U32 attempt;
 
 	for( attempt = 0; attempt < 5; attempt++ )
 	{
-		if ( ! ( base->Device->InByte( base->Native + AC97_CAS ) & 1 ) )
+		if ( ! ( base->Device->InByte( base->Hardware.Native + AC97_CAS ) & 1 ) )
 		{
 			return ( TRUE );
 		}
@@ -114,14 +33,14 @@ AcquireCodec( struct AC97Base *base, struct DOSIFace *dos )
 // --
 
 static BOOL
-ReadCodec( struct AC97Base *base, struct DOSIFace *dos, U32 offset, U16 *value )
+ReadCodec( struct PCIAudioBase *base, struct DOSIFace *dos, U32 offset, U16 *value )
 {
 	if ( ! AcquireCodec( base, dos ) )
 	{
 		return ( FALSE );
 	}
 
-	*value = base->Device->InWord( base->Mixer + offset );
+	*value = base->Device->InWord( base->Hardware.Mixer + offset );
 
 	return ( *value != 0xffff );
 }
@@ -129,14 +48,14 @@ ReadCodec( struct AC97Base *base, struct DOSIFace *dos, U32 offset, U16 *value )
 // --
 
 static BOOL
-WriteCodec( struct AC97Base *base, struct DOSIFace *dos, U32 offset, U16 value )
+WriteCodec( struct PCIAudioBase *base, struct DOSIFace *dos, U32 offset, U16 value )
 {
 	if ( ! AcquireCodec( base, dos ) )
 	{
 		return ( FALSE );
 	}
 
-	base->Device->OutWord( base->Mixer + offset, value );
+	base->Device->OutWord( base->Hardware.Mixer + offset, value );
 
 	return ( TRUE );
 }
@@ -144,7 +63,7 @@ WriteCodec( struct AC97Base *base, struct DOSIFace *dos, U32 offset, U16 value )
 // --
 
 static BOOL
-CodecReady( struct AC97Base *base, struct DOSIFace *dos )
+CodecReady( struct PCIAudioBase *base, struct DOSIFace *dos )
 {
 	struct PCIDevice *device;
 
@@ -154,11 +73,11 @@ CodecReady( struct AC97Base *base, struct DOSIFace *dos )
 	device = base->Device;
 
 	// Deassert AC-link cold reset and leave interrupts disabled for polling.
-	device->OutLong( base->Native + AC97_GLOB_CNT, AC97_COLD_RESET_RELEASE );
+	device->OutLong( base->Hardware.Native + AC97_GLOB_CNT, AC97_COLD_RESET_RELEASE );
 
 	for( attempt = 0; attempt <= 30; attempt++ )
 	{
-		if ( device->InLong( base->Native + AC97_GLOB_STA ) & AC97_PRIMARY_READY )
+		if ( device->InLong( base->Hardware.Native + AC97_GLOB_STA ) & AC97_PRIMARY_READY )
 		{
 			if ( ( ReadCodec( base, dos, 0x26, &value ) ) && ( ( value & 0x0e ) == 0x0e ) )
 			{
@@ -193,39 +112,24 @@ CodecReady( struct AC97Base *base, struct DOSIFace *dos )
 // --
 
 BOOL
-AC97_OpenHardware( struct AC97Base *base, struct DOSIFace *dos )
+PCIAudio_OpenHardware( struct PCIAudioBase *base, struct DOSIFace *dos )
 {
 	struct PCIDevice *device;
 
 	U16 command;
 
-	device = base->PCI->FindDeviceTags( FDT_VendorID, AC97_VENDOR, FDT_DeviceID, AC97_PRODUCT, TAG_END );
-
-	if ( ! device )
+	if ( ! PCIAudio_Claim( base ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( ! device->Lock( PCI_LOCK_EXCLUSIVE ) )
-	{
-		base->PCI->FreeDevice( device );
+	device = base->Device;
 
-		return ( FALSE );
-	}
+	base->Hardware.Mixer = PCIAudio_IORange( device, 0, 0x80 );
 
-	base->Device = device;
-	base->OriginalCommand = device->ReadConfigWord( PCI_COMMAND );
+	base->Hardware.Native = PCIAudio_IORange( device, 1, AC97_CAS + 1 );
 
-	if ( base->OriginalCommand == 0xffff )
-	{
-		return ( FALSE );
-	}
-
-	base->Mixer = IORange( device, 0, 0x80 );
-
-	base->Native = IORange( device, 1, AC97_CAS + 1 );
-
-	if ( ( ! base->Mixer ) || ( ! base->Native ) || ( ! AllocateDMA( base ) ) )
+	if ( ( ! base->Hardware.Mixer ) || ( ! base->Hardware.Native ) || ( ! PCIAudio_AllocateDMA( base ) ) )
 	{
 		return ( FALSE );
 	}
@@ -247,7 +151,7 @@ AC97_OpenHardware( struct AC97Base *base, struct DOSIFace *dos )
 		return ( FALSE );
 	}
 
-	AC97_Stop( base, IOERR_ABORTED );
+	PCIAudio_Stop( base, IOERR_ABORTED );
 
 	if ( base->Fault )
 	{
@@ -257,35 +161,6 @@ AC97_OpenHardware( struct AC97Base *base, struct DOSIFace *dos )
 	device->WriteConfigWord( PCI_COMMAND, command | PCI_COMMAND_MASTER );
 
 	return ( ( device->ReadConfigWord( PCI_COMMAND ) & PCI_COMMAND_MASTER ) != 0 );
-}
-
-// --
-
-void
-AC97_CloseHardware( struct AC97Base *base )
-{
-	U16 command;
-
-	if ( base->Device )
-	{
-		if ( base->CommandChanged )
-		{
-			command = base->Fault ? base->OriginalCommand & ~PCI_COMMAND_MASTER : base->OriginalCommand;
-
-			base->Device->WriteConfigWord( PCI_COMMAND, command );
-		}
-
-		base->Device->Unlock();
-
-		base->PCI->FreeDevice( base->Device );
-	}
-
-	if ( base->DMA )
-	{
-		base->Exec->UnlockMem( base->DMA, AC97_DMA_BYTES );
-
-		base->Exec->FreeVec( base->DMA );
-	}
 }
 
 // --

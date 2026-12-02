@@ -8,12 +8,12 @@
 
 // --
 
-#include "AC97.h"
+#include "PCIAudio.h"
 #include <exec/resident.h>
 
 // --
 
-#define DRIVER_ID AC97_DRIVER " 1.1 (02.12.2026)"
+#define DRIVER_ID PCI_AUDIO_DRIVER " " PCI_AUDIO_VERSION " (02.12.2026)"
 
 struct ExecIFace *IExec;
 
@@ -78,8 +78,8 @@ Expunge( struct Interface *self __attribute__((unused)) )
 
 // --
 
-static struct AC97Base *
-Init( struct AC97Base *base, BPTR seglist __attribute__((unused)), struct ExecIFace *exec )
+static struct PCIAudioBase *
+Init( struct PCIAudioBase *base, BPTR seglist __attribute__((unused)), struct ExecIFace *exec )
 {
 	struct Library *expansion;
 	struct Library *dosLibrary;
@@ -90,10 +90,10 @@ Init( struct AC97Base *base, BPTR seglist __attribute__((unused)), struct ExecIF
 	IExec = exec;
 	base->Exec = exec;
 	base->Library.lib_Node.ln_Type = NT_LIBRARY;
-	base->Library.lib_Node.ln_Name = AC97_DRIVER;
+	base->Library.lib_Node.ln_Name = PCI_AUDIO_DRIVER;
 	base->Library.lib_Flags = LIBF_SUMUSED | LIBF_CHANGED;
 	base->Library.lib_Version = 1;
-	base->Library.lib_Revision = 1;
+	base->Library.lib_Revision = PCI_AUDIO_REVISION;
 	base->Library.lib_IdString = DRIVER_ID;
 	ready = FALSE;
 	dosLibrary = NULL;
@@ -120,7 +120,7 @@ Init( struct AC97Base *base, BPTR seglist __attribute__((unused)), struct ExecIF
 
 	if ( dos )
 	{
-		ready = ( AC97_OpenHardware( base, dos ) ) && ( AC97_StartWorker( base, dos ) );
+		ready = ( PCIAudio_OpenHardware( base, dos ) ) && ( PCIAudio_StartWorker( base, dos ) );
 
 		exec->DropInterface( (PTR) dos );
 	}
@@ -132,12 +132,13 @@ Init( struct AC97Base *base, BPTR seglist __attribute__((unused)), struct ExecIF
 
 	if ( ready )
 	{
-		exec->DebugPrintF( "USB2 Audio: registered %s (8086:2415) at 48000 Hz\n", AC97_TITLE );
+		exec->DebugPrintF( "USB2 Audio: registered %s (%04lx:%04lx) at %lu Hz\n", PCI_AUDIO_TITLE,
+			(U32) PCI_AUDIO_VENDOR, (U32) PCI_AUDIO_PRODUCT, (U32) PCI_AUDIO_RATE );
 
 		return ( base );
 	}
 
-	AC97_CloseHardware( base );
+	PCIAudio_CloseHardware( base );
 
 	if ( base->PCI )
 	{
@@ -163,8 +164,8 @@ static const PTR ManagerVectors[] =
 static const PTR DeviceVectors[] =
 {
 	(PTR) Obtain, (PTR) Release, NULL, NULL,
-	(PTR) AC97_DeviceOpen, (PTR) AC97_DeviceClose, (PTR) Expunge, NULL,
-	(PTR) AC97_BeginIO, (PTR) AC97_AbortIO, (PTR) -1
+	(PTR) PCIAudio_DeviceOpen, (PTR) PCIAudio_DeviceClose, (PTR) Expunge, NULL,
+	(PTR) PCIAudio_BeginIO, (PTR) PCIAudio_AbortIO, (PTR) -1
 };
 
 static const struct TagItem ManagerTags[] =
@@ -187,7 +188,7 @@ static const PTR Interfaces[] = { (PTR) ManagerTags, (PTR) DeviceTags, NULL };
 
 static const struct TagItem InitTags[] =
 {
-	{ CLT_DataSize, sizeof( struct AC97Base ) },
+	{ CLT_DataSize, sizeof( struct PCIAudioBase ) },
 	{ CLT_Interfaces, (Tag) Interfaces },
 	{ CLT_InitFunc, (Tag) Init },
 	{ CLT_NoLegacyIFace, TRUE },
@@ -202,7 +203,7 @@ static struct Resident DriverResident __attribute__((used)) =
 	.rt_Flags = RTF_NATIVE | RTF_AUTOINIT,
 	.rt_Version = 1,
 	.rt_Type = NT_LIBRARY,
-	.rt_Name = AC97_DRIVER,
+	.rt_Name = PCI_AUDIO_DRIVER,
 	.rt_IdString = DRIVER_ID,
 	.rt_Init = (PTR) InitTags
 };

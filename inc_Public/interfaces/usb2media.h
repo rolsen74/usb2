@@ -21,12 +21,15 @@
 #define USB2_MEDIA_INTERFACE_VERSION 1
 
 // Same interface layout. Registers one playback endpoint alongside the USB backend.
-// The PCI backend accepts AUDIO_UNIT_PCI, AUDIO_UNIT_FIRST_OUTPUT and a matching
-// AUDIO_UNIT_ENDPOINT request by ID and direction. An unmatched or unavailable
+// The PCI backend accepts its reserved unit, AUDIO_UNIT_FIRST_OUTPUT and a
+// matching AUDIO_UNIT_ENDPOINT request by ID and direction. Registration reads
+// one AudioEndpoint to determine the backend's reserved LegacyUnit. An unmatched or unavailable
 // endpoint returns IOERR_OPENFAIL. An open endpoint returns IOERR_UNITBUSY.
 // AUDIO_CMD_ENUM_ENDPOINTS completes synchronously with one AudioEndpoint when
 // available, or zero bytes when unavailable.
 #define USB2_MEDIA_PCI_AUDIO_INTERFACE "pci-audio"
+// The same interface layout on stacks with multiple PCI playback slots.
+#define USB2_MEDIA_PCI_AUDIO_MULTI_INTERFACE "pci-audio-multi"
 
 // Obtain "main" on usb2audio.device or usb2video.device, opened on the query unit.
 // The registered backend and its manager must remain resident.

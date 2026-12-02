@@ -25,8 +25,8 @@
 // --
 
 #define DRIVER_NAME "usb2.audio"
-#define DRIVER_REVISION 28
-#define DRIVER_ID DRIVER_NAME " 6.28 (02.12.2026)\r\n"
+#define DRIVER_REVISION 29
+#define DRIVER_ID DRIVER_NAME " 6.29 (02.12.2026)\r\n"
 #define WORKER_NAME "USB2 AHI playback"
 #define OUTPUT_NAME "USB audio"
 #define OUTPUT_VOLUME_FULL USB2_AHI_GAIN_UNITY
@@ -1677,7 +1677,7 @@ TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits )
 	{
 		io->io_Device = NULL;
 
-		if ( ( ( unit >= AUDIO_NATIVE_MAX_UNITS ) && ( unit != AUDIO_UNIT_BLUETOOTH ) && ( unit != AUDIO_UNIT_PCI ) ) ||
+		if ( ( unit >= AUDIO_UNIT_PCI_END ) ||
 			( error == IOERR_UNITBUSY ) )
 		{
 			DebugPrintF( "USB2 AHI: could not open USB output unit $%08lx (error %ld).\n", unit, error );

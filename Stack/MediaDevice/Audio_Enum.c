@@ -71,13 +71,14 @@ MediaAudio_Enum( struct USB2MediaDevice *base, struct IOStdReq *request )
 	struct Library *library;
 	struct BT2AudioOutput route;
 	struct AudioEndpoint endpoint;
-	struct AudioEndpoint pciEndpoint;
+	struct AudioEndpoint pciEndpoints[AUDIO_PCI_UNIT_COUNT];
 	struct IOStdReq usb;
-	struct IOStdReq pciRequest;
 
 	U32 extra;
 	U32 bluetoothBytes;
-	U32 pciBytes;
+	U32 pciCount;
+	U32 index;
+	S32 length;
 	BOOL busy;
 
 	request->io_Actual = 0;
@@ -88,39 +89,31 @@ MediaAudio_Enum( struct USB2MediaDevice *base, struct IOStdReq *request )
 		return;
 	}
 
-	base->IExec->ObtainSemaphore( &base->Lock );
+	pciCount = 0;
 
-	pci = base->PCIBackend;
-
-	base->IExec->ReleaseSemaphore( &base->Lock );
-
-	pciBytes = 0;
-
-	if ( pci )
+	for( index = 0; index < AUDIO_PCI_UNIT_COUNT; index++ )
 	{
-		base->IExec->CopyMem( request, &pciRequest, sizeof( pciRequest ) );
+		pci = MediaDevice_PCIBackend( base, index );
 
-		pciRequest.io_Flags |= IOF_QUICK;
-		pciRequest.io_Length = sizeof( pciEndpoint );
-		pciRequest.io_Data = &pciEndpoint;
-		pciRequest.io_Error = 0;
-		pciRequest.io_Actual = 0;
-
-		pci->BeginIO( (PTR) &pciRequest );
-
-		if ( ( pciRequest.io_Error ) ||
-			( ( pciRequest.io_Actual ) && ( pciRequest.io_Actual != sizeof( pciEndpoint ) ) ) )
+		if ( ! pci )
 		{
-			request->io_Error = pciRequest.io_Error ? pciRequest.io_Error : IOERR_BADLENGTH;
+			continue;
+		}
+
+		length = MediaAudio_ReadPCIEndpoint( base, pci, request->io_Offset, &pciEndpoints[pciCount] );
+
+		if ( length < 0 )
+		{
+			request->io_Error = length;
 
 			return;
 		}
 
-		pciBytes = pciRequest.io_Actual;
+		pciCount += ( length != 0 );
 	}
 
 	bluetoothBytes = MediaBluetooth_Route( base, &route, &busy ) ? sizeof( endpoint ) : 0;
-	extra = bluetoothBytes + pciBytes;
+	extra = bluetoothBytes + pciCount * sizeof( endpoint );
 
 	backend = MediaDevice_Backend( base );
 
@@ -191,9 +184,10 @@ MediaAudio_Enum( struct USB2MediaDevice *base, struct IOStdReq *request )
 		base->IExec->CopyMem( &endpoint, (U8 *) request->io_Data + usb.io_Actual, bluetoothBytes );
 	}
 
-	if ( pciBytes )
+	if ( pciCount )
 	{
-		base->IExec->CopyMem( &pciEndpoint, (U8 *) request->io_Data + usb.io_Actual + bluetoothBytes, pciBytes );
+		base->IExec->CopyMem( pciEndpoints, (U8 *) request->io_Data + usb.io_Actual + bluetoothBytes,
+			pciCount * sizeof( endpoint ) );
 	}
 
 	request->io_Error = 0;
