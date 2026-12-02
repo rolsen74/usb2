@@ -44,6 +44,7 @@
 #define RNDIS_OID_802_11_NETWORK_TYPES_SUPPORTED 0x0d010203U
 #define RNDIS_OID_802_11_NETWORK_TYPE_IN_USE 0x0d010204U
 #define RNDIS_SSID_MAX 32U
+#define RNDIS_OID_802_11_INFRASTRUCTURE_MODE 0x0d010108U
 #define RNDIS_OID_802_11_RSSI 0x0d010206U
 
 enum RNDISQueryResult
@@ -51,7 +52,8 @@ enum RNDISQueryResult
 	RNDIS_QUERY_FAILED,
 	RNDIS_QUERY_OK,
 	RNDIS_QUERY_UNSUPPORTED,
-	RNDIS_QUERY_NOT_ASSOCIATED
+	RNDIS_QUERY_NOT_ASSOCIATED,
+	RNDIS_QUERY_MODE_UNCONFIGURED
 };
 
 static const char * const PhysicalMedia[] =
@@ -100,7 +102,8 @@ static const char * const DiagnosticNames[] =
 	[LEGACY_RNDIS_MULTICAST_CAPACITY] = "multicast capacity",
 	[LEGACY_RNDIS_SIGNAL] = "Wi-Fi signal strength",
 	[LEGACY_RNDIS_ASSOCIATION] = "Wi-Fi association",
-	[LEGACY_RNDIS_NETWORK_TYPES] = "Wi-Fi network type"
+	[LEGACY_RNDIS_NETWORK_TYPES] = "Wi-Fi network type",
+	[LEGACY_RNDIS_INFRASTRUCTURE] = "Wi-Fi infrastructure mode"
 };
 
 static const char *const CounterNames[] =
@@ -259,6 +262,11 @@ Query( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U3
 		( status == RNDIS_STATUS_ADAPTER_NOT_READY ) )
 	{
 		return ( RNDIS_QUERY_NOT_ASSOCIATED );
+	}
+
+	if ( ( ! *size ) && ( oid == RNDIS_OID_802_11_INFRASTRUCTURE_MODE ) && ( status == RNDIS_STATUS_ADAPTER_NOT_READY ) )
+	{
+		return ( RNDIS_QUERY_MODE_UNCONFIGURED );
 	}
 
 	if ( status )
@@ -492,6 +500,13 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 		return ( TRUE );
 	}
 
+	if ( status == RNDIS_QUERY_MODE_UNCONFIGURED )
+	{
+		printf( "%s unavailable (adapter has no configured mode)\n", label );
+
+		return ( TRUE );
+	}
+
 	if ( status == RNDIS_QUERY_NOT_ASSOCIATED )
 	{
 		printf( "%s unavailable (adapter is not associated)\n", label );
@@ -555,6 +570,13 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	else if ( oid == RNDIS_OID_802_11_NETWORK_TYPE_IN_USE )
 	{
 		PrintNetworkType( label, value, TRUE );
+	}
+	else if ( oid == RNDIS_OID_802_11_INFRASTRUCTURE_MODE )
+	{
+		static const char * const modes[] = { "ad hoc", "infrastructure", "automatic" };
+
+		printf( "%s %s (0x%08X)\n", label,
+			value < sizeof( modes ) / sizeof( *modes ) ? modes[value] : "unknown", (unsigned) value );
 	}
 	else if ( oid == RNDIS_OID_802_11_RSSI )
 	{
@@ -646,6 +668,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 ssid;
 	S32 network_types;
 	S32 network_type_in_use;
+	S32 infrastructure;
 
 	media_state = FALSE;
 	link_speed = FALSE;
@@ -667,6 +690,7 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	ssid = FALSE;
 	network_types = FALSE;
 	network_type_in_use = FALSE;
+	infrastructure = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -732,6 +756,10 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		{
 			bssid |= oid == RNDIS_OID_802_11_BSSID;
 			ssid |= oid == RNDIS_OID_802_11_SSID;
+		}
+		else if ( mode == LEGACY_RNDIS_INFRASTRUCTURE )
+		{
+			infrastructure |= oid == RNDIS_OID_802_11_INFRASTRUCTURE_MODE;
 		}
 		else if ( mode == LEGACY_RNDIS_NETWORK_TYPES )
 		{
@@ -806,6 +834,12 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		ssid_ok = ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_802_11_SSID, "Wi-Fi SSID", ssid );
 
 		return ( ( bssid_ok ) && ( ssid_ok ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_INFRASTRUCTURE )
+	{
+		return ( ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_802_11_INFRASTRUCTURE_MODE,
+			"Wi-Fi infrastructure mode", infrastructure ) );
 	}
 
 	if ( mode == LEGACY_RNDIS_NETWORK_TYPES )

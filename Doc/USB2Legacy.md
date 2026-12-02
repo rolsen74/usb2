@@ -964,6 +964,7 @@ USB2Legacy rndis 0 multicast-capacity
 USB2Legacy rndis 0 signal
 USB2Legacy rndis 0 association
 USB2Legacy rndis 0 network-types
+USB2Legacy rndis 0 infrastructure-mode
 USB2Legacy rndis 0 packet-counters
 USB2Legacy rndis 0 vendor-info
 USB2Legacy rndis 0 media
@@ -1011,6 +1012,13 @@ the current type when the adapter reports it. It queries only advertised
 OIDs on an unclaimed connectionless EF/04/02 interface. Unknown types
 are shown numerically.
 [Microsoft supported network types OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff559310%28v%3Dvs.85%29) · [Microsoft current network type OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff559313%28v%3Dvs.85%29)
+
+`rndis INDEX infrastructure-mode` queries an advertised Wi-Fi mode on an
+unclaimed connectionless EF/04/02 interface. It shows ad hoc,
+infrastructure, or automatic mode and preserves unknown numeric values.
+An adapter that requires the mode to be configured first reports it as
+unavailable. The diagnostic only queries the mode.
+[Microsoft infrastructure mode OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff559301%28v%3Dvs.85%29)
 
 `rndis INDEX multicast-capacity` reports the maximum number of addresses
 in the multicast filter list on connectionless 802.3 devices. It prints
