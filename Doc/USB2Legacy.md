@@ -759,6 +759,21 @@ the value, for example to the frame interval, the command prints the
 actual readback and returns an error.
 [USB-IF UVC 1.5, §4.2.2.1.4](https://www.usb.org/document-library/video-class-v15-document-set)
 
+## UVC auto-exposure mode
+
+```text
+USB2Legacy uvc INDEX exposure-mode TERMINAL
+USB2Legacy uvc INDEX set-exposure-mode TERMINAL manual|auto|shutter-priority|aperture-priority
+```
+
+Use the Camera Terminal's `bTerminalID` shown in USB2Analyzer on an
+unclaimed VideoControl interface. The query lists the current, default,
+and supported modes for that terminal. Writes require a supported mode and synchronous SET.
+The command reads the mode back after writing. Manual and shutter-priority
+modes allow manual exposure-time writes on cameras that support setting
+[absolute exposure time](#uvc-absolute-exposure-time).
+[USB-IF UVC 1.5 §4.2.2.1.2](https://www.usb.org/document-library/video-class-v15-document-set)
+
 ## USB3 Vision Events
 
 ```text

@@ -341,6 +341,10 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				{
 					result = Legacy_UVCAutofocus( reg, &target, argv[4], argc == 6 ? argv[5] : NULL );
 				}
+				else if ( ( ! strcmp( argv[3], "exposure-mode" ) ) || ( ! strcmp( argv[3], "set-exposure-mode" ) ) )
+				{
+					result = Legacy_UVCAutoExposure( reg, &target, argv[4], argc == 6 ? argv[5] : NULL );
+				}
 				else if ( ( ! strcmp( argv[3], "exposure" ) ) || ( ! strcmp( argv[3], "exposure-info" ) ) ||
 					( ! strcmp( argv[3], "set-exposure" ) ) )
 				{
@@ -551,9 +555,10 @@ Mode( int argc, char **argv )
 	{
 		if ( ( argc == 2 ) ||
 			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "autofocus" ) ) || ( ! strcmp( argv[3], "exposure" ) ) ||
-				( ! strcmp( argv[3], "exposure-info" ) ) || ( Legacy_UVCProcessingCommand( argv[3], FALSE ) ) ) ) ||
+				( ! strcmp( argv[3], "exposure-info" ) ) || ( ! strcmp( argv[3], "exposure-mode" ) ) ||
+				( Legacy_UVCProcessingCommand( argv[3], FALSE ) ) ) ) ||
 			( ( argc == 6 ) && ( ( ! strcmp( argv[3], "set-autofocus" ) ) || ( ! strcmp( argv[3], "set-exposure" ) ) ||
-				( Legacy_UVCProcessingCommand( argv[3], TRUE ) ) ) ) )
+				( ! strcmp( argv[3], "set-exposure-mode" ) ) || ( Legacy_UVCProcessingCommand( argv[3], TRUE ) ) ) ) )
 		{
 			return ( LEGACY_UVC );
 		}
@@ -792,6 +797,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy uvc INDEX set-autofocus TERMINAL on|off"
 			"\nUSB2Legacy uvc INDEX exposure|exposure-info TERMINAL"
 			"\nUSB2Legacy uvc INDEX set-exposure TERMINAL VALUE"
+			"\nUSB2Legacy uvc INDEX exposure-mode TERMINAL"
+			"\nUSB2Legacy uvc INDEX set-exposure-mode TERMINAL manual|auto|shutter-priority|aperture-priority"
 			"\nUSB2Legacy iccd [INDEX status|atr]"
 			"\nUSB2Legacy iccd INDEX apdu HEX"
 			"\nUSB2Legacy iccd-b [INDEX power-off-status|atr]"
