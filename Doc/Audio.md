@@ -333,3 +333,20 @@ writes. Playback opens an A2DP stream on the first write. Link and profile
 failures complete outstanding writes with an I/O error. Select the 16-bit
 USB2 playback mode for AHI applications.
 [AHI setup](AHI.md#use-a-bluetooth-speaker)
+
+## Intel AC’97 PCI playback
+
+`Libs/USB2/pci_AC97.Driver` registers one playback endpoint with
+`usb2audio.device` when the USB2 master opens it. It probes for an available
+Intel 82801AA audio controller (`8086:2415`) with usable PCI I/O BARs and a
+ready codec. The endpoint provides stereo 16-bit little-endian PCM at
+48 kHz. USB2Prefs lists it under **Speaker - Unit 0** and the spare output
+presets. Select it there and use the USB2 AHI mode to play through it.
+Automatic output tries USB, Bluetooth, then PCI. Direct clients can submit
+a full PCM buffer with `CMD_WRITE`. The driver divides it into DMA blocks.
+Each `AUDIO_CMD_QUEUE_WRITE` request can carry up to 4,096 bytes.
+
+The controller can be added to a compatible QEMU PCI machine with
+`-device AC97`. Playback on an AmigaOS guest and on physical hardware still
+needs testing. Capture and other AC’97 PCI controllers are outside the
+current driver’s scope.

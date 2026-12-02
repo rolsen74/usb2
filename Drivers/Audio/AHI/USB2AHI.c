@@ -25,8 +25,8 @@
 // --
 
 #define DRIVER_NAME "usb2.audio"
-#define DRIVER_REVISION 27
-#define DRIVER_ID DRIVER_NAME " 6.27 (02.12.2026)\r\n"
+#define DRIVER_REVISION 28
+#define DRIVER_ID DRIVER_NAME " 6.28 (02.12.2026)\r\n"
 #define WORKER_NAME "USB2 AHI playback"
 #define OUTPUT_NAME "USB audio"
 #define OUTPUT_VOLUME_FULL USB2_AHI_GAIN_UNITY
@@ -121,6 +121,22 @@ struct PlaybackStats
 
 static BOOL TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits );
 static BOOL TryAutomaticUSBPlayback( struct Playback *play, ULONG rate, ULONG bits );
+
+static const char *
+PlaybackTransportName( U32 transport )
+{
+	switch( transport )
+	{
+		case AUDIO_TRANSPORT_BLUETOOTH:
+			return ( "Bluetooth" );
+
+		case AUDIO_TRANSPORT_PCI:
+			return ( "PCI" );
+
+		default:
+			return ( "USB" );
+	}
+}
 
 // --
 
@@ -495,7 +511,7 @@ Playback_MasterGain( struct Playback *play )
 	{
 		play->PlaybackTrim = state;
 		play->MixedVolume = gain;
-		transport = play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? "Bluetooth" : "USB";
+		transport = PlaybackTransportName( play->Route.Transport );
 
 		if ( state == ~0U )
 		{
@@ -790,7 +806,7 @@ Playback_StartOutput( struct Playback *play, struct IOStdReq **requests, struct 
 		return ( AHIE_ABORTED );
 	}
 
-	transport = play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? "Bluetooth" : "USB";
+	transport = PlaybackTransportName( play->Route.Transport );
 	seconds = play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? BLUETOOTH_START_TIMEOUT_SECONDS : PLAYBACK_TIMEOUT_SECONDS;
 	silence = play->Route.Info.Format.Encoding == AUDIO_ENCODING_PCM_U8 ? 0x80 : 0;
 	io = requests[0];
@@ -1349,7 +1365,7 @@ StartPlayback( struct AHIsubIFace *self, struct AHIAudioCtrlDrv *audio )
 
 	DebugPrintF( "USB2 AHI: %lu-bit mode, mixer buffer type %lu, %lu-bit %s playback.\n",
 		play->ModeBits, audio->ahiac_BuffType, play->Route.Info.Format.BitsPerSample,
-		play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? "Bluetooth" : "USB" );
+		PlaybackTransportName( play->Route.Transport ) );
 
 	signal = AllocSignal( -1 );
 
@@ -1661,7 +1677,8 @@ TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits )
 	{
 		io->io_Device = NULL;
 
-		if ( ( ( unit >= AUDIO_NATIVE_MAX_UNITS ) && ( unit != AUDIO_UNIT_BLUETOOTH ) ) || ( error == IOERR_UNITBUSY ) )
+		if ( ( ( unit >= AUDIO_NATIVE_MAX_UNITS ) && ( unit != AUDIO_UNIT_BLUETOOTH ) && ( unit != AUDIO_UNIT_PCI ) ) ||
+			( error == IOERR_UNITBUSY ) )
 		{
 			DebugPrintF( "USB2 AHI: could not open USB output unit $%08lx (error %ld).\n", unit, error );
 		}
@@ -1780,7 +1797,7 @@ TryAutomaticUSBPlayback( struct Playback *play, ULONG rate, ULONG bits )
 		}
 	}
 
-	return ( FALSE );
+	return ( ( bits == 16 ) && ( TryUSBPlayback( play, AUDIO_UNIT_PCI, rate, bits ) ) );
 }
 
 // --
@@ -2166,8 +2183,9 @@ AHI_Alloc( struct AHIsubIFace *self, struct TagItem *tags, struct AHIAudioCtrlDr
 		}
 		else
 		{
-			DebugPrintF( "USB2 AHI: opened USB %04lx:%04lx, %lu Hz USB, %lu Hz AHI, %lu channels, %lu-bit PCM encoding %lu.\n",
-				play->Route.Info.Format.VendorID, play->Route.Info.Format.DeviceID, play->Route.Info.Format.SampleRate,
+			DebugPrintF( "USB2 AHI: opened %s %04lx:%04lx, %lu Hz output, %lu Hz AHI, %lu channels, %lu-bit PCM encoding %lu.\n",
+				PlaybackTransportName( play->Route.Transport ), play->Route.Info.Format.VendorID, play->Route.Info.Format.DeviceID,
+				play->Route.Info.Format.SampleRate,
 				rate, play->Route.Info.Format.Channels, play->Route.Info.Format.BitsPerSample, play->Route.Info.Format.Encoding );
 		}
 
@@ -2175,7 +2193,7 @@ AHI_Alloc( struct AHIsubIFace *self, struct TagItem *tags, struct AHIAudioCtrlDr
 		{
 			DebugPrintF( "USB2 AHI: %lu-bit mode using %lu-bit %s playback.\n",
 				play->ModeBits, play->Route.Info.Format.BitsPerSample,
-				play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? "Bluetooth" : "USB" );
+				PlaybackTransportName( play->Route.Transport ) );
 		}
 	}
 	else

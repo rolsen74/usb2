@@ -26,7 +26,7 @@ MediaDevice_AbortIO( struct DeviceManagerInterface *Self, struct IORequest *requ
 	}
 	else if ( request->io_Unit )
 	{
-		backend = MediaDevice_Backend( base );
+		backend = MediaDevice_IOBackend( base, request );
 
 		backend->AbortIO( request );
 	}

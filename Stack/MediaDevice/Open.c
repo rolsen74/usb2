@@ -41,7 +41,7 @@ MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request
 			{
 				backend = MediaDevice_Backend( base );
 
-				if ( backend )
+				if ( ( backend ) && ( ( ! base->Audio ) || ( number != AUDIO_UNIT_PCI ) ) )
 				{
 					if ( ( ! base->Audio ) && ( number == USB2_DEFAULT_UNIT ) )
 					{
@@ -63,6 +63,26 @@ MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request
 				if ( ( base->Audio ) && ( number == AUDIO_UNIT_FIRST_OUTPUT ) && ( request->io_Error == IOERR_OPENFAIL ) )
 				{
 					MediaBluetooth_Open( base, request );
+				}
+
+				if ( ( base->Audio ) && ( request->io_Error == IOERR_OPENFAIL ) &&
+					( ( number == AUDIO_UNIT_PCI ) || ( number == AUDIO_UNIT_ENDPOINT ) || ( number == AUDIO_UNIT_FIRST_OUTPUT ) ) )
+				{
+					base->IExec->ObtainSemaphore( &base->Lock );
+
+					backend = base->PCIBackend;
+
+					base->IExec->ReleaseSemaphore( &base->Lock );
+
+					if ( backend )
+					{
+						backend->Open( request, number, flags );
+
+						if ( ! request->io_Error )
+						{
+							request->io_Unit = (PTR) &base->PCIBackend;
+						}
+					}
 				}
 			}
 		}

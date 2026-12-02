@@ -111,6 +111,15 @@ SEC_RODATA static const struct TagItem MainTags[] = { { MIT_Name, (Tag)USB2_MEDI
 													  { MIT_Version, USB2_MEDIA_INTERFACE_VERSION },
 													  { TAG_END, 0 } };
 
+SEC_RODATA static const PTR PCIVectors[] = { (PTR)Obtain, (PTR)Release, NULL, NULL, (PTR)MediaDevice_RegisterPCI, (PTR)-1 };
+
+SEC_RODATA static const struct TagItem PCITags[] = { { MIT_Name, (Tag)USB2_MEDIA_PCI_AUDIO_INTERFACE },
+													 { MIT_VectorTable, (Tag)PCIVectors },
+													 { MIT_Version, USB2_MEDIA_INTERFACE_VERSION },
+													 { TAG_END, 0 } };
+
+SEC_RODATA static const PTR AudioInterfaces[] = { (PTR)ManagerTags, (PTR)MainTags, (PTR)PCITags, NULL };
+
 SEC_RODATA static const PTR Interfaces[] = { (PTR)ManagerTags, (PTR)MainTags, NULL };
 
 // --
@@ -123,7 +132,8 @@ Alloc ( struct USBBase * usbbase, STR name, STR id, U16 version, U16 revision, c
 
 	IExec = usbbase->usb_IExec;
 
-	base = (PTR)IExec->CreateLibraryTags ( CLT_NoLegacyIFace, TRUE, CLT_Interfaces, Interfaces, CLT_DataSize, sizeof ( *base ),
+	base = (PTR)IExec->CreateLibraryTags ( CLT_NoLegacyIFace, TRUE, CLT_Interfaces,
+		( commands == AudioCommands ) ? AudioInterfaces : Interfaces, CLT_DataSize, sizeof ( *base ),
 										   TAG_END );
 
 	if ( ! base )

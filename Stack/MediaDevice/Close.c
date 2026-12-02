@@ -26,7 +26,7 @@ MediaDevice_Close( struct DeviceManagerInterface *Self, struct IORequest *reques
 	}
 	else if ( request->io_Unit )
 	{
-		backend = MediaDevice_Backend( base );
+		backend = MediaDevice_IOBackend( base, request );
 
 		backend->Close( request );
 	}

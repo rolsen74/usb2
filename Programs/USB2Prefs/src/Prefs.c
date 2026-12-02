@@ -279,7 +279,7 @@ struct Manager
 
 struct IntuitionIFace *IIntuition;
 
-static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.33 (02.12.2026)";
+static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.34 (02.12.2026)";
 static const char *const ClassNames[] =
 {
 	"window.class",
@@ -4129,7 +4129,14 @@ RefreshAudioDevices( struct Manager *manager )
 		endpoint = &entries[index];
 
 		direction = ( endpoint->Direction == AUDIO_ENDPOINT_INPUT ) ? "input" : "output";
-		transport = ( endpoint->Transport == AUDIO_TRANSPORT_BLUETOOTH ) ? "Bluetooth" : "USB";
+		if ( endpoint->Transport == AUDIO_TRANSPORT_PCI )
+		{
+			transport = "PCI";
+		}
+		else
+		{
+			transport = ( endpoint->Transport == AUDIO_TRANSPORT_BLUETOOTH ) ? "Bluetooth" : "USB";
+		}
 
 		snprintf( type, sizeof( type ), "%s %s%s", transport, direction,
 			( endpoint->Flags & AUDIO_ENDPOINT_BUSY ) ? " (busy)" : "" );

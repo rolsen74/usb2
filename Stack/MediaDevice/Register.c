@@ -12,16 +12,14 @@
 
 // --
 
-SEC_CODE BOOL
-MediaDevice_Register( struct USB2MediaIFace *Self, struct Device *device )
+SEC_CODE static BOOL
+RegisterBackend( struct USB2MediaDevice *base, struct DeviceManagerInterface **slot, struct Device *device )
 {
-	struct USB2MediaDevice *base;
 	struct DeviceManagerInterface *manager;
 	struct ExecIFace *IExec;
 
 	BOOL registered;
 
-	base = (PTR) Self->Data.LibBase;
 	IExec = base->IExec;
 
 	if ( ( ! device ) || ( device == (PTR) base ) )
@@ -38,11 +36,11 @@ MediaDevice_Register( struct USB2MediaIFace *Self, struct Device *device )
 
 	IExec->ObtainSemaphore( & base->Lock );
 
-	registered = ! base->Backend;
+	registered = ! *slot;
 
 	if ( registered )
 	{
-		base->Backend = manager;
+		*slot = manager;
 	}
 
 	IExec->ReleaseSemaphore( & base->Lock );
@@ -53,6 +51,43 @@ MediaDevice_Register( struct USB2MediaIFace *Self, struct Device *device )
 	}
 
 	return ( registered );
+}
+
+// --
+
+SEC_CODE BOOL
+MediaDevice_Register( struct USB2MediaIFace *Self, struct Device *device )
+{
+	struct USB2MediaDevice *base;
+
+	base = (PTR) Self->Data.LibBase;
+
+	return ( RegisterBackend( base, &base->Backend, device ) );
+}
+
+// --
+
+SEC_CODE BOOL
+MediaDevice_RegisterPCI( struct USB2MediaIFace *Self, struct Device *device )
+{
+	struct USB2MediaDevice *base;
+
+	base = (PTR) Self->Data.LibBase;
+
+	return ( ( base->Audio ) && ( RegisterBackend( base, &base->PCIBackend, device ) ) );
+}
+
+// --
+
+SEC_CODE struct DeviceManagerInterface *
+MediaDevice_IOBackend( struct USB2MediaDevice *base, struct IORequest *request )
+{
+	if ( request->io_Unit == (PTR) &base->PCIBackend )
+	{
+		return ( base->PCIBackend );
+	}
+
+	return ( MediaDevice_Backend( base ) );
 }
 
 // --
