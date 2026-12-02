@@ -19,6 +19,7 @@
 #define UMP_STREAM_CONFIG_NOTIFICATION 0x06
 #define UMP_FUNCTION_BLOCK_DISCOVERY 0x10
 #define UMP_FUNCTION_BLOCK_INFO 0x11
+#define UMP_FUNCTION_BLOCK_NAME 0x12
 #define MIDI_DISCOVERY_TIMEOUT_SECONDS 5U
 
 // Endpoint Discovery entries follow the endpoint filter bit order.
@@ -29,7 +30,8 @@ static const char *const DiscoveryNames[] =
 	[MIDI_DISCOVER_NAME] = "Endpoint Name",
 	[MIDI_DISCOVER_PRODUCT_ID] = "Product Instance ID",
 	[MIDI_DISCOVER_STREAM_CONFIG] = "Stream Configuration",
-	[MIDI_DISCOVER_FUNCTION_BLOCK] = "Function Block Info"
+	[MIDI_DISCOVER_FUNCTION_BLOCK] = "Function Block Info",
+	[MIDI_DISCOVER_FUNCTION_BLOCK_NAME] = "Function Block Name"
 };
 
 // --
@@ -166,9 +168,10 @@ ReadEndpoint( struct USB2_Register *reg, struct USB2_EPResource *in, struct Time
 
 			if ( used == length )
 			{
-				if ( ( ( kind == MIDI_DISCOVER_NAME ) || ( kind == MIDI_DISCOVER_PRODUCT_ID ) ) &&
-					( length == UMP_STREAM_SIZE ) && ( ( packet[3] & 0xf3 ) == UMP_STREAM_COMPLETE ) &&
-					( packet[2] == kind ) )
+				if ( ( length == UMP_STREAM_SIZE ) && ( ( packet[3] & 0xf3 ) == UMP_STREAM_COMPLETE ) &&
+					( ( ( ( kind == MIDI_DISCOVER_NAME ) || ( kind == MIDI_DISCOVER_PRODUCT_ID ) ) && ( packet[2] == kind ) ) ||
+					  ( ( kind == MIDI_DISCOVER_FUNCTION_BLOCK_NAME ) && ( packet[2] == UMP_FUNCTION_BLOCK_NAME ) &&
+					    ( packet[1] == block ) ) ) )
 				{
 					MIDI_SwapWords( packet, UMP_STREAM_SIZE );
 
@@ -246,11 +249,11 @@ Discover( struct USB2_Register *reg, struct USB2_EPResource *out, struct USB2_EP
 
 	request[0] = UMP_STREAM_COMPLETE;
 
-	if ( kind == MIDI_DISCOVER_FUNCTION_BLOCK )
+	if ( ( kind == MIDI_DISCOVER_FUNCTION_BLOCK ) || ( kind == MIDI_DISCOVER_FUNCTION_BLOCK_NAME ) )
 	{
 		request[1] = UMP_FUNCTION_BLOCK_DISCOVERY;
 		request[2] = block;
-		request[3] = 1;
+		request[3] = kind == MIDI_DISCOVER_FUNCTION_BLOCK_NAME ? 2 : 1;
 	}
 	else
 	{
@@ -382,8 +385,8 @@ MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inA
 	U8 inType;
 	U8 previous;
 
-	if ( ( kind < MIDI_DISCOVER_INFO ) || ( kind > MIDI_DISCOVER_FUNCTION_BLOCK ) ||
-		( ( kind == MIDI_DISCOVER_FUNCTION_BLOCK ) && ( block > 31 ) ) )
+	if ( ( kind < MIDI_DISCOVER_INFO ) || ( kind > MIDI_DISCOVER_FUNCTION_BLOCK_NAME ) ||
+		( ( kind >= MIDI_DISCOVER_FUNCTION_BLOCK ) && ( block > 31 ) ) )
 	{
 		return ( RETURN_FAIL );
 	}
@@ -393,7 +396,8 @@ MIDI_EndpointDiscover( struct USB2_Interface *ifc, U8 alt, U8 outAddress, U8 inA
 		kind == MIDI_DISCOVER_PRODUCT_ID ? "USB2MIDI product instance ID" :
 		kind == MIDI_DISCOVER_IDENTITY ? "USB2MIDI device identity" :
 		kind == MIDI_DISCOVER_STREAM_CONFIG ? "USB2MIDI stream configuration" :
-		kind == MIDI_DISCOVER_FUNCTION_BLOCK ? "USB2MIDI function block info" : "USB2MIDI endpoint info", TAG_END );
+		kind == MIDI_DISCOVER_FUNCTION_BLOCK ? "USB2MIDI function block info" :
+		kind == MIDI_DISCOVER_FUNCTION_BLOCK_NAME ? "USB2MIDI function block name" : "USB2MIDI endpoint info", TAG_END );
 
 	if ( ! reg )
 	{
@@ -483,7 +487,7 @@ bailout:
 
 	if ( result == RETURN_OK )
 	{
-		if ( ( kind == MIDI_DISCOVER_NAME ) || ( kind == MIDI_DISCOVER_PRODUCT_ID ) )
+		if ( ( kind == MIDI_DISCOVER_NAME ) || ( kind == MIDI_DISCOVER_PRODUCT_ID ) || ( kind == MIDI_DISCOVER_FUNCTION_BLOCK_NAME ) )
 		{
 			MIDI_ShowEndpointText( &name, DiscoveryNames[kind] );
 		}

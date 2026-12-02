@@ -15,6 +15,8 @@
 // --
 
 #define UMP_NAME_BYTES 14U
+#define UMP_FUNCTION_BLOCK_NAME_BYTES 13U
+#define UMP_FUNCTION_BLOCK_NAME_MAX 91U
 #define UMP_PRODUCT_ID_MAX 42U
 #define UMP_NAME_COMPLETE 0
 #define UMP_NAME_START 1
@@ -98,26 +100,29 @@ enum MIDINameResult
 MIDI_AppendEndpointText( struct MIDIEndpointName *name, const U8 *packet, enum MIDIDiscovery kind )
 {
 	U32 length;
+	U32 chunk;
 	U32 limit;
 	U32 idx;
 	U8 form;
 	BOOL initial;
 	BOOL final;
 
-	limit = kind == MIDI_DISCOVER_PRODUCT_ID ? UMP_PRODUCT_ID_MAX : MIDI_ENDPOINT_NAME_MAX;
+	limit = kind == MIDI_DISCOVER_PRODUCT_ID ? UMP_PRODUCT_ID_MAX :
+		kind == MIDI_DISCOVER_FUNCTION_BLOCK_NAME ? UMP_FUNCTION_BLOCK_NAME_MAX : MIDI_ENDPOINT_NAME_MAX;
+	chunk = kind == MIDI_DISCOVER_FUNCTION_BLOCK_NAME ? UMP_FUNCTION_BLOCK_NAME_BYTES : UMP_NAME_BYTES;
 	form = ( packet[0] >> 2 ) & 3;
 	initial = ( form == UMP_NAME_COMPLETE ) || ( form == UMP_NAME_START );
 	final = ( form == UMP_NAME_COMPLETE ) || ( form == UMP_NAME_END );
-	packet += 2;
+	packet += 16 - chunk;
 
 	if ( ( initial == ( name->Length != 0 ) ) ||
-		( name->Length > limit - UMP_NAME_BYTES ) ||
-		( ( form == UMP_NAME_CONTINUE ) && ( name->Length == limit - UMP_NAME_BYTES ) ) )
+		( name->Length > limit - chunk ) ||
+		( ( form == UMP_NAME_CONTINUE ) && ( name->Length == limit - chunk ) ) )
 	{
 		return ( MIDI_NAME_INVALID );
 	}
 
-	for ( length = 0; ( length < UMP_NAME_BYTES ) && ( packet[length] ); length++ )
+	for ( length = 0; ( length < chunk ) && ( packet[length] ); length++ )
 	{
 		if ( ( kind == MIDI_DISCOVER_PRODUCT_ID ) && ( ( packet[length] < 32 ) || ( packet[length] > 126 ) ) )
 		{
@@ -125,13 +130,13 @@ MIDI_AppendEndpointText( struct MIDIEndpointName *name, const U8 *packet, enum M
 		}
 	}
 
-	if ( ( ( ! final ) && ( length != UMP_NAME_BYTES ) ) ||
+	if ( ( ( ! final ) && ( length != chunk ) ) ||
 		( ( kind == MIDI_DISCOVER_PRODUCT_ID ) && ( form == UMP_NAME_END ) && ( ! length ) ) )
 	{
 		return ( MIDI_NAME_INVALID );
 	}
 
-	for ( idx = length; idx < UMP_NAME_BYTES; idx++ )
+	for ( idx = length; idx < chunk; idx++ )
 	{
 		if ( packet[idx] )
 		{

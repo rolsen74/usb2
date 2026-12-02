@@ -16,7 +16,7 @@
 
 struct USB2IFace *IUSB2;
 
-static const char Version[] __attribute__((used)) = "$VER: USB2MIDI 1.5 (2.12.2026)";
+static const char Version[] __attribute__((used)) = "$VER: USB2MIDI 1.6 (2.12.2026)";
 
 enum
 {
@@ -32,6 +32,7 @@ enum
 	ARG_PRODUCT_ID,
 	ARG_STREAM_CONFIG,
 	ARG_FUNCTION_BLOCK,
+	ARG_FUNCTION_BLOCK_NAME,
 	ARG_OUT_ENDPOINT,
 	ARG_IN_ENDPOINT,
 	ARG_ALTERNATE,
@@ -137,7 +138,7 @@ main( void )
 
 	memset( options, 0, sizeof( options ) );
 
-	args = ReadArgs( "SEND/K,RECEIVE/S,DEVICE/K/N,UMP/S,GROUPS/S,ENDPOINT/K,INFO/S,NAME/S,IDENTITY/S,PRODUCTID/S,STREAMCONFIG/S,FUNCTIONBLOCK/K/N,OUTENDPOINT/K,INENDPOINT/K,ALTERNATE/K/N", options, NULL );
+	args = ReadArgs( "SEND/K,RECEIVE/S,DEVICE/K/N,UMP/S,GROUPS/S,ENDPOINT/K,INFO/S,NAME/S,IDENTITY/S,PRODUCTID/S,STREAMCONFIG/S,FUNCTIONBLOCK/K/N,FUNCTIONBLOCKNAME/K/N,OUTENDPOINT/K,INENDPOINT/K,ALTERNATE/K/N", options, NULL );
 
 	if ( ! args )
 	{
@@ -150,21 +151,23 @@ main( void )
 	address = (const char *) options[ARG_ENDPOINT];
 	version = options[ARG_UMP] ? 2 : 1;
 	discovery_count = ( options[ARG_INFO] != 0 ) + ( options[ARG_NAME] != 0 ) + ( options[ARG_IDENTITY] != 0 ) +
-		( options[ARG_PRODUCT_ID] != 0 ) + ( options[ARG_STREAM_CONFIG] != 0 ) + ( options[ARG_FUNCTION_BLOCK] != 0 );
+		( options[ARG_PRODUCT_ID] != 0 ) + ( options[ARG_STREAM_CONFIG] != 0 ) + ( options[ARG_FUNCTION_BLOCK] != 0 ) +
+		( options[ARG_FUNCTION_BLOCK_NAME] != 0 );
 	discover = options[ARG_INFO] ? MIDI_DISCOVER_INFO :
 		options[ARG_IDENTITY] ? MIDI_DISCOVER_IDENTITY :
 		options[ARG_PRODUCT_ID] ? MIDI_DISCOVER_PRODUCT_ID :
 		options[ARG_STREAM_CONFIG] ? MIDI_DISCOVER_STREAM_CONFIG :
 		options[ARG_FUNCTION_BLOCK] ? MIDI_DISCOVER_FUNCTION_BLOCK :
+		options[ARG_FUNCTION_BLOCK_NAME] ? MIDI_DISCOVER_FUNCTION_BLOCK_NAME :
 		options[ARG_NAME] ? MIDI_DISCOVER_NAME : MIDI_DISCOVER_NONE;
 
-	if ( options[ARG_FUNCTION_BLOCK] )
+	if ( ( options[ARG_FUNCTION_BLOCK] ) || ( options[ARG_FUNCTION_BLOCK_NAME] ) )
 	{
-		block = *(LONG *) options[ARG_FUNCTION_BLOCK];
+		block = *(LONG *) ( options[ARG_FUNCTION_BLOCK] ? options[ARG_FUNCTION_BLOCK] : options[ARG_FUNCTION_BLOCK_NAME] );
 
 		if ( ( block < 0 ) || ( block > 31 ) )
 		{
-			FPrintf( ErrorOutput(), "Use FUNCTIONBLOCK=0-31.\n" );
+			FPrintf( ErrorOutput(), "Use a Function Block number from 0 to 31.\n" );
 
 			goto bailout;
 		}
@@ -181,7 +184,7 @@ main( void )
 
 		if ( ( ( ! options[ARG_GROUPS] ) && ( ! discover ) ) || ( alternate < 0 ) || ( alternate > 255 ) )
 		{
-			FPrintf( ErrorOutput(), "Use ALTERNATE=0-255 with UMP GROUPS, UMP INFO, UMP NAME, UMP IDENTITY, UMP PRODUCTID, UMP STREAMCONFIG or UMP FUNCTIONBLOCK=0-31.\n" );
+			FPrintf( ErrorOutput(), "Use ALTERNATE=0-255 with UMP GROUPS, UMP INFO, UMP NAME, UMP IDENTITY, UMP PRODUCTID, UMP STREAMCONFIG or UMP FUNCTIONBLOCK=0-31 or UMP FUNCTIONBLOCKNAME=0-31.\n" );
 
 			goto bailout;
 		}
@@ -204,7 +207,7 @@ main( void )
 		if ( ( ! discover ) || ( discovery_count != 1 ) || ( version != 2 ) || ( ! out ) || ( ! in ) ||
 			( text ) || ( options[ARG_RECEIVE] ) || ( options[ARG_GROUPS] ) || ( address ) )
 		{
-			FPrintf( ErrorOutput(), "Use UMP INFO, UMP NAME, UMP IDENTITY, UMP PRODUCTID, UMP STREAMCONFIG or UMP FUNCTIONBLOCK=0-31 with OUTENDPOINT=0xNN and INENDPOINT=0xNN.\n" );
+			FPrintf( ErrorOutput(), "Use UMP INFO, UMP NAME, UMP IDENTITY, UMP PRODUCTID, UMP STREAMCONFIG or UMP FUNCTIONBLOCK=0-31 or UMP FUNCTIONBLOCKNAME=0-31 with OUTENDPOINT=0xNN and INENDPOINT=0xNN.\n" );
 
 			goto bailout;
 		}
@@ -225,7 +228,7 @@ main( void )
 	if ( ( ( text ) && ( options[ARG_RECEIVE] ) ) || ( device < 0 ) ||
 		( ( options[ARG_DEVICE] ) && ( ! text ) && ( ! options[ARG_RECEIVE] ) && ( ! options[ARG_GROUPS] ) && ( ! discover ) ) )
 	{
-		FPrintf( ErrorOutput(), "Use SEND, RECEIVE, UMP GROUPS, UMP INFO, UMP NAME, UMP IDENTITY, UMP PRODUCTID, UMP STREAMCONFIG or UMP FUNCTIONBLOCK=0-31 with an optional nonnegative DEVICE index.\n" );
+		FPrintf( ErrorOutput(), "Use SEND, RECEIVE, UMP GROUPS, UMP INFO, UMP NAME, UMP IDENTITY, UMP PRODUCTID, UMP STREAMCONFIG or UMP FUNCTIONBLOCK=0-31 or UMP FUNCTIONBLOCKNAME=0-31 with an optional nonnegative DEVICE index.\n" );
 
 		goto bailout;
 	}
