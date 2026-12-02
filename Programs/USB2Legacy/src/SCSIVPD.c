@@ -388,6 +388,48 @@ ShowBlockCharacteristics( const U8 *data, U32 size, U32 unit )
 // --
 
 static S32
+ShowProvisioning( const U8 *data, U32 size, U32 unit )
+{
+	static const char * const types[] = { "not reported", "resource provisioned", "thin provisioned" };
+
+	U8 flags;
+	U8 type;
+
+	if ( ( size < 4 ) ||
+		( ( data[1] & 1 ) && ( ( size < 9 ) || ( data[7] != size - 8 ) ) ) ||
+		( ( ! ( data[1] & 1 ) ) && ( size != 4 ) ) )
+	{
+		fputs( "Invalid length for SCSI Logical Block Provisioning VPD page.\n", stderr );
+
+		return ( RETURN_FAIL );
+	}
+
+	flags = data[1];
+	type = data[2] & 7;
+
+	printf( "Unit %lu SCSI logical block provisioning\n", (unsigned long) unit );
+
+	if ( type < sizeof( types ) / sizeof( *types ) )
+	{
+		printf( "  Provisioning type %s\n", types[type] );
+	}
+	else
+	{
+		printf( "  Provisioning type 0x%X (reserved)\n", (unsigned) type );
+	}
+
+	printf( "  UNMAP %s\n", ( flags & 0x80 ) ? "supported" : "not supported" );
+
+	printf( "  WRITE SAME (16) with UNMAP %s\n", ( flags & 0x40 ) ? "supported" : "not supported" );
+
+	printf( "  WRITE SAME (10) with UNMAP %s\n", ( flags & 0x20 ) ? "supported" : "not supported" );
+
+	return ( RETURN_OK );
+}
+
+// --
+
+static S32
 ShowVPD( struct IOStdReq *request, U32 unit, enum LegacySCSIVPD page, const char *label )
 {
 	enum VPDResult result;
@@ -401,7 +443,8 @@ ShowVPD( struct IOStdReq *request, U32 unit, enum LegacySCSIVPD page, const char
 
 	header = (const U8 *) buffer;
 	data = header + VPD_HEADER;
-	block_page = ( page == LEGACY_SCSI_BLOCK_LIMITS ) || ( page == LEGACY_SCSI_BLOCK_CHARACTERISTICS );
+	block_page = ( page == LEGACY_SCSI_BLOCK_LIMITS ) || ( page == LEGACY_SCSI_BLOCK_CHARACTERISTICS ) ||
+		( page == LEGACY_SCSI_PROVISIONING );
 
 	result = ReadPage( request, buffer, VPD_SUPPORTED, &size );
 
@@ -427,9 +470,7 @@ ShowVPD( struct IOStdReq *request, U32 unit, enum LegacySCSIVPD page, const char
 	{
 		if ( header[0] & 0x1f )
 		{
-			fputs( page == LEGACY_SCSI_BLOCK_LIMITS ?
-				"Unexpected peripheral type in SCSI Block Limits VPD reply.\n" :
-				"Unexpected peripheral type in SCSI Block Device Characteristics VPD reply.\n", stderr );
+			fprintf( stderr, "Unexpected peripheral type in SCSI %s VPD reply.\n", label );
 
 			return ( RETURN_FAIL );
 		}
@@ -437,6 +478,11 @@ ShowVPD( struct IOStdReq *request, U32 unit, enum LegacySCSIVPD page, const char
 		if ( page == LEGACY_SCSI_BLOCK_LIMITS )
 		{
 			return ( ShowBlockLimits( data, size, unit ) );
+		}
+
+		if ( page == LEGACY_SCSI_PROVISIONING )
+		{
+			return ( ShowProvisioning( data, size, unit ) );
 		}
 
 		return ( ShowBlockCharacteristics( data, size, unit ) );
@@ -485,6 +531,7 @@ Legacy_SCSIVPD( const char *unit_text, enum LegacySCSIVPD page )
 
 	label = page == LEGACY_SCSI_BLOCK_LIMITS ? "block-limits" :
 		page == LEGACY_SCSI_BLOCK_CHARACTERISTICS ? "block-characteristics" :
+		page == LEGACY_SCSI_PROVISIONING ? "provisioning" :
 		page == LEGACY_SCSI_DESIGNATORS ? "designators" : "serial";
 
 	if ( ! Legacy_Number( unit_text, LEGACY_LIMIT, &unit ) )
