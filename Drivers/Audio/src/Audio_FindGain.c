@@ -29,7 +29,8 @@ enum AudioFeatureControl
 {
 	FEATURE_MUTE,
 	FEATURE_VOLUME,
-	FEATURE_AUTOMATIC_GAIN
+	FEATURE_AUTOMATIC_GAIN,
+	FEATURE_INPUT_GAIN
 };
 
 struct AudioGainEntity
@@ -40,6 +41,8 @@ struct AudioGainEntity
 	U8 ChannelWritable;
 	U8 AutomaticGainMask;
 	U8 AutomaticGainWritable;
+	U8 InputGainMask;
+	U8 InputGainWritable;
 	U8 Source;
 	U8 VolumeChannel;
 	U8 MasterMute;
@@ -143,6 +146,7 @@ ChannelControlPath( const struct AudioGainEntity *entities, U32 entity, U32 stre
 			valid &= entities[entity].CaptureChannels == channels;
 
 			controls = kind == FEATURE_AUTOMATIC_GAIN ? entities[entity].AutomaticGainMask :
+				kind == FEATURE_INPUT_GAIN ? entities[entity].InputGainMask :
 				kind == FEATURE_VOLUME ? entities[entity].ChannelGainMask : entities[entity].ChannelMuteMask;
 
 			if ( controls & mask )
@@ -452,6 +456,8 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 		entities[index].ChannelWritable = 0;
 		entities[index].AutomaticGainMask = 0;
 		entities[index].AutomaticGainWritable = 0;
+		entities[index].InputGainMask = 0;
+		entities[index].InputGainWritable = 0;
 		entities[index].Source = 0;
 		entities[index].VolumeChannel = 0;
 		entities[index].MasterMute = 0;
@@ -577,6 +583,17 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 								if ( ( data[6 + 4 * channel] & 0x30 ) == 0x30 )
 								{
 									entities[entity].AutomaticGainWritable |= 1U << channel;
+								}
+
+								// Feature Unit bmaControls bits 21:20.
+								if ( data[7 + 4 * channel] & 0x10 )
+								{
+									entities[entity].InputGainMask |= 1U << channel;
+								}
+
+								if ( ( data[7 + 4 * channel] & 0x30 ) == 0x30 )
+								{
+									entities[entity].InputGainWritable |= 1U << channel;
 								}
 							}
 
@@ -772,6 +789,16 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 					( ChannelWritePath( entities, unit, feature ) ) )
 				{
 					unit->AutomaticGainWritable |= mask;
+				}
+
+				feature = ChannelControlEntity( entities, unit, mask, FEATURE_INPUT_GAIN );
+
+				unit->InputGainEntity[channel] = feature;
+
+				if ( ( outputs_valid ) && ( ! shared ) && ( entities[feature].InputGainWritable & mask ) &&
+					( ChannelWritePath( entities, unit, feature ) ) )
+				{
+					unit->InputGainWritable |= mask;
 				}
 			}
 		}

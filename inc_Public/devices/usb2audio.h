@@ -83,6 +83,13 @@
 // at least one, and io_Actual is one on success. SET confirms via GET.
 #define AUDIO_CMD_GET_AUTOMATIC_GAIN 0x8015
 #define AUDIO_CMD_SET_AUTOMATIC_GAIN 0x8016
+// UAC2 PCM capture Input Gain, using master 0 or a 1-based PCM channel.
+// GET/SET use one native S32 in 1/256 dB, from -32767 to 32767.
+// SET validates RANGE and confirms via GET. A failed readback may follow a write.
+// GET_RANGES has the same buffer contract as GET_GAIN_RANGES.
+#define AUDIO_CMD_GET_INPUT_GAIN 0x8017
+#define AUDIO_CMD_SET_INPUT_GAIN 0x8018
+#define AUDIO_CMD_GET_INPUT_GAIN_RANGES 0x8019
 #define AUDIO_GAIN_MAX_RANGES 32U
 #define AUDIO_GAIN_SILENCE (-32768)
 #define AUDIO_ENDPOINT_VERSION 1

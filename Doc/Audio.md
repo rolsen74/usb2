@@ -298,3 +298,23 @@ Applications use `AUDIO_CMD_GET_AUTOMATIC_GAIN` or
 `AUDIO_CMD_SET_AUTOMATIC_GAIN` with the channel in `io_Offset` and a single
 `U8` in `io_Data`. The value is 0 for off and 1 for on.
 [USB-IF UAC2 Automatic Gain Control](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=106)
+
+## UAC2 capture input gain
+
+Use `USB2AudioTest INPUTGAIN INPUT ID CHANNEL [VALUE]` to read or change the
+hardware Input Gain of an idle UAC2 PCM capture endpoint. Channel 0 selects
+the master and channels 1 and 2 select logical PCM channels, if present.
+Input Gain controls the capture input independently of Volume and automatic
+gain. Values are signed integers in units of 1/256 dB, from -32767 to 32767.
+
+`USB2AudioTest INPUTGAINRANGES INPUT ID CHANNEL` reports the current gain and
+the device's supported subranges and steps. Reading requires an unambiguous
+single-source capture path. Writing also requires a writable control on an
+unshared path. The driver checks the value against the reported subranges and
+confirms the write with a readback. A failed or aborted readback can leave
+the hardware changed. Query the channel again to confirm its state.
+
+Applications can use `AUDIO_CMD_GET_INPUT_GAIN`, `AUDIO_CMD_SET_INPUT_GAIN`,
+and `AUDIO_CMD_GET_INPUT_GAIN_RANGES`. Put the channel in `io_Offset` and
+supply a native `S32` or an `AudioGainRanges` buffer in `io_Data`.
+[USB-IF Audio 2.0 §5.2.5.7.11](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=107)

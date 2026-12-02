@@ -28,6 +28,7 @@
 #define AUDIO_PROTOCOL_UAC2 0x20
 #define AUDIO_UAC2_PCM_CHANNELS 2U
 #define AUDIO_FU_AUTOMATIC_GAIN 7U
+#define AUDIO_FU_INPUT_GAIN 0x0bU
 #define AUDIO_ENCODING_AT_PREFERRED_RATE 1U
 #define AUDIO_ENCODING_AT_ANY_RATE 2U
 
@@ -186,6 +187,8 @@ struct AudioUnit
 	U8 ChannelGainWritable;
 	U8 AutomaticGainWritable;
 	U8 AutomaticGainEntity[AUDIO_UAC2_PCM_CHANNELS + 1];
+	U8 InputGainWritable;
+	U8 InputGainEntity[AUDIO_UAC2_PCM_CHANNELS + 1];
 	U8 ChannelMuteEntity[AUDIO_UAC2_PCM_CHANNELS];
 	U8 ChannelGainEntity[AUDIO_UAC2_PCM_CHANNELS];
 };
