@@ -26,6 +26,7 @@
 #define MBIM_CID_REGISTER_STATE 9U
 #define MBIM_CID_PACKET_SERVICE 10U
 #define MBIM_CID_SIGNAL_STATE 11U
+#define MBIM_CID_PROVISIONED_CONTEXTS 13U
 #define MBIM_CID_IP_CONFIGURATION 15U
 #define MBIM_STATUS_CONTEXT_NOT_ACTIVATED 16U
 #define MBIM_CID_DEVICE_SERVICES 16U
@@ -33,12 +34,15 @@
 #define MBIM_CID_SMS_CONFIGURATION 1U
 #define MBIM_SMS_CONFIGURATION_SIZE 24U
 #define MBIM_UUID_SIZE 16U
+#define MBIM_UUID_TEXT_SIZE 37U
 #define MBIM_DEVICE_CAPS_INFO_SIZE 64U
 #define MBIM_SIGNAL_UNKNOWN 99U
 #define MBIM_PIN_INFO_SIZE 12U
 #define MBIM_PIN_ATTEMPTS_UNKNOWN 0xffffffffU
 #define MBIM_PIN_LENGTH_UNKNOWN 0xffffffffU
-#define MBIM_PROVIDER_REF_SIZE 8U
+#define MBIM_ARRAY_HEADER 4U
+#define MBIM_ARRAY_REF_SIZE 8U
+#define MBIM_CONTEXT_SIZE 52U
 
 // --
 
@@ -798,7 +802,7 @@ ShowHomeProvider( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
-ValidProviderList( const U8 *info, U32 size, U32 count )
+ValidRefList( const U8 *info, U32 size, U32 count, U32 element_size, BOOL ( *validate )( const U8 *, U32 ) )
 {
 	const U8 *ref;
 	const U8 *other;
@@ -812,32 +816,32 @@ ValidProviderList( const U8 *info, U32 size, U32 count )
 
 	if ( ! count )
 	{
-		return ( size == MBIM_PROVIDER_LIST_HEADER );
+		return ( size == MBIM_ARRAY_HEADER );
 	}
 
-	if ( count > ( size - MBIM_PROVIDER_LIST_HEADER ) / MBIM_PROVIDER_REF_SIZE )
+	if ( count > ( size - MBIM_ARRAY_HEADER ) / ( MBIM_ARRAY_REF_SIZE + element_size ) )
 	{
 		return ( FALSE );
 	}
 
-	table_end = MBIM_PROVIDER_LIST_HEADER + count * MBIM_PROVIDER_REF_SIZE;
-	ref = info + MBIM_PROVIDER_LIST_HEADER;
+	table_end = MBIM_ARRAY_HEADER + count * MBIM_ARRAY_REF_SIZE;
+	ref = info + MBIM_ARRAY_HEADER;
 
-	for ( index = 0; index < count; index++, ref += MBIM_PROVIDER_REF_SIZE )
+	for ( index = 0; index < count; index++, ref += MBIM_ARRAY_REF_SIZE )
 	{
 		offset = Get32( ref );
 
 		length = Get32( ref + 4 );
 
 		if ( ( offset < table_end ) || ( offset > size ) || ( offset & 3 ) ||
-			( length > size - offset ) || ( ! ValidProvider( info + offset, length ) ) )
+			( length > size - offset ) || ( ! validate( info + offset, length ) ) )
 		{
 			return ( FALSE );
 		}
 
-		other = info + MBIM_PROVIDER_LIST_HEADER;
+		other = info + MBIM_ARRAY_HEADER;
 
-		for ( prior = 0; prior < index; prior++, other += MBIM_PROVIDER_REF_SIZE )
+		for ( prior = 0; prior < index; prior++, other += MBIM_ARRAY_REF_SIZE )
 		{
 			prior_offset = Get32( other );
 
@@ -870,7 +874,7 @@ ShowProviders( struct Session *session, const U8 *buffer, U32 length, BOOL visib
 	U32 count;
 	U32 index;
 
-	if ( length < MBIM_COMMAND_HEADER + MBIM_PROVIDER_LIST_HEADER )
+	if ( length < MBIM_COMMAND_HEADER + MBIM_ARRAY_HEADER )
 	{
 		return ( FALSE );
 	}
@@ -886,16 +890,16 @@ ShowProviders( struct Session *session, const U8 *buffer, U32 length, BOOL visib
 
 	count = Get32( info );
 
-	if ( ! ValidProviderList( info, size, count ) )
+	if ( ! ValidRefList( info, size, count, MBIM_PROVIDER_INFO_SIZE, ValidProvider ) )
 	{
 		return ( FALSE );
 	}
 
 	Printf( "MBIM interface %lu, %s providers %lu\n", (U32) session->Interface, visible ? "visible" : "preferred", count );
 
-	ref = info + MBIM_PROVIDER_LIST_HEADER;
+	ref = info + MBIM_ARRAY_HEADER;
 
-	for ( index = 0; index < count; index++, ref += MBIM_PROVIDER_REF_SIZE )
+	for ( index = 0; index < count; index++, ref += MBIM_ARRAY_REF_SIZE )
 	{
 		provider = info + Get32( ref );
 
@@ -1002,16 +1006,39 @@ ValidDeviceServices( const U8 *info, U32 size, U32 count )
 
 // --
 
+static void
+FormatUUID( const U8 *uuid, char *text )
+{
+	static const char hex[] = "0123456789abcdef";
+
+	U32 byte;
+
+	for ( byte = 0; byte < MBIM_UUID_SIZE; byte++ )
+	{
+		if ( ( byte == 4 ) || ( byte == 6 ) || ( byte == 8 ) || ( byte == 10 ) )
+		{
+			*text++ = '-';
+		}
+
+		*text++ = hex[uuid[byte] >> 4];
+		*text++ = hex[uuid[byte] & 15];
+	}
+
+	*text = 0;
+}
+
+// --
+
 static BOOL
 ShowDeviceServices( struct Session *session, const U8 *buffer, U32 length )
 {
+	char uuid[MBIM_UUID_TEXT_SIZE];
 	const U8 *info;
 	const U8 *ref;
 	const U8 *service;
 	U32 size;
 	U32 count;
 	U32 index;
-	U32 byte;
 	U32 cids;
 	U32 cid;
 
@@ -1045,18 +1072,10 @@ ShowDeviceServices( struct Session *session, const U8 *buffer, U32 length )
 	{
 		service = info + Get32( ref );
 
-		for ( byte = 0; byte < sizeof( BasicConnect ); byte++ )
-		{
-			if ( ( byte == 4 ) || ( byte == 6 ) || ( byte == 8 ) || ( byte == 10 ) )
-			{
-				putchar( '-' );
-			}
+		FormatUUID( service, uuid );
 
-			printf( "%02x", (unsigned) service[byte] );
-		}
-
-		printf( "  DSS payload 0x%08X, max instances %u\n",
-			(unsigned) Get32( service + 16 ), (unsigned) Get32( service + 20 ) );
+		printf( "%s  DSS payload 0x%08X, max instances %u\n",
+			uuid, (unsigned) Get32( service + 16 ), (unsigned) Get32( service + 20 ) );
 
 		cids = Get32( service + 24 );
 
@@ -1068,6 +1087,99 @@ ShowDeviceServices( struct Session *session, const U8 *buffer, U32 length )
 		}
 
 		putchar( '\n' );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
+ValidContext( const U8 *info, U32 size )
+{
+	U32 offsets[3];
+	U32 lengths[3];
+	U32 index;
+	U32 prior;
+
+	if ( size < MBIM_CONTEXT_SIZE )
+	{
+		return ( FALSE );
+	}
+
+	// Access string, user name, and password are relative to this context.
+	for ( index = 0; index < 3; index++ )
+	{
+		offsets[index] = Get32( info + 20 + index * 8 );
+
+		lengths[index] = Get32( info + 24 + index * 8 );
+
+		if ( ! ValidInfoString( offsets[index], lengths[index], size, MBIM_CONTEXT_SIZE ) )
+		{
+			return ( FALSE );
+		}
+
+		for ( prior = 0; prior < index; prior++ )
+		{
+			if ( ( lengths[index] ) && ( lengths[prior] ) &&
+				( offsets[index] < offsets[prior] + lengths[prior] ) &&
+				( offsets[prior] < offsets[index] + lengths[index] ) )
+			{
+				return ( FALSE );
+			}
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
+ShowProvisionedContexts( struct Session *session, const U8 *buffer, U32 length )
+{
+	char uuid[MBIM_UUID_TEXT_SIZE];
+	const U8 *info;
+	const U8 *context;
+	const U8 *ref;
+	U32 size;
+	U32 count;
+	U32 index;
+
+	if ( length < MBIM_COMMAND_HEADER + MBIM_ARRAY_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+
+	if ( size != length - MBIM_COMMAND_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	count = Get32( info );
+
+	if ( ! ValidRefList( info, size, count, MBIM_CONTEXT_SIZE, ValidContext ) )
+	{
+		return ( FALSE );
+	}
+
+	Printf( "MBIM interface %lu, %lu provisioned context(s)\n", (U32) session->Interface, count );
+
+	ref = info + MBIM_ARRAY_HEADER;
+
+	for ( index = 0; index < count; index++, ref += MBIM_ARRAY_REF_SIZE )
+	{
+		context = info + Get32( ref );
+
+		FormatUUID( context + 4, uuid );
+
+		Printf( "  Context ID %lu, type %s\n", Get32( context ), uuid );
+
+		ShowInfoString( "    APN / access string", context + Get32( context + 20 ), Get32( context + 24 ) );
 	}
 
 	return ( TRUE );
@@ -1448,6 +1560,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 
 		case MBIM_PROBE_VISIBLE_PROVIDERS:
 			return ( VisibleProviders( session, buffer ) );
+
+		case MBIM_PROBE_PROVISIONED_CONTEXTS:
+			length = BasicQuery( session, buffer, MBIM_CID_PROVISIONED_CONTEXTS );
+
+			return ( ShowProvisionedContexts( session, buffer, length ) );
 
 		case MBIM_PROBE_SMS_CONFIGURATION:
 			length = ServiceCommand( session, buffer, SMSService, MBIM_CID_SMS_CONFIGURATION, 0, NULL, 0, NULL );

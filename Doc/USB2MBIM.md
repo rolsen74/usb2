@@ -135,8 +135,8 @@ scan or changing the operator.
 
 The Shell probe reassembles solicited MBIM command replies up to 64 KiB
 using the modem's negotiated control transfer size. The `device-services`,
-`preferred-providers`, and `visible-providers` commands can start with 64-byte control
-transfers. An incomplete or out-of-order reply fails the query, and the
+`preferred-providers`, `visible-providers`, and `provisioned-contexts`
+commands can start with 64-byte control transfers. An incomplete or out-of-order reply fails the query, and the
 probe still attempts to close its control session.
 [USB-IF MBIM fragmentation tests](https://www.usb.org/sites/default/files/MBIM-Compliance-1.0.pdf#page=50)
 
@@ -153,6 +153,13 @@ MBIM modem to list the provider IDs and names from its configured
 preferred list. A modem can return an empty list, and the query accepts
 a fragmented response.
 [MBIM Basic Connect Preferred Providers layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
+
+Run `Tools/USB2MBIM provisioned-contexts` on an idle, unclaimed native
+MBIM modem. This MBIM 1.0 Basic Connect query lists context IDs, type
+UUIDs, and APNs or
+other network access strings for the inserted SIM. It accepts empty
+and fragmented replies. The query displays no stored usernames or
+passwords. [MBIM Basic Connect Provisioned Contexts layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
 
 Run `Tools/USB2MBIM visible-providers` on an idle, unclaimed native
 modem to scan for mobile operators. It reports provider IDs, names, and

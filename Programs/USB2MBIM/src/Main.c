@@ -138,6 +138,10 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_VISIBLE_PROVIDERS;
 	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "provisioned-contexts" ) ) )
+	{
+		mode = MBIM_PROBE_PROVISIONED_CONTEXTS;
+	}
 	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "sms-configuration" ) ) )
 	{
 		mode = MBIM_PROBE_SMS_CONFIGURATION;
@@ -152,7 +156,7 @@ main( int argc, char **argv )
 	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers | visible-providers | sms-configuration | ipv4-configuration | ipv6-configuration]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers | visible-providers | provisioned-contexts | sms-configuration | ipv4-configuration | ipv6-configuration]\n" );
 
 		return ( RETURN_FAIL );
 	}
