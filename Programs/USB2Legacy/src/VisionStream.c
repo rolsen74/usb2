@@ -24,6 +24,7 @@
 #define VISION_MONO8 0x01080001U
 #define VISION_MONO10 0x01100003U
 #define VISION_MONO12 0x01100005U
+#define VISION_MONO14 0x01100025U
 #define VISION_MONO16 0x01100007U
 #define VISION_RGB8 0x02180014U
 #define VISION_BGR8 0x02180015U
@@ -355,6 +356,7 @@ ShowFrameMetadata( const struct VisionFrameMetadata *metadata )
 		{ VISION_MONO8, "Mono8" },
 		{ VISION_MONO10, "Mono10" },
 		{ VISION_MONO12, "Mono12" },
+		{ VISION_MONO14, "Mono14" },
 		{ VISION_MONO16, "Mono16" },
 		{ 0x01080008, "BayerGR8" },
 		{ 0x01080009, "BayerRG8" },
@@ -572,7 +574,8 @@ CanSaveImage( const struct VisionFrameMetadata *metadata, U32 length, U32 channe
 			pixel_size = 1;
 		}
 		else if ( ( metadata->PixelFormat == VISION_MONO10 ) ||
-			( metadata->PixelFormat == VISION_MONO12 ) || ( metadata->PixelFormat == VISION_MONO16 ) )
+			( metadata->PixelFormat == VISION_MONO12 ) || ( metadata->PixelFormat == VISION_MONO14 ) ||
+			( metadata->PixelFormat == VISION_MONO16 ) )
 		{
 			pixel_size = 2;
 		}
@@ -615,6 +618,10 @@ SaveFrame( const char *path, const char *staging, const U8 *payload, U32 length,
 		else if ( metadata->PixelFormat == VISION_MONO12 )
 		{
 			max_value = 4095;
+		}
+		else if ( metadata->PixelFormat == VISION_MONO14 )
+		{
+			max_value = 16383;
 		}
 		else if ( metadata->PixelFormat == VISION_MONO16 )
 		{
@@ -809,7 +816,7 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 		if ( ( channels ) && ( ! CanSaveImage( &metadata, valid, channels ) ) )
 		{
 			fprintf( stderr, "%s output requires a complete %s image with unpadded rows.\n",
-				channels == 1 ? "PGM" : "PPM", channels == 1 ? "Mono8, unpacked Mono10, unpacked Mono12, or Mono16" : "RGB8 or BGR8" );
+				channels == 1 ? "PGM" : "PPM", channels == 1 ? "Mono8, unpacked Mono10, Mono12, Mono14, or Mono16" : "RGB8 or BGR8" );
 
 			break;
 		}
@@ -818,7 +825,7 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 
 		if ( ( channels == 1 ) &&
 			( ( metadata.PixelFormat == VISION_MONO10 ) || ( metadata.PixelFormat == VISION_MONO12 ) ||
-			  ( metadata.PixelFormat == VISION_MONO16 ) ) )
+			  ( metadata.PixelFormat == VISION_MONO14 ) || ( metadata.PixelFormat == VISION_MONO16 ) ) )
 		{
 			// Convert little-endian USB3 Vision samples to PGM byte order.
 			swap = 1;
@@ -842,6 +849,13 @@ Capture( struct USB2_EPResource *in, const struct VisionStream *layout, const ch
 				if ( ( metadata.PixelFormat == VISION_MONO12 ) && ( buffer[sample + 1] & 0xf0 ) )
 				{
 					fputs( "Mono12 sample has nonzero upper padding bits.\n", stderr );
+
+					break;
+				}
+
+				if ( ( metadata.PixelFormat == VISION_MONO14 ) && ( buffer[sample + 1] & 0xc0 ) )
+				{
+					fputs( "Mono14 sample has nonzero upper padding bits.\n", stderr );
 
 					break;
 				}

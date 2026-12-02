@@ -824,14 +824,16 @@ present. A complete image trailer can also report its actual height and,
 for image-with-chunk payloads, its chunk layout ID. The raw output file
 contains the captured payload bytes.
 
-Use `--pgm` to save a single image-only Mono8, unpacked Mono10, unpacked Mono12, or Mono16 block as a binary grayscale
+Use `--pgm` to save a single image-only Mono8, unpacked Mono10, unpacked
+Mono12, unpacked Mono14, or Mono16 block as a binary grayscale
 image. The leader must advertise an unpadded image and the trailer must
 confirm the full height and an exact pixel byte count. The output preserves
 the camera's sample values and skips USB transfer padding beyond the valid
-payload. Mono10, Mono12 and Mono16 input samples must be little-endian. The tool
+payload. Mono10, Mono12, Mono14 and Mono16 input samples must be little-endian. The tool
 converts them to the PGM's most-significant-byte-first order. The PGM maximum is
-255, 1023, 4095 or 65535 for Mono8, Mono10, Mono12 or Mono16 respectively.
-Mono10 and Mono12 samples with nonzero upper padding bits are rejected.
+255, 1023, 4095, 16383, or 65535 for Mono8, Mono10, Mono12, Mono14, or
+Mono16, respectively.
+Mono10, Mono12, and Mono14 samples with nonzero upper padding bits are rejected.
 The tool uses `FRAME.pgm.tmp` for staging and
 preserves any existing destination. Use `--ppm` to save a single image-only RGB8 or BGR8 block as binary
 PPM. It requires the same complete leader and trailer and unpadded rows.
@@ -852,7 +854,7 @@ the capture with a failure status and keeps completed files. The tool
 uses `PREFIX.tmp` as a staging directory and stops if that directory or
 an output file already exists.
 
-Camera configuration and acquisition start remain separate. PGM and PPM preserve the original Mono8, Mono10, Mono12, Mono16, and RGB8 sample values. BGR8 samples are reordered to RGB in the PPM. Physical camera testing is pending.
+Camera configuration and acquisition start remain separate. PGM and PPM preserve the original Mono8, Mono10, Mono12, Mono14, Mono16, and RGB8 sample values. BGR8 samples are reordered to RGB in the PPM. Physical camera testing is pending.
 [USB3 Vision stream register and framing reference](https://github.com/AravisProject/aravis/blob/main/src/arvuvstream.c)
 
 ## Bluetooth AMP
