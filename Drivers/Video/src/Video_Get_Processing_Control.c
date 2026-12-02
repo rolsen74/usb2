@@ -28,6 +28,7 @@
 #define UVC_CONTRAST_SELECTOR 0x0300
 #define UVC_GAIN_SELECTOR 0x0400
 #define UVC_SATURATION_SELECTOR 0x0700
+#define UVC_SHARPNESS_SELECTOR 0x0800
 #define UVC_CONTROL_TIMEOUT 500000U
 
 // --
@@ -146,7 +147,9 @@ ProcessingUnit( const U8 *header, U32 size, U8 terminal, U8 bit )
 
 		if ( desc[2] == UVC_PROCESSING_UNIT )
 		{
-			if ( ( desc[0] < minimum ) || ( desc[7] > desc[0] - minimum ) )
+			// Linux UVC gadgets can retain a two-byte bitmap with bcdUVC 1.5.
+			if ( ( desc[0] < minimum ) || ( desc[7] != desc[0] - minimum ) ||
+				( ( version == 0x0150 ) && ( ( desc[7] < 2 ) || ( desc[7] > 3 ) ) ) )
 			{
 				return ( 0 );
 			}
@@ -196,6 +199,7 @@ ProcessingIndex( struct VideoUnit *unit, U8 bit )
 	control = 0;
 	stream = FALSE;
 	terminal = 0;
+	entity = 0;
 
 	if ( ( ! desc ) ||
 		( USB2_Attr_Get( unit->Register->FKT_ID, USB2Tag_Attr_ConfigSize, &remaining, sizeof( remaining ) ) != sizeof( remaining ) ) ||
@@ -357,6 +361,11 @@ Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 		case VIDEO_CMD_GET_SATURATION:
 			selector = UVC_SATURATION_SELECTOR;
 			bit = 3;
+			break;
+
+		case VIDEO_CMD_GET_SHARPNESS:
+			selector = UVC_SHARPNESS_SELECTOR;
+			bit = 4;
 			break;
 
 		default:

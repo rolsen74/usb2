@@ -254,7 +254,7 @@ U64 captureStart;
 U64 captureEnd;
 	S32 written;
 	S32 closed;
-LONG options[10];
+LONG options[11];
 U32 processing_value;
 STR processing_name;
 LONG mode;
@@ -276,6 +276,7 @@ U32 camera;
 	options[7] = 0;
 	options[8] = 0;
 	options[9] = 0;
+	options[10] = 0;
 	mode = 0;
 	unit = 0;
 	setmode = FALSE;
@@ -287,7 +288,7 @@ U32 camera;
 
 	if ( argc )
 	{
-		args = ReadArgs( "SAVE/S,MODES/S,MODE/K/N,UNIT/K/N,CAMERAS/S,TRACE/S,BRIGHTNESS/S,CONTRAST/S,GAIN/S,SATURATION/S", options, NULL );
+		args = ReadArgs( "SAVE/S,MODES/S,MODE/K/N,UNIT/K/N,CAMERAS/S,TRACE/S,BRIGHTNESS/S,CONTRAST/S,GAIN/S,SATURATION/S,SHARPNESS/S", options, NULL );
 
 		if ( ! args )
 		{
@@ -324,7 +325,7 @@ U32 camera;
 		}
 	}
 
-	query_control = ( options[6] != 0 ) + ( options[7] != 0 ) + ( options[8] != 0 ) + ( options[9] != 0 );
+	query_control = ( options[6] != 0 ) + ( options[7] != 0 ) + ( options[8] != 0 ) + ( options[9] != 0 ) + ( options[10] != 0 );
 
 	if ( ( mode < 0 ) || ( ( unit < 0 ) && ( unit != USB2_UNIT_FIRST || options[3] ) ) || ( unit >= VIDEO_MAX_UNITS ) ||
 		( ( options[1] ) && ( ( options[0] ) || ( setmode ) ) ) ||
@@ -333,7 +334,7 @@ U32 camera;
 		( ( query_control ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( options[4] ) ) ) )
 	{
 		Printf( "Use USB2VideoTest CAMERAS, USB2VideoTest [UNIT number] MODES,\n"
-			"USB2VideoTest [UNIT number] BRIGHTNESS, CONTRAST, GAIN or SATURATION,\n"
+			"USB2VideoTest [UNIT number] BRIGHTNESS, CONTRAST, GAIN, SATURATION or SHARPNESS,\n"
 			"or USB2VideoTest [UNIT number] [MODE number] [SAVE].\n" );
 
 		return ( result );
@@ -445,7 +446,12 @@ U32 camera;
 
 	if ( query_control )
 	{
-		if ( options[9] )
+		if ( options[10] )
+		{
+			processing_name = "sharpness";
+			ioreq->io_Command = VIDEO_CMD_GET_SHARPNESS;
+		}
+		else if ( options[9] )
 		{
 			processing_name = "saturation";
 			ioreq->io_Command = VIDEO_CMD_GET_SATURATION;

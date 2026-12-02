@@ -20,10 +20,64 @@
 #define UVC_GET_MAX 0x83
 #define UVC_GET_RES 0x84
 #define UVC_GET_DEF 0x87
-#define UVC_BRIGHTNESS_SELECTOR 0x0200
-#define UVC_CONTRAST_SELECTOR 0x0300
-#define UVC_GAIN_SELECTOR 0x0400
-#define UVC_SATURATION_SELECTOR 0x0700
+#define UVC_PU_SIGNED ( 1U << 0 )
+#define UVC_PU_UNIT_STEP ( 1U << 1 )
+#define UVC_PU_READ_ONLY ( 1U << 2 )
+#define UVC_PU_ZERO_DEFAULT ( 1U << 3 )
+#define UVC_PU_FIXED_WRITE_STEP ( 1U << 4 )
+
+// --
+
+enum UVCProcessingAction
+{
+	UVC_PU_CURRENT,
+	UVC_PU_INFO,
+	UVC_PU_SET
+};
+
+struct UVCProcessingControl
+{
+	const char *Name;
+	U8 Selector;
+	U8 Bit;
+	U8 Length;
+	U8 Flags;
+	S32 Min;
+	S32 Max;
+};
+
+struct UVCProcessingRange
+{
+	S32 Min[2];
+	S32 Max[2];
+	S32 Step[2];
+};
+
+// --
+
+// UVC 1.5 §3.7.2.5 and Appendix A.9.5.
+static const struct UVCProcessingControl Controls[] =
+{
+	{ "backlight-compensation",          0x01,  8, 2, 0,                                                               0, 65535 },
+	{ "brightness",                      0x02,  0, 2, UVC_PU_SIGNED | UVC_PU_UNIT_STEP | UVC_PU_FIXED_WRITE_STEP, -32768, 32767 },
+	{ "contrast",                        0x03,  1, 2, UVC_PU_UNIT_STEP | UVC_PU_FIXED_WRITE_STEP,                      0, 65535 },
+	{ "gain",                            0x04,  9, 2, UVC_PU_UNIT_STEP | UVC_PU_FIXED_WRITE_STEP,                      0, 65535 },
+	{ "power-line-frequency",            0x05, 10, 1, 0,                                                               0,     3 },
+	{ "hue",                             0x06,  2, 2, UVC_PU_SIGNED | UVC_PU_ZERO_DEFAULT,                        -18000, 18000 },
+	{ "saturation",                      0x07,  3, 2, UVC_PU_UNIT_STEP,                                                0, 65535 },
+	{ "sharpness",                       0x08,  4, 2, UVC_PU_UNIT_STEP,                                                0, 65535 },
+	{ "gamma",                           0x09,  5, 2, 0,                                                               1,   500 },
+	{ "white-balance-temperature",       0x0a,  6, 2, 0,                                                               0, 65535 },
+	{ "white-balance-temperature-auto",  0x0b, 12, 1, 0,                                                               0,     1 },
+	{ "white-balance-component",         0x0c,  7, 4, 0,                                                               0, 65535 },
+	{ "white-balance-component-auto",    0x0d, 13, 1, 0,                                                               0,     1 },
+	{ "digital-multiplier",              0x0e, 14, 2, UVC_PU_UNIT_STEP,                                                0, 65535 },
+	{ "digital-multiplier-limit",        0x0f, 15, 2, UVC_PU_UNIT_STEP,                                                0, 65535 },
+	{ "hue-auto",                        0x10, 11, 1, 0,                                                               0,     1 },
+	{ "analog-video-standard",           0x11, 16, 1, UVC_PU_READ_ONLY,                                                0,     5 },
+	{ "analog-lock-status",              0x12, 17, 1, UVC_PU_READ_ONLY,                                                0,     1 },
+	{ "contrast-auto",                   0x13, 18, 1, 0,                                                               0,     1 },
+};
 
 // --
 
@@ -34,25 +88,28 @@ ControlSupported( const U8 *data, U32 size, U32 id, U8 type, U8 bit )
 	U32 offset;
 	U32 length;
 	U32 total;
+	U32 version;
 	U32 minimum;
 	U32 bitmap;
 	S32 supported;
 
 	if ( ( size < 12 ) || ( data[0] < 12 ) || ( data[0] > size ) ||
-		( data[1] != UVC_CS_INTERFACE ) || ( data[2] != 1 ) || ( data[11] > data[0] - 12 ) )
+		( data[1] != UVC_CS_INTERFACE ) || ( data[2] != 1 ) || ( data[11] != data[0] - 12 ) )
 	{
 		return ( FALSE );
 	}
 
 	total = data[5] | ( (U32) data[6] << 8 );
 
-	if ( ( total < data[0] ) || ( total > size ) )
+	if ( ( total < data[0] ) || ( total > size ) ||
+		( ( size - total >= 2 ) && ( data[total + 1] == UVC_CS_INTERFACE ) ) )
 	{
 		return ( FALSE );
 	}
 
 	// UVC 1.1 added bmVideoStandards after iProcessing.
-	minimum = ( data[3] | ( (U32) data[4] << 8 ) ) >= 0x0110 ? 10 : 9;
+	version = data[3] | ( (U32) data[4] << 8 );
+	minimum = version >= 0x0110 ? 10 : 9;
 	bitmap = bit / 8;
 	supported = FALSE;
 
@@ -83,10 +140,15 @@ ControlSupported( const U8 *data, U32 size, U32 id, U8 type, U8 bit )
 					return ( FALSE );
 				}
 			}
-			else if ( ( length <= minimum ) || ( desc[7] > length - minimum ) ||
-				( bitmap >= desc[7] ) || ( ! ( desc[8 + bitmap] & ( 1U << ( bit % 8 ) ) ) ) )
+			else
 			{
-				return ( FALSE );
+				// Linux UVC gadgets can retain a two-byte bitmap with bcdUVC 1.5.
+				if ( ( length <= minimum ) || ( desc[7] != length - minimum ) ||
+					( ( version == 0x0150 ) && ( ( desc[7] < 2 ) || ( desc[7] > 3 ) ) ) ||
+					( bitmap >= desc[7] ) || ( ! ( desc[8 + bitmap] & ( 1U << ( bit % 8 ) ) ) ) )
+				{
+					return ( FALSE );
+				}
 			}
 
 			supported = TRUE;
@@ -143,21 +205,138 @@ Legacy_UVCHasControl( const struct LegacyTarget *target, U32 id, U8 type, U8 bit
 
 // --
 
-static S32
-ReadControl( struct USB2_Register *reg, U16 index, U16 selector, U8 request, S32 *value )
+static const struct UVCProcessingControl *
+FindControl( const char *command, enum UVCProcessingAction *action )
 {
-	U8 data[2];
+	const struct UVCProcessingControl *control;
 
-	if ( Legacy_Control( reg, UVC_CONTROL_IN, request, selector, index, data, sizeof( data ) ) != sizeof( data ) )
+	size_t length;
+	S32 set;
+	U32 i;
+
+	set = ! strncmp( command, "set-", 4 );
+
+	if ( set )
+	{
+		command += 4;
+	}
+
+	for ( i = 0 ; i < sizeof( Controls ) / sizeof( Controls[0] ) ; i++ )
+	{
+		control = &Controls[i];
+
+		length = strlen( control->Name );
+
+		if ( strncmp( command, control->Name, length ) )
+		{
+			continue;
+		}
+
+		if ( ! command[length] )
+		{
+			if ( ( set ) && ( control->Flags & UVC_PU_READ_ONLY ) )
+			{
+				break;
+			}
+
+			*action = set ? UVC_PU_SET : UVC_PU_CURRENT;
+
+			return ( control );
+		}
+
+		if ( ( ! set ) && ( ! ( control->Flags & UVC_PU_READ_ONLY ) ) &&
+			( ! strcmp( command + length, "-info" ) ) )
+		{
+			*action = UVC_PU_INFO;
+
+			return ( control );
+		}
+	}
+
+	return ( NULL );
+}
+
+// --
+
+S32
+Legacy_UVCProcessingCommand( const char *command, S32 write )
+{
+	enum UVCProcessingAction action;
+
+	if ( ! FindControl( command, &action ) )
 	{
 		return ( FALSE );
 	}
 
-	*value = data[0] | ( (U32) data[1] << 8 );
+	return ( ( action == UVC_PU_SET ) == write );
+}
 
-	if ( ( selector == UVC_BRIGHTNESS_SELECTOR ) && ( *value >= 0x8000 ) )
+// --
+
+static S32
+ReadControl( struct USB2_Register *reg, U16 index, const struct UVCProcessingControl *control, U8 request, S32 *value )
+{
+	U8 data[4];
+
+	if ( Legacy_Control( reg, UVC_CONTROL_IN, request, control->Selector << 8, index, data, control->Length ) != control->Length )
 	{
-		*value -= 0x10000;
+		return ( FALSE );
+	}
+
+	if ( control->Length == 1 )
+	{
+		value[0] = data[0];
+
+		return ( value[0] <= control->Max );
+	}
+
+	value[0] = data[0] | ( (U32) data[1] << 8 );
+
+	if ( control->Length == 4 )
+	{
+		value[1] = data[2] | ( (U32) data[3] << 8 );
+	}
+
+	if ( ( control->Flags & UVC_PU_SIGNED ) && ( request != UVC_GET_RES ) && ( value[0] >= 0x8000 ) )
+	{
+		value[0] -= 0x10000;
+	}
+
+	return ( ( request == UVC_GET_RES ) || ( ( value[0] >= control->Min ) && ( value[0] <= control->Max ) ) );
+}
+
+// --
+
+static S32
+ReadRange( struct USB2_Register *reg, U16 index, const struct UVCProcessingControl *control,
+	struct UVCProcessingRange *range, U32 count, S32 writing )
+{
+	U32 i;
+
+	if ( ( ! ReadControl( reg, index, control, UVC_GET_MIN, range->Min ) ) ||
+		( ! ReadControl( reg, index, control, UVC_GET_MAX, range->Max ) ) )
+	{
+		return ( FALSE );
+	}
+
+	// Keep the existing write sequence for brightness, contrast and gain.
+	if ( ( writing ) && ( control->Flags & UVC_PU_FIXED_WRITE_STEP ) )
+	{
+		range->Step[0] = 1;
+	}
+	else if ( ! ReadControl( reg, index, control, UVC_GET_RES, range->Step ) )
+	{
+		return ( FALSE );
+	}
+
+	for ( i = 0 ; i < count ; i++ )
+	{
+		if ( ( range->Min[i] > range->Max[i] ) || ( range->Step[i] <= 0 ) ||
+			( ( control->Flags & UVC_PU_UNIT_STEP ) && ( range->Step[i] != 1 ) ) ||
+			( ( range->Max[i] - range->Min[i] ) % range->Step[i] ) )
+		{
+			return ( FALSE );
+		}
 	}
 
 	return ( TRUE );
@@ -166,32 +345,55 @@ ReadControl( struct USB2_Register *reg, U16 index, U16 selector, U8 request, S32
 // --
 
 static S32
-ShowControlInfo( struct USB2_Register *reg, U16 index, U16 selector, const char *name )
+InRange( const struct UVCProcessingRange *range, U32 component, S32 value )
 {
-	S32 minimum;
-	S32 maximum;
-	S32 resolution;
-	S32 default_value;
+	return ( ( value >= range->Min[component] ) && ( value <= range->Max[component] ) &&
+		( ! ( ( value - range->Min[component] ) % range->Step[component] ) ) );
+}
 
-	if ( ( ! ReadControl( reg, index, selector, UVC_GET_MIN, &minimum ) ) ||
-		( ! ReadControl( reg, index, selector, UVC_GET_MAX, &maximum ) ) ||
-		( ! ReadControl( reg, index, selector, UVC_GET_RES, &resolution ) ) ||
-		( ! ReadControl( reg, index, selector, UVC_GET_DEF, &default_value ) ) )
+// --
+
+static S32
+ShowControlInfo( struct USB2_Register *reg, U16 index, const struct UVCProcessingControl *control, U32 count )
+{
+	struct UVCProcessingRange range;
+
+	S32 default_value[2];
+	U32 i;
+
+	if ( ( ( control->Length != 1 ) && ( ! ReadRange( reg, index, control, &range, count, FALSE ) ) ) ||
+		( ! ReadControl( reg, index, control, UVC_GET_DEF, default_value ) ) )
 	{
-		fprintf( stderr, "Could not read UVC %s limits and default.\n", name );
+		fprintf( stderr, "Could not read valid UVC %s limits or default.\n", control->Name );
 
 		return ( FALSE );
 	}
 
-	if ( ( minimum > maximum ) || ( resolution != 1 ) || ( default_value < minimum ) || ( default_value > maximum ) )
+	if ( control->Length == 1 )
 	{
-		fprintf( stderr, "Invalid UVC %s limits, resolution or default.\n", name );
+		printf( "UVC interface %u, Processing Unit %u, %s default %d\n",
+			(unsigned) index & 0xff, (unsigned) index >> 8, control->Name, (int) default_value[0] );
 
-		return ( FALSE );
+		return ( TRUE );
 	}
 
-	printf( "UVC interface %u, Processing Unit %u, %s minimum %d, maximum %d, resolution %d, default %d\n",
-		(unsigned) index & 0xff, (unsigned) index >> 8, name, (int) minimum, (int) maximum, (int) resolution, (int) default_value );
+	for ( i = 0 ; i < count ; i++ )
+	{
+		if ( ( ! InRange( &range, i, default_value[i] ) ) || ( ( control->Flags & UVC_PU_ZERO_DEFAULT ) && ( default_value[i] ) ) )
+		{
+			fprintf( stderr, "Invalid UVC %s default.\n", control->Name );
+
+			return ( FALSE );
+		}
+	}
+
+	for ( i = 0 ; i < count ; i++ )
+	{
+		printf( "UVC interface %u, Processing Unit %u, %s%s minimum %d, maximum %d, resolution %d, default %d\n",
+			(unsigned) index & 0xff, (unsigned) index >> 8, control->Name,
+			count == 1 ? "" : i == 0 ? " blue" : " red",
+			(int) range.Min[i], (int) range.Max[i], (int) range.Step[i], (int) default_value[i] );
+	}
 
 	return ( TRUE );
 }
@@ -199,32 +401,37 @@ ShowControlInfo( struct USB2_Register *reg, U16 index, U16 selector, const char 
 // --
 
 static S32
-ParseControlValue( const char *text, S32 unsigned_value, S32 *value )
+ParseControlValue( const struct UVCProcessingControl *control, const char *text, U32 count, S32 *value )
 {
 	const char *digits;
 	char *end;
 	long parsed;
+	U32 i;
 
-	digits = text;
-
-	if ( ( ! unsigned_value ) && ( ( text[0] == '-' ) || ( text[0] == '+' ) ) )
+	for ( i = 0 ; i < count ; i++ )
 	{
-		digits++;
+		digits = text;
+
+		if ( ( control->Flags & UVC_PU_SIGNED ) && ( ( text[0] == '-' ) || ( text[0] == '+' ) ) )
+		{
+			digits++;
+		}
+
+		if ( ( *digits < '0' ) || ( *digits > '9' ) )
+		{
+			return ( FALSE );
+		}
+
+		parsed = strtol( text, &end, 10 );
+
+		if ( ( *end != ( i + 1 == count ? '\0' : ',' ) ) || ( parsed < control->Min ) || ( parsed > control->Max ) )
+		{
+			return ( FALSE );
+		}
+
+		value[i] = parsed;
+		text = end + 1;
 	}
-
-	if ( ( *digits < '0' ) || ( *digits > '9' ) )
-	{
-		return ( FALSE );
-	}
-
-	parsed = strtol( text, &end, 10 );
-
-	if ( ( *end ) || ( parsed < ( unsigned_value ? 0 : -32768 ) ) || ( parsed > ( unsigned_value ? 65535 : 32767 ) ) )
-	{
-		return ( FALSE );
-	}
-
-	*value = parsed;
 
 	return ( TRUE );
 }
@@ -232,68 +439,76 @@ ParseControlValue( const char *text, S32 unsigned_value, S32 *value )
 // --
 
 static S32
-SetControl( struct USB2_Register *reg, U16 index, U16 selector, const char *name, U8 info, S32 value )
+SetControl( struct USB2_Register *reg, U16 index, const struct UVCProcessingControl *control, U8 info,
+	const S32 *value, U32 count )
 {
-	U8 data[2];
+	struct UVCProcessingRange range;
+
+	U8 data[4];
 	U16 raw;
-	S32 minimum;
-	S32 maximum;
-	S32 resolution;
-	S32 actual;
+	S32 actual[2];
+	U32 i;
 
 	if ( ( ! ( info & UVC_INFO_SET ) ) || ( info & ( UVC_INFO_SET_DISABLED | UVC_INFO_ASYNC ) ) )
 	{
-		fprintf( stderr, "Selected UVC %s control does not allow synchronous SET requests.\n", name );
+		fprintf( stderr, "Selected UVC %s control does not allow synchronous SET requests.\n", control->Name );
 
 		return ( FALSE );
 	}
 
-	if ( ( ! ReadControl( reg, index, selector, UVC_GET_MIN, &minimum ) ) ||
-		( ! ReadControl( reg, index, selector, UVC_GET_MAX, &maximum ) ) || ( minimum > maximum ) )
+	if ( control->Length == 1 )
 	{
-		fprintf( stderr, "Could not read valid UVC %s limits.\n", name );
+		data[0] = value[0];
+	}
+	else
+	{
+		if ( ! ReadRange( reg, index, control, &range, count, TRUE ) )
+		{
+			fprintf( stderr, "Could not read valid UVC %s limits and resolution.\n", control->Name );
+
+			return ( FALSE );
+		}
+
+		for ( i = 0 ; i < count ; i++ )
+		{
+			if ( ! InRange( &range, i, value[i] ) )
+			{
+				fprintf( stderr, "UVC %s%s must be from %d to %d in steps of %d.\n", control->Name,
+					count == 1 ? "" : i == 0 ? " blue" : " red",
+					(int) range.Min[i], (int) range.Max[i], (int) range.Step[i] );
+
+				return ( FALSE );
+			}
+
+			raw = (U16) value[i];
+			data[i * 2] = raw;
+			data[i * 2 + 1] = raw >> 8;
+		}
+	}
+
+	if ( Legacy_Control( reg, UVC_CONTROL_OUT, UVC_SET_CUR, control->Selector << 8, index, data, control->Length ) != control->Length )
+	{
+		fprintf( stderr, "UVC %s SET request failed. The change could not be confirmed.\n", control->Name );
 
 		return ( FALSE );
 	}
 
-	if ( ( value < minimum ) || ( value > maximum ) )
+	if ( ! ReadControl( reg, index, control, UVC_GET_CUR, actual ) )
 	{
-		fprintf( stderr, "UVC %s must be between %d and %d for this unit.\n", name, (int) minimum, (int) maximum );
+		fprintf( stderr, "Could not read back UVC %s. The change could not be confirmed.\n", control->Name );
 
 		return ( FALSE );
 	}
 
-	if ( ( selector == UVC_SATURATION_SELECTOR ) &&
-		( ( ! ReadControl( reg, index, selector, UVC_GET_RES, &resolution ) ) || ( resolution != 1 ) ) )
+	for ( i = 0 ; i < count ; i++ )
 	{
-		fputs( "Could not read a valid UVC saturation resolution.\n", stderr );
+		if ( actual[i] != value[i] )
+		{
+			fprintf( stderr, "UVC %s%s change could not be confirmed. Requested %d, read back %d.\n", control->Name,
+				count == 1 ? "" : i == 0 ? " blue" : " red", (int) value[i], (int) actual[i] );
 
-		return ( FALSE );
-	}
-
-	raw = (U16) value;
-	data[0] = raw;
-	data[1] = raw >> 8;
-
-	if ( Legacy_Control( reg, UVC_CONTROL_OUT, UVC_SET_CUR, selector, index, data, sizeof( data ) ) != sizeof( data ) )
-	{
-		fprintf( stderr, "UVC %s SET request failed. The change could not be confirmed.\n", name );
-
-		return ( FALSE );
-	}
-
-	if ( ! ReadControl( reg, index, selector, UVC_GET_CUR, &actual ) )
-	{
-		fprintf( stderr, "Could not read back UVC %s. The change could not be confirmed.\n", name );
-
-		return ( FALSE );
-	}
-
-	if ( actual != value )
-	{
-		fprintf( stderr, "UVC %s change could not be confirmed. Requested %d, read back %d.\n", name, (int) value, (int) actual );
-
-		return ( FALSE );
+			return ( FALSE );
+		}
 	}
 
 	return ( TRUE );
@@ -305,52 +520,28 @@ S32
 Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *target, const char *command,
 	const char *unit_text, const char *set_text )
 {
-	const char *name;
+	const struct UVCProcessingControl *control;
+	enum UVCProcessingAction action;
+
 	U32 unit;
+	U32 count;
 	U16 index;
-	U16 selector;
 	U8 info;
-	U8 bit;
-	S32 contrast;
-	S32 show_info;
-	S32 unsigned_value;
-	S32 value;
+	S32 value[2];
 
-	contrast = ( ! strcmp( command, "contrast" ) ) || ( ! strcmp( command, "contrast-info" ) ) ||
-		( ! strcmp( command, "set-contrast" ) );
+	control = FindControl( command, &action );
 
-	show_info = ! strcmp( command, contrast ? "contrast-info" : "brightness-info" );
-
-	name = contrast ? "contrast" : "brightness";
-	selector = contrast ? UVC_CONTRAST_SELECTOR : UVC_BRIGHTNESS_SELECTOR;
-	bit = contrast ? 1 : 0;
-	value = 0;
-
-	if ( ( ! strcmp( command, "gain" ) ) || ( ! strcmp( command, "gain-info" ) ) ||
-		( ! strcmp( command, "set-gain" ) ) )
+	if ( ( ! control ) || ( ( action == UVC_PU_SET ) != ( set_text != NULL ) ) )
 	{
-		name = "gain";
-		selector = UVC_GAIN_SELECTOR;
-		bit = 9;
-
-		show_info = ! strcmp( command, "gain-info" );
-	}
-	else if ( ( ! strcmp( command, "saturation" ) ) || ( ! strcmp( command, "saturation-info" ) ) ||
-		( ! strcmp( command, "set-saturation" ) ) )
-	{
-		name = "saturation";
-		selector = UVC_SATURATION_SELECTOR;
-		bit = 3;
-
-		show_info = ! strcmp( command, "saturation-info" );
+		return ( FALSE );
 	}
 
-	unsigned_value = selector != UVC_BRIGHTNESS_SELECTOR;
+	count = control->Length == 4 ? 2 : 1;
 
-	if ( ( set_text ) && ( ! ParseControlValue( set_text, unsigned_value, &value ) ) )
+	if ( ( set_text ) && ( ! ParseControlValue( control, set_text, count, value ) ) )
 	{
-		fprintf( stderr, "UVC %s must be a decimal integer from %d to %d.\n", name,
-			unsigned_value ? 0 : -32768, unsigned_value ? 65535 : 32767 );
+		fprintf( stderr, "Invalid UVC %s value. Expected %s.\n", control->Name,
+			count == 1 ? "a decimal integer in range" : "two decimal integers as BLUE,RED" );
 
 		return ( FALSE );
 	}
@@ -362,50 +553,58 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 		return ( FALSE );
 	}
 
-	if ( ! Legacy_UVCHasControl( target, unit, UVC_PROCESSING_UNIT, bit ) )
+	if ( ! Legacy_UVCHasControl( target, unit, UVC_PROCESSING_UNIT, control->Bit ) )
 	{
-		fprintf( stderr, "Selected UVC Processing Unit does not advertise %s.\n", name );
+		fprintf( stderr, "Selected UVC Processing Unit does not advertise %s.\n", control->Name );
 
 		return ( FALSE );
 	}
 
 	index = ( unit << 8 ) | target->Interface.IFC_Num;
 
-	if ( Legacy_Control( reg, UVC_CONTROL_IN, UVC_GET_INFO, selector, index, &info, 1 ) != 1 )
+	if ( Legacy_Control( reg, UVC_CONTROL_IN, UVC_GET_INFO, control->Selector << 8, index, &info, 1 ) != 1 )
 	{
-		fprintf( stderr, "Could not read UVC %s capabilities.\n", name );
+		fprintf( stderr, "Could not read UVC %s capabilities.\n", control->Name );
 
 		return ( FALSE );
 	}
 
 	if ( ! ( info & UVC_INFO_GET ) )
 	{
-		fprintf( stderr, "Selected UVC Processing Unit does not support %s GET requests.\n", name );
+		fprintf( stderr, "Selected UVC Processing Unit does not support %s GET requests.\n", control->Name );
 
 		return ( FALSE );
 	}
 
-	if ( show_info )
+	if ( action == UVC_PU_INFO )
 	{
-		return ( ShowControlInfo( reg, index, selector, name ) );
+		return ( ShowControlInfo( reg, index, control, count ) );
 	}
 
-	if ( set_text )
+	if ( action == UVC_PU_SET )
 	{
-		if ( ! SetControl( reg, index, selector, name, info, value ) )
+		if ( ! SetControl( reg, index, control, info, value, count ) )
 		{
 			return ( FALSE );
 		}
 	}
-	else if ( ! ReadControl( reg, index, selector, UVC_GET_CUR, &value ) )
+	else if ( ! ReadControl( reg, index, control, UVC_GET_CUR, value ) )
 	{
-		fprintf( stderr, "Could not read current UVC %s.\n", name );
+		fprintf( stderr, "Could not read current UVC %s.\n", control->Name );
 
 		return ( FALSE );
 	}
 
-	printf( "UVC interface %u, Processing Unit %u, %s %d\n",
-		(unsigned) target->Interface.IFC_Num, (unsigned) unit, name, (int) value );
+	if ( count == 1 )
+	{
+		printf( "UVC interface %u, Processing Unit %u, %s %d\n",
+			(unsigned) target->Interface.IFC_Num, (unsigned) unit, control->Name, (int) value[0] );
+	}
+	else
+	{
+		printf( "UVC interface %u, Processing Unit %u, %s blue %d, red %d\n",
+			(unsigned) target->Interface.IFC_Num, (unsigned) unit, control->Name, (int) value[0], (int) value[1] );
+	}
 
 	return ( TRUE );
 }

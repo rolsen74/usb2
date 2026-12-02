@@ -530,14 +530,8 @@ Mode( int argc, char **argv )
 	if ( ! strcmp( argv[1], "uvc" ) )
 	{
 		if ( ( argc == 2 ) ||
-			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "brightness" ) ) || ( ! strcmp( argv[3], "brightness-info" ) ) ||
-				( ! strcmp( argv[3], "contrast" ) ) || ( ! strcmp( argv[3], "contrast-info" ) ) ||
-				( ! strcmp( argv[3], "gain" ) ) || ( ! strcmp( argv[3], "gain-info" ) ) ||
-				( ! strcmp( argv[3], "saturation" ) ) || ( ! strcmp( argv[3], "saturation-info" ) ) ||
-				( ! strcmp( argv[3], "autofocus" ) ) ) ) ||
-			( ( argc == 6 ) && ( ( ! strcmp( argv[3], "set-brightness" ) ) ||
-				( ! strcmp( argv[3], "set-contrast" ) ) || ( ! strcmp( argv[3], "set-gain" ) ) ||
-				( ! strcmp( argv[3], "set-saturation" ) ) || ( ! strcmp( argv[3], "set-autofocus" ) ) ) ) )
+			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "autofocus" ) ) || ( Legacy_UVCProcessingCommand( argv[3], FALSE ) ) ) ) ||
+			( ( argc == 6 ) && ( ( ! strcmp( argv[3], "set-autofocus" ) ) || ( Legacy_UVCProcessingCommand( argv[3], TRUE ) ) ) ) )
 		{
 			return ( LEGACY_UVC );
 		}
@@ -752,16 +746,17 @@ main( int argc, char **argv )
 			"\nUSB2Legacy bdp INDEX time-sync ALTERNATE REPORT"
 			"\nUSB2Legacy bdp INDEX primary ALTERNATE SINK HEADER PAYLOAD"
 			"\nUSB2Legacy bdp INDEX secondary ALTERNATE HEADER PAYLOAD"
-			"\nUSB2Legacy uvc [INDEX brightness|brightness-info UNIT]"
-			"\nUSB2Legacy uvc INDEX contrast|contrast-info UNIT"
-			"\nUSB2Legacy uvc INDEX gain|gain-info UNIT"
-			"\nUSB2Legacy uvc INDEX set-contrast UNIT VALUE"
-			"\nUSB2Legacy uvc INDEX set-gain UNIT VALUE"
-			"\nUSB2Legacy uvc INDEX saturation|saturation-info UNIT"
-			"\nUSB2Legacy uvc INDEX set-saturation UNIT VALUE"
+			"\nUSB2Legacy uvc [INDEX CONTROL UNIT]"
+			"\nUSB2Legacy uvc INDEX CONTROL-info UNIT"
+			"\nUSB2Legacy uvc INDEX set-CONTROL UNIT VALUE"
+			"\nUSB2Legacy uvc INDEX set-white-balance-component UNIT BLUE,RED"
+			"\nUVC controls: backlight-compensation, brightness, contrast, gain, power-line-frequency,"
+			"\n  hue, saturation, sharpness, gamma, white-balance-temperature, white-balance-temperature-auto,"
+			"\n  white-balance-component, white-balance-component-auto, digital-multiplier,"
+			"\n  digital-multiplier-limit, hue-auto, contrast-auto"
+			"\nRead-only UVC controls: analog-video-standard, analog-lock-status"
 			"\nUSB2Legacy uvc INDEX autofocus TERMINAL"
 			"\nUSB2Legacy uvc INDEX set-autofocus TERMINAL on|off"
-			"\nUSB2Legacy uvc INDEX set-brightness UNIT VALUE"
 			"\nUSB2Legacy iccd [INDEX status|atr]"
 			"\nUSB2Legacy iccd INDEX apdu HEX"
 			"\nUSB2Legacy iccd-b [INDEX power-off-status|atr]"

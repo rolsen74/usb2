@@ -40,6 +40,8 @@
 #define VIDEO_CMD_GET_GAIN 0x8009
 // Read the unsigned UVC saturation into a U32. Requires an idle unit.
 #define VIDEO_CMD_GET_SATURATION 0x800a
+// Read the unsigned UVC sharpness into a U32. Requires an idle unit.
+#define VIDEO_CMD_GET_SHARPNESS 0x800b
 #define VIDEO_ISO_BUFFERS 3
 #define VIDEO_FORMAT_MJPEG 1
 #define VIDEO_FORMAT_YUY2 2

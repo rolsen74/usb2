@@ -685,61 +685,47 @@ Display Protocol specification. Appendix A lists `SET_STREAM_MAPPING`
 without a corresponding transfer definition in §3.4.
 [VESA USB BDP Device Specification §3.3](https://manuals.plus/m/5455708ed0a5f0129752e9b8f6aa4b6da458431f02ac7039748d00335db37bbb)
 
-## UVC brightness
+<a id="uvc-brightness"></a>
+
+## UVC Processing Unit controls
 
 ```text
 USB2Legacy uvc
-USB2Legacy uvc INDEX brightness UNIT
-USB2Legacy uvc INDEX brightness-info UNIT
-USB2Legacy uvc INDEX set-brightness UNIT VALUE
-USB2Legacy uvc INDEX contrast UNIT
-USB2Legacy uvc INDEX contrast-info UNIT
-USB2Legacy uvc INDEX set-contrast UNIT VALUE
-USB2Legacy uvc INDEX gain UNIT
-USB2Legacy uvc INDEX gain-info UNIT
-USB2Legacy uvc INDEX set-gain UNIT VALUE
-USB2Legacy uvc INDEX saturation UNIT
-USB2Legacy uvc INDEX saturation-info UNIT
-USB2Legacy uvc INDEX set-saturation UNIT VALUE
+USB2Legacy uvc INDEX CONTROL UNIT
+USB2Legacy uvc INDEX CONTROL-info UNIT
+USB2Legacy uvc INDEX set-CONTROL UNIT VALUE
+USB2Legacy uvc INDEX set-white-balance-component UNIT BLUE,RED
 ```
 
-The list shows unclaimed VideoControl interfaces. Choose an idle camera. Use the
-Processing Unit ID shown for that interface in USB2Analyzer. The tool
-checks that the descriptor advertises brightness and that the unit
-permits a GET request, then displays the current signed brightness
-value. Its scale is defined by the camera. `brightness-info` queries
-the minimum, maximum, resolution, and default for the same unit.
+The list shows unclaimed VideoControl interfaces. Use the Processing Unit
+ID for that interface from USB2Analyzer. Each command checks the descriptor
+and the device's request capabilities before accessing the control.
 
-`set-brightness` accepts a signed decimal value from −32768 through 32767
-within the range reported by the camera. The unit must allow GET and
-synchronous SET. The command writes once and displays the confirmed value.
-It returns an error if readback is missing or differs from the requested value.
-[USB-IF UVC 1.5 document set, §§4.1.2 and 4.2.2.3.2](https://www.usb.org/document-library/video-class-v15-document-set)
+| Controls | Values and requests |
+| --- | --- |
+| `brightness`, `hue` | Signed decimal. Hue uses hundredths of a degree. |
+| `backlight-compensation`, `contrast`, `gain`, `saturation`, `sharpness`, `digital-multiplier`, `digital-multiplier-limit` | Unsigned decimal on a scale reported by the device. |
+| `gamma` | Unsigned decimal in hundredths, from 1 to 500. |
+| `white-balance-temperature` | Unsigned decimal in kelvin. |
+| `white-balance-component` | Unsigned decimal blue and red values in that order. The setter takes one comma-separated argument. |
+| `contrast-auto`, `hue-auto`, `white-balance-temperature-auto`, `white-balance-component-auto` | 0 disables automatic adjustment and 1 enables it. |
+| `power-line-frequency` | 0 disables anti-flicker processing, 1 selects 50 Hz, 2 selects 60 Hz and 3 selects automatic detection on devices that support it. |
+| `analog-video-standard` | Read-only. 0 none, 1 NTSC 525/60, 2 PAL 625/50, 3 SECAM 625/50, 4 NTSC 625/50 and 5 PAL 525/60. |
+| `analog-lock-status` | Read-only. 0 locked and 1 unlocked. |
 
-`contrast` reads the current unsigned contrast value for a Processing Unit
-that advertises contrast and allows GET. `contrast-info` shows the minimum,
-maximum, resolution and default for that unit. `set-contrast` accepts
-decimal digits from 0 to 65535 within the range reported by the camera.
-It requires synchronous SET support, writes once, and displays the value
-only after a matching readback.
-[USB-IF UVC 1.5 §4.2.2.3.3](https://www.usb.org/document-library/video-class-v15-document-set)
+For range controls, `-info` reads the minimum, maximum, resolution and
+default. For the automatic controls and power-line frequency it reads the
+default. The analog controls use only the current-value command. Setters
+require synchronous SET support and check the new value with GET_CUR.
+A device may temporarily disable a manual control while its corresponding
+automatic mode is active.
 
-`gain` reads the current unsigned gain and `gain-info` shows the
-minimum, maximum, resolution, and default. The Processing Unit must
-advertise gain and allow GET. The camera defines the relative gain scale.
+```text
+USB2Legacy uvc 0 sharpness-info 2
+USB2Legacy uvc 0 set-sharpness 2 32
+```
 
-`set-gain` accepts decimal digits from 0 to 65535 within the range
-reported by the camera. It requires synchronous SET support, writes once,
-and reports the value only after a matching readback.
-[USB-IF UVC 1.5 §4.2.2.3.5](https://www.usb.org/document-library/video-class-v15-document-set)
-
-`saturation` reads the current unsigned saturation value. `saturation-info`
-shows the minimum, maximum, resolution, and default. `set-saturation` accepts
-a decimal value from 0 to 65535 within the camera's reported range. The
-Processing Unit must advertise saturation, allow GET and synchronous SET,
-and report a resolution of 1. The command displays the resulting value
-after confirming it with a readback.
-[USB-IF UVC 1.5 §4.2.2.3.9](https://www.usb.org/document-library/video-class-v15-document-set)
+[USB-IF UVC 1.5, §4.2.2.3](https://www.usb.org/document-library/video-class-v15-document-set)
 
 ## UVC autofocus
 
