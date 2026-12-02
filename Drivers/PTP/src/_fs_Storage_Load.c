@@ -12,18 +12,6 @@
 
 // --
 
-static U32
-StorageTime( void )
-{
-	struct DateStamp now;
-
-	DateStamp( &now );
-
-	return ( (U32)now.ds_Days * 86400U + (U32)now.ds_Minute * 60U + (U32)now.ds_Tick / 50U );
-}
-
-// --
-
 static void
 RetireStore( struct FS_Struct *fs, struct FS_ObjNode *child )
 {
@@ -68,6 +56,7 @@ _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	struct FS_ObjNode *child;
 	struct FS_ObjNode *next;
 	struct CommandMessage request;
+	struct FS_StorageSpace space;
 
 	U32 removals[PTP_MAX_REMOVALS];
 	U32 removal_count;
@@ -90,7 +79,7 @@ _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 		return ( ERROR_DEVICE_NOT_MOUNTED );
 	}
 
-	now = StorageTime();
+	now = _fs_Storage_Time();
 
 	ObtainSemaphore( &camera->cin_Gate );
 
@@ -175,7 +164,7 @@ _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 
 		if ( ! child )
 		{
-			name = _fs_Storage_Name( node, id );
+			name = _fs_Storage_Name( node, id, &space );
 
 			if ( ! name )
 			{
@@ -196,6 +185,8 @@ _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 			child->on_CameraRoot = node;
 			child->on_StorageRoot = child;
 			child->on_Storage = id;
+			child->on_StorageSpace = space;
+			child->on_StorageChecked = now;
 			child->on_StorageNew = TRUE;
 
 			// Keep staged names unique under the filesystem semaphore.

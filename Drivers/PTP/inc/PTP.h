@@ -57,6 +57,8 @@ enum ContainerType
 #define PTP_Event_StoreAdded		0x4004
 #define PTP_Event_StoreRemoved		0x4005
 #define PTP_USB_Event_MaxSize		24
+#define PTP_StorageInfo_MaxCapacity	6
+#define PTP_StorageInfo_FreeSpace	14
 #define PTP_StorageInfo_Strings		26
 
 #pragma pack(1)

@@ -65,6 +65,16 @@ cannot be represented in the standard PTP object record cannot be copied.
 Dismount `PTP:` after closing its files and disconnecting its cameras.
 The next camera attach can start the volume again.
 
+## Volume capacity
+
+DOS volume information shows the combined capacity and free space of
+the mounted PTP and MTP stores that report both byte counts through
+`GetStorageInfo`. It refreshes cached values as needed on successive
+queries. Stores with missing or inconsistent byte counts are omitted.
+The driver increases the reported block size for large volumes to fit
+the DOS counters. Use `Info PTP:` in Shell.
+[PTP StorageInfo dataset, §5.5.3](https://people.ece.cornell.edu/land/courses/ece4760/FinalProjects/f2012/jmv87/site/files/pima15740-2000.pdf#page=33) · [USB-IF MTP v1.1, §5.2.2](https://www.pjrc.com/tmp/Media_Transfer_Protocol.pdf#page=48)
+
 ## Upload files
 
 Copy to an existing directory on a writable camera storage area. For example:

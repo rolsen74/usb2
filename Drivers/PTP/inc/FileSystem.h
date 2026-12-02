@@ -21,6 +21,12 @@
 #define PTP_MAX_DEPTH 64
 #define PTP_MAX_UPLOAD ( 0xffffffffU - 12 )
 
+struct FS_StorageSpace
+{
+	U64 Capacity;
+	U64 Free;
+};
+
 struct FS_ObjNode
 {
 	struct Node				on_Node;
@@ -46,6 +52,7 @@ struct FS_ObjNode
 	S32						on_StorageSeen;
 	S32						on_StorageNew;
 	U32						on_StorageChecked;
+	struct FS_StorageSpace	on_StorageSpace;
 	S32						on_StorageRemoved;
 	S32						on_ObjectRemoved;
 	S32						on_Loaded;
