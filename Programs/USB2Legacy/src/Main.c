@@ -653,8 +653,13 @@ Mode( int argc, char **argv )
 				return ( argc == 4 ? LEGACY_IPP : 0 );
 			}
 
-			if ( ( ! strcmp( argv[3], "cancel" ) ) || ( ! strcmp( argv[3], "hold" ) ) ||
-				( ! strcmp( argv[3], "release" ) ) || ( ! strcmp( argv[3], "validate" ) ) )
+			if ( ! strcmp( argv[3], "hold" ) )
+			{
+				return ( ( ( argc == 5 ) || ( argc == 6 ) ) ? LEGACY_IPP : 0 );
+			}
+
+			if ( ( ! strcmp( argv[3], "cancel" ) ) || ( ! strcmp( argv[3], "release" ) ) ||
+				( ! strcmp( argv[3], "validate" ) ) )
 			{
 				return ( argc == 5 ? LEGACY_IPP : 0 );
 			}
@@ -811,7 +816,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy ipp [INDEX [info | supplies | identify | jobs [completed]]]"
 			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]... [--priority 1-100]"
 			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]... [--priority 1-100]"
-			"\nUSB2Legacy ipp INDEX (status | cancel | hold | release) JOB-ID" );
+			"\nUSB2Legacy ipp INDEX (status | cancel | release) JOB-ID"
+			"\nUSB2Legacy ipp INDEX hold JOB-ID [PERIOD]" );
 
 		return ( RETURN_WARN );
 	}

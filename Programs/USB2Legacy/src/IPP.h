@@ -18,6 +18,7 @@
 #define IPP_NUMBER_UP_MAX 0x7fffffffU
 #define IPP_JOB_LIST_MAX 64U
 #define IPP_JOB_NAME_MAX 255U
+#define IPP_KEYWORD_MAX 255U
 #define IPP_OUTPUT_BIN_MAX 255U
 #define IPP_LANGUAGE_MAX 63U
 #define IPP_TAG_LOCALIZED_NAME 0x36
@@ -74,6 +75,7 @@ struct IPPRequest
 	U32 FileSize;
 	const char *Format;
 	const char *JobName;
+	const char *HoldUntil;
 	const char *Sides;
 	const char *Media;
 	const char *ColorMode;

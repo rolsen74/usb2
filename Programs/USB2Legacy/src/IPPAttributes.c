@@ -564,7 +564,7 @@ IPP_Keyword( const U8 *text, size_t length )
 	U32 idx;
 	U8 byte;
 
-	if ( ( ! length ) || ( length > 255 ) || ( text[0] < 'a' ) || ( text[0] > 'z' ) )
+	if ( ( ! length ) || ( length > IPP_KEYWORD_MAX ) || ( text[0] < 'a' ) || ( text[0] > 'z' ) )
 	{
 		return ( FALSE );
 	}
@@ -1987,7 +1987,8 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 	}
 
 	if ( ( ( Named( name, length, "sides-supported" ) ) || ( Named( name, length, "sides-default" ) ) ||
-		( Named( name, length, "print-color-mode-supported" ) ) || ( color_default ) ) &&
+		( Named( name, length, "print-color-mode-supported" ) ) || ( color_default ) ||
+		( Named( name, length, "job-hold-until-supported" ) ) ) &&
 		( ( group != IPP_PRINTER_GROUP ) || ( attribute->Tag != IPP_TAG_KEYWORD ) ||
 			( ! IPP_Keyword( attribute->Value, attribute->ValueLength ) ) ) )
 	{
@@ -2070,7 +2071,7 @@ ShowJobs( const struct IPPJob *jobs, U32 count )
 // --
 
 static enum IPPReply
-Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
+Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status, S32 unsupported )
 {
 	const char *action;
 	S32 has_id;
@@ -2149,6 +2150,19 @@ Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status )
 		}
 
 		ShowJob( job );
+	}
+	else if ( request->HoldUntil )
+	{
+		if ( ( status == IPP_STATUS_SUBSTITUTED ) || ( status == IPP_STATUS_CONFLICTING ) || ( unsupported ) )
+		{
+			fprintf( stderr, "Hold request for job %u accepted, but period %s was not confirmed (IPP status 0x%04X). Check its state and reasons with status before retrying.\n",
+				(unsigned) request->JobID, request->HoldUntil, (unsigned) status );
+
+			return ( IPP_REPLY_ACCEPTED_WITH_CHANGES );
+		}
+
+		printf( "Hold request for job %u accepted with period %s (IPP status 0x%04X). Check its state and reasons with status.\n",
+			(unsigned) request->JobID, request->HoldUntil, (unsigned) status );
 	}
 	else if ( action )
 	{
@@ -2269,7 +2283,7 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 				return ( IPP_REPLY_INVALID );
 			}
 
-			result = Result( request, job, status );
+			result = Result( request, job, status, unsupported );
 
 			if ( result != IPP_REPLY_OK )
 			{

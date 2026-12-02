@@ -1061,7 +1061,7 @@ USB2Legacy ipp 0 print WORK:document.pdf --job-name "Monthly report"
 USB2Legacy ipp 0 print WORK:document.pdf --orientation landscape
 USB2Legacy ipp 0 status JOB-ID
 USB2Legacy ipp 0 cancel JOB-ID
-USB2Legacy ipp 0 hold JOB-ID
+USB2Legacy ipp 0 hold JOB-ID [PERIOD]
 USB2Legacy ipp 0 release JOB-ID
 ```
 
@@ -1210,8 +1210,15 @@ before retrying. If the reason is `processing-to-stop-point`, the printer
 is still stopping the job.
 [IPP Cancel-Job](https://www.rfc-editor.org/rfc/rfc8011.html#section-4.3.3)
 
-`hold` asks the printer to hold the job indefinitely. `release` removes
-the job's scheduled or indefinite hold. A released job can still be held
+`hold JOB-ID` asks the printer to hold the job indefinitely. Choose an
+advertised keyword from `job-hold-until-supported` in `info` to request
+a specific period, for example `hold JOB-ID weekend`. The printer's
+schedule determines when the period begins. An already-started period
+or `no-hold` can make the job eligible immediately. If the printer
+ignores or substitutes the period, the command reports the change and
+returns an error. RFC 8011 specifies an indefinite hold until release for an
+unsupported period. `release` removes the job's scheduled or indefinite hold.
+A released job can still be held
 for another reason. Both operations are optional. Use `info` to see the
 printer's advertised operation codes, 12 for hold and 13 for release.
 Use `status` to check the job state and reasons after acceptance or if

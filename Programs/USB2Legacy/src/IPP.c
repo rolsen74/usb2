@@ -30,6 +30,7 @@ static const char *const PrinterAttributes[] =
 	"document-format-supported",
 	"ipp-versions-supported",
 	"operations-supported",
+	"job-hold-until-supported",
 	"copies-supported",
 	"copies-default",
 	"job-priority-default",
@@ -174,6 +175,11 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 	if ( request->Operation != IPP_GET_PRINTER_ATTRIBUTES )
 	{
 		data = TextAttribute( data, 0x42, "requesting-user-name", "anonymous" );
+	}
+
+	if ( request->HoldUntil )
+	{
+		data = TextAttribute( data, IPP_TAG_KEYWORD, "job-hold-until", request->HoldUntil );
 	}
 
 	if ( ( request->Operation == IPP_VALIDATE_JOB ) || ( request->Copies ) || ( IPP_JobOptions( request ) ) )
@@ -337,7 +343,6 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = EncodeOutputBin( data, request );
 	}
 
-	// Hold-Job uses the common attributes. Omitting job-hold-until requests an indefinite hold.
 	*data++ = 3;
 
 	return ( data - body );
@@ -349,10 +354,11 @@ static S32
 Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 {
 	// The previous 921-byte maximum includes the 14-byte default job name.
-	// Allow the output-bin nameWithLanguage, finishings and job-priority attributes.
+	// Allow the added printer capabilities and optional request attributes.
 	U8 body[921 - ( sizeof( "USB2 print job" ) - 1 ) + IPP_JOB_NAME_MAX +
 		5 + sizeof( "output-bin" ) - 1 + 4 + IPP_LANGUAGE_MAX + IPP_OUTPUT_BIN_MAX +
-		sizeof( "finishings" ) - 1 + IPP_FINISHINGS_MAX * ( 5 + 4 ) + 5 + sizeof( "job-priority" ) - 1 + 4];
+		sizeof( "finishings" ) - 1 + IPP_FINISHINGS_MAX * ( 5 + 4 ) + 5 + sizeof( "job-priority" ) - 1 + 4 +
+		5 + sizeof( "job-hold-until-supported" ) - 1 + 5 + sizeof( "job-hold-until" ) - 1 + IPP_KEYWORD_MAX];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -947,6 +953,19 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 	}
 
 	request.Operation = argc == 2 ? JobOperation( argv[0] ) : 0;
+
+	if ( ( argc == 3 ) && ( ! strcmp( argv[0], "hold" ) ) )
+	{
+		if ( ! IPP_Keyword( (const U8 *) argv[2], strlen( argv[2] ) ) )
+		{
+			fputs( "IPP hold period must be a valid IPP keyword.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		request.Operation = IPP_HOLD_JOB;
+		request.HoldUntil = argv[2];
+	}
 
 	if ( request.Operation )
 	{
