@@ -70,8 +70,10 @@ Run `USB2Legacy ncm` to list unclaimed interfaces that advertise native
 NCM on alternate setting 0. Run
 `USB2Legacy ncm INDEX capabilities` to read the current operating mode
 and advertised extensions when that alternate is active and the interface
-advertises the NCM 1.1 capability bit. The diagnostic names medium, wake, and offload capabilities and
-prints additional capability bytes in hexadecimal. It uses read-only
+advertises the NCM 1.1 capability bit. The diagnostic decodes advertised
+medium speeds, Ethernet pause and energy-saving features, Virtual Wire
+roles, and unified notification support. It names wake and offload
+capabilities and shows the raw capability bytes. It uses read-only
 requests and leaves the active transport mode and alternate setting in
 place. [NCM 1.1 extended capability requests](https://usb.org/document-library/usb-communications-class-subclass-specifications-network-control-model-devices-v11)
 

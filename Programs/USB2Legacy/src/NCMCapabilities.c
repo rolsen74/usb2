@@ -130,6 +130,63 @@ ValidFeatures( const U8 *data, U32 size )
 // --
 
 static void
+ShowMedium( const U8 *medium )
+{
+	static const char * const speeds[] =
+	{
+		"10 Mbps half duplex", "10 Mbps full duplex",
+		"100 Mbps half duplex", "100 Mbps full duplex",
+		"1 Gbps", "2.5 Gbps", "5 Gbps", "10 Gbps", "25 Gbps", "40 Gbps",
+		"50 Gbps", "100 Gbps", "200 Gbps", "400 Gbps"
+	};
+
+	U32 speed;
+	U32 params;
+	U32 bit;
+
+	speed = Little16( medium + 2 ) | ( (U32) Little16( medium + 4 ) << 16 );
+
+	params = Little16( medium + 6 ) | ( (U32) Little16( medium + 8 ) << 16 );
+
+	printf( "  Unified notifications %s\n", medium[1] & 1 ? "supported" : "unavailable" );
+
+	if ( speed == 0xffffffffU )
+	{
+		puts( "  Auto-negotiation supported" );
+	}
+	else if ( speed )
+	{
+		printf( "  %s %lu kbps\n", medium[0] == 1 ? "Highest supported speed" : "Medium speed", (unsigned long) speed );
+	}
+	else
+	{
+		puts( "  No medium" );
+	}
+
+	if ( medium[0] == 1 )
+	{
+		for ( bit = 0; bit < sizeof( speeds ) / sizeof( *speeds ); bit++ )
+		{
+			if ( params & ( 1U << bit ) )
+			{
+				printf( "  %s %s\n", speed == 0xffffffffU ? "Selectively advertised speed" : "Forced speed", speeds[bit] );
+			}
+		}
+
+		printf( "  Energy Efficient Ethernet %s, transmit pause %s, receive pause %s\n",
+			params & ( 1U << 31 ) ? "yes" : "no", params & ( 1U << 30 ) ? "yes" : "no",
+			params & ( 1U << 29 ) ? "yes" : "no" );
+	}
+	else
+	{
+		printf( "  Can provide WAN to host %s, expects WAN from host %s\n",
+			params & 2 ? "yes" : "no", params & 1 ? "yes" : "no" );
+	}
+}
+
+// --
+
+static void
 ShowFeatures( const U8 *data, U32 size )
 {
 	const struct NCMFeatureCode *code;
@@ -164,6 +221,11 @@ ShowFeatures( const U8 *data, U32 size )
 			}
 
 			putchar( '\n' );
+
+			if ( ( feature == 1 ) && ( code ) )
+			{
+				ShowMedium( desc + 4 );
+			}
 		}
 		else
 		{
