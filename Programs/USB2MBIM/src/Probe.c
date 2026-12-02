@@ -31,6 +31,7 @@
 #define MBIM_STATUS_CONTEXT_NOT_ACTIVATED 16U
 #define MBIM_CID_DEVICE_SERVICES 16U
 #define MBIM_CID_PACKET_STATISTICS 20U
+#define MBIM_CID_IP_PACKET_FILTERS 23U
 #define MBIM_CID_SMS_CONFIGURATION 1U
 #define MBIM_SMS_CONFIGURATION_SIZE 24U
 #define MBIM_UUID_SIZE 16U
@@ -43,6 +44,9 @@
 #define MBIM_ARRAY_HEADER 4U
 #define MBIM_ARRAY_REF_SIZE 8U
 #define MBIM_CONTEXT_SIZE 52U
+#define MBIM_PACKET_FILTERS_HEADER 8U
+#define MBIM_PACKET_FILTER_HEADER 12U
+#define MBIM_PACKET_FILTER_MAX 192U
 
 // --
 
@@ -802,7 +806,7 @@ ShowHomeProvider( struct Session *session, const U8 *buffer, U32 length )
 // --
 
 static BOOL
-ValidRefList( const U8 *info, U32 size, U32 count, U32 element_size, BOOL ( *validate )( const U8 *, U32 ) )
+ValidRefList( const U8 *info, U32 size, U32 count, U32 header_size, U32 element_size, BOOL ( *validate )( const U8 *, U32 ) )
 {
 	const U8 *ref;
 	const U8 *other;
@@ -814,18 +818,23 @@ ValidRefList( const U8 *info, U32 size, U32 count, U32 element_size, BOOL ( *val
 	U32 prior_offset;
 	U32 prior_length;
 
-	if ( ! count )
-	{
-		return ( size == MBIM_ARRAY_HEADER );
-	}
-
-	if ( count > ( size - MBIM_ARRAY_HEADER ) / ( MBIM_ARRAY_REF_SIZE + element_size ) )
+	if ( size < header_size )
 	{
 		return ( FALSE );
 	}
 
-	table_end = MBIM_ARRAY_HEADER + count * MBIM_ARRAY_REF_SIZE;
-	ref = info + MBIM_ARRAY_HEADER;
+	if ( ! count )
+	{
+		return ( size == header_size );
+	}
+
+	if ( count > ( size - header_size ) / ( MBIM_ARRAY_REF_SIZE + element_size ) )
+	{
+		return ( FALSE );
+	}
+
+	table_end = header_size + count * MBIM_ARRAY_REF_SIZE;
+	ref = info + header_size;
 
 	for ( index = 0; index < count; index++, ref += MBIM_ARRAY_REF_SIZE )
 	{
@@ -839,7 +848,7 @@ ValidRefList( const U8 *info, U32 size, U32 count, U32 element_size, BOOL ( *val
 			return ( FALSE );
 		}
 
-		other = info + MBIM_ARRAY_HEADER;
+		other = info + header_size;
 
 		for ( prior = 0; prior < index; prior++, other += MBIM_ARRAY_REF_SIZE )
 		{
@@ -890,7 +899,7 @@ ShowProviders( struct Session *session, const U8 *buffer, U32 length, BOOL visib
 
 	count = Get32( info );
 
-	if ( ! ValidRefList( info, size, count, MBIM_PROVIDER_INFO_SIZE, ValidProvider ) )
+	if ( ! ValidRefList( info, size, count, MBIM_ARRAY_HEADER, MBIM_PROVIDER_INFO_SIZE, ValidProvider ) )
 	{
 		return ( FALSE );
 	}
@@ -1162,7 +1171,7 @@ ShowProvisionedContexts( struct Session *session, const U8 *buffer, U32 length )
 
 	count = Get32( info );
 
-	if ( ! ValidRefList( info, size, count, MBIM_CONTEXT_SIZE, ValidContext ) )
+	if ( ! ValidRefList( info, size, count, MBIM_ARRAY_HEADER, MBIM_CONTEXT_SIZE, ValidContext ) )
 	{
 		return ( FALSE );
 	}
@@ -1180,6 +1189,107 @@ ShowProvisionedContexts( struct Session *session, const U8 *buffer, U32 length )
 		Printf( "  Context ID %lu, type %s\n", Get32( context ), uuid );
 
 		ShowInfoString( "    APN / access string", context + Get32( context + 20 ), Get32( context + 24 ) );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static BOOL
+ValidPacketFilter( const U8 *filter, U32 size )
+{
+	U32 length;
+	U32 pattern;
+	U32 mask;
+
+	if ( size < MBIM_PACKET_FILTER_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	length = Get32( filter );
+
+	pattern = Get32( filter + 4 );
+
+	mask = Get32( filter + 8 );
+
+	return ( ( length ) && ( length <= MBIM_PACKET_FILTER_MAX ) &&
+		( pattern >= MBIM_PACKET_FILTER_HEADER ) && ( mask >= MBIM_PACKET_FILTER_HEADER ) &&
+		( ! ( ( pattern | mask ) & 3 ) ) && ( pattern <= size ) && ( mask <= size ) &&
+		( length <= size - pattern ) && ( length <= size - mask ) &&
+		( ( pattern + length <= mask ) || ( mask + length <= pattern ) ) );
+}
+
+// --
+
+static void
+PrintFilterBytes( const char *label, const U8 *data, U32 length )
+{
+	U32 index;
+
+	fputs( label, stdout );
+
+	for ( index = 0; index < length; index++ )
+	{
+		printf( " %02X", (unsigned) data[index] );
+	}
+
+	putchar( '\n' );
+}
+
+// --
+
+static BOOL
+PacketFilters( struct Session *session, U8 *buffer, U32 session_id )
+{
+	U8 query[MBIM_PACKET_FILTERS_HEADER];
+	const U8 *info;
+	const U8 *ref;
+	const U8 *filter;
+	U32 length;
+	U32 size;
+	U32 count;
+	U32 index;
+
+	Put32( query, session_id );
+
+	Put32( query + 4, 0 );
+
+	length = ServiceCommand( session, buffer, BasicConnect, MBIM_CID_IP_PACKET_FILTERS, 0, query, sizeof( query ), NULL );
+
+	if ( length < MBIM_COMMAND_HEADER + MBIM_PACKET_FILTERS_HEADER )
+	{
+		return ( FALSE );
+	}
+
+	size = Get32( buffer + 44 );
+
+	info = buffer + MBIM_COMMAND_HEADER;
+
+	count = Get32( info + 4 );
+
+	if ( ( size != length - MBIM_COMMAND_HEADER ) || ( Get32( info ) != session_id ) ||
+		( ! ValidRefList( info, size, count, MBIM_PACKET_FILTERS_HEADER, MBIM_PACKET_FILTER_HEADER, ValidPacketFilter ) ) )
+	{
+		return ( FALSE );
+	}
+
+	printf( "MBIM session %u, %u packet filter(s)\n", (unsigned) session_id, (unsigned) count );
+
+	ref = info + MBIM_PACKET_FILTERS_HEADER;
+
+	for ( index = 0; index < count; index++, ref += MBIM_ARRAY_REF_SIZE )
+	{
+		filter = info + Get32( ref );
+
+		length = Get32( filter );
+
+		printf( "  Filter %u\n", (unsigned) index + 1 );
+
+		PrintFilterBytes( "    Pattern", filter + Get32( filter + 4 ), length );
+
+		PrintFilterBytes( "    Mask", filter + Get32( filter + 8 ), length );
 	}
 
 	return ( TRUE );
@@ -1497,7 +1607,7 @@ IPProbe( struct Session *session, U8 *buffer, BOOL ipv6 )
 // --
 
 static BOOL
-ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
+ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode, U32 session_id )
 {
 	U32 length;
 
@@ -1561,6 +1671,9 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 		case MBIM_PROBE_VISIBLE_PROVIDERS:
 			return ( VisibleProviders( session, buffer ) );
 
+		case MBIM_PROBE_PACKET_FILTERS:
+			return ( PacketFilters( session, buffer, session_id ) );
+
 		case MBIM_PROBE_PROVISIONED_CONTEXTS:
 			length = BasicQuery( session, buffer, MBIM_CID_PROVISIONED_CONTEXTS );
 
@@ -1587,7 +1700,7 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode )
 // --
 
 S32
-MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
+MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode, U32 session_id )
 {
 	struct Session session;
 	struct Message *msg;
@@ -1667,7 +1780,7 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode )
 
 			if ( opened )
 			{
-				if ( ShowProbe( &session, buffer, mode ) )
+				if ( ShowProbe( &session, buffer, mode, session_id ) )
 				{
 					result = RETURN_OK;
 				}

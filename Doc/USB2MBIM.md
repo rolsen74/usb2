@@ -161,6 +161,13 @@ other network access strings for the inserted SIM. It accepts empty
 and fragmented replies. The query displays no stored usernames or
 passwords. [MBIM Basic Connect Provisioned Contexts layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
 
+Run `Tools/USB2MBIM packet-filters [SESSION]` on an idle, unclaimed
+native MBIM modem. Choose a decimal session ID from 0 to 255. The default
+is 0. The MBIM Basic Connect query shows each configured filter pattern
+and mask in hexadecimal. The command accepts empty and fragmented
+replies and reads the filter list without issuing a filter Set command.
+[MBIM Basic Connect IP Packet Filters layout](https://raw.githubusercontent.com/linux-mobile-broadband/libmbim/main/data/mbim-service-basic-connect.json)
+
 Run `Tools/USB2MBIM visible-providers` on an idle, unclaimed native
 modem to scan for mobile operators. It reports provider IDs, names, and
 state flags. The Basic Connect full-scan query allows up to 240 seconds

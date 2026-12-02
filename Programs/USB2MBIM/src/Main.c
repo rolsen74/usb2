@@ -9,12 +9,13 @@
 // --
 
 #include "Session.h"
+#include <stdlib.h>
 
 // --
 
 struct USB2IFace *IUSB2;
 
-static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.2 (1.12.2026)";
+static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.3 (2.12.2026)";
 
 // --
 
@@ -80,10 +81,12 @@ main( int argc, char **argv )
 	struct USB2_Interface ifc;
 	enum MBIMProbeMode mode;
 
+	U32 session_id;
 	S32 result;
 	U16 size;
 
 	mode = MBIM_PROBE_CAPABILITIES;
+	session_id = 0;
 
 	if ( ( argc == 2 ) && ( ! strcmp( argv[1], "radio-state" ) ) )
 	{
@@ -138,6 +141,26 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_VISIBLE_PROVIDERS;
 	}
+	else if ( ( ( argc == 2 ) || ( argc == 3 ) ) && ( ! strcmp( argv[1], "packet-filters" ) ) )
+	{
+		mode = MBIM_PROBE_PACKET_FILTERS;
+
+		if ( argc == 3 )
+		{
+			unsigned long parsed;
+
+			parsed = strtoul( argv[2], NULL, 10 );
+
+			if ( ( ! argv[2][0] ) || ( argv[2][strspn( argv[2], "0123456789" )] ) || ( parsed > 255 ) )
+			{
+				FPrintf( ErrorOutput(), "Use a decimal MBIM session ID from 0 to 255.\n" );
+
+				return ( RETURN_FAIL );
+			}
+
+			session_id = parsed;
+		}
+	}
 	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "provisioned-contexts" ) ) )
 	{
 		mode = MBIM_PROBE_PROVISIONED_CONTEXTS;
@@ -156,7 +179,7 @@ main( int argc, char **argv )
 	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers | visible-providers | provisioned-contexts | sms-configuration | ipv4-configuration | ipv6-configuration]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers | visible-providers | provisioned-contexts | packet-filters [SESSION] | sms-configuration | ipv4-configuration | ipv6-configuration]\n" );
 
 		return ( RETURN_FAIL );
 	}
@@ -180,7 +203,7 @@ main( int argc, char **argv )
 
 			if ( size )
 			{
-				result = MBIM_Probe( &ifc, size, mode );
+				result = MBIM_Probe( &ifc, size, mode, session_id );
 			}
 
 			DropInterface( (PTR) IUSB2 );
