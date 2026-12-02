@@ -31,6 +31,7 @@ static const char *const PrinterAttributes[] =
 	"ipp-versions-supported",
 	"operations-supported",
 	"job-hold-until-supported",
+	"page-ranges-supported",
 	"copies-supported",
 	"copies-default",
 	"job-priority-default",
@@ -98,7 +99,7 @@ IPP_JobOptions( const struct IPPRequest *request )
 {
 	return ( ( request->Sides ) || ( request->Media ) || ( request->Quality ) ||
 		( request->ResolutionUnit ) || ( request->ColorMode ) || ( request->NumberUp ) ||
-		( request->Orientation ) || ( request->OutputBin ) || ( request->FinishingsCount ) || ( request->Priority ) );
+		( request->Orientation ) || ( request->OutputBin ) || ( request->FinishingsCount ) || ( request->Priority ) || ( request->PageRangeCount ) );
 }
 
 // --
@@ -143,6 +144,7 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 	U8 *data;
 	U8 number[4];
 	U8 resolution[9];
+	U8 range[8];
 	U8 fidelity;
 	U32 idx;
 
@@ -338,6 +340,20 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 		data = Attribute( data, IPP_TAG_ENUM, idx ? "" : "finishings", number, sizeof( number ) );
 	}
 
+	for ( idx = 0; idx < request->PageRangeCount; idx++ )
+	{
+		range[0] = request->PageRanges[idx].First >> 24;
+		range[1] = request->PageRanges[idx].First >> 16;
+		range[2] = request->PageRanges[idx].First >> 8;
+		range[3] = request->PageRanges[idx].First;
+		range[4] = request->PageRanges[idx].Last >> 24;
+		range[5] = request->PageRanges[idx].Last >> 16;
+		range[6] = request->PageRanges[idx].Last >> 8;
+		range[7] = request->PageRanges[idx].Last;
+
+		data = Attribute( data, IPP_TAG_RANGE, idx ? "" : "page-ranges", range, sizeof( range ) );
+	}
+
 	if ( request->OutputBin )
 	{
 		data = EncodeOutputBin( data, request );
@@ -358,7 +374,8 @@ Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 	U8 body[921 - ( sizeof( "USB2 print job" ) - 1 ) + IPP_JOB_NAME_MAX +
 		5 + sizeof( "output-bin" ) - 1 + 4 + IPP_LANGUAGE_MAX + IPP_OUTPUT_BIN_MAX +
 		sizeof( "finishings" ) - 1 + IPP_FINISHINGS_MAX * ( 5 + 4 ) + 5 + sizeof( "job-priority" ) - 1 + 4 +
-		5 + sizeof( "job-hold-until-supported" ) - 1 + 5 + sizeof( "job-hold-until" ) - 1 + IPP_KEYWORD_MAX];
+		5 + sizeof( "job-hold-until-supported" ) - 1 + 5 + sizeof( "job-hold-until" ) - 1 + IPP_KEYWORD_MAX +
+		5 + sizeof( "page-ranges-supported" ) - 1 + sizeof( "page-ranges" ) - 1 + IPP_PAGE_RANGES_MAX * ( 5 + 8 )];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -662,6 +679,86 @@ DecodeOutputBinName( const char *input, char *name )
 
 // --
 
+static U32
+ReadPageNumber( const char **text )
+{
+	const char *cursor;
+	U32 value;
+	U32 digit;
+
+	cursor = *text;
+	value = 0;
+
+	while( ( *cursor >= '0' ) && ( *cursor <= '9' ) )
+	{
+		digit = *cursor++ - '0';
+
+		if ( value > ( IPP_JOB_ID_MAX - digit ) / 10 )
+		{
+			return ( 0 );
+		}
+
+		value = value * 10 + digit;
+	}
+
+	*text = cursor;
+
+	return ( value );
+}
+
+// --
+
+static S32
+ReadPageRanges( struct IPPRequest *request, const char *text )
+{
+	struct IPPPageRange *range;
+
+	U32 first;
+	U32 last;
+	U32 previous;
+
+	previous = 0;
+
+	if ( request->PageRangeCount )
+	{
+		return ( FALSE );
+	}
+
+	while( request->PageRangeCount < IPP_PAGE_RANGES_MAX )
+	{
+		first = ReadPageNumber( &text );
+		last = first;
+
+		if ( *text == '-' )
+		{
+			text++;
+
+			last = ReadPageNumber( &text );
+		}
+
+		if ( ( first <= previous ) || ( last < first ) || ( ( *text ) && ( *text != ',' ) ) )
+		{
+			return ( FALSE );
+		}
+
+		range = &request->PageRanges[request->PageRangeCount++];
+		range->First = first;
+		range->Last = last;
+		previous = last;
+
+		if ( ! *text )
+		{
+			return ( TRUE );
+		}
+
+		text++;
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 static S32
 ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 {
@@ -747,6 +844,15 @@ ReadJobOptions( struct IPPRequest *request, int argc, char **argv )
 				fputs( "Specify --copies once with an integer from 1 to 2147483647.\n", stderr );
 
 				return ( 0 );
+			}
+		}
+		else if ( ! strcmp( option, "--page-ranges" ) )
+		{
+			if ( ! ReadPageRanges( request, value ) )
+			{
+				fputs( "Specify --page-ranges once with up to 16 ascending, nonoverlapping ranges such as 1-3,5,7-10.\n", stderr );
+
+				return ( FALSE );
 			}
 		}
 		else if ( ! strcmp( option, "--priority" ) )
@@ -1012,7 +1118,7 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		( ! strcmp( argv[1], "--number-up" ) ) || ( ! strcmp( argv[1], "--orientation" ) ) ||
 		( ! strcmp( argv[1], "--output-bin" ) ) || ( ! strcmp( argv[1], "--output-bin-name" ) ) ||
 		( ! strcmp( argv[1], "--output-bin-language" ) ) || ( ! strcmp( argv[1], "--finishings" ) ) ||
-		( ! strcmp( argv[1], "--priority" ) ) )
+		( ! strcmp( argv[1], "--priority" ) ) || ( ! strcmp( argv[1], "--page-ranges" ) ) )
 	{
 		fputs( "Print requires a file path before the job options.\n", stderr );
 

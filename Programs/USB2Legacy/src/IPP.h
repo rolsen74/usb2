@@ -26,6 +26,8 @@
 #define IPP_TAG_ENUM 0x23
 #define IPP_PRIORITY_MAX 100U
 #define IPP_FINISHINGS_MAX 8U
+#define IPP_PAGE_RANGES_MAX 16U
+#define IPP_TAG_RANGE 0x33
 #define IPP_FINISHINGS_NONE 3U
 #define IPP_TAG_KEYWORD 0x44
 #define IPP_ORIENTATION_FIRST 3U
@@ -54,6 +56,12 @@ enum IPPReply
 	IPP_REPLY_ACCEPTED_WITH_CHANGES
 };
 
+struct IPPPageRange
+{
+	U32 First;
+	U32 Last;
+};
+
 struct IPPRequest
 {
 	enum IPPOperation Operation;
@@ -65,6 +73,8 @@ struct IPPRequest
 	U32 NumberUp;
 	U32 Finishings[IPP_FINISHINGS_MAX];
 	U32 FinishingsCount;
+	struct IPPPageRange PageRanges[IPP_PAGE_RANGES_MAX];
+	U32 PageRangeCount;
 	U8 Orientation;
 	U32 Resolution[2];
 	U8 ResolutionUnit;

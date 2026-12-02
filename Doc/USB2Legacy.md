@@ -1223,6 +1223,13 @@ printer can reject an unsupported priority attribute. Printers that support
 priority map the submitted value to their available levels.
 [IPP job priority](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.1)
 
+Use `info` to check `page-ranges-supported`. Pass
+`--page-ranges 1-3,5,7-10` to `validate` to check the option for a document
+format, or to `print` to select input pages from the document. Enter up to
+16 ascending, nonoverlapping ranges or single pages. Page numbers are
+1-based.
+[RFC 8011 §5.2.7](https://www.rfc-editor.org/rfc/rfc8011.html#section-5.2.7)
+
 Use the other job options once, in any order. For `validate`, put the options
 after the required MIME type. For `print`, put them after the file path
 and optional MIME type. If the file name is a job option, use a qualified

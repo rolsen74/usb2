@@ -26,7 +26,6 @@
 #define IPP_TAG_BOOLEAN 0x22
 #define IPP_TAG_OCTET_STRING 0x30
 #define IPP_TAG_RESOLUTION 0x32
-#define IPP_TAG_RANGE 0x33
 #define IPP_TAG_BEGIN_COLLECTION 0x34
 #define IPP_TAG_LOCALIZED_TEXT 0x35
 #define IPP_TAG_END_COLLECTION 0x37
@@ -2003,6 +2002,13 @@ ShowPrinter( const struct IPPAttribute *attribute, const U8 *name, U32 length, U
 		}
 
 		printer->ColorModeDefaultShown = TRUE;
+	}
+
+	if ( ( Named( name, length, "page-ranges-supported" ) ) &&
+		( ( group != IPP_PRINTER_GROUP ) || ( ! attribute->NameLength ) || ( attribute->Tag != IPP_TAG_BOOLEAN ) ||
+			( attribute->ValueLength != 1 ) || ( attribute->Value[0] > 1 ) ) )
+	{
+		return;
 	}
 
 	if ( ( ( attribute->Tag == IPP_TAG_INTEGER ) || ( attribute->Tag == IPP_TAG_ENUM ) ) &&
