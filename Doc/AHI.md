@@ -1,7 +1,7 @@
 # USB2 AHI Audio
 
 `usb2.audio` is an AmigaOS 4 AHI 6 driver for mono and stereo USB
-streams through [`usb2audio.device`](Audio.md). The **USB2 : 16-bit stereo
+streams and Classic Bluetooth stereo playback through [`usb2audio.device`](Audio.md). The **USB2 : 16-bit stereo
 playback** mode supports duplex when an input supports the AHI mixing rate.
 The **USB2 : 16-bit stereo recording** mode uses a USB input by itself.
 The **USB2 : 24-bit HiFi stereo playback**, **USB2 : 32-bit HiFi stereo
@@ -37,14 +37,13 @@ using five consecutive free IDs and reinstall the `USB2` mode file.
 
 ## Select an output
 
-In [USB2Prefs](USB2Prefs.md), open the **Unit** chooser under **Default Audio**.
-**Automatic** opens the first available compatible output. **First Device**
-uses the attached output with the lowest unit number that advertises
-the selected USB format. If no output advertises that format, it uses
-the first PCM16 output.
-**Custom Device** uses the output you pick with the **Custom** button.
-First Device and Custom Device fail if that output is busy. Reopen the
-application's AHI audio session to apply a preference change.
+In **USB2Prefs → Audio**, use the **Speaker - Unit 0** cycle list to choose
+**Automatic** or a playback device. **Automatic** picks the first compatible
+output in the driver's enumeration and can fall back to PCM16 when needed.
+A selected output can fail to open if it is busy. New AHI sessions use the
+saved default. Selecting a specific output also requests a live switch
+when one USB2 AHI session is playing.
+[Audio units](USB2Prefs.md#audio)
 
 For native output, select the corresponding AHI mode and choose a compatible
 USB device in USB2Prefs. The 24-bit HiFi mode requests packed PCM24 or
@@ -52,12 +51,38 @@ USB device in USB2Prefs. The 24-bit HiFi mode requests packed PCM24 or
 integer PCM32. The 8-bit mode requests signed PCM8 or unsigned PCM8.
 If the requested USB format is unavailable, playback can use PCM16.
 The driver also retries PCM16 if native playback fails during startup.
-For a startup retry, Automatic can try another output. First Device and
-Custom Device retry on the same output. The HiFi modes request AHI's
+For a startup retry, an explicitly assigned unit retries on the same
+output. The HiFi modes request AHI's
 32-bit mixer and can accept a 16-bit mixer buffer. The 8-bit mode
 reduces samples to 8 bits before packing them into PCM16. Debug output
 prints the active USB bit depth and encoding and reports when it uses
 the fallback.
+
+## Use a Bluetooth speaker
+
+1. Install the matching `usb2.kmod`, `usb2.audio`, and `USB2` audio modes
+   from the USB2 archive. Copy `cls_Bluetooth.Class` and
+   `cls_Bluetooth.Driver` to `LIBS:USB2/`. Install the matching Bluetooth2
+   module and Prefs, add the Kicklayout entry, then reboot.
+   Follow the [Bluetooth installation steps](USB2BluetoothTest.md#install-and-test).
+2. Put the speaker in pairing mode. In **Bluetooth2 Prefs**, scan with the
+   selected USB Bluetooth adapter, select the speaker, and click **Pair**.
+   Leave the PIN blank for a speaker that uses Just Works. After pairing,
+   click **Use for system audio**.
+3. In **AHI Preferences**, select **USB2 : 16-bit stereo playback** on the
+   AHI unit your application uses. In USB2Prefs, select the Bluetooth
+   endpoint and assign it to **Speaker - Unit 0**.
+4. Reopen the application's AHI session and play audio. The Classic A2DP
+   link starts when the first samples are queued and closes after an idle
+   period. **Clear output** in Bluetooth2 Prefs removes the route for new
+   application sessions.
+
+`USB2AudioTest LIST` shows the configured speaker as output unit 64 when
+its Bluetooth adapter is ready. The endpoint accepts stereo signed 16-bit
+little-endian PCM at 44.1 or 48 kHz. If the speaker rejects the selected
+rate, choose the other rate in AHI Preferences and reopen the application's
+audio session. Use another Bluetooth adapter for live HID or file sharing
+while the speaker is playing.
 
 ## Set the frequency
 
@@ -71,13 +96,25 @@ reported by the attached inputs.
 
 ## Adjust playback volume
 
+For live volume and capture levels, use the individual sliders on
+**USB2Prefs → Audio**. Unit 0 is the default speaker, and Unit 1 is the
+default microphone. Units 2–4 can remember additional devices. A slider
+at 0% sends silence and 100% preserves the existing AHI gain. Playback
+adjustments take effect after queued audio drains.
+[Audio units and volume](USB2Prefs.md#audio)
+
+To test, leave an AHI program playing through USB2. Move its active
+unit's slider from 100% to 0% and back without closing the program.
+For mic gain, start an AHI recording from the default microphone and
+check that moving Unit 1 to 0% gives silence without stopping capture.
+
 In AHI Preferences, select the unit your application uses and lower its
 **Volume** slider. Save the setting and reopen the application's audio
 session. The driver starts each allocation at 25% PCM amplitude. AHI can
 replace that value with the unit's saved setting, including full volume
 at 0 dB.
 
-If the slider is missing or disabled, check that the selected unit uses
+If the system AHI Prefs slider is missing or disabled, check that the selected unit uses
 a USB2 playback mode. Run
 `Version DEVS:AHI/usb2.audio FILE` to check the installed driver.
 Output volume requires `usb2.audio` 6.9 or later. Install the driver and

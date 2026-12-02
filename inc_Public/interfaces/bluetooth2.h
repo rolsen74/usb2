@@ -21,6 +21,8 @@ struct BTControllerLocation
 };
 
 // The driver worker owns the request port and services requests on its task.
+struct BTAudioRoute;
+
 struct BTControllerProbe
 {
 	struct Message Message;
@@ -44,6 +46,7 @@ struct BTControllerProbe
 	struct BTAudioPCM *PCM;
 	struct BTHIDMonitor *HID;
 	struct BTFileShare *Share;
+	struct BTAudioRoute *AudioRoute;
 };
 
 struct Bluetooth2IFace

@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include "All.h"
 #include <interfaces/bluetooth2share.h>
+#include <interfaces/bluetooth2audio.h>
 
 // --
 
@@ -59,8 +60,37 @@ ProbeCancelFlag( struct BTControllerProbe *probe )
 
 // --
 
+static enum BTHCIResult
+BTUSB_ResetController( struct Bluetooth2IFace *bt2, struct BTUSB *usb, const struct BTHCITransport *transport,
+	struct BTHCIError *error )
+{
+	struct BTControllerInfo info;
+	enum BTHCIResult result;
+
+	usb->ResetRetried = FALSE;
+
+	result = bt2->ResetController( transport, error );
+
+	if ( ( result != BT_HCI_OK ) && ( usb->UncertainResponse ) && ( usb->UncertainOpcode == HCI_RESET_OPCODE ) &&
+		( ! BTUSB_StopError( usb ) ) )
+	{
+		result = bt2->ResetController( transport, error );
+	}
+
+	if ( ( result == BT_HCI_OK ) && ( usb->ResetRetried ) )
+	{
+		// Read a different opcode before handing the controller to another operation.
+		result = bt2->ReadControllerInfo( transport, &info, error );
+	}
+
+	return ( result );
+}
+
+// --
+
 static void
-RunController( struct Bluetooth2IFace *bt2, struct BTUSB *usb, struct MsgPort *requests )
+RunController( struct Bluetooth2IFace *bt2, struct Bluetooth2AudioIFace *audio, struct BTUSB *usb, struct MsgPort *requests,
+	const struct BTControllerLocation *location, S32 unit )
 {
 	struct BTControllerProbe *probe;
 	struct BTACLTransport transport;
@@ -69,6 +99,7 @@ RunController( struct Bluetooth2IFace *bt2, struct BTUSB *usb, struct MsgPort *r
 	U32 signals;
 	U32 mask;
 	S32 cancelled;
+	BOOL routed;
 
 	usb->RequestSignal = 1UL << requests->mp_SigBit;
 	transport.HCI.Context = usb;
@@ -115,9 +146,12 @@ RunController( struct Bluetooth2IFace *bt2, struct BTUSB *usb, struct MsgPort *r
 			continue;
 		}
 
+		routed = ( PROBE_HAS( probe, AudioRoute ) ) && ( probe->AudioRoute );
+		usb->ACLTrace = (struct BTUSBACLTrace) { .Handle = 0xffff };
+
 		usb->Cancel = ProbeCancelFlag( probe );
 
-		probe->Result = bt2->ResetController( & transport.HCI, probe->Error );
+		probe->Result = BTUSB_ResetController( bt2, usb, &transport.HCI, probe->Error );
 
 		if ( probe->Result == BT_HCI_OK )
 		{
@@ -135,6 +169,12 @@ RunController( struct Bluetooth2IFace *bt2, struct BTUSB *usb, struct MsgPort *r
 				{
 					probe->Result = bt2->hidinput_Connect( & transport, (struct BTHIDInput *) probe->HID, probe->Error );
 				}
+			}
+			else if ( ( audio ) && ( routed ) )
+			{
+				usb->PrefetchEvents = TRUE;
+
+				probe->Result = audio->Play( & transport, probe->AudioRoute, probe->Error );
 			}
 			else if ( ( probe->Message.mn_Length >= offsetof( struct BTControllerProbe, HID ) ) &&
 				( probe->PCM ) )
@@ -239,16 +279,29 @@ RunController( struct Bluetooth2IFace *bt2, struct BTUSB *usb, struct MsgPort *r
 			probe->Result = ( PROBE_HAS( probe, LE ) && probe->LE ) ? BT_LE_CANCELLED : BT_RFCOMM_CANCELLED;
 		}
 
+		if ( ( probe->Result == BT_ACL_READ_ERROR ) || ( probe->Result == BT_ACL_WRITE_ERROR ) )
+		{
+			DebugPrintF( "Bluetooth USB: ACL unit %ld (%04lx:%04lx) handle $%03lx, USB writes %lu, reads with data %lu, "
+				"empty timeouts %lu, last USB read error %ld, HCI completed %lu, disconnect reason $%02lx\n",
+				unit, (U32) location->VendorID, (U32) location->ProductID, (U32) usb->ACLTrace.Handle,
+				usb->ACLTrace.Sent, usb->ACLTrace.Received, usb->ACLTrace.EmptyReads, usb->ACLTrace.LastReadError,
+				usb->ACLTrace.Completed, (U32) usb->ACLTrace.DisconnectReason );
+		}
+
 		usb->Cancel = NULL;
 		usb->PrefetchEvents = FALSE;
 
 		if ( ( cancelled ) && ( ! BTUSB_StopError( usb ) ) )
 		{
 			// A transport-level cancel can interrupt the protocol's disconnect.
-			bt2->ResetController( & transport.HCI, & cleanupError );
+			if ( BTUSB_ResetController( bt2, usb, &transport.HCI, &cleanupError ) != BT_HCI_OK )
+			{
+				DebugPrintF( "Bluetooth USB: cleanup reset failed on unit %ld, HCI $%04lx status $%02lx, transport %ld\n",
+					unit, (U32) cleanupError.Opcode, (U32) cleanupError.Status, (S32) cleanupError.TransportError );
+			}
 		}
 
-		ReplyMsg( & probe->Message );
+		ReplyMsg( &probe->Message );
 	}
 }
 
@@ -259,6 +312,7 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 {
 	struct IORequest *request;
 	struct Bluetooth2IFace *bt2;
+	struct Bluetooth2AudioIFace *audio;
 	struct MsgPort *port;
 	struct MsgPort *requests;
 	struct BTUSB usb;
@@ -319,6 +373,8 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 		goto close_device;
 	}
 
+	audio = (PTR) GetInterface( (PTR) request->io_Device, BLUETOOTH2_AUDIO_INTERFACE, BLUETOOTH2_AUDIO_VERSION, NULL );
+
 	requests = AllocSysObjectTags( ASOT_PORT, TAG_END );
 
 	if ( ! requests )
@@ -342,7 +398,7 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 		DebugPrintF( "Bluetooth USB: resetting HCI controller %04lx:%04lx\n",
 			(U32) message->VendorID, (U32) message->DeviceID );
 
-		status = bt2->ResetController( & transport, & error );
+		status = BTUSB_ResetController( bt2, &usb, &transport, &error );
 
 		usb.CheckingReadiness = FALSE;
 
@@ -365,7 +421,8 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 
 		if ( BTUSB_OpenACL( & usb ) )
 		{
-			unit = bt2->fileshare_AddController( requests, & location );
+			unit = audio ? audio->AddController( requests, & location ) :
+				bt2->fileshare_AddController( requests, & location );
 		}
 		else
 		{
@@ -377,7 +434,7 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 			DebugPrintF( "Bluetooth USB: unit %ld attached (%04lx:%04lx)\n",
 				unit, (U32) location.VendorID, (U32) location.ProductID );
 
-			RunController( bt2, & usb, requests );
+			RunController( bt2, audio, & usb, requests, & location, unit );
 
 			bt2->RemoveController( unit, requests );
 
@@ -404,6 +461,11 @@ close_transport:
 	FreeSysObject( ASOT_PORT, requests );
 
 drop_interface:
+	if ( audio )
+	{
+		DropInterface( (PTR) audio );
+	}
+
 	DropInterface( (PTR) bt2 );
 
 close_device:

@@ -122,6 +122,32 @@ PTR mem;
 
 	switch( tag )
 	{
+		case USB2Tag_Attr_AHIPlaybackRoute:
+		{
+			len = sizeof( usbbase->usb_AHIPlaybackRoute );
+
+			if ( ( buffer ) && ( buffersize == len - sizeof( U32 ) ) )
+			{
+				len = buffersize;
+			}
+
+			if ( ( id ) || ( ( buffer ) && ( buffersize < len ) ) )
+			{
+				return ( 0 );
+			}
+
+			if ( buffer )
+			{
+				SEMAPHORE_OBTAIN( &usbbase->usb_AHIPlaybackRouteLock );
+
+				MEM_COPY( &usbbase->usb_AHIPlaybackRoute, buffer, len );
+
+				SEMAPHORE_RELEASE( &usbbase->usb_AHIPlaybackRouteLock );
+			}
+
+			return ( len );
+		}
+
 #ifdef DRV_MSD
 		case USB2Tag_Attr_MSDQuirks:
 		{
@@ -138,6 +164,37 @@ PTR mem;
 				mem = &value;
 			}
 			break;
+		}
+
+		case USB2Tag_Attr_AHIPlaybackVolume:
+		case USB2Tag_Attr_AHIPlaybackControl:
+		case USB2Tag_Attr_AHIUnitLevel:
+		{
+			if ( ( id >= ( ( tag == USB2Tag_Attr_AHIUnitLevel ) ? USB2_AHI_UNIT_COUNT : 1 ) ) ||
+				( ( buffer ) && ( buffersize < sizeof( value ) ) ) )
+			{
+				return ( 0 );
+			}
+
+			if ( buffer )
+			{
+				value = __atomic_load_n( id ? &usbbase->usb_AHIUnitLevels[id - 1] :
+					&usbbase->usb_AHIPlaybackVolume, __ATOMIC_RELAXED );
+
+				if ( ( value & ~USB2_AHI_PLAYBACK_MUTED ) > USB2_AHI_PLAYBACK_VOLUME_FULL )
+				{
+					return ( 0 );
+				}
+
+				if ( ( tag != USB2Tag_Attr_AHIPlaybackControl ) && ( value & USB2_AHI_PLAYBACK_MUTED ) )
+				{
+					value = 0;
+				}
+
+				MEM_COPY( &value, buffer, sizeof( value ) );
+			}
+
+			return ( sizeof( value ) );
 		}
 
 		case USB2Tag_Attr_NotificationPrefs:

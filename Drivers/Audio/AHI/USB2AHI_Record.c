@@ -103,6 +103,8 @@ RecordUSB( struct AHIRecording *record, struct IOStdReq *io, struct TimeRequest 
 	ULONG silence;
 	ULONG delivered;
 	ULONG index;
+	U32 percent;
+	LONG gain;
 	ULONG result;
 	ULONG empty;
 	ULONG shortReads;
@@ -228,7 +230,17 @@ RecordUSB( struct AHIRecording *record, struct IOStdReq *io, struct TimeRequest 
 		samples = record->Buffers[slot];
 		recorded += length;
 
-		Convert( raw, samples, length, & format, __atomic_load_n( & record->Gain, __ATOMIC_RELAXED ) );
+		gain = __atomic_load_n( &record->Gain, __ATOMIC_RELAXED );
+		percent = USB2_AHI_PLAYBACK_VOLUME_FULL;
+
+		if ( ( record->Stack ) && ( record->GainUnit < USB2_AHI_UNIT_COUNT ) &&
+			( record->Stack->USB2_Attr_Get( record->GainUnit, USB2Tag_Attr_AHIUnitLevel,
+				&percent, sizeof( percent ) ) == sizeof( percent ) ) )
+		{
+			gain = gain * percent / USB2_AHI_PLAYBACK_VOLUME_FULL;
+		}
+
+		Convert( raw, samples, length, &format, gain );
 
 		for( index = length * 2; index < delivered * 2; index++ )
 		{
@@ -368,7 +380,7 @@ finished:
 // --
 
 ULONG
-AHI_RecordStart( struct AHIRecording *record, struct DOSIFace *dos, const struct AudioEndpoint *endpoint )
+AHI_RecordStart( struct AHIRecording *record, struct DOSIFace *dos, const struct AudioEndpoint *endpoint, U32 gainUnit )
 {
 	struct Process *worker;
 
@@ -392,6 +404,7 @@ AHI_RecordStart( struct AHIRecording *record, struct DOSIFace *dos, const struct
 	record->Parent = FindTask( NULL );
 
 	record->Endpoint = endpoint;
+	record->GainUnit = gainUnit;
 	record->StartMask = 1UL << signal;
 	record->StartError = AHIE_NOMEM;
 

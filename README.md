@@ -10,6 +10,11 @@ USB2 is a USB host stack for AmigaOS 4. It supports UHCI, OHCI, EHCI, and xHCI h
 
 Copy `Prefs/USB2` and `Prefs/USB2.info` to `SYS:Prefs/` to set default units and edit Wi-Fi profiles. [USB2Prefs guide](Doc/USB2Prefs.md)
 
+At boot, USB2 also opens libraries matching `LIBS:USB2/pci_#?.Driver`, such as
+`pci_X5000_Audio.Driver`. Each library probes its own hardware and registers
+its services during initialization. A successfully opened library stays
+resident for the rest of the boot session.
+
 ## Guides
 
 - Host controllers and built-in drivers. [EHCI](Doc/EHCI.md), [OHCI](Doc/OHCI.md), [UHCI](Doc/UHCI.md), [xHCI](Doc/XHCI.md), [hubs](Doc/HUB.md), [HID](Doc/HID.md), [mass storage](Doc/MSD.md)
@@ -104,7 +109,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xDC` | `0x07` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x07` | `0x01` | Not implemented | Vendor-defined trace over DvC. |
 | `0xDC` | `0x08` | `0x00` |  | Undefined protocol. |
-| `0xE0` | `0x01` | `0x01` | Supported (Untested) | USB Bluetooth HCI transport. Requires the companion Bluetooth stack. [Bluetooth](Doc/USB2BluetoothTest.md) |
+| `0xE0` | `0x01` | `0x01` | Supported (Untested) | USB Bluetooth HCI transport. Requires the companion Bluetooth stack. [USB2Bluetooth](Doc/USB2BluetoothTest.md) |
 | `0xE0` | `0x01` | `0x02` | Partial (Untested) | UWB Radio Control Interface. Raw command and event access. [USB2UWB](Doc/USB2UWB.md) |
 | `0xE0` | `0x01` | `0x03` | Supported (Untested) | Remote NDIS over Ethernet. [RNDIS](Doc/CDC_ECM.md) |
 | `0xE0` | `0x01` | `0x04` | Partial (Untested) | Bluetooth Alternate MAC/PHY (AMP) controller capability query. [USB2Legacy](Doc/USB2Legacy.md) |
@@ -217,7 +222,7 @@ usb2/
 └── Tools/
     ├── USB2Analyzer
     ├── USB2AudioTest
-    ├── USB2BluetoothTest
+    ├── Bluetooth
     ├── USB2Braille
     ├── USB2CAMD
     ├── USB2DFU

@@ -135,6 +135,41 @@ BTUSB_EventPacket( struct BTUSB *usb )
 
 // --
 
+static void
+AccountACLEvent( struct BTUSB *usb )
+{
+	const U8 *frame;
+
+	U32 offset;
+	U16 handle;
+
+	frame = usb->EventFrame;
+	handle = usb->ACLTrace.Handle;
+
+	if ( handle == 0xffff )
+	{
+		return;
+	}
+
+	if ( ( frame[0] == 0x13 ) && ( usb->FrameLength >= 3 ) && ( usb->FrameLength == 3U + 4U * frame[2] ) )
+	{
+		for( offset = 3; offset < usb->FrameLength; offset += 4 )
+		{
+			if ( ( frame[offset] | ( (U16) frame[offset + 1] << 8 ) ) == handle )
+			{
+				usb->ACLTrace.Completed += frame[offset + 2] | ( (U16) frame[offset + 3] << 8 );
+			}
+		}
+	}
+	else if ( ( frame[0] == 0x05 ) && ( usb->FrameLength == 6 ) && ( ! frame[2] ) &&
+		( ( frame[3] | ( (U16) frame[4] << 8 ) ) == handle ) )
+	{
+		usb->ACLTrace.DisconnectReason = frame[5];
+	}
+}
+
+// --
+
 S32
 BTUSB_ReadEventChunk( PTR context, const U8 **data, U32 *length )
 {
@@ -190,7 +225,8 @@ BTUSB_ReadEventChunk( PTR context, const U8 **data, U32 *length )
 	{
 		if ( usb->ResponsePending )
 		{
-			if ( error == BT_HCI_TRANSPORT_TIMEOUT )
+			if ( ( error == BT_HCI_TRANSPORT_TIMEOUT ) ||
+				( ( error == IOERR_ABORTED ) && ( usb->CommandOpcode == HCI_RESET_OPCODE ) ) )
 			{
 				usb->UncertainOpcode = usb->CommandOpcode;
 				usb->UncertainResponse = TRUE;
@@ -207,6 +243,8 @@ BTUSB_ReadEventChunk( PTR context, const U8 **data, U32 *length )
 
 		return ( error );
 	}
+
+	AccountACLEvent( usb );
 
 	*data = usb->EventFrame;
 	*length = usb->FrameLength;

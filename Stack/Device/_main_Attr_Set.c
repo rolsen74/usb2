@@ -22,6 +22,16 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 
 	usbbase = (PTR) Self->Data.LibBase;
 
+	if ( ( tag == USB2Tag_Attr_AHIPlaybackRoute ) && ( ! id ) && ( buffer ) &&
+		( buffersize == sizeof( struct USB2_AHIPlaybackRouteUpdate ) ) )
+	{
+		struct USB2_AHIPlaybackRouteUpdate update;
+
+		MEM_COPY( buffer, &update, sizeof( update ) );
+
+		return ( USB2_SetAHIPlaybackRoute( usbbase, &update ) ? sizeof( update ) : 0 );
+	}
+
 #ifdef DRV_HUB
 	if ( ( tag == USB2Tag_Attr_DFUDetach ) && ( buffer ) && ( buffersize == sizeof( struct USB2_DFUDetach ) ) )
 	{
@@ -50,6 +60,41 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 		}
 
 		return ( 0 );
+	}
+
+	if ( ( tag == USB2Tag_Attr_AHIPlaybackVolume ) && ( ! id ) && ( buffer ) &&
+		( buffersize == sizeof( struct USB2_AHIPlaybackVolume ) ) )
+	{
+		struct USB2_AHIPlaybackVolume settings;
+
+		MEM_COPY( buffer, &settings, sizeof( settings ) );
+
+		if ( ( settings.Percent > USB2_AHI_PLAYBACK_VOLUME_FULL ) &&
+			( settings.Percent != USB2_AHI_PLAYBACK_VOLUME_CURRENT ) )
+		{
+			return ( 0 );
+		}
+
+		return ( USB2_SetAHIPlaybackVolume( usbbase, 0, settings.Percent, settings.Save,
+			USB2_AHI_PLAYBACK_UNCONDITIONAL, TRUE ) ? sizeof( settings ) : 0 );
+	}
+
+	if ( ( ( ( tag == USB2Tag_Attr_AHIPlaybackControl ) && ( ! id ) ) ||
+		( ( tag == USB2Tag_Attr_AHIUnitLevel ) && ( id < USB2_AHI_UNIT_COUNT ) ) ) && ( buffer ) &&
+		( buffersize == sizeof( struct USB2_AHIPlaybackControl ) ) )
+	{
+		struct USB2_AHIPlaybackControl settings;
+
+		MEM_COPY( buffer, &settings, sizeof( settings ) );
+
+		if ( ( tag == USB2Tag_Attr_AHIUnitLevel ? settings.Level :
+			( settings.Level & ~USB2_AHI_PLAYBACK_MUTED ) ) > USB2_AHI_PLAYBACK_VOLUME_FULL )
+		{
+			return ( 0 );
+		}
+
+		return ( USB2_SetAHIPlaybackVolume( usbbase, id, settings.Level, settings.Save,
+			settings.Expected, FALSE ) ? sizeof( settings ) : 0 );
 	}
 
 	if ( ( tag == USB2Tag_Attr_NotificationPrefs ) && ( ! id ) && ( buffer ) &&

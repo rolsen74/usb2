@@ -928,6 +928,76 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_PIDPools ( USB2Tag_Dummy + 287 )
 // [S.] Synchronous struct USB2_PIDGain, by interface ID. Returns the struct size on success.
 #define USB2Tag_Attr_PIDGain ( USB2Tag_Dummy + 288 )
+// Stack-wide USB2 AHI playback trim. Get returns a U32 percentage. Set takes USB2_AHIPlaybackVolume.
+#define USB2Tag_Attr_AHIPlaybackVolume ( USB2Tag_Dummy + 289 )
+#define USB2_AHI_PLAYBACK_VOLUME_FULL 100U
+#define USB2_AHI_PLAYBACK_VOLUME_CURRENT (~0U) // With Save, persist the current gain.
+
+struct USB2_AHIPlaybackVolume
+{
+	U32 Percent;
+	U32 Save;
+};
+
+// Get returns the volume percentage with the mute bit. Set takes USB2_AHIPlaybackControl.
+#define USB2Tag_Attr_AHIPlaybackControl ( USB2Tag_Dummy + 290 )
+#define USB2_AHI_PLAYBACK_MUTED 0x80U
+#define USB2_AHI_PLAYBACK_UNCONDITIONAL (~0U)
+
+struct USB2_AHIPlaybackControl
+{
+	U32 Level;
+	U32 Save; // Save persists the percentage. Mute applies for the current boot.
+	U32 Expected; // If supplied, skip the update when the live level differs.
+};
+
+#define USB2Tag_Attr_AHIPlaybackRoute ( USB2Tag_Dummy + 291 )
+#define USB2_AHI_ROUTE_TEXT_SIZE 64
+
+enum USB2AHIRouteState
+{
+	USB2_AHI_ROUTE_IDLE,
+	USB2_AHI_ROUTE_STARTING,
+	USB2_AHI_ROUTE_PLAYING,
+	USB2_AHI_ROUTE_PENDING,
+	USB2_AHI_ROUTE_SWITCHING,
+	USB2_AHI_ROUTE_FAILED
+};
+
+struct USB2_AHIPlaybackRoute
+{
+	U32 Workers;
+	U32 State;
+	U32 ActiveUnit;
+	U32 Generation;
+	char Target[USB2_AHI_ROUTE_TEXT_SIZE]; // Endpoint ID as listed by usb2audio.device.
+	char TargetName[USB2_AHI_ROUTE_TEXT_SIZE]; // Concrete Bluetooth peer as listed.
+	char Active[USB2_AHI_ROUTE_TEXT_SIZE]; // Opened endpoint name, or empty.
+	U32 TargetPreset;
+};
+
+#define USB2Tag_Attr_AHIUnitLevel ( USB2Tag_Dummy + 292 )
+#define USB2_AHI_UNIT_COUNT 5
+// ID selects unit 0–4. Get returns a U32 percentage, Set takes USB2_AHIPlaybackControl.
+
+enum USB2AHIRouteAction
+{
+	USB2_AHI_ROUTE_REGISTER,
+	USB2_AHI_ROUTE_REPORT,
+	USB2_AHI_ROUTE_REQUEST,
+	USB2_AHI_ROUTE_CLAIM,
+	USB2_AHI_ROUTE_UNREGISTER
+};
+
+struct USB2_AHIPlaybackRouteUpdate
+{
+	U32 Action;
+	U32 State;
+	U32 Unit;
+	U32 Generation;
+	char Endpoint[USB2_AHI_ROUTE_TEXT_SIZE];
+	char Name[USB2_AHI_ROUTE_TEXT_SIZE];
+};
 
 enum USB2DFUDetachResult
 {

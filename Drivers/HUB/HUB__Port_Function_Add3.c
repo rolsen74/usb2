@@ -105,7 +105,8 @@ HUB__Port_Function_Configure( struct USBBase *usbbase, struct intern *in, struct
 
 	if ( ( err != USB2Err_NoError ) ||
 		( ! ( status->wPortStatus & PORTSTATF_Connection ) ) || ( status->wPortChange & PORTCHGF_Connection ) ||
-		( ! HUB_Can_Enumerate( usbbase, in ) ) || ( FUNCTION_LOCK( fn ) != LSTAT_Okay ) )
+		( ! HUB_Can_Enumerate( usbbase, in ) ) || ( ! HUB_CSR_Resume( usbbase, in, fn, port, status ) ) ||
+		( FUNCTION_LOCK( fn ) != LSTAT_Okay ) )
 	{
 		usbbase->usb_IExec->DebugPrintF( "USB HUB: HCD %lu hub %lu port %lu post-init status rejected (%ld), status $%04lx change $%04lx\n",
 			in->HCDNode->hn_HCDIndex, in->Function->fkt_Address, port, err,

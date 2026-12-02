@@ -68,6 +68,8 @@ struct USBBase
 
 	struct USB2_Semaphore usb_HID_Semaphore;
 	struct USB2_Semaphore usb_DevicePrefsLock;
+	struct USB2_Semaphore usb_AHIPlaybackVolumeLock;
+	struct USB2_Semaphore usb_AHIPlaybackRouteLock;
 	struct USB2_DevicePrefs *usb_DevicePrefs;
 	U16 *usb_MSDQuirkOverrides;
 	struct USB2_Header usb_HID_PID;
@@ -116,6 +118,10 @@ struct USBBase
 	struct USB2_TaskNode		 usb_Master_Task;
 	PTR							 usb_Master_Intern;
 	struct USB2_NotificationPrefs usb_NotificationPrefs;
+	U32 usb_AHIPlaybackVolume;
+	U32 usb_AHIUnitLevels[USB2_AHI_UNIT_COUNT - 1];
+	struct AHIPlaybackWorker *usb_AHIPlaybackWorkers;
+	struct USB2_AHIPlaybackRoute usb_AHIPlaybackRoute;
 	struct USB2_MsgPort *		 usb_Master_MsgPort;
 	U32							 usb_DriverDirLock;
 	enum USB2_FullBootState		 usb_FullBootState;

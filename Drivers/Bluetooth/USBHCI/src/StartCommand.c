@@ -72,7 +72,15 @@ BTUSB_StartCommand( PTR context, const U8 *command, U32 length )
 	{
 		error = BTUSB_RetireResponse( usb, opcode );
 
-		if ( error )
+		if ( ( error == BT_HCI_TRANSPORT_TIMEOUT ) && ( opcode == HCI_RESET_OPCODE ) )
+		{
+			// Reset can be repeated after a bounded drain of the event endpoint.
+			BTUSB_CancelEvent( usb );
+
+			usb->UncertainResponse = FALSE;
+			usb->ResetRetried = TRUE;
+		}
+		else if ( error )
 		{
 			return ( error );
 		}

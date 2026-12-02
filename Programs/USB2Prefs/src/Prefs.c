@@ -25,9 +25,11 @@
 #include <gadgets/layout.h>
 #include <gadgets/listbrowser.h>
 #include <gadgets/string.h>
+#include <gadgets/slider.h>
 #include <images/bevel.h>
 #include <images/label.h>
 #include <interfaces/bluetooth2.h>
+#include <interfaces/chooser.h>
 #include <interfaces/layout.h>
 #include <interfaces/listbrowser.h>
 #include <interfaces/usb2.h>
@@ -81,6 +83,7 @@ enum
 	CLASS_STRING,
 	CLASS_GETFILE,
 	CLASS_CLICKTAB,
+	CLASS_SLIDER,
 	CLASS_COUNT
 };
 
@@ -110,7 +113,10 @@ enum
 	GADGET_CANCEL,
 	GADGET_NUMLOCK,
 	GADGET_CAPSLOCK,
-	GADGET_NOTIFY_SOUND,
+	GADGET_AUDIO_REFRESH,
+	GADGET_AUDIO_UNIT_LEVEL,
+	GADGET_AUDIO_UNIT_CHOICE = GADGET_AUDIO_UNIT_LEVEL + USB2_AHI_UNIT_COUNT,
+	GADGET_NOTIFY_SOUND = GADGET_AUDIO_UNIT_CHOICE + USB2_AHI_UNIT_COUNT,
 	GADGET_NOTIFY_FILE = GADGET_NOTIFY_SOUND + USB2_NOTIFY_EVENTS,
 	GADGET_NOTIFY_LAST = GADGET_NOTIFY_FILE + USB2_NOTIFY_EVENTS - 1,
 	GADGET_POLICY_TABS,
@@ -208,6 +214,12 @@ struct QuirkPage
 	U32 EditCount;
 };
 
+struct AudioChoices
+{
+	struct List Labels[USB2_AHI_UNIT_COUNT];
+	U32 Selected[USB2_AHI_UNIT_COUNT];
+};
+
 struct Manager
 {
 	struct ClassLibrary *Bases[CLASS_COUNT];
@@ -233,16 +245,32 @@ struct Manager
 	S32 WiFiVisited;
 	struct PrefsPage Pages[PAGE_COUNT];
 	struct List SectionRows;
+	struct ChooserIFace *Chooser;
+	struct AudioChoices *AudioChoices;
+	struct List AudioRows;
+	struct ColumnInfo *AudioColumns;
+	struct AudioEndpoint *AudioEndpoints;
+	struct USB2AudioUnitChoice AudioPresets[USB2_AHI_UNIT_COUNT];
 	Object *Object;
 	Object *Sections;
 	Object *PageGroup;
 	Object *NumLockChooser;
+	Object *AudioList;
+	Object *AudioUnitChooser[USB2_AHI_UNIT_COUNT];
+	Object *AudioUnitSlider[USB2_AHI_UNIT_COUNT];
 	Object *CapsLockChooser;
 	Object *NotifySoundChooser[USB2_NOTIFY_EVENTS];
 	Object *NotifyDesktopChooser[USB2_NOTIFY_EVENTS];
 	Object *NotifySoundPath[USB2_NOTIFY_EVENTS];
 	Object *LockStatus[2];
 	U32 ActivePage;
+	U32 AudioEndpointCount;
+	U32 AudioRefreshTicks;
+	U32 AudioVolume[USB2_AHI_UNIT_COUNT];
+	U32 OriginalAudioVolume[USB2_AHI_UNIT_COUNT];
+	BOOL AudioVolumeSupported;
+	BOOL AudioPresetsLoaded;
+	BOOL AudioPresetsChanged;
 	U32 NumLock;
 	U32 CapsLock;
 	struct USB2_NotificationPrefs Notifications;
@@ -251,7 +279,7 @@ struct Manager
 
 struct IntuitionIFace *IIntuition;
 
-static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.17 (29.11.2026)";
+static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.33 (02.12.2026)";
 static const char *const ClassNames[] =
 {
 	"window.class",
@@ -262,7 +290,8 @@ static const char *const ClassNames[] =
 	"images/label.image",
 	"gadgets/string.gadget",
 	"gadgets/getfile.gadget",
-	"gadgets/clicktab.gadget"
+	"gadgets/clicktab.gadget",
+	"gadgets/slider.gadget"
 };
 
 static const char *const SectionNames[PAGE_COUNT] =
@@ -281,7 +310,7 @@ static const char *const SectionNames[PAGE_COUNT] =
 
 static const U32 VisiblePages[] =
 {
-	// PAGE_AUDIO,
+	PAGE_AUDIO,
 	PAGE_BLUETOOTH,
 	PAGE_ETHERNET,
 	PAGE_KEYBOARD,
@@ -623,7 +652,7 @@ ComparePolicyDevices( const void *left, const void *right )
 
 // --
 
-static PTR ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count );
+static PTR ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count, BOOL *complete );
 
 // --
 
@@ -637,7 +666,7 @@ LoadConnectedPorts( struct Manager *manager, U32 type, U32 capability )
 	U32 count;
 	U32 index;
 
-	units = ReadChoices( manager, type, TRUE, &count );
+	units = ReadChoices( manager, type, TRUE, &count, NULL );
 
 	for ( index = 0; ( index < count ) && ( manager->PolicyDeviceCount < USB2_DEVICE_PREFS_MAX ); index++ )
 	{
@@ -1021,6 +1050,111 @@ ApplyQuirkOverrides( struct Manager *manager )
 // --
 
 static S32
+SetAudioVolume( struct Manager *manager, U32 unit, U32 level, S32 save, U32 expected )
+{
+	struct USB2_AHIPlaybackControl settings;
+
+	if ( ( ! save ) && ( level == manager->AudioVolume[unit] ) )
+	{
+		return ( TRUE );
+	}
+
+	settings.Level = level;
+	settings.Save = save != 0;
+	settings.Expected = expected;
+
+	if ( manager->USBStack->USB2_Attr_Set( unit, USB2Tag_Attr_AHIUnitLevel, &settings, sizeof( settings ) ) != sizeof( settings ) )
+	{
+		ShowError( manager, "Could not apply the USB2 audio level." );
+
+		return ( FALSE );
+	}
+
+	manager->AudioVolume[unit] = level;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ApplyAudioVolume( struct Manager *manager, U32 unit, S32 save )
+{
+	ULONG level;
+
+	if ( ! manager->AudioVolumeSupported )
+	{
+		return ( TRUE );
+	}
+
+	if ( ! GetAttr( SLIDER_Level, manager->AudioUnitSlider[unit], &level ) )
+	{
+		ShowError( manager, "Could not read the USB2 audio level." );
+
+		return ( FALSE );
+	}
+
+	return ( SetAudioVolume( manager, unit, level, save, USB2_AHI_PLAYBACK_UNCONDITIONAL ) );
+}
+
+// --
+
+static S32
+ApplyAudioVolumes( struct Manager *manager, S32 save )
+{
+	U32 unit;
+
+	for( unit = 0; unit < USB2_AHI_UNIT_COUNT; unit++ )
+	{
+		if ( ! ApplyAudioVolume( manager, unit, save ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+LoadAudioPresets( struct Manager *manager )
+{
+	manager->AudioPresetsLoaded = USB2_ReadAudioUnitChoices( IDOS, IExec, manager->AudioPresets, FALSE );
+
+	if ( ! manager->AudioPresetsLoaded )
+	{
+		manager->AudioPresetsChanged = USB2_ReadAudioUnitChoices( IDOS, IExec, manager->AudioPresets, TRUE );
+	}
+}
+
+// --
+
+static S32
+StoreAudioPresets( struct Manager *manager, S32 save )
+{
+	if ( ( ! manager->AudioPresetsChanged ) && ( ( ! save ) || ( ! manager->AudioPresetsLoaded ) ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( ! USB2_SetEnv( IDOS, USB2_ENV( USB2_AUDIO_UNITS_VAR ), (PTR) manager->AudioPresets, sizeof( manager->AudioPresets ),
+		GVF_GLOBAL_ONLY | GVF_BINARY_VAR | ( save ? GVF_SAVE_VAR : 0 ) ) )
+	{
+		ShowError( manager, "Could not store the audio presets." );
+
+		return ( FALSE );
+	}
+
+	manager->AudioPresetsChanged = FALSE;
+	manager->AudioPresetsLoaded = TRUE;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 ApplyDefaults( struct Manager *manager, S32 save )
 {
 	char text[USB2_PREFS_TEXT_SIZE];
@@ -1049,7 +1183,7 @@ ApplyDefaults( struct Manager *manager, S32 save )
 		units[index] = PreferenceValue( & manager->Pages[UnitPages[index]], "-1", "-2" );
 	}
 
-	audio = PreferenceValue( & manager->Pages[PAGE_AUDIO], USB2_PREF_AUTO, USB2_PREF_FIRST );
+	audio = PreferenceValue( & manager->Pages[PAGE_AUDIO], USB2_PREF_FIRST, USB2_PREF_FIRST );
 
 	ethernet = PreferenceValue( & manager->Pages[PAGE_ETHERNET], USB2_PREF_AUTO, USB2_PREF_FIRST );
 
@@ -1085,7 +1219,8 @@ ApplyDefaults( struct Manager *manager, S32 save )
 	}
 
 	return ( ( ApplyKeyboardPrefs( manager, save ) ) && ( ApplyDevicePolicies( manager, save ) ) &&
-		( ApplyNotifications( manager, save ) ) && ( ApplyQuirkOverrides( manager ) ) );
+		( ApplyNotifications( manager, save ) ) && ( ApplyQuirkOverrides( manager ) ) &&
+		( ApplyAudioVolumes( manager, save ) ) && ( StoreAudioPresets( manager, save ) ) );
 }
 
 // --
@@ -2451,6 +2586,110 @@ AddDefaultSpace( struct Manager *manager, Object *layout )
 
 // --
 
+static S32
+BuildAudioPresets( struct Manager *manager, Object *layout )
+{
+	Object *group;
+	Object *row;
+
+	static const char *const labels[USB2_AHI_UNIT_COUNT] = {
+		"Speaker - Unit 0", "Mic - Unit 1", "Unit 2", "Unit 3", "Unit 4"
+	};
+	static const struct TagItem volumeWidth[] = {
+		{ CHILD_WeightedWidth, 33 }, { TAG_END, 0 }
+	};
+	static const struct TagItem chooserWidth[] = {
+		{ CHILD_WeightedWidth, 67 }, { TAG_END, 0 }
+	};
+	U32 slot;
+
+	group = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE, TAG_END ), FixedHeight );
+
+	if ( ! group )
+	{
+		return ( FALSE );
+	}
+
+	for( slot = 0; slot < USB2_AHI_UNIT_COUNT; slot++ )
+	{
+		row = AddField( manager, group, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+			LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_SpaceInner, TRUE, TAG_END ), labels[slot] );
+
+		if ( ! row )
+		{
+			return ( FALSE );
+		}
+
+		if ( manager->Classes[CLASS_SLIDER] )
+		{
+			manager->AudioUnitSlider[slot] = AddChild( row,
+				NewObject( manager->Classes[CLASS_SLIDER], NULL, GA_ID, GADGET_AUDIO_UNIT_LEVEL + slot,
+					GA_RelVerify, TRUE, GA_TabCycle, TRUE, GA_Disabled, ! manager->AudioVolumeSupported,
+					SLIDER_Orientation, SLIDER_HORIZONTAL, SLIDER_Invert, FALSE,
+					SLIDER_Min, 0, SLIDER_Max, USB2_AHI_PLAYBACK_VOLUME_FULL, SLIDER_Level, manager->AudioVolume[slot],
+					SLIDER_LevelFormat, "%ld%%", SLIDER_LevelPlace, PLACETEXT_RIGHT, TAG_END ), volumeWidth );
+
+			if ( ! manager->AudioUnitSlider[slot] )
+			{
+				return ( FALSE );
+			}
+		}
+
+		manager->AudioUnitChooser[slot] = AddChild( row,
+			NewObject( manager->Classes[CLASS_CHOOSER], NULL, GA_ID, GADGET_AUDIO_UNIT_CHOICE + slot,
+				GA_RelVerify, TRUE, GA_TabCycle, TRUE, CHOOSER_PopUp, TRUE,
+				CHOOSER_MaxLabels, AUDIO_ENDPOINT_CAPACITY + 2,
+				CHOOSER_Labels, &manager->AudioChoices->Labels[slot],
+				CHOOSER_Selected, manager->AudioChoices->Selected[slot], TAG_END ), chooserWidth );
+
+		if ( ! manager->AudioUnitChooser[slot] )
+		{
+			return ( FALSE );
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+BuildAudioDevices( struct Manager *manager, Object *layout )
+{
+	Object *group;
+
+	group = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE,
+		LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, "Connected audio devices", TAG_END ), NULL );
+
+	if ( ! group )
+	{
+		return ( FALSE );
+	}
+
+	manager->AudioColumns = manager->ListBrowser->AllocLBColumnInfo( 2,
+		LBCIA_Column, 0, LBCIA_Title, "Name", LBCIA_Weight, 68,
+		LBCIA_Column, 1, LBCIA_Title, "Type", LBCIA_Weight, 32, TAG_END );
+
+	if ( ! manager->AudioColumns )
+	{
+		return ( FALSE );
+	}
+
+	manager->AudioList = AddChild( group, NewObject( manager->Classes[CLASS_LIST], NULL,
+		GA_TabCycle, TRUE,
+		LISTBROWSER_Labels, &manager->AudioRows, LISTBROWSER_Selected, -1,
+		LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_MinVisible, 4,
+		LISTBROWSER_ColumnInfo, manager->AudioColumns, LISTBROWSER_ColumnTitles, TRUE,
+		LISTBROWSER_VertSeparators, TRUE, TAG_END ), NULL );
+
+	return ( ( manager->AudioList ) &&
+		( AddChild( group, Button( manager, GADGET_AUDIO_REFRESH, "Refresh" ), FixedHeight ) ) );
+}
+
+// --
+
 static Object *
 BuildDefaultPage( struct Manager *manager, U32 type )
 {
@@ -2473,6 +2712,16 @@ BuildDefaultPage( struct Manager *manager, U32 type )
 		return ( NULL );
 	}
 
+	if ( type == PAGE_AUDIO )
+	{
+		if ( ( ! BuildAudioPresets( manager, layout ) ) || ( ! BuildAudioDevices( manager, layout ) ) )
+		{
+			goto failed;
+		}
+
+		return ( layout );
+	}
+
 	group = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
 		LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE,
 		LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, DefaultGroupTitles[type], TAG_END ), FixedHeight );
@@ -2489,7 +2738,8 @@ BuildDefaultPage( struct Manager *manager, U32 type )
 	FormatButton( page, type );
 
 	custom = NewObject( manager->Classes[CLASS_BUTTON], NULL, GA_ID, GADGET_CUSTOM,
-		GA_RelVerify, TRUE, GA_Text, page->ButtonText, GA_Disabled, ( disabled ) || ( page->Mode != MODE_CUSTOM ), TAG_END );
+		GA_RelVerify, TRUE, GA_Text, page->ButtonText, GA_Disabled,
+		( disabled ) || ( page->Mode != MODE_CUSTOM ), TAG_END );
 
 	page->Custom = AddField( manager, group, custom, "Custom" );
 
@@ -3359,7 +3609,7 @@ OpenManagerWindow( struct Manager *manager )
 	}
 
 	manager->Object = NewObject( manager->Classes[CLASS_WINDOW], NULL,
-		WA_Title, "USB2Prefs", WA_Width, 720, WA_AutoAdjust, TRUE, WA_Activate, TRUE,
+		WA_Title, "USB2Prefs", WA_AutoAdjust, TRUE, WA_Activate, TRUE,
 		WA_DragBar, TRUE, WA_DepthGadget, TRUE, WA_CloseGadget, TRUE, WA_SizeGadget, TRUE,
 		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY,
 		WINDOW_Position, WPOS_CENTERSCREEN, TAG_END );
@@ -3384,7 +3634,7 @@ failed:
 // --
 
 static PTR
-ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count )
+ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count, BOOL *complete )
 {
 	struct IOStdReq *io;
 
@@ -3392,6 +3642,7 @@ ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count )
 	ULONG query_unit;
 	U32 size;
 	U32 stride;
+	U32 attempt;
 	S32 error;
 
 	io = manager->IO;
@@ -3399,6 +3650,11 @@ ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count )
 	*count = 0;
 	query_unit = USB2_PORT_BACKEND_UNIT;
 	stride = sizeof( struct USB2UnitInfo );
+
+	if ( complete )
+	{
+		*complete = FALSE;
+	}
 
 	if ( ( type == PAGE_AUDIO ) || ( type == PAGE_VIDEO ) )
 	{
@@ -3452,28 +3708,50 @@ ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count )
 		error = DoIO( (PTR) io );
 	}
 
-	size = io->io_Actual;
-
-	if ( ( error == IOERR_BADLENGTH ) && ( size ) && ( size % stride == 0 ) &&
-		( size / stride <= USB2_DEFAULT_UNIT ) )
+	// The number of endpoints can change between the size query and the read.
+	for( attempt = 0; ( attempt < 3 ) && ( error == IOERR_BADLENGTH ); attempt++ )
 	{
+		size = io->io_Actual;
+
+		if ( ( ! size ) || ( size <= io->io_Length ) || ( size % stride ) ||
+			( size / stride > USB2_DEFAULT_UNIT ) )
+		{
+			break;
+		}
+
+		FreeVec( entries );
+
 		entries = AllocVecTags( size, TAG_END );
 
-		if ( entries )
+		if ( ! entries )
 		{
-			io->io_Data = entries;
-			io->io_Length = size;
-
-			error = DoIO( (PTR) io );
-
-			if ( ( ! error ) && ( io->io_Actual <= size ) && ( io->io_Actual % stride == 0 ) )
-			{
-				*count = io->io_Actual / stride;
-			}
+			break;
 		}
+
+		io->io_Data = entries;
+		io->io_Length = size;
+
+		error = DoIO( (PTR) io );
+	}
+
+	if ( ( ! error ) && ( io->io_Actual <= io->io_Length ) && ( io->io_Actual % stride == 0 ) )
+	{
+		*count = io->io_Actual / stride;
+
+		if ( complete )
+		{
+			*complete = TRUE;
+		}
+	}
+	else
+	{
+		FreeVec( entries );
+
+		entries = NULL;
 	}
 
 	CloseDevice( (PTR) io );
+	io->io_Data = NULL;
 
 	return ( entries );
 }
@@ -3481,29 +3759,456 @@ ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count )
 // --
 
 static S32
+AudioUnitAccepts( U32 slot, const struct AudioEndpoint *endpoint )
+{
+	return ( ( endpoint ) && ( endpoint->ID[0] ) &&
+		( memchr( endpoint->ID, 0, sizeof( endpoint->ID ) ) ) &&
+		( AudioPCM_SampleBytes( endpoint->DefaultFormat.Encoding ) ) &&
+		( ( endpoint->DefaultFormat.Channels == 1 ) || ( endpoint->DefaultFormat.Channels == 2 ) ) &&
+		( ( ( slot != 1 ) && ( endpoint->Direction == AUDIO_ENDPOINT_OUTPUT ) ) ||
+		  ( ( slot != 0 ) && ( endpoint->Direction == AUDIO_ENDPOINT_INPUT ) ) ) );
+}
+
+// --
+
+static const struct AudioEndpoint *
+SelectedAudioEndpoint( struct Manager *manager )
+{
+	struct Node *node;
+
+	ULONG data;
+
+	data = 0;
+
+	GetAttr( LISTBROWSER_SelectedNode, manager->AudioList, &data );
+
+	node = (PTR) data;
+
+	if ( node )
+	{
+		manager->ListBrowser->GetListBrowserNodeAttrs( node, LBNA_UserData, &data, TAG_END );
+	}
+
+	return ( (PTR) data );
+}
+
+// --
+
+static const char *
+AudioUnitID( struct Manager *manager, U32 slot )
+{
+	const struct PrefsPage *page;
+
+	if ( slot )
+	{
+		return ( manager->AudioPresets[slot].ID );
+	}
+
+	page = &manager->Pages[PAGE_AUDIO];
+
+	return ( page->Mode == MODE_CUSTOM ? page->Value : "" );
+}
+
+// --
+
+static BOOL
+SameAudioPreset( const char *id, const char *name, const char *otherID, const char *otherName )
+{
+	if ( ( ! id[0] ) || ( strcmp( id, otherID ) ) )
+	{
+		return ( FALSE );
+	}
+
+	return ( ( strcmp( id, AUDIO_BLUETOOTH_ID ) ) || ( ! name[0] ) || ( ! otherName[0] ) ||
+		( ! strncmp( name, otherName, AUDIO_ENDPOINT_NAME_SIZE ) ) );
+}
+
+// --
+
+static void
+RemoveDuplicateAudioPresets( struct Manager *manager )
+{
+	struct USB2AudioUnitChoice *preset;
+
+	U32 slot;
+	U32 other;
+
+	// Keep the lowest unit when loading preferences saved with duplicates.
+	for( slot = 1; slot < USB2_AHI_UNIT_COUNT; slot++ )
+	{
+		preset = &manager->AudioPresets[slot];
+
+		for( other = 0; other < slot; other++ )
+		{
+			if ( SameAudioPreset( preset->ID, preset->Name, AudioUnitID( manager, other ),
+				manager->AudioPresets[other].Name ) )
+			{
+				memset( preset, 0, sizeof( *preset ) );
+
+				manager->AudioPresetsChanged = TRUE;
+				break;
+			}
+		}
+	}
+}
+
+// --
+
+static BOOL
+AudioPresetInUse( struct Manager *manager, U32 slot, const struct AudioEndpoint *endpoint )
+{
+	U32 other;
+
+	for( other = 0; other < USB2_AHI_UNIT_COUNT; other++ )
+	{
+		if ( ( other != slot ) && ( SameAudioPreset( AudioUnitID( manager, other ),
+			manager->AudioPresets[other].Name, endpoint->ID, endpoint->Name ) ) )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+static const struct AudioEndpoint *
+FindAudioUnitEndpoint( struct Manager *manager, U32 slot, const struct AudioEndpoint *entries, U32 count )
+{
+	const struct AudioEndpoint *endpoint;
+
+	const char *id;
+	U32 index;
+
+	id = AudioUnitID( manager, slot );
+
+	for( index = 0; index < count; index++ )
+	{
+		endpoint = &entries[index];
+
+		if ( ( AudioUnitAccepts( slot, endpoint ) ) &&
+			( ( ( ! id[0] ) && ( slot < 2 ) ) ||
+			  ( SameAudioPreset( id, manager->AudioPresets[slot].Name, endpoint->ID, endpoint->Name ) ) ) )
+		{
+			return ( endpoint );
+		}
+	}
+
+	return ( NULL );
+}
+
+// --
+
+static void
+FreeAudioChoices( struct Manager *manager, struct AudioChoices *choices )
+{
+	struct Node *node;
+
+	U32 slot;
+
+	if ( ! choices )
+	{
+		return;
+	}
+
+	for( slot = 0; slot < USB2_AHI_UNIT_COUNT; slot++ )
+	{
+		while( ( node = RemHead( &choices->Labels[slot] ) ) )
+		{
+			manager->Chooser->FreeChooserNode( node );
+		}
+	}
+
+	FreeVec( choices );
+}
+
+// --
+
+static struct AudioChoices *
+BuildAudioChoices( struct Manager *manager, const struct AudioEndpoint *entries, U32 count )
+{
+	struct AudioChoices *choices;
+	const struct AudioEndpoint *current;
+	const struct AudioEndpoint *endpoint;
+	struct List *labels;
+	struct Node *node;
+
+	const char *id;
+	const char *name;
+	char text[AUDIO_ENDPOINT_NAME_SIZE + 18];
+	U32 slot;
+	U32 index;
+	U32 choice;
+
+	choices = AllocVecTags( sizeof( *choices ), TAG_END );
+
+	if ( ! choices )
+	{
+		return ( NULL );
+	}
+
+	for( slot = 0; slot < USB2_AHI_UNIT_COUNT; slot++ )
+	{
+		NewList( &choices->Labels[slot] );
+	}
+
+	for( slot = 0; slot < USB2_AHI_UNIT_COUNT; slot++ )
+	{
+		labels = &choices->Labels[slot];
+		choices->Selected[slot] = 0;
+		choice = 1;
+
+		id = AudioUnitID( manager, slot );
+
+		current = FindAudioUnitEndpoint( manager, slot, entries, count );
+
+		node = manager->Chooser->AllocChooserNode( CNA_Text, slot < 2 ? "Automatic" : "Select",
+			CNA_UserData, 0, TAG_END );
+
+		if ( ! node )
+		{
+			goto failed;
+		}
+
+		AddTail( labels, node );
+
+		for( index = 0; index < count; index++ )
+		{
+			endpoint = &entries[index];
+
+			if ( ( ! AudioUnitAccepts( slot, endpoint ) ) || ( AudioPresetInUse( manager, slot, endpoint ) ) )
+			{
+				continue;
+			}
+
+			if ( slot < 2 )
+			{
+				snprintf( text, sizeof( text ), "%.63s", endpoint->Name );
+			}
+			else
+			{
+				snprintf( text, sizeof( text ), "%.63s (%s)", endpoint->Name,
+					endpoint->Direction == AUDIO_ENDPOINT_INPUT ? "input" : "output" );
+			}
+
+			node = manager->Chooser->AllocChooserNode( CNA_CopyText, TRUE, CNA_Text, text,
+				CNA_UserData, endpoint, TAG_END );
+
+			if ( ! node )
+			{
+				goto failed;
+			}
+
+			AddTail( labels, node );
+
+			if ( ( id[0] ) && ( endpoint == current ) )
+			{
+				choices->Selected[slot] = choice;
+			}
+
+			choice++;
+		}
+
+		if ( ( id[0] ) && ( ! current ) )
+		{
+			name = manager->AudioPresets[slot].Name[0] ? manager->AudioPresets[slot].Name : id;
+
+			snprintf( text, sizeof( text ), "%.63s (disconnected)", name );
+
+			node = manager->Chooser->AllocChooserNode( CNA_CopyText, TRUE, CNA_Text, text,
+				CNA_UserData, 0, TAG_END );
+
+			if ( ! node )
+			{
+				goto failed;
+			}
+
+			AddTail( labels, node );
+
+			choices->Selected[slot] = choice;
+		}
+	}
+
+	return ( choices );
+
+failed:
+	FreeAudioChoices( manager, choices );
+
+	return ( NULL );
+}
+
+// --
+
+static void
+SetAudioChoices( struct Manager *manager, struct AudioChoices *choices )
+{
+	struct AudioChoices *previousChoices;
+
+	U32 slot;
+
+	previousChoices = manager->AudioChoices;
+	manager->AudioChoices = choices;
+
+	for( slot = 0; slot < USB2_AHI_UNIT_COUNT; slot++ )
+	{
+		RefreshSetGadgetAttrs( (struct Gadget *) manager->AudioUnitChooser[slot], manager->Window, NULL,
+			CHOOSER_Labels, &choices->Labels[slot], CHOOSER_Selected, choices->Selected[slot], TAG_END );
+	}
+
+	FreeAudioChoices( manager, previousChoices );
+}
+
+// --
+
+static void
+EditAudioPreset( struct Manager *manager, U32 slot, const struct AudioEndpoint *endpoint )
+{
+	struct USB2AudioUnitChoice *preset;
+	struct PrefsPage *page;
+
+	if ( ! slot )
+	{
+		page = &manager->Pages[PAGE_AUDIO];
+		page->Mode = endpoint ? MODE_CUSTOM : MODE_FIRST;
+
+		strcpy( page->Value, endpoint ? endpoint->ID : "" );
+	}
+
+	preset = &manager->AudioPresets[slot];
+
+	memset( preset, 0, sizeof( *preset ) );
+
+	if ( endpoint )
+	{
+		strcpy( preset->ID, endpoint->ID );
+
+		snprintf( preset->Name, sizeof( preset->Name ), "%.63s", endpoint->Name );
+	}
+}
+
+// --
+
+static void
+RefreshAudioDevices( struct Manager *manager )
+{
+	struct PrefsPage *page;
+	struct AudioChoices *choices;
+	struct List rows;
+	struct AudioEndpoint *entries;
+	struct AudioEndpoint *endpoint;
+	const struct AudioEndpoint *previous;
+	struct Node *node;
+
+	const char *direction;
+	const char *transport;
+	char type[32];
+	U32 count;
+	U32 index;
+	S32 selected;
+	BOOL complete;
+
+	entries = ReadChoices( manager, PAGE_AUDIO, FALSE, &count, &complete );
+
+	if ( ( ! complete ) || ( ( count == manager->AudioEndpointCount ) &&
+		( ( ! count ) || ( ! memcmp( entries, manager->AudioEndpoints, count * sizeof( *entries ) ) ) ) ) )
+	{
+		FreeVec( entries );
+
+		return;
+	}
+
+	page = &manager->Pages[PAGE_AUDIO];
+	selected = -1;
+	previous = SelectedAudioEndpoint( manager );
+
+	NewList( &rows );
+
+	for( index = 0; index < count; index++ )
+	{
+		endpoint = &entries[index];
+
+		direction = ( endpoint->Direction == AUDIO_ENDPOINT_INPUT ) ? "input" : "output";
+		transport = ( endpoint->Transport == AUDIO_TRANSPORT_BLUETOOTH ) ? "Bluetooth" : "USB";
+
+		snprintf( type, sizeof( type ), "%s %s%s", transport, direction,
+			( endpoint->Flags & AUDIO_ENDPOINT_BUSY ) ? " (busy)" : "" );
+
+		node = manager->ListBrowser->AllocListBrowserNode( 2, LBNA_UserData, endpoint,
+			LBNA_Column, 0, LBNCA_CopyText, TRUE, LBNCA_MaxChars, sizeof( endpoint->Name ),
+			LBNCA_Text, endpoint->Name,
+			LBNA_Column, 1, LBNCA_CopyText, TRUE, LBNCA_Text, type, TAG_END );
+
+		if ( ! node )
+		{
+			manager->ListBrowser->FreeListBrowserList( &rows );
+
+			FreeVec( entries );
+
+			return;
+		}
+
+		AddTail( &rows, node );
+
+		if ( previous )
+		{
+			if ( ( endpoint->Direction == previous->Direction ) && ( endpoint->Transport == previous->Transport ) &&
+				( ! strncmp( endpoint->ID, previous->ID, sizeof( endpoint->ID ) ) ) &&
+				( ( endpoint->Transport != AUDIO_TRANSPORT_BLUETOOTH ) ||
+					( ! strncmp( endpoint->Name, previous->Name, sizeof( endpoint->Name ) ) ) ) )
+			{
+				selected = index;
+			}
+		}
+		else if ( ( page->Mode == MODE_CUSTOM ) && ( AudioUnitAccepts( 0, endpoint ) ) &&
+			( ! strcmp( endpoint->ID, page->Value ) ) )
+		{
+			selected = index;
+		}
+	}
+
+	choices = BuildAudioChoices( manager, entries, count );
+
+	if ( ! choices )
+	{
+		manager->ListBrowser->FreeListBrowserList( &rows );
+
+		FreeVec( entries );
+
+		return;
+	}
+
+	SetAudioChoices( manager, choices );
+
+	SetAttrs( manager->AudioList, LISTBROWSER_Labels, ~0UL, TAG_END );
+
+	manager->ListBrowser->FreeListBrowserList( &manager->AudioRows );
+
+	NewList( &manager->AudioRows );
+
+	while( ( node = RemHead( &rows ) ) )
+	{
+		AddTail( &manager->AudioRows, node );
+	}
+
+	FreeVec( manager->AudioEndpoints );
+
+	manager->AudioEndpoints = entries;
+	manager->AudioEndpointCount = count;
+
+	RefreshSetGadgetAttrs( (struct Gadget *) manager->AudioList, manager->Window, NULL,
+		LISTBROWSER_Labels, &manager->AudioRows, LISTBROWSER_Selected, selected, TAG_END );
+}
+
+// --
+
+static S32
 FormatChoice( struct PickerItem *item, char *text, U32 size, const void *entries, U32 index, U32 type )
 {
-	const struct AudioEndpoint *audio;
 	const struct USB2EthAdapterEntry *ethernet;
 	const struct USB2UnitInfo *unit;
 
-	if ( type == PAGE_AUDIO )
-	{
-		audio = & ((const struct AudioEndpoint *) entries)[index];
-
-		if ( ( audio->Direction != AUDIO_ENDPOINT_OUTPUT ) || ( ! audio->ID[0] ) ||
-			( ! AudioPCM_SampleBytes( audio->DefaultFormat.Encoding ) ) ||
-			( ( audio->DefaultFormat.Channels != 1 ) && ( audio->DefaultFormat.Channels != 2 ) ) )
-		{
-			return ( FALSE );
-		}
-
-		strcpy( item->Value, audio->ID );
-
-		snprintf( text, size, "%s, unit %lu%s", audio->Name, (unsigned long) audio->LegacyUnit,
-			( audio->Flags & AUDIO_ENDPOINT_BUSY ) ? " (busy)" : "" );
-	}
-	else if ( type == PAGE_ETHERNET )
+	if ( type == PAGE_ETHERNET )
 	{
 		ethernet = & ((const struct USB2EthAdapterEntry *) entries)[index];
 
@@ -3537,11 +4242,10 @@ FormatChoice( struct PickerItem *item, char *text, U32 size, const void *entries
 
 // --
 
-static S32
-RunPicker( struct Manager *manager, Object *object, Object *browser, char *value )
+static const struct PickerItem *
+RunPicker( struct Manager *manager, Object *object, Object *browser )
 {
 	struct Node *node;
-	struct PickerItem *item;
 
 	ULONG mask;
 	ULONG event;
@@ -3560,7 +4264,7 @@ RunPicker( struct Manager *manager, Object *object, Object *browser, char *value
 				( ( ( event & WMHI_CLASSMASK ) == WMHI_RAWKEY ) && ( code == 0x45 ) ) ||
 				( ( event & ( WMHI_CLASSMASK | WMHI_GADGETMASK ) ) == ( WMHI_GADGETUP | GADGET_PICK_CANCEL ) ) )
 			{
-				return ( FALSE );
+				return ( NULL );
 			}
 
 			if ( ( event & ( WMHI_CLASSMASK | WMHI_GADGETMASK ) ) == ( WMHI_GADGETUP | GADGET_PICK ) )
@@ -3575,17 +4279,81 @@ RunPicker( struct Manager *manager, Object *object, Object *browser, char *value
 				{
 					manager->ListBrowser->GetListBrowserNodeAttrs( node, LBNA_UserData, & data, TAG_END );
 
-					item = (PTR) data;
-
-					strcpy( value, item->Value );
-
-					return ( TRUE );
+					return ( (PTR) data );
 				}
 			}
 		}
 	}
 
-	return ( FALSE );
+	return ( NULL );
+}
+
+// --
+
+static const struct PickerItem *
+ShowDevicePicker( struct Manager *manager, const char *title, struct List *rows, S32 selected )
+{
+	const struct PickerItem *picked;
+	Object *object;
+	Object *layout;
+	Object *browser;
+	Object *footer;
+
+	object = NULL;
+	picked = NULL;
+
+	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
+
+	if ( ! layout )
+	{
+		goto done;
+	}
+
+	browser = AddChild( layout, NewObject( manager->Classes[CLASS_LIST], NULL,
+		GA_RelVerify, TRUE, LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_Labels, rows,
+		LISTBROWSER_Selected, selected, LISTBROWSER_MinVisible, 5, TAG_END ), NULL );
+
+	footer = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_EvenSize, TRUE, TAG_END ), FixedHeight );
+
+	if ( ( ! browser ) || ( ! footer ) || ( ! AddChild( footer, Button( manager, GADGET_PICK, "_Select" ), NULL ) ) ||
+		( ! AddChild( footer, Button( manager, GADGET_PICK_CANCEL, "_Cancel" ), NULL ) ) )
+	{
+		goto done;
+	}
+
+	object = NewObject( manager->Classes[CLASS_WINDOW], NULL, WA_Title, title,
+		WA_Width, 480, WA_AutoAdjust, TRUE, WA_Activate, TRUE, WA_DragBar, TRUE, WA_CloseGadget, TRUE,
+		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY,
+		WINDOW_Position, WPOS_CENTERSCREEN, TAG_END );
+
+	if ( ! object )
+	{
+		goto done;
+	}
+
+	SetAttrs( object, WINDOW_Layout, layout, TAG_END );
+
+	layout = NULL;
+
+	if ( IDoMethod( object, WM_OPEN, NULL ) )
+	{
+		picked = RunPicker( manager, object, browser );
+	}
+
+done:
+	if ( object )
+	{
+		DisposeObject( object );
+	}
+
+	if ( layout )
+	{
+		DisposeObject( layout );
+	}
+
+	return ( picked );
 }
 
 // --
@@ -3596,10 +4364,7 @@ PickDevice( struct Manager *manager, U32 type )
 	struct PrefsPage *page;
 	struct PickerItem *items;
 	struct List rows;
-	Object *object;
-	Object *layout;
-	Object *browser;
-	Object *footer;
+	const struct PickerItem *picked;
 
 	PTR entries;
 	char text[2 * USB2_PREF_SELECTOR_SIZE + 32];
@@ -3616,15 +4381,13 @@ PickDevice( struct Manager *manager, U32 type )
 		return;
 	}
 
-	object = NULL;
-	layout = NULL;
 	items = NULL;
 	used = 0;
 	selected = -1;
 
 	NewList( & rows );
 
-	entries = ReadChoices( manager, type, FALSE, & count );
+	entries = ReadChoices( manager, type, FALSE, & count, NULL );
 
 	if ( ! count )
 	{
@@ -3688,43 +4451,12 @@ PickDevice( struct Manager *manager, U32 type )
 		goto done;
 	}
 
-	layout = NewObject( manager->Classes[CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
+	picked = ShowDevicePicker( manager, SectionNames[type], &rows, selected < 0 ? 0 : selected );
 
-	if ( ! layout )
+	if ( picked )
 	{
-		goto done;
-	}
+		strcpy( page->Value, picked->Value );
 
-	browser = AddChild( layout, NewObject( manager->Classes[CLASS_LIST], NULL,
-		GA_RelVerify, TRUE, LISTBROWSER_ShowSelected, TRUE, LISTBROWSER_Labels, & rows,
-		LISTBROWSER_Selected, selected < 0 ? 0 : selected, LISTBROWSER_MinVisible, 5, TAG_END ), NULL );
-
-	footer = AddChild( layout, NewObject( manager->Classes[CLASS_LAYOUT], NULL,
-		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_EvenSize, TRUE, TAG_END ), FixedHeight );
-
-	if ( ( ! browser ) || ( ! footer ) || ( ! AddChild( footer, Button( manager, GADGET_PICK, "_Select" ), NULL ) ) ||
-		( ! AddChild( footer, Button( manager, GADGET_PICK_CANCEL, "_Cancel" ), NULL ) ) )
-	{
-		goto done;
-	}
-
-	object = NewObject( manager->Classes[CLASS_WINDOW], NULL, WA_Title, SectionNames[type],
-		WA_Width, 480, WA_AutoAdjust, TRUE, WA_Activate, TRUE, WA_DragBar, TRUE, WA_CloseGadget, TRUE,
-		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY,
-		WINDOW_Position, WPOS_CENTERSCREEN, TAG_END );
-
-	if ( ! object )
-	{
-		goto done;
-	}
-
-	SetAttrs( object, WINDOW_Layout, layout, TAG_END );
-
-	layout = NULL;
-
-	if ( ( IDoMethod( object, WM_OPEN, NULL ) ) && ( RunPicker( manager, object, browser, page->Value ) ) )
-	{
 		FormatButton( page, type );
 
 		RefreshSetGadgetAttrs( (struct Gadget *) page->Custom, manager->Window, NULL,
@@ -3732,21 +4464,135 @@ PickDevice( struct Manager *manager, U32 type )
 	}
 
 done:
-	if ( object )
-	{
-		DisposeObject( object );
-	}
-
-	if ( layout )
-	{
-		DisposeObject( layout );
-	}
-
 	manager->ListBrowser->FreeListBrowserList( & rows );
 
 	FreeVec( items );
 
 	FreeVec( entries );
+}
+
+// --
+
+static void
+SwitchAudioOutput( struct Manager *manager, U32 slot, const struct AudioEndpoint *endpoint )
+{
+	struct USB2_AHIPlaybackRoute route;
+	struct USB2_AHIPlaybackRouteUpdate update;
+
+	if ( ( ! manager->USBStack ) || ( ! endpoint ) || ( endpoint->Direction != AUDIO_ENDPOINT_OUTPUT ) )
+	{
+		return;
+	}
+
+	if ( ( manager->USBStack->USB2_Attr_Get( 0, USB2Tag_Attr_AHIPlaybackRoute, &route, sizeof( route ) )
+		!= sizeof( route ) ) || ( ! route.Workers ) )
+	{
+		return;
+	}
+
+	memset( &update, 0, sizeof( update ) );
+
+	update.Action = USB2_AHI_ROUTE_REQUEST;
+	update.Unit = slot;
+
+	strcpy( update.Endpoint, endpoint->ID );
+
+	if ( endpoint->Transport == AUDIO_TRANSPORT_BLUETOOTH )
+	{
+		snprintf( update.Name, sizeof( update.Name ), "%.63s", endpoint->Name );
+	}
+
+	if ( manager->USBStack->USB2_Attr_Set( 0, USB2Tag_Attr_AHIPlaybackRoute, &update, sizeof( update ) ) != sizeof( update ) )
+	{
+		ShowError( manager, "USB2 AHI could not switch the active playback session. The preset can still be saved." );
+	}
+}
+
+// --
+
+static void
+SelectAudioUnit( struct Manager *manager, U32 slot )
+{
+	const struct AudioEndpoint *endpoint;
+	struct AudioChoices *choices;
+	struct USB2AudioUnitChoice previous;
+	struct PrefsPage *page;
+	struct Node *node;
+
+	char previousValue[USB2_PREF_SELECTOR_SIZE];
+	U32 previousMode;
+	ULONG choice;
+	ULONG data;
+	ULONG index;
+	S32 selected;
+
+	if ( ! GetAttr( CHOOSER_Selected, manager->AudioUnitChooser[slot], &choice ) )
+	{
+		return;
+	}
+
+	node = GetHead( &manager->AudioChoices->Labels[slot] );
+
+	for( index = 0; ( node ) && ( index < choice ); index++ )
+	{
+		node = GetSucc( node );
+	}
+
+	if ( ! node )
+	{
+		return;
+	}
+
+	data = 0;
+
+	manager->Chooser->GetChooserNodeAttrs( node, CNA_UserData, &data, TAG_END );
+
+	if ( ( choice ) && ( ! data ) )
+	{
+		RefreshSetGadgetAttrs( (struct Gadget *) manager->AudioUnitChooser[slot], manager->Window, NULL,
+			CHOOSER_Selected, manager->AudioChoices->Selected[slot], TAG_END );
+
+		return;
+	}
+
+	endpoint = (PTR) data;
+	page = &manager->Pages[PAGE_AUDIO];
+	previous = manager->AudioPresets[slot];
+	previousMode = page->Mode;
+
+	strcpy( previousValue, page->Value );
+
+	EditAudioPreset( manager, slot, endpoint );
+
+	choices = BuildAudioChoices( manager, manager->AudioEndpoints, manager->AudioEndpointCount );
+
+	if ( ! choices )
+	{
+		manager->AudioPresets[slot] = previous;
+		page->Mode = previousMode;
+
+		strcpy( page->Value, previousValue );
+
+		RefreshSetGadgetAttrs( (struct Gadget *) manager->AudioUnitChooser[slot], manager->Window, NULL,
+			CHOOSER_Selected, manager->AudioChoices->Selected[slot], TAG_END );
+
+		ShowError( manager, "Could not update the audio device choices." );
+
+		return;
+	}
+
+	manager->AudioPresetsChanged = TRUE;
+
+	SetAudioChoices( manager, choices );
+
+	SwitchAudioOutput( manager, slot, endpoint );
+
+	endpoint = FindAudioUnitEndpoint( manager, slot, manager->AudioEndpoints, manager->AudioEndpointCount );
+
+	selected = endpoint ? (S32) ( endpoint - manager->AudioEndpoints ) : -1;
+
+	RefreshSetGadgetAttrs( (struct Gadget *) manager->AudioList, manager->Window, NULL,
+		LISTBROWSER_Selected, selected, TAG_END );
 }
 
 // --
@@ -3766,6 +4612,7 @@ SelectMode( struct Manager *manager, U32 type )
 	}
 
 	page->Mode = mode;
+
 
 	RefreshSetGadgetAttrs( (struct Gadget *) page->Custom, manager->Window, NULL,
 		GA_Disabled, page->Mode != MODE_CUSTOM, TAG_END );
@@ -3816,6 +4663,13 @@ OpenUSBStack( struct Manager *manager )
 {
 	struct IORequest *request;
 
+	U32 unit;
+
+	for( unit = 0; unit < USB2_AHI_UNIT_COUNT; unit++ )
+	{
+		manager->AudioVolume[unit] = USB2_AHI_PLAYBACK_VOLUME_FULL;
+	}
+
 	request = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_ReplyPort, manager->Port,
 		ASOIOR_Size, sizeof( *request ), TAG_END );
 
@@ -3834,6 +4688,20 @@ OpenUSBStack( struct Manager *manager )
 	manager->USBStackIO = request;
 
 	manager->USBStack = (PTR) GetInterface( (PTR) request->io_Device, "main", 1, NULL );
+
+	manager->AudioVolumeSupported = ( manager->USBStack ) && ( manager->Classes[CLASS_SLIDER] ) &&
+		( manager->USBStack->USB2_Attr_Get( 0, USB2Tag_Attr_AHIUnitLevel, NULL, 0 ) == sizeof( U32 ) );
+
+	for( unit = 0; ( manager->AudioVolumeSupported ) && ( unit < USB2_AHI_UNIT_COUNT ); unit++ )
+	{
+		if ( manager->USBStack->USB2_Attr_Get( unit, USB2Tag_Attr_AHIUnitLevel,
+			&manager->AudioVolume[unit], sizeof( U32 ) ) != sizeof( U32 ) )
+		{
+			manager->AudioVolume[unit] = USB2_ReadAHIUnitLevel( IDOS, unit );
+		}
+
+		manager->OriginalAudioVolume[unit] = manager->AudioVolume[unit];
+	}
 }
 
 // --
@@ -3993,6 +4861,11 @@ SelectPage( struct Manager *manager )
 
 	IDoMethod( manager->Object, WM_RETHINK );
 
+	if ( type == PAGE_AUDIO )
+	{
+		RefreshAudioDevices( manager );
+	}
+
 	RefreshPolicyTab( manager, type );
 }
 
@@ -4031,17 +4904,6 @@ RunWindow( struct Manager *manager )
 		if ( signals & SIGBREAKF_CTRL_C )
 		{
 			return;
-		}
-
-		if ( ( signals & timerMask ) && ( GetMsg( manager->LockTimerPort ) ) )
-		{
-			if ( ( manager->ActivePage == PAGE_KEYBOARD ) &&
-				( CurrentPolicyTab( &manager->PolicyPages[PAGE_KEYBOARD] ) == POLICY_TAB_DEFAULT ) )
-			{
-				UpdateLockStatus( manager );
-			}
-
-			ScheduleLockTimer( manager->LockTimer );
 		}
 
 		while( ( event = IDoMethod( manager->Object, WM_HANDLEINPUT, & code ) ) != WMHI_LASTMSG )
@@ -4162,17 +5024,35 @@ RunWindow( struct Manager *manager )
 				continue;
 			}
 
+			if ( ( gadget >= GADGET_AUDIO_UNIT_LEVEL ) && ( gadget < GADGET_AUDIO_UNIT_CHOICE ) )
+			{
+				ApplyAudioVolume( manager, gadget - GADGET_AUDIO_UNIT_LEVEL, FALSE );
+
+				continue;
+			}
+
+			if ( ( gadget >= GADGET_AUDIO_UNIT_CHOICE ) && ( gadget < GADGET_NOTIFY_SOUND ) )
+			{
+				SelectAudioUnit( manager, gadget - GADGET_AUDIO_UNIT_CHOICE );
+
+				continue;
+			}
+
 			switch( gadget )
 			{
+				case GADGET_AUDIO_REFRESH:
+					RefreshAudioDevices( manager );
+					break;
+
 				case GADGET_DEFAULT:
-					if ( DeviceNames[type] )
+					if ( ( type != PAGE_AUDIO ) && ( DeviceNames[type] ) )
 					{
 						SelectMode( manager, type );
 					}
 					break;
 
 				case GADGET_CUSTOM:
-					if ( DeviceNames[type] )
+					if ( ( type != PAGE_AUDIO ) && ( DeviceNames[type] ) )
 					{
 						PickDevice( manager, type );
 					}
@@ -4182,6 +5062,8 @@ RunWindow( struct Manager *manager )
 				case GADGET_USE:
 					if ( ApplyDefaults( manager, gadget == GADGET_SAVE ) )
 					{
+						memcpy( manager->OriginalAudioVolume, manager->AudioVolume, sizeof( manager->AudioVolume ) );
+
 						return;
 					}
 					break;
@@ -4189,6 +5071,26 @@ RunWindow( struct Manager *manager )
 				case GADGET_CANCEL:
 					return;
 			}
+		}
+
+		if ( ( signals & timerMask ) && ( GetMsg( manager->LockTimerPort ) ) )
+		{
+			if ( ( manager->ActivePage == PAGE_KEYBOARD ) &&
+				( CurrentPolicyTab( &manager->PolicyPages[PAGE_KEYBOARD] ) == POLICY_TAB_DEFAULT ) )
+			{
+				UpdateLockStatus( manager );
+			}
+			else if ( manager->ActivePage == PAGE_AUDIO )
+			{
+				if ( ++manager->AudioRefreshTicks >= 4 )
+				{
+					manager->AudioRefreshTicks = 0;
+
+					RefreshAudioDevices( manager );
+				}
+			}
+
+			ScheduleLockTimer( manager->LockTimer );
 		}
 	}
 }
@@ -4218,6 +5120,8 @@ main( void )
 	}
 
 	NewList( & manager.SectionRows );
+
+	NewList( & manager.AudioRows );
 
 	intuition = OpenLibrary( "intuition.library", 50 );
 
@@ -4252,12 +5156,19 @@ main( void )
 	{
 		manager.Bases[index] = OpenClass( ClassNames[index], 50, & manager.Classes[index] );
 
-		if ( ! manager.Bases[index] )
+		if ( ( ! manager.Bases[index] ) && ( index != CLASS_SLIDER ) )
 		{
 			Printf( "Could not open %s.\n", ClassNames[index] );
 
 			goto done;
 		}
+	}
+
+	manager.Chooser = (PTR) GetInterface( (PTR) manager.Bases[CLASS_CHOOSER], "main", 1, NULL );
+
+	if ( ! manager.Chooser )
+	{
+		goto done;
 	}
 
 	manager.ListBrowser = (PTR) GetInterface( (PTR) manager.Bases[CLASS_LIST], "main", 1, NULL );
@@ -4275,6 +5186,17 @@ main( void )
 
 	LoadDefaults( & manager );
 
+	LoadAudioPresets( &manager );
+
+	RemoveDuplicateAudioPresets( &manager );
+
+	manager.AudioChoices = BuildAudioChoices( &manager, NULL, 0 );
+
+	if ( ! manager.AudioChoices )
+	{
+		goto done;
+	}
+
 	OpenWiFi( & manager );
 
 	OpenUSBStack( & manager );
@@ -4285,7 +5207,17 @@ main( void )
 	{
 		OpenLockTimer( & manager );
 
+		RefreshAudioDevices( &manager );
+
 		RunWindow( & manager );
+
+		for( index = 0; ( manager.AudioVolumeSupported ) && ( index < USB2_AHI_UNIT_COUNT ); index++ )
+		{
+			if ( manager.AudioVolume[index] != manager.OriginalAudioVolume[index] )
+			{
+				SetAudioVolume( &manager, index, manager.OriginalAudioVolume[index], FALSE, manager.AudioVolume[index] );
+			}
+		}
 
 		result = RETURN_OK;
 	}
@@ -4308,6 +5240,13 @@ done:
 	if ( manager.Object )
 	{
 		DisposeObject( manager.Object );
+	}
+
+	if ( manager.Chooser )
+	{
+		FreeAudioChoices( &manager, manager.AudioChoices );
+
+		DropInterface( (PTR) manager.Chooser );
 	}
 
 	FreeVec( manager.PolicyDevices );
@@ -4336,6 +5275,16 @@ done:
 	if ( manager.ListBrowser )
 	{
 		manager.ListBrowser->FreeListBrowserList( & manager.SectionRows );
+
+		manager.ListBrowser->FreeListBrowserList( &manager.AudioRows );
+
+		FreeVec( manager.AudioEndpoints );
+
+		if ( manager.AudioColumns )
+		{
+			manager.ListBrowser->FreeLBColumnInfo( manager.AudioColumns );
+		}
+
 
 		for ( index = 0; index < PAGE_COUNT; index++ )
 		{

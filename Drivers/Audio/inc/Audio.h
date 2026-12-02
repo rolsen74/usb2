@@ -222,6 +222,7 @@ SEC_CODE S32 Audio_ClockRestore( struct AudioUnit *unit );
 SEC_CODE S32 Audio_Frequency( struct AudioUnit *unit, U32 sample_rate );
 SEC_CODE void Audio_EndpointInit( struct AudioUnit *unit );
 SEC_CODE void Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq );
+SEC_CODE void Audio_CopyEndpoint( struct AudioUnit *unit, struct AudioEndpoint *entry );
 SEC_CODE S32 Audio_EndpointFind( struct AudioBase *base, const char *id, struct AudioUnit **selected );
 SEC_CODE S32 Audio_EndpointOpen( struct AudioBase *base, struct IORequest *ioreq, struct AudioUnit **selected );
 SEC_CODE void Audio_EndpointRates( struct AudioUnit *unit );

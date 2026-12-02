@@ -8,6 +8,7 @@
 #include <interfaces/usb2.h>
 #include <interfaces/bluetooth2.h>
 
+#define HCI_RESET_OPCODE 0x0c03U
 #define HCI_USB_TIMEOUT 1500000
 #define HCI_READY_TIMEOUT ( 2 * HCI_USB_TIMEOUT )
 
@@ -18,9 +19,21 @@ enum BTUSBEventRead
 	BTUSB_EVENT_PREFETCH,
 };
 
+struct BTUSBACLTrace
+{
+	U32 Sent;
+	U32 Received;
+	U32 EmptyReads;
+	U32 Completed;
+	S32 LastReadError;
+	U16 Handle;
+	U8 DisconnectReason;
+};
+
 struct BTUSB
 {
 	struct USB2IFace *USB2;
+	struct BTUSBACLTrace ACLTrace;
 	struct USB2_Register *Registration;
 	struct USB2_EPResource *Events;
 	struct USB2_EPResource *ACLIn;
@@ -46,6 +59,7 @@ struct BTUSB
 	U8 Detached;
 	U8 Stopping;
 	U8 CheckingReadiness;
+	U8 ResetRetried;
 	enum BTUSBEventRead EventPending;
 	S32 PrefetchEvents;
 };

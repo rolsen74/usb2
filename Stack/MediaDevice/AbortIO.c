@@ -20,7 +20,11 @@ MediaDevice_AbortIO( struct DeviceManagerInterface *Self, struct IORequest *requ
 
 	base = (PTR) Self->Data.LibBase;
 
-	if ( request->io_Unit )
+	if ( ( base->Audio ) && ( request->io_Unit == (PTR) &base->Bluetooth ) )
+	{
+		MediaBluetooth_AbortIO( base, (PTR) request );
+	}
+	else if ( request->io_Unit )
 	{
 		backend = MediaDevice_Backend( base );
 

@@ -39,14 +39,14 @@ AHI_EnumerateEndpoints( ULONG *count )
 	{
 		if ( ! OpenDevice( AUDIO_DEVICE_NAME, USB2_MEDIA_QUERY_UNIT, (APTR) io, 0 ) )
 		{
-			entries = AllocVecTags( sizeof( *entries ) * AUDIO_NATIVE_MAX_UNITS, TAG_END );
+			entries = AllocVecTags( sizeof( *entries ) * AUDIO_ENDPOINT_CAPACITY, TAG_END );
 
 			if ( entries )
 			{
 				io->io_Command = AUDIO_CMD_ENUM_ENDPOINTS;
 				io->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
 				io->io_Data = entries;
-				io->io_Length = sizeof( *entries ) * AUDIO_NATIVE_MAX_UNITS;
+				io->io_Length = sizeof( *entries ) * AUDIO_ENDPOINT_CAPACITY;
 
 				if ( DoIO( (APTR) io ) == IOERR_NOCMD )
 				{
@@ -106,7 +106,7 @@ AHI_OutputPreference( struct DOSIFace *dos, char *id )
 
 		if ( length < 0 )
 		{
-			return ( ( dos->IoErr() == ERROR_OBJECT_NOT_FOUND ) ? AHI_OUTPUT_AUTO : AHI_OUTPUT_INVALID );
+			return ( ( dos->IoErr() == ERROR_OBJECT_NOT_FOUND ) ? AHI_OUTPUT_FIRST : AHI_OUTPUT_INVALID );
 		}
 	}
 
@@ -127,7 +127,7 @@ AHI_OutputPreference( struct DOSIFace *dos, char *id )
 
 	if ( AHI_SameID( id, USB2_PREF_AUTO ) )
 	{
-		return ( AHI_OUTPUT_AUTO );
+		return ( AHI_OUTPUT_FIRST );
 	}
 
 	if ( AHI_SameID( id, USB2_PREF_FIRST ) )
@@ -188,6 +188,20 @@ AHI_SelectOutput( const struct AudioEndpoint *entries, ULONG count, enum AHIOutp
 	else if ( bits == 32 )
 	{
 		required = AUDIO_ENDPOINT_ENCODING_BIT( AUDIO_ENCODING_PCM_S32LE );
+	}
+
+	if ( ( selection == AHI_OUTPUT_AUTO ) && ( bits == 16 ) )
+	{
+		for ( index = 0; index < count; index++ )
+		{
+			endpoint = &entries[index];
+
+			if ( ( endpoint->Transport == AUDIO_TRANSPORT_BLUETOOTH ) &&
+				( ! ( endpoint->Flags & AUDIO_ENDPOINT_BUSY ) ) )
+			{
+				return ( endpoint );
+			}
+		}
 	}
 
 	for( index = 0; index < count; index++ )

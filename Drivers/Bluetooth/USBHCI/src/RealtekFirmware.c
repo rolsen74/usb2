@@ -15,11 +15,34 @@
 
 // --
 
-#define RTL_FW_PATH "DEVS:Firmware/rtl8761bu_fw.bin"
-#define RTL_CFG_PATH "DEVS:Firmware/rtl8761bu_config.bin"
 #define RTL_FW_LIMIT ( 256U * 1024 )
 #define RTL_CFG_LIMIT 4096U
 #define RTL_FRAGMENT 252U
+
+// --
+
+struct RTL_Firmware
+{
+	const char *Name;
+	const char *Firmware;
+	const char *Config;
+	U16 Revision;
+	U8 Version; // Zero accepts any HCI version for this ROM revision.
+	U8 Project;
+	S32 AllowROM;
+};
+
+static const struct RTL_Firmware FirmwareBU =
+{
+	"RTL8761BU", "DEVS:Firmware/rtl8761bu_fw.bin", "DEVS:Firmware/rtl8761bu_config.bin",
+	0x000b, 0x0a, 14, FALSE
+};
+
+static const struct RTL_Firmware FirmwareCU =
+{
+	"RTL8761CU", "DEVS:Firmware/rtl8761cu_fw.bin", "DEVS:Firmware/rtl8761cu_config.bin",
+	0x000e, 0, 51, TRUE
+};
 
 // --
 
@@ -89,6 +112,7 @@ static S32
 ReadFirmware( struct DOSIFace *dos, const char *path, U8 *data, U32 limit, S32 optional )
 {
 	BPTR file;
+	S32 error;
 	S32 count;
 	U32 length;
 
@@ -96,7 +120,9 @@ ReadFirmware( struct DOSIFace *dos, const char *path, U8 *data, U32 limit, S32 o
 
 	if ( ! file )
 	{
-		return ( ( ( optional ) && ( dos->IoErr() == ERROR_OBJECT_NOT_FOUND ) ) ? 0 : -1 );
+		error = dos->IoErr();
+
+		return ( ( ( optional ) && ( ( error == ERROR_OBJECT_NOT_FOUND ) || ( error == ERROR_DIR_NOT_FOUND ) ) ) ? 0 : -1 );
 	}
 
 	length = 0;
@@ -122,7 +148,7 @@ ReadFirmware( struct DOSIFace *dos, const char *path, U8 *data, U32 limit, S32 o
 // --
 
 static U32
-FindPatch( const U8 *data, U32 length, U8 rom, U32 *offset )
+FindPatch( const U8 *data, U32 length, U8 rom, U8 project, U32 *offset )
 {
 	const U8 signature[] = { 'R', 'e', 'a', 'l', 't', 'e', 'c', 'h' };
 	const U8 trailer[] = { 0x51, 0x04, 0xfd, 0x77 };
@@ -177,7 +203,7 @@ FindPatch( const U8 *data, U32 length, U8 rom, U32 *offset )
 
 		if ( ( opcode == 0 ) && ( field_length == 1 ) )
 		{
-			project_found = ( data[cursor] == 14 ); // RTL8761B family
+			project_found = ( data[cursor] == project );
 			break;
 		}
 	}
@@ -258,6 +284,7 @@ BTUSB_InitializeRealtek( struct BTUSB *usb, U16 vendor, U16 product )
 {
 	struct Library *dos_base;
 	struct DOSIFace *dos;
+	const struct RTL_Firmware *firmware;
 
 	U8 version_command[] = { 0x01, 0x10, 0 };
 	U8 rom_command[] = { 0x6d, 0xfc, 0 };
@@ -271,9 +298,17 @@ BTUSB_InitializeRealtek( struct BTUSB *usb, U16 vendor, U16 product )
 	U32 offset;
 	U32 patch_size;
 
-	if ( ! ( ( ( vendor == 0x0b05 ) && ( product == 0x190e ) ) ||
+	if ( ( vendor == 0x0b05 ) && ( product == 0x1bef ) )
+	{
+		firmware = & FirmwareCU;
+	}
+	else if ( ( ( vendor == 0x0b05 ) && ( product == 0x190e ) ) ||
 		( ( vendor == 0x2357 ) && ( product == 0x0604 ) ) ||
-		( ( vendor == 0x0bda ) && ( product == 0x8771 ) ) ) )
+		( ( vendor == 0x0bda ) && ( product == 0x8771 ) ) )
+	{
+		firmware = & FirmwareBU;
+	}
+	else
 	{
 		return ( TRUE );
 	}
@@ -281,7 +316,7 @@ BTUSB_InitializeRealtek( struct BTUSB *usb, U16 vendor, U16 product )
 	if ( ( ! Command( usb, version_command, sizeof( version_command ), version, sizeof( version ) ) ) ||
 		( ReadLE16( version + 4 ) != 93 ) )
 	{
-		DebugPrintF( "Bluetooth USB: RTL8761BU controller version query failed\n" );
+		DebugPrintF( "Bluetooth USB: %s controller version query failed\n", firmware->Name );
 
 		return ( FALSE );
 	}
@@ -292,10 +327,10 @@ BTUSB_InitializeRealtek( struct BTUSB *usb, U16 vendor, U16 product )
 		return ( ( ReadLE16( version + 6 ) != 0 ) && ( ReadLE16( version + 6 ) != 0xffff ) );
 	}
 
-	if ( ( version[0] != 0x0a ) || ( ReadLE16( version + 1 ) != 0x000b ) ||
-		( ! Command( usb, rom_command, sizeof( rom_command ), & rom, 1 ) ) )
+	if ( ( ReadLE16( version + 1 ) != firmware->Revision ) ||
+		( ( firmware->Version ) && ( version[0] != firmware->Version ) ) )
 	{
-		DebugPrintF( "Bluetooth USB: unsupported RTL8761BU ROM revision\n" );
+		DebugPrintF( "Bluetooth USB: unsupported %s ROM revision\n", firmware->Name );
 
 		return ( FALSE );
 	}
@@ -323,32 +358,46 @@ BTUSB_InitializeRealtek( struct BTUSB *usb, U16 vendor, U16 product )
 		goto drop_dos;
 	}
 
-	length = ReadFirmware( dos, RTL_FW_PATH, data, RTL_FW_LIMIT, FALSE );
+	length = ReadFirmware( dos, firmware->Firmware, data, RTL_FW_LIMIT, firmware->AllowROM );
 
-	if ( length < 0 )
+	if ( length == 0 )
 	{
-		DebugPrintF( "Bluetooth USB: could not read " RTL_FW_PATH "\n" );
+		DebugPrintF( "Bluetooth USB: %s firmware absent, checking HCI with ROM firmware\n", firmware->Name );
+
+		result = TRUE;
 		goto free_data;
 	}
 
-	patch_size = FindPatch( data, length, rom, & offset );
+	if ( length < 0 )
+	{
+		DebugPrintF( "Bluetooth USB: could not read %s\n", firmware->Firmware );
+		goto free_data;
+	}
+
+	if ( ! Command( usb, rom_command, sizeof( rom_command ), & rom, 1 ) )
+	{
+		DebugPrintF( "Bluetooth USB: %s ROM version query failed\n", firmware->Name );
+		goto free_data;
+	}
+
+	patch_size = FindPatch( data, length, rom, firmware->Project, & offset );
 
 	if ( ! patch_size )
 	{
-		DebugPrintF( "Bluetooth USB: invalid RTL8761BU firmware or no patch for ROM %lu\n", (U32) rom );
+		DebugPrintF( "Bluetooth USB: invalid %s firmware or no patch for ROM %lu\n", firmware->Name, (U32) rom );
 		goto free_data;
 	}
 
 	CopyMem( data + 8, data + offset + patch_size - 4, 4 );
 
 	config = data + offset + patch_size;
-	config_size = ReadFirmware( dos, RTL_CFG_PATH, config, RTL_CFG_LIMIT, TRUE );
+	config_size = ReadFirmware( dos, firmware->Config, config, RTL_CFG_LIMIT, TRUE );
 
 	if ( ( config_size < 0 ) || ( ( config_size > 0 ) &&
 		( ( config_size < 6 ) || ( ReadLE32( config ) != 0x8723ab55 ) ||
 		  ( ReadLE16( config + 4 ) != config_size - 6 ) ) ) )
 	{
-		DebugPrintF( "Bluetooth USB: invalid " RTL_CFG_PATH "\n" );
+		DebugPrintF( "Bluetooth USB: invalid %s\n", firmware->Config );
 		goto free_data;
 	}
 
@@ -357,12 +406,12 @@ BTUSB_InitializeRealtek( struct BTUSB *usb, U16 vendor, U16 product )
 		( ReadLE16( version + 4 ) != 93 ) || ( ! ReadLE16( version + 6 ) ) ||
 		( ReadLE16( version + 6 ) == 0xffff ) || ( ReadLE16( version + 6 ) == 0x8761 ) )
 	{
-		DebugPrintF( "Bluetooth USB: RTL8761BU firmware startup failed\n" );
+		DebugPrintF( "Bluetooth USB: %s firmware startup failed\n", firmware->Name );
 		goto free_data;
 	}
 
-	DebugPrintF( "Bluetooth USB: RTL8761BU firmware ready, HCI $%04lx, LMP $%04lx\n",
-		(U32) ReadLE16( version + 1 ), (U32) ReadLE16( version + 6 ) );
+	DebugPrintF( "Bluetooth USB: %s firmware ready, HCI $%04lx, LMP $%04lx\n",
+		firmware->Name, (U32) ReadLE16( version + 1 ), (U32) ReadLE16( version + 6 ) );
 
 	result = TRUE;
 

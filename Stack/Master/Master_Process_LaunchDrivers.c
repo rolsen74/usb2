@@ -26,6 +26,10 @@ __myProcess_Entry ( void )
 	struct USBBase *		usbbase;
 	struct USB2_NotificationPrefs alerts;
 
+	U32 volume;
+	U32 unit;
+	U32 *level;
+
 	// --
 
 	TASK_NAME_ENTER ( "__myProcess_LaunchDrivers" );
@@ -39,6 +43,24 @@ __myProcess_Entry ( void )
 	Master_ReplyStart( IExec, tm, TRUE );
 
 	USB2_LoadDevicePrefs( usbbase );
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_AHIPlaybackVolumeLock );
+
+	for( unit = 0; unit < USB2_AHI_UNIT_COUNT; unit++ )
+	{
+		level = unit ? &usbbase->usb_AHIUnitLevels[unit - 1] : &usbbase->usb_AHIPlaybackVolume;
+
+		volume = __atomic_load_n( level, __ATOMIC_RELAXED );
+
+		if ( ( volume & ~USB2_AHI_PLAYBACK_MUTED ) > USB2_AHI_PLAYBACK_VOLUME_FULL )
+		{
+			volume = USB2_ReadAHIUnitLevel( usbbase->usb_IDOS, unit );
+
+			__atomic_store_n( level, volume, __ATOMIC_RELAXED );
+		}
+	}
+
+	SEMAPHORE_RELEASE( &usbbase->usb_AHIPlaybackVolumeLock );
 
 	USB2_ReadNotificationPrefs( usbbase->usb_IDOS, IExec, &alerts );
 
@@ -80,6 +102,8 @@ __myProcess_Entry ( void )
 		SEMAPHORE_RELEASE ( &usbbase->usb_FDriver_Semaphore );
 
 		USB2_Bind_Enumerated ( usbbase );
+
+		__myProcess_LoadPCIDrivers( usbbase );
 
 		USB2_FullBoot_Complete( usbbase, TRUE );
 	}

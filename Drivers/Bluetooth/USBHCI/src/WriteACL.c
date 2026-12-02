@@ -40,13 +40,30 @@ BTUSB_WriteACL( PTR context, const U8 *data, U32 length )
 	request->io_Command = CMD_WRITE;
 	request->io_Data = buffer;
 	request->io_Length = length;
+	request->io_Actual = 0;
 
 	if ( usb->PrefetchEvents )
 	{
 		BTUSB_QueueEvent( usb, BTUSB_EVENT_PREFETCH );
 	}
 
+	if ( length >= 4 )
+	{
+		usb->ACLTrace.Handle = ( data[0] | ( (U16) data[1] << 8 ) ) & 0x0fff;
+	}
+
 	error = BTUSB_Do( usb, request );
+
+	if ( ( ( ! error ) || ( error == IOERR_ABORTED && ! request->io_Error ) ) && ( request->io_Actual == length ) )
+	{
+		usb->ACLTrace.Sent++;
+	}
+
+	// A cancel can reach the waiter after the controller accepted the entire ACL fragment.
+	if ( ( error == IOERR_ABORTED ) && ( ! request->io_Error ) && ( request->io_Actual == length ) )
+	{
+		return ( 0 );
+	}
 
 	BTUSB_RecoverStall( usb, usb->ACLOut, error );
 

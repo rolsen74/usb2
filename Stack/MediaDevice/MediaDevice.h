@@ -15,6 +15,8 @@
 #include <devices/usb2defaults.h>
 #include <interfaces/usb2media.h>
 
+struct MediaBluetooth;
+
 struct USB2MediaDevice
 {
 	struct Library Library;
@@ -22,6 +24,7 @@ struct USB2MediaDevice
 	struct ExecIFace *IExec;
 	struct SignalSemaphore Lock;
 	struct DeviceManagerInterface *Backend;
+	struct MediaBluetooth *Bluetooth;
 	const U16 *Commands;
 	BOOL Audio;
 };
@@ -35,5 +38,12 @@ SEC_CODE void MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORe
 SEC_CODE PTR MediaDevice_Close( struct DeviceManagerInterface *Self, struct IORequest *request );
 SEC_CODE void MediaDevice_BeginIO( struct DeviceManagerInterface *Self, struct IORequest *request );
 SEC_CODE void MediaDevice_AbortIO( struct DeviceManagerInterface *Self, struct IORequest *request );
+
+SEC_CODE BOOL MediaBluetooth_Matches( struct IORequest *request, U32 unit );
+SEC_CODE void MediaBluetooth_Open( struct USB2MediaDevice *base, struct IORequest *request );
+SEC_CODE void MediaBluetooth_Close( struct USB2MediaDevice *base, struct IORequest *request );
+SEC_CODE void MediaBluetooth_BeginIO( struct USB2MediaDevice *base, struct IOStdReq *request );
+SEC_CODE void MediaBluetooth_AbortIO( struct USB2MediaDevice *base, struct IOStdReq *request );
+SEC_CODE void MediaAudio_Enum( struct USB2MediaDevice *base, struct IOStdReq *request );
 
 #endif

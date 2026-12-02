@@ -318,3 +318,18 @@ Applications can use `AUDIO_CMD_GET_INPUT_GAIN`, `AUDIO_CMD_SET_INPUT_GAIN`,
 and `AUDIO_CMD_GET_INPUT_GAIN_RANGES`. Put the channel in `io_Offset` and
 supply a native `S32` or an `AudioGainRanges` buffer in `io_Data`.
 [USB-IF Audio 2.0 §5.2.5.7.11](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=107)
+
+
+## Bluetooth playback endpoint
+
+A bonded speaker selected for system audio in Bluetooth2 Prefs appears in
+`AUDIO_CMD_ENUM_ENDPOINTS` when its adapter is ready. It has transport
+`AUDIO_TRANSPORT_BLUETOOTH`, legacy unit `AUDIO_UNIT_BLUETOOTH` (64), and ID
+`bluetooth`. It can appear with zero USB Audio Class devices attached.
+
+The endpoint accepts stereo S16LE at 44100 or 48000 Hz. Open it by unit or
+by ID and use the standard output commands. It supports up to three queued
+writes. Playback opens an A2DP stream on the first write. Link and profile
+failures complete outstanding writes with an I/O error. Select the 16-bit
+USB2 playback mode for AHI applications.
+[AHI setup](AHI.md#use-a-bluetooth-speaker)

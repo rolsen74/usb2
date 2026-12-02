@@ -29,6 +29,7 @@
 // --
 
 #include "Master_Process_ScanDriverDir.c"
+#include "Master_Process_LoadPCIDrivers.c"
 #include "Master_Process_LaunchDrivers.c"
 #include "Master_Process_Init.c"
 #include "Master_Process_Main.c"

@@ -190,6 +190,8 @@ SEC_CODE void USB2_Alert_Driver_Bound( struct RealFunctionNode *fn, const char *
 SEC_CODE void USB2_Set_Device_Alerts( struct USBBase *usbbase, const struct USB2_NotificationPrefs *prefs, U32 legacy );
 SEC_CODE U32 USB2_Get_Device_Alerts( struct USBBase *usbbase, struct USB2_NotificationPrefs *prefs );
 #include <devices/usb2deviceprefs.h>
+SEC_CODE S32 USB2_SetAHIPlaybackVolume( struct USBBase *usbbase, U32 unit, U32 level, U32 save, U32 expected, BOOL preserveMute );
+SEC_CODE S32 USB2_SetAHIPlaybackRoute( struct USBBase *usbbase, const struct USB2_AHIPlaybackRouteUpdate *update );
 SEC_CODE void USB2_LoadDevicePrefs( struct USBBase *usbbase );
 SEC_CODE void USB2_GetDevicePrefs( struct USBBase *usbbase, struct USB2_DevicePrefs *prefs );
 SEC_CODE S32 USB2_SetDevicePrefs( struct USBBase *usbbase, const struct USB2_DevicePrefs *prefs );

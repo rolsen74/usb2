@@ -251,7 +251,11 @@ Audio_Begin( struct AudioUnit *unit )
 			}
 			else
 			{
-				CopyMem( & unit->Endpoint, ioreq->io_Data, sizeof( unit->Endpoint ) );
+				ObtainSemaphore( &unit->Base->Semaphore );
+
+				Audio_CopyEndpoint( unit, ioreq->io_Data );
+
+				ReleaseSemaphore( &unit->Base->Semaphore );
 
 				ioreq->io_Actual = sizeof( unit->Endpoint );
 			}

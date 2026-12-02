@@ -16,7 +16,7 @@
 // --
 
 static const char version[] __attribute__((used)) =
-	"\0$VER: USB2BluetoothTest 0.25 (25.11.2026)";
+	"\0$VER: USB2Bluetooth 0.28 (02.12.2026)";
 
 // --
 
@@ -287,7 +287,7 @@ main( void )
 
 	if ( ! args )
 	{
-		PrintFault( IoErr(), "USB2BluetoothTest" );
+		PrintFault( IoErr(), "USB2Bluetooth" );
 
 		return ( RETURN_FAIL );
 	}
@@ -513,7 +513,7 @@ main( void )
 		else
 		{
 			bt2 = (APTR) GetInterface( (APTR) request->io_Device, BLUETOOTH2_INTERFACE,
-				discovery ? 3 : 2, NULL );
+				BLUETOOTH2_INTERFACE_VERSION, NULL );
 
 			if ( bt2 )
 			{
@@ -523,14 +523,11 @@ main( void )
 			}
 			else
 			{
-				if ( discovery )
-				{
-					Printf( "Discovery requires bluetooth2.device main interface version 3 or later.\n" );
-				}
-				else
-				{
-					Printf( "Probing requires bluetooth2.device main interface version 2 or later.\n" );
-				}
+				Printf( "USB2Bluetooth requires bluetooth2.device main interface version %lu.\n",
+					(ULONG) BLUETOOTH2_INTERFACE_VERSION );
+				Printf( "Loaded device version is %lu.%lu. Use the matching bluetooth2.kmod from bt2.lha.\n",
+					(ULONG) request->io_Device->dd_Library.lib_Version,
+					(ULONG) request->io_Device->dd_Library.lib_Revision );
 			}
 
 			CloseDevice( request );

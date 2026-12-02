@@ -14,8 +14,8 @@
 // --
 
 #define DRIVER_NAME "cls_Bluetooth.Driver"
-#define DRIVER_REVISION 27
-#define DRIVER_ID DRIVER_NAME " 1.27 (27.11.2026)"
+#define DRIVER_REVISION 31
+#define DRIVER_ID DRIVER_NAME " 1.31 (02.12.2026)"
 
 // --
 

@@ -1,6 +1,6 @@
-# USB2BluetoothTest
+# USB2Bluetooth
 
-USB2BluetoothTest probes a controller registered with `bluetooth2.device`.
+USB2Bluetooth probes a controller registered with `bluetooth2.device`.
 It sends HCI Reset, Read Local Version Information, and Read BD_ADDR.
 The Shell output shows the USB ID, interrupt event endpoint, controller
 version, manufacturer ID, and Bluetooth address.
@@ -16,7 +16,7 @@ version, manufacturer ID, and Bluetooth address.
    `Libs/USB2/` directory to `LIBS:USB2/`. The test tool is in the archive's
    `Tools/` directory. Reboot to load the module.
 3. Plug in a Bluetooth dongle. The serial console reports its assigned
-   unit. Run `USB2BluetoothTest` from a Shell to use the
+   unit. Run `USB2Bluetooth` from a Shell to use the
    [USB2Prefs default](USB2Prefs.md#using-the-defaults), or pass `UNIT=1`
    to test unit 1. **Automatic** uses unit 0.
 4. Unplug a dongle and check for the detach message. A probe for that unit
@@ -33,17 +33,65 @@ the [linux-firmware Realtek directory](https://kernel.googlesource.com/pub/scm/l
 to `DEVS:Firmware/`. The firmware files are distributed by linux-firmware.
 
 After plugging in the adapter, look for `RTL8761BU firmware ready` and the
-controller's assigned unit. Run `USB2BluetoothTest UNIT=<unit>` and then
-`USB2BluetoothTest UNIT=<unit> LESCAN SECONDS=10`. The firmware loader has
+controller's assigned unit. Run `USB2Bluetooth UNIT=<unit>` and then
+`USB2Bluetooth UNIT=<unit> LESCAN SECONDS=10`. The firmware loader has
 passed simulated tests and awaits testing on these physical adapters.
+
+### ASUS USB-BT540
+
+The ASUS USB-BT540 (`0B05:1BEF`) uses the Realtek RTL8761CU. To load
+the firmware patch, copy `rtl8761cu_fw.bin` and the optional
+`rtl8761cu_config.bin` from `bt2.lha` into `DEVS:Firmware/` before
+plugging in the adapter. If the patch file is absent, the driver checks
+whether the controller can start on its ROM firmware.
+[Realtek firmware and config files](https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware/+/refs/tags/20260221/rtl_bt/)
+· [Upstream USB-BT540 identification](https://github.com/torvalds/linux/commit/980084de4d9b25193398d89a1c0430ba3501b683)
+
+Use the unit printed by the attach message to verify HCI and scan for LE devices.
+
+```text
+USB2Bluetooth UNIT=<unit>
+USB2Bluetooth UNIT=<unit> LESCAN SECONDS=10
+```
+
+A physical AmigaOS probe completed HCI Reset, Read Local Version
+Information, and Read BD_ADDR on the USB-BT540 with ROM LMP subversion
+`$8761`. LE scanning also worked on ROM firmware. With the patch installed,
+a physical adapter completed the firmware download, reported HCI revision
+`$7BF1` and LMP subversion `$5762`, passed the driver's HCI reset, and
+registered a controller. With the patch active, a ten-second LE scan
+found seven advertisers and reported valid signal strength for all seven.
+The `0A12:0001` dongle found the same advertisers in a separate scan.
+A separate Classic inquiry with the ASUS firmware active found one
+discoverable peer.
+
+A physical `0A12:0001` dongle with USB revision `$8891` also passed the
+HCI probe and LE scanning. Its HCI revision was `$0810` and its LMP
+subversion was `$2512`. In a repeat hardware test with Bluetooth2 1.35,
+the dongle and the ASUS USB-BT540 found the same seven LE advertisers.
+The test tool omitted the dongle's invalid signal readings and displayed
+the ASUS adapter's valid readings.
+
+### CSR-compatible adapters with USB revision 8891
+
+The USB stack suspends and resumes the port once during enumeration for
+full-speed `0A12:0001` Bluetooth adapters with USB revision `$8891`.
+Some CSR clones need this transition before the Bluetooth bulk-IN endpoint
+will deliver ACL data. The workaround runs on downstream USB 2.0 hubs and
+on OHCI and UHCI root ports. The serial log identifies whether the port
+completed the transition. [Linux btusb workaround](https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux.git/+/bdc5071d7f7bb82589737741e9bf19820ceb7a6a/drivers/bluetooth/btusb.c#2540)
+
+After installing the new stack, unplug and reconnect the adapter and run
+`USB2Bluetooth UNIT=<unit> SERVICES=<address>` to verify ACL data. The
+`$0810/$2512` adapter still needs that hardware test.
 
 ## Discover devices
 
 Make a nearby Classic Bluetooth device discoverable, then run:
 
 ```text
-USB2BluetoothTest DISCOVER
-USB2BluetoothTest DISCOVER UNIT=1
+USB2Bluetooth DISCOVER
+USB2Bluetooth DISCOVER UNIT=1
 ```
 
 Bluetooth2 scans for about five seconds and reports each address and device
@@ -54,7 +102,7 @@ class once.
 Copy an address from discovery and keep the peer within range.
 
 ```text
-USB2BluetoothTest UNIT=1 NAME=AA:BB:CC:DD:EE:FF
+USB2Bluetooth UNIT=1 NAME=AA:BB:CC:DD:EE:FF
 ```
 
 Name lookup can run before pairing. It may take several seconds for the
@@ -65,7 +113,7 @@ controller to reach the peer. The Shell replaces non-ASCII bytes with `?`.
 Run the visibility test with a name and duration:
 
 ```text
-USB2BluetoothTest UNIT=0 VISIBLE AS="Amiga X5000" SECONDS=60
+USB2Bluetooth UNIT=0 VISIBLE AS="Amiga X5000" SECONDS=60
 ```
 
 Start a Classic Bluetooth scan on a nearby PC while the command runs.
@@ -82,7 +130,7 @@ with the KY-BT100 (`1131:1001`) and D-Link DBT-122 (`07d1:f101`).
 Substitute the address of a nearby Classic Bluetooth peer:
 
 ```text
-USB2BluetoothTest UNIT=0 ECHO=AA:BB:CC:DD:EE:FF
+USB2Bluetooth UNIT=0 ECHO=AA:BB:CC:DD:EE:FF
 ```
 
 The test opens a temporary Classic ACL link, sends a single L2CAP echo
@@ -95,7 +143,7 @@ echo response.
 Use the peer address to query its services:
 
 ```text
-USB2BluetoothTest UNIT=0 SERVICES=AA:BB:CC:DD:EE:FF
+USB2Bluetooth UNIT=0 SERVICES=AA:BB:CC:DD:EE:FF
 ```
 
 The test queries the peer's public SDP records over a Basic Mode L2CAP
@@ -109,7 +157,7 @@ Start a Classic Bluetooth serial service on the peer and use `SERVICES`
 to find its RFCOMM channel. Then run the test with that channel number:
 
 ```text
-USB2BluetoothTest UNIT=0 RFCOMM=AA:BB:CC:DD:EE:FF CHANNEL=1
+USB2Bluetooth UNIT=0 RFCOMM=AA:BB:CC:DD:EE:FF CHANNEL=1
 ```
 
 If a saved bond exists, the test uses it to authenticate and enable
@@ -120,7 +168,7 @@ Add `TEXT` to send data and `REPLY` to wait for the peer's first non-empty
 frame. Use a peer serial application that can receive and answer the text.
 
 ```text
-USB2BluetoothTest RFCOMM=AA:BB:CC:DD:EE:FF CHANNEL=1 TEXT="Hello from Amiga" REPLY
+USB2Bluetooth RFCOMM=AA:BB:CC:DD:EE:FF CHANNEL=1 TEXT="Hello from Amiga" REPLY
 ```
 
 The tool sends the text as entered without appending a newline. For
@@ -135,7 +183,7 @@ Start a serial receiver on the peer and capture its raw input to a file.
 Then run:
 
 ```text
-USB2BluetoothTest RFCOMM=AA:BB:CC:DD:EE:FF CHANNEL=1 FILE="RAM:sample.bin"
+USB2Bluetooth RFCOMM=AA:BB:CC:DD:EE:FF CHANNEL=1 FILE="RAM:sample.bin"
 ```
 
 The command opens one RFCOMM connection and streams the file as raw bytes.
@@ -147,7 +195,7 @@ Compare the captured file with the source to verify the transfer on hardware.
 Enter the exact size of the file the peer will send:
 
 ```text
-USB2BluetoothTest UNIT=0 RFCOMM=AA:BB:CC:DD:EE:FF CHANNEL=1 SAVE="RAM:received.bin" BYTES=4096
+USB2Bluetooth UNIT=0 RFCOMM=AA:BB:CC:DD:EE:FF CHANNEL=1 SAVE="RAM:received.bin" BYTES=4096
 ```
 
 Send the raw bytes from the peer's serial application once the channel opens.
@@ -161,7 +209,7 @@ Start the peer's Bluetooth file receiver. The sender looks up the
 Object Push service (class `$1105`) directly.
 
 ```text
-USB2BluetoothTest UNIT=0 RFCOMM=AA:BB:CC:DD:EE:FF PUSH="RAM:sample.bin"
+USB2Bluetooth UNIT=0 RFCOMM=AA:BB:CC:DD:EE:FF PUSH="RAM:sample.bin"
 ```
 
 You can specify `CHANNEL=3` if the receiver's Object Push channel is 3.
@@ -175,7 +223,7 @@ An Amiga successfully sent a file to Windows using the `07D1:F101` dongle.
 ### Use the ReAction window
 
 ```text
-USB2BluetoothTest GUI UNIT=0
+USB2Bluetooth GUI UNIT=0
 ```
 
 Click **Scan Classic**, then select an address or enter it manually.
@@ -188,10 +236,12 @@ cancellation, and the window title shows the result.
 
 Put the speaker in pairing mode and use **Scan Classic** or `DISCOVER` to
 find its address. The speaker must support Classic A2DP and the SBC codec.
-If it requires authentication, playback can reuse a bond saved with `BOND`.
+If it requires authentication, pair it in **Prefs/Bluetooth2**. Leave the
+PIN blank for a Just Works speaker. The Shell `BOND` command requires a
+legacy PIN.
 
 ```text
-USB2BluetoothTest UNIT=0 SPEAKER=AA:BB:CC:DD:EE:FF PLAY="RAM:music.wav"
+USB2Bluetooth UNIT=0 SPEAKER=AA:BB:CC:DD:EE:FF PLAY="RAM:music.wav"
 ```
 
 Use a 16-bit PCM WAV at 44.1 or 48 kHz, with one or two channels. The tool
@@ -212,7 +262,7 @@ that supports Boot Protocol. If needed, use `BOND` first to save a link key
 for the same adapter and peripheral.
 
 ```text
-USB2BluetoothTest UNIT=0 HID=AA:BB:CC:DD:EE:FF SECONDS=15
+USB2Bluetooth UNIT=0 HID=AA:BB:CC:DD:EE:FF SECONDS=15
 ```
 
 Press a few keys or move and click the mouse while the command runs. The
@@ -225,8 +275,8 @@ duration, or when you press Ctrl-C.
 Save a bond using the same adapter and peripheral, then start input.
 
 ```text
-USB2BluetoothTest UNIT=0 BOND=AA:BB:CC:DD:EE:FF
-USB2BluetoothTest UNIT=0 HID=AA:BB:CC:DD:EE:FF INPUT
+USB2Bluetooth UNIT=0 BOND=AA:BB:CC:DD:EE:FF
+USB2Bluetooth UNIT=0 HID=AA:BB:CC:DD:EE:FF INPUT
 ```
 
 The session sends Boot Protocol keys, modifiers, relative movement and
@@ -242,9 +292,9 @@ repeat, keyboard LEDs, and BLE HID over GATT are pending.
 Use an LE-capable controller for Bluetooth Low Energy testing.
 
 ```text
-USB2BluetoothTest UNIT=0 LESCAN SECONDS=10
-USB2BluetoothTest UNIT=0 LESCAN PASSIVE SECONDS=10
-USB2BluetoothTest UNIT=0 LEADVERTISE AS="Amiga" SECONDS=30
+USB2Bluetooth UNIT=0 LESCAN SECONDS=10
+USB2Bluetooth UNIT=0 LESCAN PASSIVE SECONDS=10
+USB2Bluetooth UNIT=0 LEADVERTISE AS="Amiga" SECONDS=30
 ```
 
 An active scan can request extra data such as the device name. A passive
@@ -260,7 +310,7 @@ mode and find its address
 with `DISCOVER`. Use that address in the command:
 
 ```text
-USB2BluetoothTest UNIT=1 PAIR=AA:BB:CC:DD:EE:FF
+USB2Bluetooth UNIT=1 PAIR=AA:BB:CC:DD:EE:FF
 ```
 
 Enter the same PIN on both devices when prompted. The test verifies that the
@@ -273,8 +323,8 @@ Run `BOND` while the peer is in pairing mode. Then run `RECONNECT` using the sam
 dongle and peer address.
 
 ```text
-USB2BluetoothTest UNIT=1 BOND=AA:BB:CC:DD:EE:FF
-USB2BluetoothTest UNIT=1 RECONNECT=AA:BB:CC:DD:EE:FF
+USB2Bluetooth UNIT=1 BOND=AA:BB:CC:DD:EE:FF
+USB2Bluetooth UNIT=1 RECONNECT=AA:BB:CC:DD:EE:FF
 ```
 
 `BOND` saves a new link key following successful authentication and
@@ -297,8 +347,9 @@ make -f makefile_archive build_bluetooth_test
 Each class task registers a request port with Bluetooth2 and performs the
 requested operation on the same task that owns the USB requests. Host HCI
 parsing, inquiry, and the controller registry live in the companion Bluetooth2
-repository. Secure Simple Pairing, LE connections and GATT, and additional
-Bluetooth profiles are still in development.
+repository. Bluetooth2 Prefs supports Just Works pairing for Classic devices
+that do not need a PIN. Passkey entry, numeric comparison, LE connections,
+GATT, and additional Bluetooth profiles are still in development.
 
 See the [Bluetooth2 repository](https://github.com/rolsen74/bt2) and the
 [Bluetooth USB HCI transport specification](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core_v7.0/out/en/host-controller-interface/usbtransport-layer-hci-usb--specification.html).

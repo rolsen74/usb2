@@ -17,20 +17,24 @@
 #include <exec/resident.h>
 #include <devices/timer.h>
 #include <devices/usb2.h>
+#include <devices/usb2defaults.h>
+#include <interfaces/usb2.h>
 #include "USB2AHI.h"
 #include "USB2ModeTags.h"
 
 // --
 
 #define DRIVER_NAME "usb2.audio"
-#define DRIVER_REVISION 18
-#define DRIVER_ID DRIVER_NAME " 6.18 (28.11.2026)\r\n"
+#define DRIVER_REVISION 27
+#define DRIVER_ID DRIVER_NAME " 6.27 (02.12.2026)\r\n"
 #define WORKER_NAME "USB2 AHI playback"
 #define OUTPUT_NAME "USB audio"
 #define OUTPUT_VOLUME_FULL USB2_AHI_GAIN_UNITY
 #define OUTPUT_VOLUME_DEFAULT ( OUTPUT_VOLUME_FULL / 4 )
-#define PLAYBACK_QUEUE_DEPTH 2
+#define USB_PLAYBACK_QUEUE_DEPTH 2
+#define PLAYBACK_QUEUE_DEPTH AUDIO_MAX_QUEUED_WRITES
 #define PLAYBACK_TIMEOUT_SECONDS 5
+#define BLUETOOTH_START_TIMEOUT_SECONDS 30
 #define PLAYBACK_ZERO_WRITE_LIMIT 3
 #define UNUSED __attribute__((unused))
 #define USED __attribute__((used))
@@ -42,9 +46,28 @@ static const struct AHIRates PlaybackRates =
 	9, { 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000 }
 };
 
-struct Playback
+struct PlaybackOutput
 {
 	struct IOStdReq *Request;
+	struct AudioPlaybackInfo Info;
+	U64 BatchSamples;
+	ULONG BatchBytes;
+	ULONG WriteDepth;
+	U8 *PCM;
+	ULONG Unit;
+	ULONG DeviceUnit;
+	U32 Preset;
+	ULONG Transport;
+	enum AHIOutputSelection Selection;
+	char Name[AUDIO_ENDPOINT_NAME_SIZE];
+	char ID[AUDIO_ENDPOINT_ID_SIZE];
+};
+
+struct Playback
+{
+	struct PlaybackOutput Route;
+	struct IORequest StackRequest;
+	struct USB2IFace *Stack;
 	struct MsgPort *CallerPort;
 	struct SignalSemaphore Lifetime;
 	struct Task *Worker;
@@ -54,26 +77,26 @@ struct Playback
 	struct DOSIFace *DOS;
 	struct UtilityIFace *Utility;
 	struct AHIAudioCtrlDrv *Audio;
-	struct AudioPlaybackInfo Output;
 	struct AHIRates Rates;
 	struct AHIRecording Record;
 	struct AudioEndpoint *Inputs;
 	ULONG InputCount;
 	ULONG InputIndex;
-	U64 BatchSamples;
-	ULONG BatchBytes;
-	ULONG WriteDepth;
+	ULONG DefaultInput;
+	struct USB2AudioUnitChoice UnitChoices[USB2_AHI_UNIT_COUNT];
 	U8 *Mix;
 	S32 *MixedPCM;
-	U8 *PCM;
 	ULONG StartMask;
 	ULONG StartError;
 	LONG Volume;
 	LONG MixedVolume;
+	U32 PlaybackTrim;
 	BOOL OutputFailed;
 	ULONG ModeBits;
-	ULONG OutputUnit;
-	enum AHIOutputSelection OutputSelection;
+	ULONG AllocatedBits;
+	ULONG AllocatedBatchUS;
+	BOOL PlaybackAvailable;
+	BOOL RouteRegistered;
 };
 
 struct PlaybackSource
@@ -81,6 +104,8 @@ struct PlaybackSource
 	ULONG Offset;
 	ULONG Remaining;
 	ULONG Position;
+	ULONG OutputRate;
+	ULONG Channels;
 	LONG Current[2];
 	LONG Next[2];
 	struct AHIPlaybackFilter Filter;
@@ -96,6 +121,195 @@ struct PlaybackStats
 
 static BOOL TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits );
 static BOOL TryAutomaticUSBPlayback( struct Playback *play, ULONG rate, ULONG bits );
+
+// --
+
+static BOOL
+Playback_ReportRoute( struct Playback *play, U32 action, U32 state, U32 generation )
+{
+	struct USB2_AHIPlaybackRouteUpdate update;
+
+	const char *name;
+	U32 index;
+
+	if ( ! play->Stack )
+	{
+		return ( FALSE );
+	}
+
+	update.Action = action;
+	update.State = state;
+	update.Unit = play->Route.DeviceUnit;
+	update.Generation = generation;
+	name = play->Route.Name[0] ? play->Route.Name :
+		( play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? "Bluetooth" : "USB audio" );
+	index = 0;
+
+	while( ( index < sizeof( update.Endpoint ) - 1 ) && ( name[index] ) )
+	{
+		update.Endpoint[index] = name[index];
+		index++;
+	}
+
+	while( index < sizeof( update.Endpoint ) )
+	{
+		update.Endpoint[index++] = 0;
+	}
+
+	for( index = 0; index < sizeof( update.Name ); index++ )
+	{
+		update.Name[index] = 0;
+	}
+
+	return ( play->Stack->USB2_Attr_Set( 0, USB2Tag_Attr_AHIPlaybackRoute, &update, sizeof( update ) ) == sizeof( update ) );
+}
+
+// --
+
+static BOOL
+Playback_SwitchRequested( struct Playback *play, struct USB2_AHIPlaybackRoute *target )
+{
+	struct USB2_AHIPlaybackRoute route;
+
+	if ( ( ! play->RouteRegistered ) ||
+		( play->Stack->USB2_Attr_Get( 0, USB2Tag_Attr_AHIPlaybackRoute, &route, sizeof( route ) ) != sizeof( route ) ) ||
+		( route.Workers != 1 ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( route.State == USB2_AHI_ROUTE_STARTING )
+	{
+		Playback_ReportRoute( play, USB2_AHI_ROUTE_REPORT, USB2_AHI_ROUTE_PLAYING, 0 );
+	}
+	else if ( route.State == USB2_AHI_ROUTE_PENDING )
+	{
+		// Claim the request before draining the current output.
+		if ( ! Playback_ReportRoute( play, USB2_AHI_ROUTE_CLAIM, 0, route.Generation ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( AHI_SameID( route.Target, play->Route.ID ) ) &&
+			( ( ! route.TargetName[0] ) || ( AHI_SameID( route.TargetName, play->Route.Name ) ) ) )
+		{
+			play->Route.Preset = route.TargetPreset;
+			play->MixedVolume = -1;
+
+			Playback_ReportRoute( play, USB2_AHI_ROUTE_REPORT, USB2_AHI_ROUTE_PLAYING, 0 );
+		}
+		else if ( ( play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ) && ( AHI_SameID( route.Target, AUDIO_BLUETOOTH_ID ) ) )
+		{
+			Playback_ReportRoute( play, USB2_AHI_ROUTE_REPORT, USB2_AHI_ROUTE_FAILED, 0 );
+		}
+		else
+		{
+			CopyMem( &route, target, sizeof( route ) );
+
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+static void
+Playback_CloseRoute( struct PlaybackOutput *route )
+{
+	if ( route->Request )
+	{
+		if ( route->Request->io_Device )
+		{
+			CloseDevice( (APTR) route->Request );
+		}
+
+		FreeSysObject( ASOT_IOREQUEST, route->Request );
+	}
+
+	FreeVec( route->PCM );
+
+	route->Request = NULL;
+	route->PCM = NULL;
+}
+
+// --
+
+static U8 *
+Playback_AllocPCM( const struct PlaybackOutput *route )
+{
+	return ( AllocVecTags( route->BatchBytes * route->WriteDepth, AVT_ClearWithValue,
+		route->Info.Format.Encoding == AUDIO_ENCODING_PCM_U8 ? 0x80 : 0, TAG_END ) );
+}
+
+// --
+
+static BOOL
+Playback_OpenSwitch( struct Playback *play, struct MsgPort *port, const struct USB2_AHIPlaybackRoute *target, ULONG bits )
+{
+	struct AudioEndpointRequest *request;
+
+	ULONG attempt;
+	ULONG rate;
+	BOOL bluetooth;
+
+	request = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *request ), ASOIOR_ReplyPort, port, TAG_END );
+
+	if ( ! request )
+	{
+		return ( FALSE );
+	}
+
+	play->Route.Request = &request->IO;
+	play->Route.PCM = NULL;
+	play->Route.Selection = AHI_OUTPUT_NAMED;
+	play->Route.Preset = target->TargetPreset;
+	request->Version = AUDIO_ENDPOINT_VERSION;
+	request->Direction = AUDIO_ENDPOINT_OUTPUT;
+	rate = play->Audio->ahiac_MixFreq;
+
+	CopyMem( (PTR) target->Target, request->ID, sizeof( request->ID ) );
+
+	bluetooth = AHI_SameID( request->ID, AUDIO_BLUETOOTH_ID );
+
+	if ( bluetooth )
+	{
+		bits = 16;
+	}
+
+	for( attempt = 0; ! ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C ); attempt++ )
+	{
+		if ( ( TryUSBPlayback( play, AUDIO_UNIT_ENDPOINT, rate, bits ) ) ||
+			( ( bits != 16 ) && ( TryUSBPlayback( play, AUDIO_UNIT_ENDPOINT, rate, 16 ) ) ) )
+		{
+			if ( ( AHI_SameID( request->ID, play->Route.ID ) ) &&
+				( ( ! target->TargetName[0] ) || ( AHI_SameID( target->TargetName, play->Route.Name ) ) ) )
+			{
+				play->Route.PCM = Playback_AllocPCM( &play->Route );
+
+				if ( play->Route.PCM )
+				{
+					return ( TRUE );
+				}
+			}
+
+			break;
+		}
+
+		if ( ( ! bluetooth ) || ( request->IO.io_Error != IOERR_UNITBUSY ) || ( attempt >= 10 ) )
+		{
+			break;
+		}
+
+		// The previous Bluetooth stream can still be releasing the adapter.
+		play->DOS->Delay( 5 );
+	}
+
+	Playback_CloseRoute( &play->Route );
+
+	return ( FALSE );
+}
 
 // --
 
@@ -149,13 +363,6 @@ MixPlayback( struct Playback *play, S32 *pcm )
 
 	volume = __atomic_load_n( & play->Volume, __ATOMIC_RELAXED );
 
-	if ( volume != play->MixedVolume )
-	{
-		play->MixedVolume = volume;
-
-		DebugPrintF( "USB2 AHI: mixer output gain $%08lx (unity $00010000).\n", (ULONG) volume );
-	}
-
 	standard = (APTR) play->Mix;
 	wide = (APTR) play->Mix;
 
@@ -174,22 +381,13 @@ MixPlayback( struct Playback *play, S32 *pcm )
 			standard += step;
 		}
 
-		if ( play->Output.Format.Channels == 1 )
-		{
-			left = ( left + right ) / 2;
-		}
-
 		left = ( left * volume ) / OUTPUT_VOLUME_FULL;
+		right = ( right * volume ) / OUTPUT_VOLUME_FULL;
 		*pcm++ = hifi ? (S32) left : (S32) ( (U32) left << 16 );
-
-		if ( play->Output.Format.Channels == 2 )
-		{
-			right = ( right * volume ) / OUTPUT_VOLUME_FULL;
-			*pcm++ = hifi ? (S32) right : (S32) ( (U32) right << 16 );
-		}
+		*pcm++ = hifi ? (S32) right : (S32) ( (U32) right << 16 );
 	}
 
-	return ( frames * play->Output.Format.Channels );
+	return ( frames );
 }
 
 // --
@@ -200,10 +398,10 @@ Playback_BatchBytes( struct Playback *play, ULONG *phase )
 	U64 samples;
 
 	// Match the backend's packet phase across whole USB batches.
-	samples = play->BatchSamples + *phase;
+	samples = play->Route.BatchSamples + *phase;
 	*phase = samples % 1000000U;
 
-	return ( ( samples / 1000000U ) * AudioPCM_FrameBytes( & play->Output.Format ) );
+	return ( ( samples / 1000000U ) * AudioPCM_FrameBytes( & play->Route.Info.Format ) );
 }
 
 // --
@@ -231,22 +429,23 @@ Playback_Refill( struct Playback *play, struct PlaybackSource *source )
 static BOOL
 Playback_ReadFrame( struct Playback *play, struct PlaybackSource *source, LONG *samples )
 {
-	ULONG channel;
-
 	if ( ! Playback_Refill( play, source ) )
 	{
 		return ( FALSE );
 	}
 
-	for( channel = 0; channel < play->Output.Format.Channels; channel++ )
+	samples[0] = play->MixedPCM[source->Offset++];
+	samples[1] = play->MixedPCM[source->Offset++];
+	source->Remaining--;
+
+	if ( source->Channels == 1 )
 	{
-		samples[channel] = play->MixedPCM[source->Offset++];
-		source->Remaining--;
+		samples[0] = ( (S64) samples[0] + samples[1] ) / 2;
 	}
 
 	if ( source->Filter.Enabled )
 	{
-		AHI_FilterFrame( & source->Filter, samples, play->Output.Format.Channels );
+		AHI_FilterFrame( & source->Filter, samples, source->Channels );
 	}
 
 	return ( TRUE );
@@ -254,21 +453,87 @@ Playback_ReadFrame( struct Playback *play, struct PlaybackSource *source, LONG *
 
 // --
 
-static inline void
-Playback_Encode( const struct Playback *play, U8 *dest, ULONG bytes, LONG sample )
+static U32
+Playback_MasterGain( struct Playback *play )
 {
+	const char *transport;
+	U32 state;
+	U32 percent;
+	U32 gain;
+	BOOL available;
+
+	state = USB2_AHI_PLAYBACK_VOLUME_FULL;
+	available = FALSE;
+
+	if ( play->Stack )
+	{
+		available = play->Stack->USB2_Attr_Get( play->Route.Preset, USB2Tag_Attr_AHIUnitLevel,
+			&state, sizeof( state ) ) == sizeof( state );
+
+		if ( ( ! available ) && ( ! play->Route.Preset ) )
+		{
+			available = ( play->Stack->USB2_Attr_Get( 0, USB2Tag_Attr_AHIPlaybackControl,
+				&state, sizeof( state ) ) == sizeof( state ) ) ||
+				( play->Stack->USB2_Attr_Get( 0, USB2Tag_Attr_AHIPlaybackVolume,
+					&state, sizeof( state ) ) == sizeof( state ) );
+		}
+	}
+
+	if ( ( ! available ) || ( ( state & ~USB2_AHI_PLAYBACK_MUTED ) > USB2_AHI_PLAYBACK_VOLUME_FULL ) )
+	{
+		state = ~0U;
+		percent = USB2_AHI_PLAYBACK_VOLUME_FULL;
+	}
+	else
+	{
+		percent = ( state & USB2_AHI_PLAYBACK_MUTED ) ? 0 : state;
+	}
+
+	gain = __atomic_load_n( & play->Volume, __ATOMIC_RELAXED ) * percent / USB2_AHI_PLAYBACK_VOLUME_FULL;
+
+	if ( ( state != play->PlaybackTrim ) || ( gain != (U32) play->MixedVolume ) )
+	{
+		play->PlaybackTrim = state;
+		play->MixedVolume = gain;
+		transport = play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? "Bluetooth" : "USB";
+
+		if ( state == ~0U )
+		{
+			DebugPrintF( "USB2 AHI: %s %s, stack volume unavailable, output gain $%08lx.\n",
+				transport, play->Route.Name, (ULONG) gain );
+		}
+		else
+		{
+			DebugPrintF( "USB2 AHI: %s %s, unit %lu, playback volume %lu%%, %s, output gain $%08lx.\n",
+				transport, play->Route.Name, (ULONG) play->Route.Preset, (ULONG) percent,
+				percent ? "unmuted" : "muted", (ULONG) gain );
+		}
+	}
+
+	return ( percent * OUTPUT_VOLUME_FULL / USB2_AHI_PLAYBACK_VOLUME_FULL );
+}
+
+// --
+
+static inline void
+Playback_Encode( const struct Playback *play, U8 *dest, ULONG bytes, LONG sample, U32 gain )
+{
+	if ( gain != OUTPUT_VOLUME_FULL )
+	{
+		sample = ( (S64) sample * gain ) >> 16;
+	}
 	if ( ( play->ModeBits == 8 ) && ( bytes > 1 ) )
 	{
 		sample = (S32) ( (U32) sample & 0xff000000U );
 	}
 
-	AudioPCM_Encode( dest, play->Output.Format.Encoding, bytes, sample );
+	AudioPCM_Encode( dest, play->Route.Info.Format.Encoding, bytes, sample );
 }
 
 // --
 
 static BOOL
-Playback_Resample( struct Playback *play, struct PlaybackSource *source, U8 *dest, ULONG length )
+Playback_Resample( struct Playback *play, struct PlaybackSource *source, U8 *dest, ULONG length, U32 gain )
 {
 	ULONG outputRate;
 	ULONG mixRate;
@@ -277,9 +542,9 @@ Playback_Resample( struct Playback *play, struct PlaybackSource *source, U8 *des
 	LONG fraction;
 	LONG sample;
 
-	outputRate = play->Output.Format.SampleRate;
+	outputRate = play->Route.Info.Format.SampleRate;
 	mixRate = play->Audio->ahiac_MixFreq;
-	bytes = AudioPCM_SampleBytes( play->Output.Format.Encoding );
+	bytes = AudioPCM_SampleBytes( play->Route.Info.Format.Encoding );
 
 	if ( ! source->Ready )
 	{
@@ -298,7 +563,7 @@ Playback_Resample( struct Playback *play, struct PlaybackSource *source, U8 *des
 		{
 			source->Current[0] = source->Next[0];
 
-			if ( play->Output.Format.Channels == 2 )
+			if ( play->Route.Info.Format.Channels == 2 )
 			{
 				source->Current[1] = source->Next[1];
 			}
@@ -314,12 +579,12 @@ Playback_Resample( struct Playback *play, struct PlaybackSource *source, U8 *des
 		// Keep an exact frame position across USB writes and mixer buffers.
 		fraction = ( (U64) source->Position << 15 ) / outputRate;
 
-		for( channel = 0; channel < play->Output.Format.Channels; channel++ )
+		for( channel = 0; channel < play->Route.Info.Format.Channels; channel++ )
 		{
 			sample = source->Current[channel] +
 				( ( (S64) source->Next[channel] - source->Current[channel] ) * fraction ) / 32768;
 
-			Playback_Encode( play, dest, bytes, sample );
+			Playback_Encode( play, dest, bytes, sample, gain );
 
 			dest += bytes;
 			length -= bytes;
@@ -337,34 +602,33 @@ static BOOL
 Playback_Fill( struct Playback *play, struct PlaybackSource *source, U8 *dest, ULONG length )
 {
 	ULONG bytes;
-	ULONG samples;
 	ULONG index;
+	LONG samples[2];
+	U32 gain;
 
-	if ( play->Audio->ahiac_MixFreq != play->Output.Format.SampleRate )
+	gain = Playback_MasterGain( play );
+
+	if ( play->Audio->ahiac_MixFreq != play->Route.Info.Format.SampleRate )
 	{
-		return ( Playback_Resample( play, source, dest, length ) );
+		return ( Playback_Resample( play, source, dest, length, gain ) );
 	}
 
-	bytes = AudioPCM_SampleBytes( play->Output.Format.Encoding );
+	bytes = AudioPCM_SampleBytes( play->Route.Info.Format.Encoding );
 
 	while( length )
 	{
-		if ( ! Playback_Refill( play, source ) )
+		if ( ! Playback_ReadFrame( play, source, samples ) )
 		{
 			return ( FALSE );
 		}
 
-		samples = MIN( length / bytes, source->Remaining );
-
-		for( index = 0; index < samples; index++ )
+		for( index = 0; index < source->Channels; index++ )
 		{
-			Playback_Encode( play, dest, bytes, play->MixedPCM[source->Offset++] );
+			Playback_Encode( play, dest, bytes, samples[index], gain );
 
 			dest += bytes;
+			length -= bytes;
 		}
-
-		source->Remaining -= samples;
-		length -= samples * bytes;
 	}
 
 	return ( TRUE );
@@ -385,8 +649,8 @@ AHI_DrainIO( struct IOStdReq *io )
 
 // --
 
-ULONG
-AHI_WaitIO( struct IOStdReq *io, struct TimeRequest *timer, BOOL interruptible )
+static ULONG
+WaitIOTimeout( struct IOStdReq *io, struct TimeRequest *timer, BOOL interruptible, ULONG seconds )
 {
 	ULONG signals;
 	ULONG mask;
@@ -407,7 +671,7 @@ AHI_WaitIO( struct IOStdReq *io, struct TimeRequest *timer, BOOL interruptible )
 	{
 		mask = ( 1UL << io->io_Message.mn_ReplyPort->mp_SigBit ) | stopMask;
 		timer->Request.io_Command = TR_ADDREQUEST;
-		timer->Time.Seconds = PLAYBACK_TIMEOUT_SECONDS;
+		timer->Time.Seconds = seconds;
 		timer->Time.Microseconds = 0;
 
 		SendIO( & timer->Request );
@@ -440,6 +704,14 @@ AHI_WaitIO( struct IOStdReq *io, struct TimeRequest *timer, BOOL interruptible )
 
 // --
 
+ULONG
+AHI_WaitIO( struct IOStdReq *io, struct TimeRequest *timer, BOOL interruptible )
+{
+	return ( WaitIOTimeout( io, timer, interruptible, PLAYBACK_TIMEOUT_SECONDS ) );
+}
+
+// --
+
 static void
 Playback_Account( struct Playback *play, struct IOStdReq *io, struct PlaybackStats *stats )
 {
@@ -449,7 +721,7 @@ Playback_Account( struct Playback *play, struct IOStdReq *io, struct PlaybackSta
 
 	actual = MIN( io->io_Actual, io->io_Length );
 	stats->Written += MIN( actual, ~0UL - stats->Written );
-	silence = play->Output.Format.Encoding == AUDIO_ENCODING_PCM_U8 ? 0x80 : 0;
+	silence = play->Route.Info.Format.Encoding == AUDIO_ENCODING_PCM_U8 ? 0x80 : 0;
 
 	if ( io->io_Command == AUDIO_CMD_QUEUE_WRITE )
 	{
@@ -472,15 +744,55 @@ Playback_Account( struct Playback *play, struct IOStdReq *io, struct PlaybackSta
 
 // --
 
+static void
+Playback_Started( struct Playback *play, BOOL *started )
+{
+	if ( *started )
+	{
+		return;
+	}
+
+	*started = TRUE;
+	play->StartError = AHIE_OK;
+
+	Signal( play->Parent, play->StartMask );
+}
+
+// --
+
+static void
+Playback_CancelBluetooth( struct IOStdReq *io )
+{
+	io->io_Command = CMD_RESET;
+	io->io_Data = NULL;
+	io->io_Length = 0;
+
+	DoIO( (APTR) io );
+}
+
+// --
+
 static ULONG
 Playback_StartOutput( struct Playback *play, struct IOStdReq **requests, struct TimeRequest *timer,
-	ULONG depth, ULONG *phase, struct PlaybackStats *stats )
+	ULONG depth, ULONG *phase, struct PlaybackStats *stats, BOOL *started )
 {
 	struct IOStdReq *io;
 
 	ULONG slot;
 	ULONG result;
+	ULONG seconds;
+	ULONG index;
+	U8 silence;
+	const char *transport;
 
+	if ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C )
+	{
+		return ( AHIE_ABORTED );
+	}
+
+	transport = play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? "Bluetooth" : "USB";
+	seconds = play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? BLUETOOTH_START_TIMEOUT_SECONDS : PLAYBACK_TIMEOUT_SECONDS;
+	silence = play->Route.Info.Format.Encoding == AUDIO_ENCODING_PCM_U8 ? 0x80 : 0;
 	io = requests[0];
 	io->io_Command = CMD_RESET;
 	io->io_Data = NULL;
@@ -497,7 +809,7 @@ Playback_StartOutput( struct Playback *play, struct IOStdReq **requests, struct 
 
 	if ( ( result != AHIE_OK ) || ( io->io_Error ) )
 	{
-		DebugPrintF( "USB2 AHI: could not reset USB playback (error %ld).\n", (LONG) io->io_Error );
+		DebugPrintF( "USB2 AHI: could not reset %s playback (error %ld).\n", transport, (LONG) io->io_Error );
 
 		return ( ( result != AHIE_OK ) ? result : AHIE_UNKNOWN );
 	}
@@ -507,16 +819,28 @@ Playback_StartOutput( struct Playback *play, struct IOStdReq **requests, struct 
 	{
 		io = requests[slot];
 		io->io_Command = ( depth > 1 ) ? AUDIO_CMD_QUEUE_WRITE : CMD_WRITE;
-		io->io_Data = play->PCM + slot * play->BatchBytes;
+		io->io_Data = play->Route.PCM + slot * play->Route.BatchBytes;
 		io->io_Offset = 0;
 
 		io->io_Length = Playback_BatchBytes( play, phase );
 
+		for( index = 0; index < io->io_Length; index++ )
+		{
+			((U8 *) io->io_Data)[index] = silence;
+		}
+
 		SendIO( (APTR) io );
 	}
 
+	if ( play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH )
+	{
+		// Allow the application to stop while the Bluetooth link is opening.
+		Playback_Started( play, started );
+	}
+
 	io = requests[0];
-	result = AHI_WaitIO( io, timer, TRUE );
+
+	result = WaitIOTimeout( io, timer, TRUE, seconds );
 
 	if ( result == AHIE_ABORTED )
 	{
@@ -529,8 +853,13 @@ Playback_StartOutput( struct Playback *play, struct IOStdReq **requests, struct 
 		( ( io->io_Error ) && ( io->io_Error != AUDIO_ERR_SHORT_WRITE ) ) ||
 		( ( ! io->io_Error ) && ( io->io_Actual != io->io_Length ) ) )
 	{
-		DebugPrintF( "USB2 AHI: USB startup write failed, error %ld, wrote %lu of %lu bytes.\n",
-			(LONG) io->io_Error, io->io_Actual, io->io_Length );
+		if ( result == AHIE_UNKNOWN )
+		{
+			DebugPrintF( "USB2 AHI: %s startup timed out after %lu seconds.\n", transport, seconds );
+		}
+
+		DebugPrintF( "USB2 AHI: %s startup write failed, wait %lu, error %ld, wrote %lu of %lu bytes.\n",
+			transport, result, (LONG) io->io_Error, io->io_Actual, io->io_Length );
 
 		for( slot = 1; slot < depth; slot++ )
 		{
@@ -546,9 +875,10 @@ Playback_StartOutput( struct Playback *play, struct IOStdReq **requests, struct 
 // --
 
 static ULONG
-Playback_Run( struct Playback *play, struct IOStdReq **requests, ULONG depth, struct TimeRequest *timer )
+Playback_Run( struct Playback *play, struct IOStdReq **requests, ULONG depth, struct TimeRequest *timer,
+	BOOL *started, struct PlaybackOutput *previous, BOOL restoring, struct USB2_AHIPlaybackRoute *target,
+	struct PlaybackSource *source )
 {
-	struct PlaybackSource source;
 	struct PlaybackStats stats;
 	struct IOStdReq *io;
 
@@ -559,51 +889,77 @@ Playback_Run( struct Playback *play, struct IOStdReq **requests, ULONG depth, st
 	ULONG zeroWrites;
 	ULONG result;
 	BOOL sourceEnded;
+	BOOL bluetooth;
+	BOOL cancelled;
 
 	count = 0;
 	head = 0;
 	phase = 0;
 	zeroWrites = 0;
-	source.Offset = 0;
-	source.Remaining = 0;
-	source.Position = 0;
-	source.Ready = FALSE;
 	stats.Written = 0;
 	stats.GapUS = 0;
 	stats.SignalFound = FALSE;
 	sourceEnded = FALSE;
+	bluetooth = play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH;
+	cancelled = FALSE;
 	play->MixedVolume = -1;
 
-	AHI_InitPlaybackFilter( & source.Filter, play->Audio->ahiac_MixFreq, play->Output.Format.SampleRate );
-
-	result = Playback_StartOutput( play, requests, timer, depth, & phase, & stats );
+	result = Playback_StartOutput( play, requests, timer, depth, & phase, & stats, started );
 
 	if ( result != AHIE_OK )
 	{
 		play->OutputFailed = result != AHIE_ABORTED;
 
+		if ( bluetooth )
+		{
+			Playback_CancelBluetooth( requests[0] );
+		}
+
 		return ( result );
 	}
 
+	Playback_CloseRoute( previous );
+
+	if ( ( source->OutputRate != play->Route.Info.Format.SampleRate ) ||
+		( source->Channels != play->Route.Info.Format.Channels ) )
+	{
+		// Keep unread mixer frames when the new output needs a new resampler.
+		source->OutputRate = play->Route.Info.Format.SampleRate;
+		source->Channels = play->Route.Info.Format.Channels;
+		source->Position = 0;
+		source->Ready = FALSE;
+
+		AHI_InitPlaybackFilter( &source->Filter, play->Audio->ahiac_MixFreq, source->OutputRate );
+	}
+
+	Playback_ReportRoute( play, USB2_AHI_ROUTE_REPORT, restoring ? USB2_AHI_ROUTE_FAILED : USB2_AHI_ROUTE_PLAYING, 0 );
+
 	count = depth - 1;
 	head = count ? 1 : 0;
-	play->StartError = AHIE_OK;
 
-	Signal( play->Parent, play->StartMask );
+	if ( ! *started )
+	{
+		Playback_Started( play, started );
+	}
 
 	while( ! ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C ) )
 	{
+		if ( ( ! sourceEnded ) && ( Playback_SwitchRequested( play, target ) ) )
+		{
+			break;
+		}
+
 		while( ( count < depth ) && ( ! sourceEnded ) )
 		{
 			slot = ( head + count ) % depth;
 			io = requests[slot];
 			io->io_Command = ( depth > 1 ) ? AUDIO_CMD_QUEUE_WRITE : CMD_WRITE;
-			io->io_Data = play->PCM + slot * play->BatchBytes;
+			io->io_Data = play->Route.PCM + slot * play->Route.BatchBytes;
 			io->io_Offset = 0;
 
 			io->io_Length = Playback_BatchBytes( play, & phase );
 
-			if ( ( ! Playback_Fill( play, & source, io->io_Data, io->io_Length ) ) ||
+			if ( ( ! Playback_Fill( play, source, io->io_Data, io->io_Length ) ) ||
 				( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C ) )
 			{
 				sourceEnded = TRUE;
@@ -627,6 +983,7 @@ Playback_Run( struct Playback *play, struct IOStdReq **requests, ULONG depth, st
 
 		if ( result == AHIE_ABORTED )
 		{
+			cancelled = TRUE;
 			break;
 		}
 
@@ -650,20 +1007,28 @@ Playback_Run( struct Playback *play, struct IOStdReq **requests, ULONG depth, st
 		}
 	}
 
-	// Let submitted PCM finish on Stop, with no further mixer callbacks.
+	cancelled = ( cancelled ) || ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C );
+
+	// Drain submitted samples unless the Bluetooth stream was stopped.
 	while( count )
 	{
 		io = requests[head];
 
-		if ( play->OutputFailed )
+		if ( ( play->OutputFailed ) || ( cancelled ) )
 		{
 			AHI_DrainIO( io );
 		}
 		else
 		{
-			result = AHI_WaitIO( io, timer, FALSE );
+			result = AHI_WaitIO( io, timer, ( bluetooth ) || ( target->Target[0] ) );
 
-			if ( ( result != AHIE_OK ) || ( ( io->io_Error ) && ( io->io_Error != AUDIO_ERR_SHORT_WRITE ) ) )
+			if ( result == AHIE_ABORTED )
+			{
+				cancelled = TRUE;
+
+				AHI_DrainIO( io );
+			}
+			else if ( ( result != AHIE_OK ) || ( ( io->io_Error ) && ( io->io_Error != AUDIO_ERR_SHORT_WRITE ) ) )
 			{
 				play->OutputFailed = TRUE;
 			}
@@ -675,10 +1040,62 @@ Playback_Run( struct Playback *play, struct IOStdReq **requests, ULONG depth, st
 		count--;
 	}
 
+	if ( ( bluetooth ) && ( ( cancelled ) || ( play->OutputFailed ) ) )
+	{
+		Playback_CancelBluetooth( requests[0] );
+	}
+
 	DebugPrintF( "USB2 AHI: playback finished, %lu bytes written, nonzero PCM %s, EHCI gaps %lu us.\n",
 		stats.Written, stats.SignalFound ? "yes" : "no", stats.GapUS );
 
-	return ( AHIE_OK );
+	return ( cancelled ? AHIE_ABORTED : AHIE_OK );
+}
+
+// --
+
+static ULONG
+Playback_RunRoute( struct Playback *play, struct MsgPort *port, struct TimeRequest *timer,
+	BOOL *started, struct PlaybackOutput *previous, BOOL restoring, struct USB2_AHIPlaybackRoute *target,
+	struct PlaybackSource *source )
+{
+	struct IOStdReq *requests[PLAYBACK_QUEUE_DEPTH];
+	struct IOStdReq *next;
+
+	ULONG depth;
+	ULONG index;
+	ULONG result;
+
+	depth = 1;
+	result = AHIE_NOMEM;
+	requests[0] = play->Route.Request;
+	play->Route.Request->io_Message.mn_ReplyPort = port;
+
+	while( depth < play->Route.WriteDepth )
+	{
+		next = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *next ),
+			ASOIOR_ReplyPort, port, TAG_END );
+
+		if ( ! next )
+		{
+			goto cleanup;
+		}
+
+		next->io_Device = play->Route.Request->io_Device;
+		next->io_Unit = play->Route.Request->io_Unit;
+		requests[depth++] = next;
+	}
+
+	result = Playback_Run( play, requests, depth, timer, started, previous, restoring, target, source );
+
+cleanup:
+	for( index = 1; index < depth; index++ )
+	{
+		FreeSysObject( ASOT_IOREQUEST, requests[index] );
+	}
+
+	play->Route.Request->io_Message.mn_ReplyPort = play->CallerPort;
+
+	return ( result );
 }
 
 // --
@@ -689,19 +1106,29 @@ Playback_Entry( void )
 	struct Task *task;
 	struct Playback *play;
 	struct MsgPort *port;
-	struct IOStdReq *requests[PLAYBACK_QUEUE_DEPTH];
-	struct IOStdReq *next;
 	struct TimeRequest *timer;
+	struct PlaybackOutput previous;
+	struct USB2_AHIPlaybackRoute target;
+	struct USB2_AHIPlaybackRoute stagedTarget;
+	struct PlaybackSource source;
 
-	ULONG depth;
-	ULONG index;
 	ULONG result;
+	BOOL started;
+	BOOL restoring;
 
 	task = FindTask( NULL );
 	play = task->tc_UserData;
 	result = AHIE_NOMEM;
-	depth = 1;
 	timer = NULL;
+	started = FALSE;
+	play->RouteRegistered = FALSE;
+	restoring = FALSE;
+	previous.Request = NULL;
+	previous.PCM = NULL;
+	source.Offset = 0;
+	source.Remaining = 0;
+	source.OutputRate = 0;
+	source.Channels = 0;
 
 	ObtainSemaphore( & play->Lifetime );
 
@@ -729,33 +1156,68 @@ Playback_Entry( void )
 		goto finished;
 	}
 
-	requests[0] = play->Request;
-	play->Request->io_Message.mn_ReplyPort = port;
+	play->RouteRegistered = Playback_ReportRoute( play, USB2_AHI_ROUTE_REGISTER, USB2_AHI_ROUTE_STARTING, 0 );
 
-	while( depth < play->WriteDepth )
+	for( ;; )
 	{
-		next = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *next ),
-			ASOIOR_ReplyPort, port, TAG_END );
+		target.Target[0] = 0;
 
-		if ( ! next )
+		result = Playback_RunRoute( play, port, timer, &started, &previous, restoring, &target, &source );
+
+		if ( ( result != AHIE_OK ) && ( previous.Request ) )
 		{
-			goto close_timer;
+			BOOL retryPCM16;
+
+			retryPCM16 = ( result != AHIE_ABORTED ) && ( play->OutputFailed ) &&
+				( play->Route.Info.Format.BitsPerSample != 16 ) &&
+				( ! ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C ) );
+
+			Playback_CloseRoute( &play->Route );
+
+			if ( ( retryPCM16 ) && ( Playback_OpenSwitch( play, port, &stagedTarget, 16 ) ) )
+			{
+				play->OutputFailed = FALSE;
+
+				continue;
+			}
+
+			CopyMem( &previous, &play->Route, sizeof( previous ) );
+			previous.Request = NULL;
+			previous.PCM = NULL;
+			play->OutputFailed = FALSE;
+			restoring = TRUE;
+
+			if ( ( result != AHIE_ABORTED ) && ( ! ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C ) ) )
+			{
+				continue;
+			}
 		}
 
-		next->io_Device = play->Request->io_Device;
-		next->io_Unit = play->Request->io_Unit;
-		requests[depth++] = next;
+		if ( ( result == AHIE_ABORTED ) || ( ! target.Target[0] ) || ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C ) )
+		{
+			break;
+		}
+
+		CopyMem( &play->Route, &previous, sizeof( previous ) );
+
+		play->OutputFailed = FALSE;
+		restoring = FALSE;
+
+		CopyMem( &target, &stagedTarget, sizeof( stagedTarget ) );
+
+		if ( ! Playback_OpenSwitch( play, port, &stagedTarget, play->ModeBits ) )
+		{
+			CopyMem( &previous, &play->Route, sizeof( previous ) );
+			previous.Request = NULL;
+			previous.PCM = NULL;
+			restoring = TRUE;
+		}
 	}
 
-	result = Playback_Run( play, requests, depth, timer );
-
-close_timer:
-	for( index = 1; index < depth; index++ )
+	if ( play->RouteRegistered )
 	{
-		FreeSysObject( ASOT_IOREQUEST, requests[index] );
+		Playback_ReportRoute( play, USB2_AHI_ROUTE_UNREGISTER, USB2_AHI_ROUTE_IDLE, 0 );
 	}
-
-	play->Request->io_Message.mn_ReplyPort = play->CallerPort;
 
 	CloseDevice( & timer->Request );
 
@@ -774,7 +1236,7 @@ finished:
 
 	play->Worker = NULL;
 
-	if ( result != AHIE_OK )
+	if ( ! started )
 	{
 		play->StartError = result;
 
@@ -824,13 +1286,13 @@ AHI_Stop( struct AHIsubIFace *self UNUSED, ULONG flags, struct AHIAudioCtrlDrv *
 
 	ReleaseSemaphore( & play->Lifetime );
 
-	FreeVec( play->PCM );
+	FreeVec( play->Route.PCM );
 
 	FreeVec( play->MixedPCM );
 
 	FreeVec( play->Mix );
 
-	play->PCM = NULL;
+	play->Route.PCM = NULL;
 	play->MixedPCM = NULL;
 	play->Mix = NULL;
 
@@ -852,12 +1314,15 @@ StartPlayback( struct AHIsubIFace *self, struct AHIAudioCtrlDrv *audio )
 
 	play = audio->ahiac_DriverData;
 
-	if ( ! play->Request->io_Device )
+	if ( ! play->Route.Request->io_Device )
 	{
 		return ( AHIE_HALFDUPLEX );
 	}
 
-	AHI_Stop( self, AHISF_PLAY, audio );
+	if ( play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH )
+	{
+		play->OutputFailed = FALSE;
+	}
 
 	if ( play->OutputFailed )
 	{
@@ -882,8 +1347,9 @@ StartPlayback( struct AHIsubIFace *self, struct AHIAudioCtrlDrv *audio )
 		return ( AHIE_BADSAMPLETYPE );
 	}
 
-	DebugPrintF( "USB2 AHI: %lu-bit mode, mixer buffer type %lu, %lu-bit USB playback.\n",
-		play->ModeBits, audio->ahiac_BuffType, play->Output.Format.BitsPerSample );
+	DebugPrintF( "USB2 AHI: %lu-bit mode, mixer buffer type %lu, %lu-bit %s playback.\n",
+		play->ModeBits, audio->ahiac_BuffType, play->Route.Info.Format.BitsPerSample,
+		play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? "Bluetooth" : "USB" );
 
 	signal = AllocSignal( -1 );
 
@@ -892,14 +1358,13 @@ StartPlayback( struct AHIsubIFace *self, struct AHIAudioCtrlDrv *audio )
 		return ( AHIE_NOMEM );
 	}
 
-	pcmBytes = audio->ahiac_MaxBuffSamples * play->Output.Format.Channels * sizeof( *play->MixedPCM );
+	pcmBytes = audio->ahiac_MaxBuffSamples * 2 * sizeof( *play->MixedPCM );
 
 	play->Mix = AllocVecTags( audio->ahiac_BuffSize, TAG_END );
 
 	play->MixedPCM = AllocVecTags( pcmBytes, TAG_END );
 
-	play->PCM = AllocVecTags( play->BatchBytes * play->WriteDepth, AVT_ClearWithValue,
-		play->Output.Format.Encoding == AUDIO_ENCODING_PCM_U8 ? 0x80 : 0, TAG_END );
+	play->Route.PCM = Playback_AllocPCM( &play->Route );
 
 	play->Parent = FindTask( NULL );
 
@@ -907,7 +1372,7 @@ StartPlayback( struct AHIsubIFace *self, struct AHIAudioCtrlDrv *audio )
 	play->StartError = AHIE_NOMEM;
 	process = NULL;
 
-	if ( ( play->Mix ) && ( play->MixedPCM ) && ( play->PCM ) )
+	if ( ( play->Mix ) && ( play->MixedPCM ) && ( play->Route.PCM ) )
 	{
 		process = play->DOS->CreateNewProcTags(
 			NP_Entry, Playback_Entry,
@@ -935,10 +1400,34 @@ StartPlayback( struct AHIsubIFace *self, struct AHIAudioCtrlDrv *audio )
 
 	if ( result == AHIE_OK )
 	{
-		DebugPrintF( "USB2 AHI: playback started.\n" );
+		DebugPrintF( "USB2 AHI: playback queued.\n" );
 	}
 
 	return ( result );
+}
+
+// --
+
+static U32
+RecordingGainUnit( const struct Playback *play, ULONG input )
+{
+	U32 slot;
+
+	if ( input == play->DefaultInput )
+	{
+		return ( 1 );
+	}
+
+	for( slot = 2; slot < USB2_AHI_UNIT_COUNT; slot++ )
+	{
+		if ( ( play->UnitChoices[slot].ID[0] ) &&
+			( AHI_SameID( play->Inputs[input].ID, play->UnitChoices[slot].ID ) ) )
+		{
+			return ( slot );
+		}
+	}
+
+	return ( USB2_AHI_UNIT_COUNT );
 }
 
 // --
@@ -971,12 +1460,14 @@ AHI_Start( struct AHIsubIFace *self, ULONG flags, struct AHIAudioCtrlDrv *audio 
 			return ( AHIE_HALFDUPLEX );
 		}
 
-		result = AHI_RecordStart( & play->Record, play->DOS, & play->Inputs[input] );
+		result = AHI_RecordStart( &play->Record, play->DOS, &play->Inputs[input], RecordingGainUnit( play, input ) );
 	}
 
 	if ( ( result == AHIE_OK ) && ( flags & AHISF_PLAY ) )
 	{
-		retryPCM16 = ( ! play->OutputFailed ) && ( play->Output.Format.BitsPerSample != 16 );
+		AHI_Stop( self, AHISF_PLAY, audio );
+
+		retryPCM16 = ( ! play->OutputFailed ) && ( play->Route.Info.Format.BitsPerSample != 16 );
 
 		result = StartPlayback( self, audio );
 
@@ -984,21 +1475,23 @@ AHI_Start( struct AHIsubIFace *self, ULONG flags, struct AHIAudioCtrlDrv *audio 
 		{
 			DebugPrintF( "USB2 AHI: native startup failed, retrying PCM16.\n" );
 
-			CloseDevice( (APTR) play->Request );
+			CloseDevice( (APTR) play->Route.Request );
 
-			play->Request->io_Device = NULL;
+			play->Route.Request->io_Device = NULL;
 
-			if ( play->OutputSelection == AHI_OUTPUT_AUTO )
+			if ( play->Route.Selection == AHI_OUTPUT_AUTO )
 			{
 				opened = TryAutomaticUSBPlayback( play, audio->ahiac_MixFreq, 16 );
 			}
 			else
 			{
-				opened = TryUSBPlayback( play, play->OutputUnit, audio->ahiac_MixFreq, 16 );
+				opened = TryUSBPlayback( play, play->Route.Unit, audio->ahiac_MixFreq, 16 );
 			}
 
 			if ( opened )
 			{
+				play->AllocatedBits = play->Route.Info.Format.BitsPerSample;
+				play->AllocatedBatchUS = play->Route.Info.IntervalUS * play->Route.Info.PacketsPerWrite;
 				play->OutputFailed = FALSE;
 
 				result = StartPlayback( self, audio );
@@ -1036,14 +1529,21 @@ AHI_Free( struct AHIsubIFace *self, struct AHIAudioCtrlDrv *audio )
 
 	FreeVec( play->Inputs );
 
-	if ( play->Request )
+	if ( play->Route.Request )
 	{
-		if ( play->Request->io_Device )
+		if ( play->Route.Request->io_Device )
 		{
-			CloseDevice( (APTR) play->Request );
+			CloseDevice( (APTR) play->Route.Request );
 		}
 
-		FreeSysObject( ASOT_IOREQUEST, play->Request );
+		FreeSysObject( ASOT_IOREQUEST, play->Route.Request );
+	}
+
+	if ( play->Stack )
+	{
+		DropInterface( (PTR) play->Stack );
+
+		CloseDevice( & play->StackRequest );
 	}
 
 	if ( play->CallerPort )
@@ -1134,6 +1634,7 @@ TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits )
 {
 	struct IOStdReq *io;
 	struct AudioPlaybackInfo *output;
+	struct AudioEndpoint endpoint;
 
 	U64 samples;
 	ULONG frameBytes;
@@ -1141,8 +1642,8 @@ TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits )
 	S32 error;
 	BOOL selectEncoding;
 
-	io = play->Request;
-	output = & play->Output;
+	io = play->Route.Request;
+	output = & play->Route.Info;
 
 	flags = AUDIO_OPEN_NO_RECONNECT | ( bits != 16 ? AUDIO_OPEN_NATIVE_PCM : 0 );
 	selectEncoding = bits != 16;
@@ -1160,7 +1661,7 @@ TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits )
 	{
 		io->io_Device = NULL;
 
-		if ( ( unit >= AUDIO_NATIVE_MAX_UNITS ) || ( error == IOERR_UNITBUSY ) )
+		if ( ( ( unit >= AUDIO_NATIVE_MAX_UNITS ) && ( unit != AUDIO_UNIT_BLUETOOTH ) ) || ( error == IOERR_UNITBUSY ) )
 		{
 			DebugPrintF( "USB2 AHI: could not open USB output unit $%08lx (error %ld).\n", unit, error );
 		}
@@ -1202,10 +1703,37 @@ TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits )
 
 		if ( ( samples >= 1000000U ) && ( samples <= (U64) ( output->Format.PacketBytes / frameBytes ) * 1000000U ) )
 		{
-			play->BatchSamples = samples * output->PacketsPerWrite;
-			play->BatchBytes = ( ( play->BatchSamples + 999999U ) / 1000000U ) * frameBytes;
-			play->WriteDepth = MIN( output->MaxQueuedWrites, PLAYBACK_QUEUE_DEPTH );
-			play->OutputUnit = unit;
+			play->Route.BatchSamples = samples * output->PacketsPerWrite;
+			play->Route.BatchBytes = ( ( play->Route.BatchSamples + 999999U ) / 1000000U ) * frameBytes;
+			play->Route.Unit = unit;
+			play->Route.DeviceUnit = ( unit < AUDIO_ENDPOINT_CAPACITY ) ? unit : ~0U;
+			play->Route.Transport = unit == AUDIO_UNIT_BLUETOOTH ? AUDIO_TRANSPORT_BLUETOOTH : AUDIO_TRANSPORT_USB;
+
+			play->Route.Name[0] = 0;
+			play->Route.ID[0] = 0;
+			io->io_Command = AUDIO_CMD_QUERY_ENDPOINT;
+			io->io_Data = &endpoint;
+			io->io_Length = sizeof( endpoint );
+
+			if ( ( ! DoIO( (APTR) io ) ) && ( io->io_Actual == sizeof( endpoint ) ) )
+			{
+				play->Route.Transport = endpoint.Transport;
+				play->Route.DeviceUnit = endpoint.LegacyUnit;
+
+				CopyMem( endpoint.Name, play->Route.Name, sizeof( play->Route.Name ) );
+
+				play->Route.Name[sizeof( play->Route.Name ) - 1] = 0;
+
+				CopyMem( endpoint.ID, play->Route.ID, sizeof( play->Route.ID ) );
+
+				play->Route.ID[sizeof( play->Route.ID ) - 1] = 0;
+			}
+
+			play->Route.WriteDepth = MIN( output->MaxQueuedWrites, play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ?
+				PLAYBACK_QUEUE_DEPTH : USB_PLAYBACK_QUEUE_DEPTH );
+
+			io->io_Data = NULL;
+			io->io_Length = 0;
 
 			return ( TRUE );
 		}
@@ -1227,6 +1755,11 @@ static BOOL
 TryAutomaticUSBPlayback( struct Playback *play, ULONG rate, ULONG bits )
 {
 	ULONG unit;
+
+	if ( ( bits == 16 ) && ( TryUSBPlayback( play, AUDIO_UNIT_BLUETOOTH, rate, bits ) ) )
+	{
+		return ( TRUE );
+	}
 
 	for( unit = AUDIO_PLAYBACK_UNIT_BASE; unit < AUDIO_MAX_UNITS; unit++ )
 	{
@@ -1265,10 +1798,10 @@ OpenUSBPlayback( struct Playback *play, ULONG rate )
 	ULONG count;
 	BOOL result;
 
-	request = (APTR) play->Request;
+	request = (APTR) play->Route.Request;
 
 	selection = AHI_OutputPreference( play->DOS, id );
-	play->OutputSelection = selection;
+	play->Route.Selection = selection;
 
 	switch( selection )
 	{
@@ -1317,6 +1850,26 @@ OpenUSBPlayback( struct Playback *play, ULONG rate )
 			request->Direction = AUDIO_ENDPOINT_OUTPUT;
 
 			CopyMem( id, request->ID, sizeof( id ) );
+
+			if ( AHI_SameID( id, AUDIO_BLUETOOTH_ID ) )
+			{
+				if ( ! TryUSBPlayback( play, AUDIO_UNIT_ENDPOINT, rate, 16 ) )
+				{
+					return ( FALSE );
+				}
+
+				if ( ( ! AHI_SameID( id, play->UnitChoices[0].ID ) ) || ( ! play->UnitChoices[0].Name[0] ) ||
+					( AHI_SameID( play->Route.Name, play->UnitChoices[0].Name ) ) )
+				{
+					return ( TRUE );
+				}
+
+				CloseDevice( (APTR) play->Route.Request );
+
+				play->Route.Request->io_Device = NULL;
+
+				return ( FALSE );
+			}
 
 			return ( ( TryUSBPlayback( play, AUDIO_UNIT_ENDPOINT, rate, play->ModeBits ) ) ||
 				( ( play->ModeBits != 16 ) && ( TryUSBPlayback( play, AUDIO_UNIT_ENDPOINT, rate, 16 ) ) ) );
@@ -1382,6 +1935,43 @@ FilterInputs( struct AudioEndpoint *entries, ULONG count )
 	}
 
 	return ( input );
+}
+
+// --
+
+static ULONG
+PreferInput( struct AudioEndpoint *entries, ULONG count, const char *id )
+{
+	struct AudioEndpoint chosen;
+
+	ULONG index;
+
+	if ( ! id[0] )
+	{
+		return ( count );
+	}
+
+	for( index = 0; index < count; index++ )
+	{
+		if ( AHI_SameID( entries[index].ID, id ) )
+		{
+			// AHI clients that select input zero should get the configured default.
+			CopyMem( &entries[index], &chosen, sizeof( chosen ) );
+
+			while( index )
+			{
+				CopyMem( &entries[index - 1], &entries[index], sizeof( chosen ) );
+
+				index--;
+			}
+
+			CopyMem( &chosen, &entries[0], sizeof( chosen ) );
+
+			return ( 0 );
+		}
+	}
+
+	return ( count );
 }
 
 // --
@@ -1511,10 +2101,10 @@ AHI_Alloc( struct AHIsubIFace *self, struct TagItem *tags, struct AHIAudioCtrlDr
 		goto failed;
 	}
 
-	play->Request = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( struct AudioEndpointRequest ),
+	play->Route.Request = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( struct AudioEndpointRequest ),
 		ASOIOR_ReplyPort, play->CallerPort, TAG_END );
 
-	if ( ! play->Request )
+	if ( ! play->Route.Request )
 	{
 		goto failed;
 	}
@@ -1533,6 +2123,27 @@ AHI_Alloc( struct AHIsubIFace *self, struct TagItem *tags, struct AHIAudioCtrlDr
 
 	play->InputCount = FilterInputs( play->Inputs, count );
 
+	USB2_ReadAudioUnitChoices( play->DOS, IExec, play->UnitChoices, FALSE );
+
+	input = PreferInput( play->Inputs, play->InputCount, play->UnitChoices[1].ID );
+
+	play->DefaultInput = input;
+
+	play->StackRequest.io_Message.mn_Length = sizeof( play->StackRequest );
+	play->StackRequest.io_Message.mn_ReplyPort = play->CallerPort;
+
+	if ( ! OpenDevice( "usb2.device", 0, & play->StackRequest, 0 ) )
+	{
+		play->Stack = (PTR) GetInterface( (PTR) play->StackRequest.io_Device, "main", 1, NULL );
+
+		if ( ! play->Stack )
+		{
+			CloseDevice( & play->StackRequest );
+		}
+	}
+
+	play->Record.Stack = play->Stack;
+
 	if ( ! ModeTag( tags, USB2_AHI_CAPTURE_MODE_TAG ) )
 	{
 		rate = PlaybackRates.Values[NearestRateIndex( & PlaybackRates, rate ? rate : USB2_AHI_DEFAULT_RATE )];
@@ -1544,38 +2155,64 @@ AHI_Alloc( struct AHIsubIFace *self, struct TagItem *tags, struct AHIAudioCtrlDr
 			goto failed;
 		}
 
-		DebugPrintF( "USB2 AHI: opened USB %04lx:%04lx, %lu Hz USB, %lu Hz AHI, %lu channels, %lu-bit PCM encoding %lu.\n",
-			play->Output.Format.VendorID, play->Output.Format.DeviceID, play->Output.Format.SampleRate,
-			rate, play->Output.Format.Channels, play->Output.Format.BitsPerSample, play->Output.Format.Encoding );
+		play->PlaybackAvailable = TRUE;
+		play->AllocatedBits = play->Route.Info.Format.BitsPerSample;
+		play->AllocatedBatchUS = play->Route.Info.IntervalUS * play->Route.Info.PacketsPerWrite;
 
-		if ( play->Output.Format.BitsPerSample != play->ModeBits )
+		if ( play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH )
 		{
-			DebugPrintF( "USB2 AHI: %lu-bit mode using %lu-bit USB playback.\n",
-				play->ModeBits, play->Output.Format.BitsPerSample );
+			DebugPrintF( "USB2 AHI: opened Bluetooth output, %lu Hz output, %lu Hz AHI, %lu channels, %lu-bit PCM.\n",
+				play->Route.Info.Format.SampleRate, rate, play->Route.Info.Format.Channels, play->Route.Info.Format.BitsPerSample );
+		}
+		else
+		{
+			DebugPrintF( "USB2 AHI: opened USB %04lx:%04lx, %lu Hz USB, %lu Hz AHI, %lu channels, %lu-bit PCM encoding %lu.\n",
+				play->Route.Info.Format.VendorID, play->Route.Info.Format.DeviceID, play->Route.Info.Format.SampleRate,
+				rate, play->Route.Info.Format.Channels, play->Route.Info.Format.BitsPerSample, play->Route.Info.Format.Encoding );
+		}
+
+		if ( play->Route.Info.Format.BitsPerSample != play->ModeBits )
+		{
+			DebugPrintF( "USB2 AHI: %lu-bit mode using %lu-bit %s playback.\n",
+				play->ModeBits, play->Route.Info.Format.BitsPerSample,
+				play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH ? "Bluetooth" : "USB" );
 		}
 	}
 	else
 	{
-		if ( ! play->InputCount )
+		if ( ( ! play->InputCount ) ||
+			( ( play->UnitChoices[1].ID[0] ) && ( input >= play->InputCount ) ) )
 		{
 			DebugPrintF( "USB2 AHI: no compatible USB input.\n" );
 
 			goto failed;
 		}
 
-		AHI_GetInputRates( & play->Rates, play->Inputs, play->InputCount );
+		if ( play->UnitChoices[1].ID[0] )
+		{
+			AHI_GetInputRates( &play->Rates, &play->Inputs[input], 1 );
+		}
+		else
+		{
+			AHI_GetInputRates( &play->Rates, play->Inputs, play->InputCount );
+		}
 
-		rate = play->Rates.Values[NearestRateIndex( & play->Rates,
-			rate ? rate : play->Inputs[0].DefaultFormat.SampleRate )];
+		rate = play->Rates.Values[NearestRateIndex( &play->Rates,
+			rate ? rate : play->Inputs[input < play->InputCount ? input : 0].DefaultFormat.SampleRate )];
 	}
 
 	audio->ahiac_MixFreq = rate;
 
-	input = InputForRate( play->Inputs, play->InputCount, rate );
-
-	if ( input < play->InputCount )
+	if ( ! play->UnitChoices[1].ID[0] )
 	{
-		play->InputIndex = input;
+		input = InputForRate( play->Inputs, play->InputCount, rate );
+		play->DefaultInput = input;
+	}
+
+	play->InputIndex = input;
+
+	if ( ( input < play->InputCount ) && ( AHI_EndpointSupportsRate( &play->Inputs[input], rate ) ) )
+	{
 		flags |= AHISF_CANRECORD;
 	}
 
@@ -1691,7 +2328,7 @@ ModeAttribute( struct Playback *play, const struct TagItem *tags, ULONG attribut
 	BOOL capture;
 	BOOL record;
 
-	capture = play ? ! play->Request->io_Device : ModeTag( tags, USB2_AHI_CAPTURE_MODE_TAG );
+	capture = play ? ! play->PlaybackAvailable : ModeTag( tags, USB2_AHI_CAPTURE_MODE_TAG );
 
 	if ( ! capture )
 	{
@@ -1710,7 +2347,7 @@ ModeAttribute( struct Playback *play, const struct TagItem *tags, ULONG attribut
 	{
 		available = & play->Rates;
 		inputs = play->InputCount;
-		playback = play->Request->io_Device != NULL;
+		playback = play->PlaybackAvailable;
 		index = __atomic_load_n( & play->InputIndex, __ATOMIC_RELAXED );
 
 		record = ( index < inputs ) && ( AHI_EndpointSupportsRate( & play->Inputs[index], rate ) );
@@ -1793,13 +2430,13 @@ AHI_GetAttr( struct AHIsubIFace *self UNUSED, ULONG attribute, LONG argument,
 	ULONG maxSamples;
 
 	play = audio ? audio->ahiac_DriverData : NULL;
-	capture = play ? ! play->Request->io_Device : ModeTag( tags, USB2_AHI_CAPTURE_MODE_TAG );
+	capture = play ? ! play->PlaybackAvailable : ModeTag( tags, USB2_AHI_CAPTURE_MODE_TAG );
 	rate = audio ? audio->ahiac_MixFreq : 0;
 
 	switch( attribute )
 	{
 		case AHIDB_Bits:
-			return ( play && ! capture ? play->Output.Format.BitsPerSample :
+			return ( play && ! capture ? play->AllocatedBits :
 				PlaybackModeBits( tags ) );
 		case AHIDB_MaxChannels: return 128;
 		case AHIDB_Frequencies:
@@ -1822,7 +2459,7 @@ AHI_GetAttr( struct AHIsubIFace *self UNUSED, ULONG attribute, LONG argument,
 				return ( fallback );
 			}
 
-			batchUS = play ? play->Output.IntervalUS * play->Output.PacketsPerWrite : USB2_AHI_MAX_BATCH_US;
+			batchUS = play ? play->AllocatedBatchUS : USB2_AHI_MAX_BATCH_US;
 			rate = rate ? rate : USB2_AHI_DEFAULT_RATE;
 			maxSamples = audio ? audio->ahiac_MaxBuffSamples : (ULONG) MAX( fallback, 0 );
 
@@ -1902,7 +2539,7 @@ AHI_HardwareControl( struct AHIsubIFace *self UNUSED, ULONG attribute, LONG valu
 		return ( FALSE );
 	}
 
-	playback = play->Request->io_Device != NULL;
+	playback = play->PlaybackAvailable;
 
 	switch( attribute )
 	{

@@ -1,4 +1,4 @@
-TARGET := USB2BluetoothTest
+TARGET := USB2Bluetooth
 OBJDIR := obj
 TOOL_BINDIR := bin
 

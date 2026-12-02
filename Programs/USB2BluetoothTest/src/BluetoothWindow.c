@@ -335,7 +335,7 @@ ChooseFile( struct BTWindow *gui )
 		( strlcpy( path, (const char *) drawer, sizeof( path ) ) >= sizeof( path ) ) ||
 		( ! AddPart( path, (const char *) file, sizeof( path ) ) ) )
 	{
-		ShowStatus( gui, "USB2 Bluetooth - Could not use the selected file" );
+		ShowStatus( gui, "USB2Bluetooth - Could not use the selected file" );
 
 		return;
 	}
@@ -360,7 +360,7 @@ GetPeerAddress( struct BTWindow *gui, char *formatted )
 
 	if ( ( ! address ) || ( ! ParseAddress( (const char *) address, bytes ) ) )
 	{
-		ShowStatus( gui, "USB2 Bluetooth - Choose a peer or enter its address" );
+		ShowStatus( gui, "USB2Bluetooth - Choose a peer or enter its address" );
 
 		return ( FALSE );
 	}
@@ -384,7 +384,7 @@ StartAction( struct BTWindow *gui, enum BTWindowAction action )
 
 		if ( ! gui->Job.Path[0] )
 		{
-			ShowStatus( gui, "USB2 Bluetooth - Choose a local file" );
+			ShowStatus( gui, "USB2Bluetooth - Choose a local file" );
 
 			return;
 		}
@@ -398,7 +398,7 @@ StartAction( struct BTWindow *gui, enum BTWindowAction action )
 
 	if ( ! StartBluetoothJob( & gui->Job, gui->Reply ) )
 	{
-		ShowStatus( gui, "USB2 Bluetooth - Could not start the operation" );
+		ShowStatus( gui, "USB2Bluetooth - Could not start the operation" );
 
 		return;
 	}
@@ -408,13 +408,13 @@ StartAction( struct BTWindow *gui, enum BTWindowAction action )
 	switch( action )
 	{
 		case BT_WINDOW_SCAN:
-			ShowStatus( gui, "USB2 Bluetooth - Scanning" );
+			ShowStatus( gui, "USB2Bluetooth - Scanning" );
 			break;
 		case BT_WINDOW_SEND:
-			ShowStatus( gui, "USB2 Bluetooth - Sending file" );
+			ShowStatus( gui, "USB2Bluetooth - Sending file" );
 			break;
 		case BT_WINDOW_PLAY:
-			ShowStatus( gui, "USB2 Bluetooth - Playing WAV" );
+			ShowStatus( gui, "USB2Bluetooth - Playing WAV" );
 			break;
 	}
 }
@@ -432,38 +432,38 @@ FinishAction( struct BTWindow *gui )
 
 		if ( gui->Job.Cancelled )
 		{
-			status = "USB2 Bluetooth - Scan stopped";
+			status = "USB2Bluetooth - Scan stopped";
 		}
-		else if ( gui->Job.Action == BT_WINDOW_PLAY )
-	{
-		if ( gui->Job.Result == RETURN_OK )
+		else if ( gui->Job.Result == RETURN_OK )
 		{
-			status = "USB2 Bluetooth - Playback finished";
-		}
-		else
-		{
-			status = gui->Job.Result == RETURN_WARN ? "USB2 Bluetooth - Playback stopped" :
-				"USB2 Bluetooth - Playback failed (see Shell)";
-		}
-	}
-	else if ( gui->Job.Result == RETURN_OK )
-		{
-			status = gui->Job.Count ? "USB2 Bluetooth - Select a peer" : "USB2 Bluetooth - No discoverable peers";
+			status = gui->Job.Count ? "USB2Bluetooth - Select a peer" : "USB2Bluetooth - No discoverable peers";
 		}
 		else
 		{
 			status = gui->Job.DiscoveryResult == BT_HCI_NO_CONTROLLER ?
-				"USB2 Bluetooth - Adapter unit unavailable" : "USB2 Bluetooth - Scan failed";
+				"USB2Bluetooth - Adapter unit unavailable" : "USB2Bluetooth - Scan failed";
+		}
+	}
+	else if ( gui->Job.Action == BT_WINDOW_PLAY )
+	{
+		if ( gui->Job.Result == RETURN_OK )
+		{
+			status = "USB2Bluetooth - Playback finished";
+		}
+		else
+		{
+			status = gui->Job.Result == RETURN_WARN ? "USB2Bluetooth - Playback stopped" :
+				"USB2Bluetooth - Playback failed (see Shell)";
 		}
 	}
 	else if ( gui->Job.Result == RETURN_OK )
 	{
-		status = "USB2 Bluetooth - File accepted";
+		status = "USB2Bluetooth - File accepted";
 	}
 	else
 	{
-		status = gui->Job.Result == RETURN_WARN ? "USB2 Bluetooth - Send stopped" :
-			"USB2 Bluetooth - Send failed (see Shell)";
+		status = gui->Job.Result == RETURN_WARN ? "USB2Bluetooth - Send stopped" :
+			"USB2Bluetooth - Send failed (see Shell)";
 	}
 
 	SetBusy( gui, FALSE );
@@ -514,7 +514,7 @@ RunWindow( struct BTWindow *gui, Object *object )
 				{
 					CancelBluetoothJob( & gui->Job );
 
-					ShowStatus( gui, "USB2 Bluetooth - Stopping" );
+					ShowStatus( gui, "USB2Bluetooth - Stopping" );
 				}
 
 				continue;
@@ -544,7 +544,7 @@ RunWindow( struct BTWindow *gui, Object *object )
 		{
 			CancelBluetoothJob( & gui->Job );
 
-			ShowStatus( gui, "USB2 Bluetooth - Stopping" );
+			ShowStatus( gui, "USB2Bluetooth - Stopping" );
 		}
 	}
 }
@@ -625,7 +625,7 @@ RunBluetoothWindow( ULONG unit )
 		goto done;
 	}
 
-	object = NewObject( gui.Classes[CLASS_WINDOW], NULL, WA_Title, "USB2 Bluetooth",
+	object = NewObject( gui.Classes[CLASS_WINDOW], NULL, WA_Title, "USB2Bluetooth",
 		WA_Width, 480, WA_AutoAdjust, TRUE, WA_Activate, TRUE, WA_DragBar, TRUE, WA_DepthGadget, TRUE,
 		WA_CloseGadget, TRUE, WA_SizeGadget, TRUE, WINDOW_Position, WPOS_CENTERSCREEN,
 		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP, TAG_END );
@@ -695,7 +695,7 @@ done:
 
 	if ( result != RETURN_OK )
 	{
-		Printf( "Could not open the USB2 Bluetooth window.\n" );
+		Printf( "Could not open the Bluetooth window.\n" );
 	}
 
 	return ( result );

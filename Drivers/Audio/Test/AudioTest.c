@@ -887,7 +887,7 @@ Audio_List( struct IOStdReq *ioreq )
 	U32 rate;
 	S32 result;
 
-	entries = AllocVecTags( AUDIO_NATIVE_MAX_UNITS * sizeof( *entries ), TAG_END );
+	entries = AllocVecTags( AUDIO_ENDPOINT_CAPACITY * sizeof( *entries ), TAG_END );
 
 	if ( ! entries )
 	{
@@ -897,7 +897,7 @@ Audio_List( struct IOStdReq *ioreq )
 	result = RETURN_FAIL;
 	ioreq->io_Command = AUDIO_CMD_ENUM_ENDPOINTS;
 	ioreq->io_Data = entries;
-	ioreq->io_Length = AUDIO_NATIVE_MAX_UNITS * sizeof( *entries );
+	ioreq->io_Length = AUDIO_ENDPOINT_CAPACITY * sizeof( *entries );
 	ioreq->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
 
 	if ( DoIO( (PTR) ioreq ) == IOERR_NOCMD )

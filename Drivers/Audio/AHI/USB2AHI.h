@@ -11,6 +11,7 @@
 #include <interfaces/dos.h>
 #include <interfaces/ahi_sub.h>
 #include <interfaces/utility.h>
+#include <interfaces/usb2.h>
 #include <devices/timer.h>
 #include "../inc/AudioDevice.h"
 
@@ -57,6 +58,8 @@ struct AHIRecording
 	ULONG StartMask;
 	ULONG StartError;
 	LONG Gain;
+	struct USB2IFace *Stack;
+	U32 GainUnit;
 };
 
 extern struct ExecIFace *IExec;
@@ -76,7 +79,7 @@ void AHI_DrainIO( struct IOStdReq *io );
 ULONG AHI_WaitIO( struct IOStdReq *io, struct TimeRequest *timer, BOOL interruptible );
 void AHI_InitPlaybackFilter( struct AHIPlaybackFilter *filter, ULONG mixRate, ULONG outputRate );
 void AHI_FilterFrame( struct AHIPlaybackFilter *filter, LONG *samples, ULONG channels );
-ULONG AHI_RecordStart( struct AHIRecording *record, struct DOSIFace *dos, const struct AudioEndpoint *endpoint );
+ULONG AHI_RecordStart( struct AHIRecording *record, struct DOSIFace *dos, const struct AudioEndpoint *endpoint, U32 gainUnit );
 void AHI_RecordStop( struct AHIRecording *record );
 
 #endif

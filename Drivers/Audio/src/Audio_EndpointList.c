@@ -12,12 +12,27 @@
 
 // --
 
+// Caller holds the audio base semaphore.
+SEC_CODE void
+Audio_CopyEndpoint( struct AudioUnit *unit, struct AudioEndpoint *entry )
+{
+	struct AudioUnit *match;
+
+	CopyMem( &unit->Endpoint, entry, sizeof( *entry ) );
+
+	if ( ! Audio_EndpointFind( unit->Base, entry->ID, &match ) )
+	{
+		CopyMem( unit->PortID, entry->ID, sizeof( entry->ID ) );
+	}
+}
+
+// --
+
 SEC_CODE void
 Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq )
 {
 	struct AudioEndpoint entry;
 	struct AudioUnit *unit;
-	struct AudioUnit *match;
 
 	U32 needed;
 	U32 index;
@@ -71,18 +86,13 @@ Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq )
 				continue;
 			}
 
-			CopyMem( & unit->Endpoint, & entry, sizeof( entry ) );
+			Audio_CopyEndpoint( unit, &entry );
 
 			entry.Flags = native ? unit->Endpoint.Flags : 0;
 
 			if ( base->Slots[index].Open )
 			{
 				entry.Flags |= AUDIO_ENDPOINT_BUSY;
-			}
-
-			if ( ! Audio_EndpointFind( base, entry.ID, & match ) )
-			{
-				CopyMem( unit->PortID, entry.ID, sizeof( entry.ID ) );
 			}
 
 			CopyMem( & entry, output, sizeof( entry ) );

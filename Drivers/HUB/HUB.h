@@ -128,6 +128,7 @@ SEC_CODE void HUB__Port_Hold( struct USBBase *usbbase, struct intern *in, U32 po
 SEC_CODE U32 HUB__Port_Isolate( struct USBBase *usbbase, struct intern *in, U32 port );
 SEC_CODE U32 HUB__Port_Probe_Holds( struct USBBase *usbbase, struct intern *in, U32 port );
 SEC_CODE struct RealFunctionNode *HUB__Port_Function_Address( struct USBBase *usbbase, struct intern *in, U32 speed, U32 port, U32 *address );
+SEC_CODE U32 HUB_CSR_Resume( struct USBBase *usbbase, struct intern *in, struct RealFunctionNode *fn, U32 port, struct USB2_PortStatus *status );
 SEC_CODE U32 HUB__Port_Function_Configure( struct USBBase *usbbase, struct intern *in, struct RealFunctionNode *fn, U32 port, struct USB2_PortStatus *status );
 SEC_CODE void HUB__Port_Function_Discard( struct USBBase *usbbase, struct intern *in, struct RealFunctionNode *fn );
 SEC_CODE enum HUB_AttachResult HUB__Port_Attach_Super( struct USBBase *usbbase, struct intern *in, U32 port );

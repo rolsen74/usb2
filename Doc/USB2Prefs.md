@@ -4,20 +4,61 @@ Copy `Prefs/USB2` and `Prefs/USB2.info` from the USB2 archive to `SYS:Prefs/`
 and run **USB2**. Choose Audio, Bluetooth, Ethernet, Keyboard, Notifications, Parallel,
 Printer, Serial, Storage, or Video from the list on the left. The
 selected page opens on the right. Open the **Unit** chooser in a device
-page's default group, such as **Default Audio**, to select a setting.
+page's default group to select a setting.
 
 - **Automatic** keeps the service's normal selection.
 - **First Device** uses the lowest registered compatible unit. If it is busy, the
   request can fail instead of trying a different unit.
-- **Custom Device** uses the item selected with the **Custom** button. Audio
-  selects an output by endpoint ID. Ethernet selects a driver by name and
-  uses its lowest registered unit. The other device pages select a unit number.
+- **Custom Device** uses the item selected with the **Custom** button. Ethernet selects a
+  driver by name and uses its lowest registered unit. The other device
+  pages select a unit number.
 
 **Use** applies the choices for this session, **Save** also keeps them
 across reboots, and **Cancel** discards edits. Device defaults apply on the
 next open. **Use** writes to `ENV:USB2/`, and **Save** also writes to
 `ENVARC:USB2/`. USB2 reads settings from their old locations until you save
 them in the new folder.
+
+## Audio
+
+**Connected audio devices** lists the USB playback and capture endpoints
+registered with `usb2audio.device` and the configured Bluetooth output
+when its adapter is ready. Each row shows the name and type.
+The list updates automatically while the Audio page is open. **Refresh**
+checks for changes immediately.
+
+Each row has a volume slider on the left and a device cycle list on the right.
+
+| Unit | First choice | Listed devices |
+| --- | --- | --- |
+| Speaker - Unit 0 | **Automatic** picks the first compatible output | Playback outputs |
+| Mic - Unit 1 | **Automatic** picks the first compatible input | Capture inputs |
+| Units 2–4 | **Select** leaves the unit unassigned | Playback outputs and capture inputs |
+
+An explicitly assigned device appears only in its unit's cycle list.
+Choose **Automatic** or **Select** on that unit to make the device available
+to the other compatible units. A disconnected device keeps its assignment.
+
+Selecting a specific output immediately requests a switch for the active
+USB2 AHI playback session and uses the selected unit's volume. This works
+when one playback session is running. The driver needs time to open the
+new output, especially over Bluetooth. **Use** applies the assignments to
+future AHI sessions for this boot, and **Save** keeps them across reboots.
+
+Each unit has a 0–100% slider. Releasing it previews the level on the
+unit's active stream. At 0% playback or capture continues with silent
+samples. 100% preserves the application's existing AHI gain. **Cancel**
+restores the previous levels. **Use** keeps them for this boot and
+**Save** keeps them across reboots.
+
+The default microphone is selected when the next AHI session opens.
+The Unit 1 slider controls capture from that microphone, including
+an active recording. An AHI application that explicitly selects a
+different microphone uses its assigned Unit 2–4 level if available.
+
+These five units are USB2Prefs settings. Direct opens of
+`usb2audio.device` keep their existing device-unit numbering.
+Install USB2Prefs 1.33, `usb2.audio` 6.27, and `usb2.kmod` 1.143 together.
 
 ## Keyboard
 
@@ -130,9 +171,9 @@ handle, USB2 applies the policy before the first full-boot announcement.
 ## Using the defaults
 
 - AHI uses the Audio preference for each new allocation.
-- `USB2VideoTest` and `USB2BluetoothTest` use the preference when you omit
+- `USB2VideoTest` and `USB2Bluetooth` use the preference when you omit
   `UNIT`. An explicit unit overrides the preference. Use the matching
-  Bluetooth2 module and USB Bluetooth class driver with `USB2BluetoothTest`.
+  Bluetooth2 module and USB Bluetooth class driver with `USB2Bluetooth`.
 - Applications can open `usb2ethernet.device`, `usb2serial.device`,
   `usb2parallel.device`, `usb2printer.device`, or `usb2video.device` on
   unit **65536** (`USB2_DEFAULT_UNIT`) from a DOS process to follow the
@@ -161,4 +202,4 @@ unit number on the USB device.
 
 Unit numbers can change when adapters are reconnected in a different
 order. An audio endpoint without a unique serial is identified by its USB
-port path. The Custom list shows the devices available when it opens.
+port path.

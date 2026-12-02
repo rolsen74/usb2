@@ -284,6 +284,14 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 
 	SEMAPHORE_INIT ( &usbbase->usb_DevicePrefsLock );
 
+	SEMAPHORE_INIT ( &usbbase->usb_AHIPlaybackVolumeLock );
+
+	usbbase->usb_AHIPlaybackVolume = ~0U;
+
+	MEM_SET( usbbase->usb_AHIUnitLevels, 0xFF, sizeof( usbbase->usb_AHIUnitLevels ) );
+
+	SEMAPHORE_INIT ( &usbbase->usb_AHIPlaybackRouteLock );
+
 	SEMAPHORE_INIT ( &usbbase->usb_MSDSemaphore );
 
 	SEMAPHORE_INIT ( &usbbase->usb_Fkt_Semaphore );

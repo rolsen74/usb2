@@ -9,11 +9,14 @@
 #define DEVICES_USB2DEFAULTS_H
 
 #include <devices/usb2.h>
+#include <devices/usb2audio.h>
 #include <devices/usb2env.h>
 #include <interfaces/exec.h>
 #include <interfaces/usb2units.h>
 
 #define USB2_PREFS_VAR "USB2-Prefs"
+#define USB2_AHI_PLAYBACK_VOLUME_VAR "USB2-AHI-PlaybackVolume"
+#define USB2_AUDIO_UNITS_VAR "USB2-AudioUnits"
 #define USB2_NUMLOCK_VAR "USB2-NumLock"
 #define USB2_CAPSLOCK_VAR "USB2-CapsLock"
 #define USB2_NOTIFICATIONS_VAR "USB2-Notifications"
@@ -45,8 +48,73 @@ struct USB2Prefs
 	char Ethernet[USB2_PREF_SELECTOR_SIZE];
 };
 
+struct USB2AudioUnitChoice
+{
+	char ID[AUDIO_ENDPOINT_ID_SIZE];
+	char Name[AUDIO_ENDPOINT_NAME_SIZE];
+};
+
 #pragma push_macro("CopyMem")
 #undef CopyMem
+
+static inline BOOL
+USB2_ReadAudioUnitChoices( struct DOSIFace *dos, struct ExecIFace *exec,
+	struct USB2AudioUnitChoice *choices, BOOL legacy )
+{
+	struct
+	{
+		struct USB2AudioUnitChoice Units[USB2_AHI_UNIT_COUNT];
+		char Extra;
+	} data;
+
+	LONG length;
+	U32 unit;
+	U32 count;
+
+	if ( legacy )
+	{
+		length = USB2_GetBootEnv( dos, USB2_BOOT_ENV( "USB2-AudioPresets" ), (PTR) &data, sizeof( data ),
+			GVF_GLOBAL_ONLY | GVF_BINARY_VAR | GVF_DONT_NULL_TERM );
+	}
+	else
+	{
+		length = USB2_GetBootEnv( dos, USB2_BOOT_ENV( USB2_AUDIO_UNITS_VAR ), (PTR) &data, sizeof( data ),
+			GVF_GLOBAL_ONLY | GVF_BINARY_VAR | GVF_DONT_NULL_TERM );
+	}
+
+	count = legacy ? USB2_AHI_UNIT_COUNT - 1 : USB2_AHI_UNIT_COUNT;
+
+	if ( length != (LONG) ( count * sizeof( data.Units[0] ) ) )
+	{
+		return ( FALSE );
+	}
+
+	for( unit = 0; unit < count; unit++ )
+	{
+		if ( ( data.Units[unit].ID[AUDIO_ENDPOINT_ID_SIZE - 1] ) ||
+			( data.Units[unit].Name[AUDIO_ENDPOINT_NAME_SIZE - 1] ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	if ( legacy )
+	{
+		// Preset 1 previously held a playback output. Preserve presets 2–4.
+		choices[0].ID[0] = 0;
+		choices[0].Name[0] = 0;
+		choices[1].ID[0] = 0;
+		choices[1].Name[0] = 0;
+
+		exec->CopyMem( &data.Units[1], &choices[2], ( USB2_AHI_UNIT_COUNT - 2 ) * sizeof( choices[0] ) );
+	}
+	else
+	{
+		exec->CopyMem( &data.Units, choices, sizeof( data.Units ) );
+	}
+
+	return ( TRUE );
+}
 
 static inline U32
 USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, const char *legacyArchive,
@@ -63,6 +131,62 @@ USB2_ReadLockMode( struct DOSIFace *dos, const char *name, const char *archive, 
 	}
 
 	return ( defaultMode );
+}
+
+struct USB2AHILevelPath
+{
+	const char *Env;
+	const char *Archive;
+	const char *BootArchive;
+};
+
+static inline const struct USB2AHILevelPath *
+USB2_AHILevelPath( U32 unit )
+{
+#define USB2_LEVEL_PATHS(name) { USB2_ENV( name ), "ENVARC:" USB2_ENV( name ), USB2_ENV_ARCHIVE USB2_ENV( name ) }
+	static const struct USB2AHILevelPath paths[USB2_AHI_UNIT_COUNT] = {
+		USB2_LEVEL_PATHS( USB2_AHI_PLAYBACK_VOLUME_VAR ),
+		USB2_LEVEL_PATHS( "USB2-AudioLevel1" ),
+		USB2_LEVEL_PATHS( "USB2-AudioLevel2" ),
+		USB2_LEVEL_PATHS( "USB2-AudioLevel3" ),
+		USB2_LEVEL_PATHS( "USB2-AudioLevel4" )
+	};
+#undef USB2_LEVEL_PATHS
+
+	return ( &paths[unit] );
+}
+
+static inline U32
+USB2_ReadAHIUnitLevel( struct DOSIFace *dos, U32 unit )
+{
+	const struct USB2AHILevelPath *path;
+
+	U8 data[2];
+	S32 count;
+
+	path = USB2_AHILevelPath( unit );
+
+	count = USB2_GetEnv( dos, path->Env, (PTR) data, sizeof( data ),
+		GVF_GLOBAL_ONLY | GVF_BINARY_VAR | GVF_DONT_NULL_TERM );
+
+	if ( ( count == 1 ) && ( data[0] <= USB2_AHI_PLAYBACK_VOLUME_FULL ) )
+	{
+		return ( data[0] );
+	}
+
+	count = USB2_ReadEnvArchive( dos, path->Archive, (PTR) data, sizeof( data ) );
+
+	if ( count < 0 )
+	{
+		count = USB2_ReadEnvArchive( dos, path->BootArchive, (PTR) data, sizeof( data ) );
+	}
+
+	if ( ( count == 1 ) && ( data[0] <= USB2_AHI_PLAYBACK_VOLUME_FULL ) )
+	{
+		return ( data[0] );
+	}
+
+	return ( USB2_AHI_PLAYBACK_VOLUME_FULL );
 }
 
 static inline U32

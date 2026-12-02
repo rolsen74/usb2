@@ -9,6 +9,7 @@
 // --
 
 #include "MediaDevice.h"
+#include <devices/usb2audio.h>
 
 // --
 
@@ -32,25 +33,37 @@ MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request
 		}
 		else if ( request->io_Message.mn_Length >= sizeof( struct IOStdReq ) )
 		{
-			backend = MediaDevice_Backend( base );
-
-			if ( backend )
+			if ( ( base->Audio ) && ( MediaBluetooth_Matches( request, number ) ) )
 			{
-				if ( ( ! base->Audio ) && ( number == USB2_DEFAULT_UNIT ) )
-				{
-					if ( base->IExec->FindTask( NULL )->tc_Node.ln_Type != NT_PROCESS )
-					{
-						request->io_Device = NULL;
+				MediaBluetooth_Open( base, request );
+			}
+			else
+			{
+				backend = MediaDevice_Backend( base );
 
-						return;
+				if ( backend )
+				{
+					if ( ( ! base->Audio ) && ( number == USB2_DEFAULT_UNIT ) )
+					{
+						if ( base->IExec->FindTask( NULL )->tc_Node.ln_Type != NT_PROCESS )
+						{
+							request->io_Device = NULL;
+
+							return;
+						}
+
+						USB2_ReadPrefs( base->USB->usb_IDOS, & prefs );
+
+						number = ( prefs.Units[USB2_DEFAULT_VIDEO] == USB2_UNIT_FIRST ) ? USB2_FIRST_UNIT : (U32) MAX( 0, prefs.Units[USB2_DEFAULT_VIDEO] );
 					}
 
-					USB2_ReadPrefs( base->USB->usb_IDOS, & prefs );
-
-					number = ( prefs.Units[USB2_DEFAULT_VIDEO] == USB2_UNIT_FIRST ) ? USB2_FIRST_UNIT : (U32) MAX( 0, prefs.Units[USB2_DEFAULT_VIDEO] );
+					backend->Open( request, number, flags );
 				}
 
-				backend->Open( request, number, flags );
+				if ( ( base->Audio ) && ( number == AUDIO_UNIT_FIRST_OUTPUT ) && ( request->io_Error == IOERR_OPENFAIL ) )
+				{
+					MediaBluetooth_Open( base, request );
+				}
 			}
 		}
 	}
