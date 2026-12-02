@@ -730,6 +730,11 @@ main( int argc, char **argv )
 			return ( Legacy_SCSIVPD( argv[2], LEGACY_SCSI_BLOCK_CHARACTERISTICS ) );
 		}
 
+		if ( ! strcmp( argv[1], "scsi-caching" ) )
+		{
+			return ( Legacy_SCSIVPD( argv[2], LEGACY_SCSI_CACHING ) );
+		}
+
 		if ( ! strcmp( argv[1], "scsi-provisioning" ) )
 		{
 			return ( Legacy_SCSIVPD( argv[2], LEGACY_SCSI_PROVISIONING ) );
@@ -826,6 +831,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy scsi-block-limits UNIT"
 			"\nUSB2Legacy scsi-block-characteristics UNIT"
 			"\nUSB2Legacy scsi-provisioning UNIT"
+			"\nUSB2Legacy scsi-caching UNIT"
 			"\nUSB2Legacy ipp [INDEX [info | supplies | identify | jobs [completed]]]"
 			"\nUSB2Legacy ipp INDEX print FILE [MIME-TYPE] [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]... [--priority 1-100] [--page-ranges LIST]"
 			"\nUSB2Legacy ipp INDEX validate MIME-TYPE [--copies COUNT] [--sides SIDES] [--media KEYWORD] [--quality QUALITY] [--resolution X Y dpi|dpcm] [--color-mode monochrome|color] [--number-up COUNT] [--orientation ORIENTATION] [--job-name NAME] [--output-bin KEYWORD|--output-bin-name NAME [--output-bin-language LANG]] [--finishings ENUM]... [--priority 1-100] [--page-ranges LIST]"

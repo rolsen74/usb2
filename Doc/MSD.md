@@ -59,6 +59,12 @@ whether the LUN supports UNMAP or using WRITE SAME (10) or (16) to unmap
 blocks. This is a read-only query.
 [Seagate SCSI Commands Reference §4.4.11](https://www.seagate.com/files/staticfiles/support/docs/manual/Interface%20manuals/100293068h.pdf#page=369)
 
+Run `USB2Legacy scsi-caching UNIT` to report the current write-cache
+enable (WCE) and read-cache disable (RCD) settings of a direct-access USB
+mass-storage LUN. The read-only query tries MODE SENSE (10) and falls
+back to MODE SENSE (6) when the first request is unsupported.
+[Seagate SCSI Command Reference §5.3.9](https://www.seagate.com/files/staticfiles/support/docs/manual/Interface%20manuals/100293068j.pdf#page=391)
+
 ## UFI floppy geometry
 
 For UFI drives on CB, CBI, and Bulk-Only Transport, `TD_GETGEOMETRY`

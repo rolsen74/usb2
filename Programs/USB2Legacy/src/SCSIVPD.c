@@ -19,6 +19,8 @@
 #define VPD_SUPPORTED 0x00
 #define VPD_BLOCK_LIMITS_MIN 12U
 #define VPD_BLOCK_CHARACTERISTICS_LENGTH 60U
+#define SCSI_CACHING_LEGACY_LENGTH 10U
+#define SCSI_CACHING_LENGTH 18U
 
 enum VPDResult
 {
@@ -76,28 +78,20 @@ UnsupportedPage( const struct SCSICmd *scsi )
 // --
 
 static enum VPDResult
-ReadInquiry( struct IOStdReq *request, U16 *buffer, U8 page, U32 allocation, U32 *actual )
+ReadSCSI( struct IOStdReq *request, U16 *buffer, U8 *command, U16 command_length, U32 allocation,
+	U32 *actual, S32 allow_unsupported )
 {
 	struct SCSICmd scsi;
 
-	U8 command[6];
 	U8 sense[32];
 	S32 error;
-
-	memset( command, 0, sizeof( command ) );
-
-	command[0] = 0x12;
-	command[1] = 1;
-	command[2] = page;
-	command[3] = allocation >> 8;
-	command[4] = allocation;
 
 	memset( &scsi, 0, sizeof( scsi ) );
 
 	scsi.scsi_Data = buffer;
 	scsi.scsi_Length = allocation;
 	scsi.scsi_Command = command;
-	scsi.scsi_CmdLength = sizeof( command );
+	scsi.scsi_CmdLength = command_length;
 	scsi.scsi_Flags = SCSIF_READ | SCSIF_AUTOSENSE;
 	scsi.scsi_SenseData = sense;
 	scsi.scsi_SenseLength = sizeof( sense );
@@ -108,15 +102,15 @@ ReadInquiry( struct IOStdReq *request, U16 *buffer, U8 page, U32 allocation, U32
 
 	error = DoIO( (PTR) request );
 
-	if ( ( allocation == VPD_INITIAL ) && ( error == HFERR_BadStatus ) && ( UnsupportedPage( &scsi ) ) )
+	if ( ( allow_unsupported ) && ( error == HFERR_BadStatus ) && ( UnsupportedPage( &scsi ) ) )
 	{
 		return ( VPD_UNAVAILABLE );
 	}
 
-	if ( ( error ) || ( scsi.scsi_Status ) || ( scsi.scsi_CmdActual != sizeof( command ) ) )
+	if ( ( error ) || ( scsi.scsi_Status ) || ( scsi.scsi_CmdActual != command_length ) || ( scsi.scsi_Actual > allocation ) )
 	{
-		fprintf( stderr, "SCSI VPD page %02X failed (I/O error %ld, SCSI status %02X).\n",
-			page, (long) error, scsi.scsi_Status );
+		fprintf( stderr, "SCSI opcode %02X, page %02X failed (I/O error %ld, SCSI status %02X).\n",
+			command[0], command[2], (long) error, scsi.scsi_Status );
 
 		return ( VPD_FAILED );
 	}
@@ -124,6 +118,24 @@ ReadInquiry( struct IOStdReq *request, U16 *buffer, U8 page, U32 allocation, U32
 	*actual = scsi.scsi_Actual;
 
 	return ( VPD_OK );
+}
+
+// --
+
+static enum VPDResult
+ReadInquiry( struct IOStdReq *request, U16 *buffer, U8 page, U32 allocation, U32 *actual )
+{
+	U8 command[6];
+
+	memset( command, 0, sizeof( command ) );
+
+	command[0] = 0x12;
+	command[1] = 1;
+	command[2] = page;
+	command[3] = allocation >> 8;
+	command[4] = allocation;
+
+	return ( ReadSCSI( request, buffer, command, sizeof( command ), allocation, actual, allocation == VPD_INITIAL ) );
 }
 
 // --
@@ -518,6 +530,130 @@ ShowVPD( struct IOStdReq *request, U32 unit, enum LegacySCSIVPD page, const char
 
 // --
 
+static S32
+ShowCaching( struct IOStdReq *request, U32 unit )
+{
+	enum VPDResult result;
+
+	U16 buffer[( VPD_INITIAL + 1 ) / 2];
+	U8 inquiry[6];
+	U8 mode10[10];
+	U8 mode6[6];
+	const U8 *data;
+	U32 actual;
+	U32 header;
+	U32 block_desc;
+	U32 size;
+
+	data = (const U8 *) buffer;
+	header = 8;
+
+	memset( inquiry, 0, sizeof( inquiry ) );
+
+	inquiry[0] = 0x12;
+	inquiry[4] = 36;
+
+	if ( ReadSCSI( request, buffer, inquiry, sizeof( inquiry ), inquiry[4], &actual, FALSE ) != VPD_OK )
+	{
+		return ( RETURN_FAIL );
+	}
+
+	if ( actual < 5 )
+	{
+		fputs( "Truncated SCSI standard INQUIRY reply.\n", stderr );
+
+		return ( RETURN_FAIL );
+	}
+
+	if ( data[0] )
+	{
+		goto unavailable;
+	}
+
+	memset( mode10, 0, sizeof( mode10 ) );
+
+	mode10[0] = 0x5a;
+	mode10[1] = 0x08; // Disable block descriptors.
+	mode10[2] = 0x08; // Current values, Caching mode page.
+	mode10[8] = VPD_INITIAL;
+
+	result = ReadSCSI( request, buffer, mode10, sizeof( mode10 ), VPD_INITIAL, &actual, TRUE );
+
+	if ( result == VPD_UNAVAILABLE )
+	{
+		memset( mode6, 0, sizeof( mode6 ) );
+
+		mode6[0] = 0x1a;
+		mode6[1] = 0x08;
+		mode6[2] = 0x08;
+		mode6[4] = VPD_INITIAL;
+		header = 4;
+
+		result = ReadSCSI( request, buffer, mode6, sizeof( mode6 ), VPD_INITIAL, &actual, TRUE );
+	}
+
+	if ( result == VPD_UNAVAILABLE )
+	{
+		goto unavailable;
+	}
+
+	if ( result != VPD_OK )
+	{
+		return ( RETURN_FAIL );
+	}
+
+	if ( actual < header )
+	{
+		goto malformed;
+	}
+
+	if ( header == 8 )
+	{
+		size = ( ( (U32) data[0] << 8 ) | data[1] ) + 2;
+		block_desc = ( (U32) data[6] << 8 ) | data[7];
+	}
+	else
+	{
+		size = (U32) data[0] + 1;
+		block_desc = data[3];
+	}
+
+	if ( ( size > actual ) || ( size < header ) || ( block_desc > size - header ) )
+	{
+		goto malformed;
+	}
+
+	data += header + block_desc;
+	size -= header + block_desc;
+
+	// Accept the legacy caching page and the full modern layout.
+	if ( ( size < 3 ) || ( ( data[0] & 0x7f ) != 0x08 ) || ( data[1] > size - 2 ) ||
+		( ( data[1] != SCSI_CACHING_LEGACY_LENGTH ) && ( data[1] < SCSI_CACHING_LENGTH ) ) )
+	{
+		goto malformed;
+	}
+
+	printf( "Unit %lu SCSI caching\n", (unsigned long) unit );
+
+	printf( "  Write cache %s\n", ( data[2] & 4 ) ? "enabled" : "disabled" );
+
+	printf( "  Read cache %s\n", ( data[2] & 1 ) ? "disabled" : "enabled" );
+
+	return ( RETURN_OK );
+
+unavailable:
+	printf( "Unit %lu SCSI caching unavailable\n", (unsigned long) unit );
+
+	return ( RETURN_WARN );
+
+malformed:
+	fputs( "Invalid SCSI Caching mode page reply.\n", stderr );
+
+	return ( RETURN_FAIL );
+}
+
+// --
+
 S32
 Legacy_SCSIVPD( const char *unit_text, enum LegacySCSIVPD page )
 {
@@ -529,7 +665,8 @@ Legacy_SCSIVPD( const char *unit_text, enum LegacySCSIVPD page )
 	S32 result;
 	S32 error;
 
-	label = page == LEGACY_SCSI_BLOCK_LIMITS ? "block-limits" :
+	label = page == LEGACY_SCSI_CACHING ? "caching" :
+		page == LEGACY_SCSI_BLOCK_LIMITS ? "block-limits" :
 		page == LEGACY_SCSI_BLOCK_CHARACTERISTICS ? "block-characteristics" :
 		page == LEGACY_SCSI_PROVISIONING ? "provisioning" :
 		page == LEGACY_SCSI_DESIGNATORS ? "designators" : "serial";
@@ -563,7 +700,7 @@ Legacy_SCSIVPD( const char *unit_text, enum LegacySCSIVPD page )
 
 	if ( ! error )
 	{
-		result = ShowVPD( request, unit, page, label );
+		result = page == LEGACY_SCSI_CACHING ? ShowCaching( request, unit ) : ShowVPD( request, unit, page, label );
 
 		CloseDevice( (PTR) request );
 	}
