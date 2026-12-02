@@ -740,6 +740,25 @@ advertises autofocus, and reads the one-byte state. The write command
 requires synchronous SET support and checks the new state with GET_CUR.
 [USB-IF UVC 1.5, §4.2.2.1.9](https://www.usb.org/document-library/video-class-v15-document-set)
 
+## UVC absolute exposure time
+
+```text
+USB2Legacy uvc INDEX exposure TERMINAL
+USB2Legacy uvc INDEX exposure-info TERMINAL
+USB2Legacy uvc INDEX set-exposure TERMINAL VALUE
+```
+
+These commands use the advertised Camera Terminal control on an unclaimed
+VideoControl interface. Use the Camera Terminal's `bTerminalID` shown in
+USB2Analyzer. Values use 100 microsecond units. For example,
+`100` requests 10 milliseconds. `exposure-info` adds the minimum, maximum,
+step, and default to the current reading. Writes require synchronous SET
+support and must match the camera's range and step. An automatic exposure
+mode can disable writes. If the camera clamps
+the value, for example to the frame interval, the command prints the
+actual readback and returns an error.
+[USB-IF UVC 1.5, §4.2.2.1.4](https://www.usb.org/document-library/video-class-v15-document-set)
+
 ## USB3 Vision Events
 
 ```text

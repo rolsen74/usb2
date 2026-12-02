@@ -16,10 +16,6 @@
 #define UVC_CONTROL_SUBCLASS 1
 #define UVC_CS_INTERFACE 0x24
 #define UVC_CAMERA_TERMINAL_TYPE 0x0201
-#define UVC_GET_MIN 0x82
-#define UVC_GET_MAX 0x83
-#define UVC_GET_RES 0x84
-#define UVC_GET_DEF 0x87
 #define UVC_PU_SIGNED ( 1U << 0 )
 #define UVC_PU_UNIT_STEP ( 1U << 1 )
 #define UVC_PU_READ_ONLY ( 1U << 2 )

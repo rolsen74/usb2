@@ -11,6 +11,7 @@
 #include "Legacy.h"
 #include "IPP.h"
 #include "MCTP.h"
+#include <errno.h>
 
 // --
 
@@ -24,9 +25,11 @@ Legacy_Number( const char *text, U32 limit, U32 *number )
 	char *end;
 	unsigned long parsed;
 
+	errno = 0;
+
 	parsed = strtoul( text, &end, ( text[0] == '0' && ( text[1] == 'x' || text[1] == 'X' ) ) ? 16 : 10 );
 
-	if ( ( text == end ) || ( *end ) || ( ( *text < '0' ) || ( *text > '9' ) ) || ( parsed > limit ) )
+	if ( ( text == end ) || ( *end ) || ( ( *text < '0' ) || ( *text > '9' ) ) || ( errno == ERANGE ) || ( parsed > limit ) )
 	{
 		return ( FALSE );
 	}
@@ -338,6 +341,12 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				{
 					result = Legacy_UVCAutofocus( reg, &target, argv[4], argc == 6 ? argv[5] : NULL );
 				}
+				else if ( ( ! strcmp( argv[3], "exposure" ) ) || ( ! strcmp( argv[3], "exposure-info" ) ) ||
+					( ! strcmp( argv[3], "set-exposure" ) ) )
+				{
+					result = Legacy_UVCExposure( reg, &target, argv[4], ! strcmp( argv[3], "exposure-info" ),
+						argc == 6 ? argv[5] : NULL );
+				}
 				else
 				{
 					result = Legacy_UVCProcessing( reg, &target, argv[3], argv[4], argc == 6 ? argv[5] : NULL );
@@ -541,8 +550,10 @@ Mode( int argc, char **argv )
 	if ( ! strcmp( argv[1], "uvc" ) )
 	{
 		if ( ( argc == 2 ) ||
-			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "autofocus" ) ) || ( Legacy_UVCProcessingCommand( argv[3], FALSE ) ) ) ) ||
-			( ( argc == 6 ) && ( ( ! strcmp( argv[3], "set-autofocus" ) ) || ( Legacy_UVCProcessingCommand( argv[3], TRUE ) ) ) ) )
+			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "autofocus" ) ) || ( ! strcmp( argv[3], "exposure" ) ) ||
+				( ! strcmp( argv[3], "exposure-info" ) ) || ( Legacy_UVCProcessingCommand( argv[3], FALSE ) ) ) ) ||
+			( ( argc == 6 ) && ( ( ! strcmp( argv[3], "set-autofocus" ) ) || ( ! strcmp( argv[3], "set-exposure" ) ) ||
+				( Legacy_UVCProcessingCommand( argv[3], TRUE ) ) ) ) )
 		{
 			return ( LEGACY_UVC );
 		}
@@ -774,6 +785,8 @@ main( int argc, char **argv )
 			"\nRead-only UVC controls: analog-video-standard, analog-lock-status"
 			"\nUSB2Legacy uvc INDEX autofocus TERMINAL"
 			"\nUSB2Legacy uvc INDEX set-autofocus TERMINAL on|off"
+			"\nUSB2Legacy uvc INDEX exposure|exposure-info TERMINAL"
+			"\nUSB2Legacy uvc INDEX set-exposure TERMINAL VALUE"
 			"\nUSB2Legacy iccd [INDEX status|atr]"
 			"\nUSB2Legacy iccd INDEX apdu HEX"
 			"\nUSB2Legacy iccd-b [INDEX power-off-status|atr]"
