@@ -16,9 +16,14 @@
 #define NCM_CONTROL_IN ( REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface )
 #define NCM_FORMAT_16 0
 #define NCM_FORMAT_32 1
+#define NCM_FORMAT_EXTENDED 2
 #define NCM_HAS_NTB32 0x02
 #define NCM_HAS_DATAGRAM_SIZE 0x08
 #define NCM_HAS_CRC_MODE 0x10
+#define NCM_GET_CRC_MODE 0x89
+#define NCM_SET_CRC_MODE 0x8a
+#define NCM_GET_EXTENDED_MODE 0x8b
+#define NCM_SET_EXTENDED_MODE 0x8c
 
 // --
 
@@ -43,17 +48,23 @@ NCM_FitLayout( struct NCMLayout *layout, U16 format, U32 header, U32 mtu, U32 li
 	U32 block;
 	U32 align_mask;
 
-	nth_size = format ? NCM_NTH32_SIZE : NCM_NTH16_SIZE;
-	ndp_size = format ? NCM_NDP32_SIZE : NCM_NDP16_SIZE;
+	nth_size = format == NCM_FORMAT_16 ? NCM_NTH16_SIZE : NCM_NTH32_SIZE;
+	ndp_size = format == NCM_FORMAT_EXTENDED ? NCM_NDPX_SIZE : format == NCM_FORMAT_32 ? NCM_NDP32_SIZE : NCM_NDP16_SIZE;
 	align_mask = layout->Alignment - 1;
 	ndp = ( nth_size + align_mask ) & ~align_mask;
-	frame = ndp + ndp_size;
+	// Extended datagram offsets point forward from their own NDPX.
+	frame = ndp + ndp_size + ( format == NCM_FORMAT_EXTENDED );
 	frame += ( layout->Remainder + layout->Divisor - ( ( frame + header ) % layout->Divisor ) ) %
 		layout->Divisor;
 	block = frame + mtu;
 
 	if ( block > limit )
 	{
+		if ( format == NCM_FORMAT_EXTENDED )
+		{
+			return ( 0 );
+		}
+
 		// Put the table after the datagram if the first layout does not fit.
 		ndp = 0;
 		frame = nth_size;
@@ -75,8 +86,66 @@ NCM_FitLayout( struct NCMLayout *layout, U16 format, U32 header, U32 mtu, U32 li
 
 // --
 
+static S32
+NCM_ConfigureCRC( struct devUnit *unit, U16 interface )
+{
+	U8 mode[2];
+	S32 error;
+
+	error = Wired_ControlRequest( unit, NCM_CONTROL_OUT, NCM_SET_CRC_MODE, 0, interface, NULL, 0 );
+
+	if ( ! error )
+	{
+		return ( TRUE );
+	}
+
+	if ( error != USB2Err_Host_Stall )
+	{
+		return ( FALSE );
+	}
+
+	// A new SETUP packet clears a protocol stall. RX supports either CRC mode.
+	return ( ( ! Wired_ControlRequest( unit, NCM_CONTROL_IN, NCM_GET_CRC_MODE, 0, interface, mode, sizeof( mode ) ) ) &&
+		( CDC_Get16( mode ) <= 1 ) );
+}
+
+// --
+
 S32
-NCM_Configure( struct devUnit *unit )
+NCM_RestoreLegacy( struct devUnit *unit )
+{
+	struct USB2IFace *usb2;
+
+	U8 mode[2];
+	U16 interface;
+
+	usb2 = unit->unit_IUSB2;
+	interface = unit->unit_USBInterface->IFC_Num;
+
+	if ( ( ! Wired_ControlRequest( unit, NCM_CONTROL_IN, NCM_GET_EXTENDED_MODE, 0, interface, mode, sizeof( mode ) ) ) &&
+		( ! CDC_Get16( mode ) ) )
+	{
+		return ( TRUE );
+	}
+
+	// The mode field has the same encoding in SET and GET.
+	if ( ( ! Wired_ControlRequest( unit, NCM_CONTROL_OUT, NCM_SET_EXTENDED_MODE, 0, interface, NULL, 0 ) ) &&
+		( ! Wired_ControlRequest( unit, NCM_CONTROL_IN, NCM_GET_EXTENDED_MODE, 0, interface, mode, sizeof( mode ) ) ) &&
+		( ! CDC_Get16( mode ) ) )
+	{
+		return ( TRUE );
+	}
+
+	// SetAlt(0) alone can be a no-op while the data interface is already idle.
+	// Cycle the data interface without submitting bulk requests to reset the mode.
+	return ( ( usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, unit->unit_CDCData, 1 ) ) &&
+		( usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, unit->unit_CDCData, 0 ) ) );
+}
+
+// --
+
+S32
+NCM_Configure( struct devUnit *unit, S32 extended )
 {
 	struct NCMLayout in;
 	struct NCMLayout out;
@@ -84,11 +153,13 @@ NCM_Configure( struct devUnit *unit )
 	U8 parameters[28];
 	U8 input_size[4];
 	U8 datagram_size[2];
+	U8 mode[2];
 	U32 header;
 	U32 mtu;
 	U32 rx;
 	U32 tx;
 	U32 tx_size;
+	U32 wire_size;
 	U16 interface;
 	U16 formats;
 	U16 format;
@@ -101,8 +172,17 @@ NCM_Configure( struct devUnit *unit )
 	capabilities = mbim ? unit->unit_MBIMCapabilities : unit->unit_NCMCapabilities;
 	header = mbim ? 0 : 14;
 	mtu = header ? ETHERNET_MTU : unit->unit_MBIMMTU;
+	wire_size = mtu + ( extended ? 4 : 0 );
 
 	if ( ( mbim ) && ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x05, 0, interface, NULL, 0 ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( extended ) && ( ( mbim ) || ( ! ( capabilities & NCM_HAS_EXTENDED ) ) ||
+		( Wired_ControlRequest( unit, NCM_CONTROL_OUT, NCM_SET_EXTENDED_MODE, 1, interface, NULL, 0 ) ) ||
+		( Wired_ControlRequest( unit, NCM_CONTROL_IN, NCM_GET_EXTENDED_MODE, 0, interface, mode, sizeof( mode ) ) ) ||
+		( CDC_Get16( mode ) != 1 ) ) )
 	{
 		return ( FALSE );
 	}
@@ -132,7 +212,7 @@ NCM_Configure( struct devUnit *unit )
 
 	rx = MIN( rx, NCM_RECEIVE_MAX );
 
-	if ( ( CDC_Get16( parameters ) != sizeof( parameters ) ) || ( ! ( formats & 1 ) ) ||
+	if ( ( CDC_Get16( parameters ) != sizeof( parameters ) ) || ( ( ! extended ) && ( ! ( formats & 1 ) ) ) ||
 		( rx < 2048 ) || ( ! out.Divisor ) || ( out.Remainder >= out.Divisor ) ||
 		( out.Alignment < 4 ) || ( out.Alignment & ( out.Alignment - 1 ) ) )
 	{
@@ -152,45 +232,60 @@ NCM_Configure( struct devUnit *unit )
 		return ( FALSE );
 	}
 
-	format = ( ( ! mbim ) && ( formats & NCM_HAS_NTB32 ) ) ? NCM_FORMAT_32 : NCM_FORMAT_16;
-
-	for( ;; )
+	if ( extended )
 	{
-		tx_size = NCM_FitLayout( & out, format, header, mtu, MIN( tx, NCM_SEND_MAX ) );
+		format = NCM_FORMAT_EXTENDED;
 
-		if ( ( tx_size ) && ( NCM_FitLayout( & in, format, header, mtu, rx ) ) )
-		{
-			if ( ! ( formats & NCM_HAS_NTB32 ) )
-			{
-				break;
-			}
+		tx_size = NCM_FitLayout( &out, format, header, wire_size, MIN( tx, NCM_SEND_MAX ) );
 
-			error = Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x84, format, interface, NULL, 0 );
-
-			if ( ! error )
-			{
-				break;
-			}
-
-			if ( error != USB2Err_Host_Stall )
-			{
-				return ( FALSE );
-			}
-		}
-
-		if ( format == NCM_FORMAT_16 )
+		// In the default receive configuration the device strips the FCS.
+		if ( ( ! tx_size ) || ( ! NCM_FitLayout( &in, format, header, mtu, rx ) ) )
 		{
 			return ( FALSE );
 		}
+	}
+	else
+	{
+		format = ( ( ! mbim ) && ( formats & NCM_HAS_NTB32 ) ) ? NCM_FORMAT_32 : NCM_FORMAT_16;
 
-		format = NCM_FORMAT_16;
+		for( ;; )
+		{
+			tx_size = NCM_FitLayout( & out, format, header, mtu, MIN( tx, NCM_SEND_MAX ) );
+
+			if ( ( tx_size ) && ( NCM_FitLayout( & in, format, header, mtu, rx ) ) )
+			{
+				if ( ! ( formats & NCM_HAS_NTB32 ) )
+				{
+					break;
+				}
+
+				error = Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x84, format, interface, NULL, 0 );
+
+				if ( ! error )
+				{
+					break;
+				}
+
+				if ( error != USB2Err_Host_Stall )
+				{
+					return ( FALSE );
+				}
+			}
+
+			if ( format == NCM_FORMAT_16 )
+			{
+				return ( FALSE );
+			}
+
+			format = NCM_FORMAT_16;
+		}
 	}
 
 	CDC_Put32( input_size, rx );
 
 	if ( ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x86, 0, interface, input_size, sizeof( input_size ) ) ) ||
-		( ( ! mbim ) && ( capabilities & NCM_HAS_CRC_MODE ) &&
-		( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x8a, 0, interface, NULL, 0 ) ) ) )
+		( ( ! mbim ) && ( ! extended ) && ( capabilities & NCM_HAS_CRC_MODE ) &&
+		( ! NCM_ConfigureCRC( unit, interface ) ) ) )
 	{
 		return ( FALSE );
 	}
@@ -209,6 +304,7 @@ NCM_Configure( struct devUnit *unit )
 	unit->unit_CDCSendSize = MAX( ETHERNET_MTU, tx_size );
 	unit->unit_NCMOutMax = tx;
 	unit->unit_NCMFormat32 = format == NCM_FORMAT_32;
+	unit->unit_NCMExtended = extended;
 	unit->unit_NCMSequence = 0;
 	unit->unit_NCMNDP = out.NDP;
 	unit->unit_NCMFrame = out.Frame;

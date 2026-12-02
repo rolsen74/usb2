@@ -13,7 +13,7 @@
 // --
 
 U32
-EEM_CRC( const U8 *buffer, U32 length )
+CDC_EthernetCRC( const U8 *buffer, U32 length )
 {
 	U32 crc;
 	U32 bit;

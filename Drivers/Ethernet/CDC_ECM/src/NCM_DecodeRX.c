@@ -12,7 +12,7 @@
 
 // --
 
-static S32
+S32
 NCM_ReserveRX( U32 *used, U32 offset, U32 length )
 {
 	U32 first;
@@ -60,6 +60,7 @@ NCM_DatagramsRX( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *used
 	U32 entry;
 	U32 frame;
 	U32 bytes;
+	U32 fcs;
 	S32 format32;
 	S32 mbim;
 
@@ -71,6 +72,8 @@ NCM_DatagramsRX( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *used
 
 	while( ndp )
 	{
+		fcs = ( ( ! mbim ) && ( buffer[ndp + 3] == '1' ) ) ? 4 : 0;
+
 		end = ndp + CDC_Get16( buffer + ndp + 4 );
 
 		for( entry = ndp + ndp_header; entry < end; entry += 2 * width )
@@ -88,15 +91,20 @@ NCM_DatagramsRX( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *used
 			{
 				// Some devices align the Ethernet header instead of the payload.
 				if ( ( frame < nth_size ) || ( frame > block ) || ( bytes > block - frame ) ||
-					( ( ! mbim ) && ( ( bytes < 14 ) || ( bytes > ETHERNET_MTU ) ) ) ||
+					( ( ! mbim ) && ( ( bytes < ( fcs ? 64U : 14U ) ) || ( bytes > ETHERNET_MTU + fcs ) ) ) ||
 					( ! NCM_ReserveRX( used, frame, bytes ) ) )
+				{
+					return ( FALSE );
+				}
+
+				if ( ( fcs ) && ( CDC_Get32( buffer + frame + bytes - fcs ) != CDC_EthernetCRC( buffer + frame, bytes - fcs ) ) )
 				{
 					return ( FALSE );
 				}
 			}
 			else if ( ! mbim )
 			{
-				ReadPacket( unit, buffer + frame, bytes );
+				ReadPacket( unit, buffer + frame, bytes - fcs );
 			}
 			else if ( ! memcmp( buffer + ndp, "IPS\0", 4 ) )
 			{
@@ -176,7 +184,8 @@ NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 		length = CDC_Get16( buffer + next + 4 );
 
 		if ( ( length < ndp_min ) || ( length > block - next ) || ( length % ( 2 * width ) ) ||
-			( ( ! mbim ) && ( memcmp( buffer + next, format32 ? "ncm0" : "NCM0", 4 ) ) ) ||
+			( ( ! mbim ) && ( ( memcmp( buffer + next, format32 ? "ncm" : "NCM", 3 ) ) ||
+				( ( buffer[next + 3] != '0' ) && ( buffer[next + 3] != '1' ) ) ) ) ||
 			( ! NCM_ReserveRX( used, next, length ) ) )
 		{
 			return ( FALSE );

@@ -22,6 +22,11 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 	U32 block;
 	U32 align_mask;
 
+	if ( unit->unit_NCMExtended )
+	{
+		return ( NCM_FrameExtendedTX( unit, buffer, length ) );
+	}
+
 	frame = unit->unit_NCMFrame;
 	header = ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ? 14 : 0;
 	ndp_offset = unit->unit_NCMNDP;

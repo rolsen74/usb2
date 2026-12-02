@@ -345,7 +345,14 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_NCM )
 			{
-				result = Legacy_NCMCapabilities( reg, &target );
+				if ( ! strcmp( argv[3], "capabilities" ) )
+				{
+					result = Legacy_NCMCapabilities( reg, &target );
+				}
+				else
+				{
+					result = Legacy_NCMParameters( reg, &target, argv[3] );
+				}
 			}
 			else if ( mode == LEGACY_ICCD )
 			{
@@ -545,7 +552,8 @@ Mode( int argc, char **argv )
 	}
 
 	if ( ( ! strcmp( argv[1], "ncm" ) ) &&
-		( ( argc == 2 ) || ( ( argc == 4 ) && ( ! strcmp( argv[3], "capabilities" ) ) ) ) )
+		( ( argc == 2 ) || ( ( argc == 4 ) &&
+			( ( ! strcmp( argv[3], "capabilities" ) ) || ( Legacy_NCMParameterCommand( argv[3] ) ) ) ) ) )
 	{
 		return ( LEGACY_NCM );
 	}
@@ -762,7 +770,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy iccd-b [INDEX power-off-status|atr]"
 			"\nUSB2Legacy iccd-b INDEX apdu HEX"
 			"\nUSB2Legacy iccd-b INDEX apdu-file FILE"
-			"\nUSB2Legacy ncm [INDEX capabilities]"
+			"\nUSB2Legacy ncm [INDEX capabilities|parameters|net-address|ntb-format|input-size|max-datagram|crc-mode]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --pgm|--ppm FILE"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"

@@ -19,6 +19,7 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 	U32 control;
 	U32 member;
 	U32 mbim_member;
+	U32 iad_member;
 	U32 segment;
 	U8 protocol;
 	S32 active;
@@ -27,6 +28,7 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 	control = unit->unit_USBInterface->IFC_Num;
 	member = 256;
 	mbim_member = 256;
+	iad_member = 256;
 	segment = 0;
 	protocol = 0;
 	active = FALSE;
@@ -57,6 +59,12 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 					unit->unit_CDCSubclass = CDC_SUBCLASS_RNDIS;
 				}
 			}
+		}
+		else if ( ( config[1] == DSCTYPE_Interface_Association ) && ( length >= 8 ) &&
+			( config[2] == control ) && ( config[3] == 2 ) && ( config[4] == USBCLASS_CDC_Control ) &&
+			( config[5] == CDC_SUBCLASS_NCM ) && ( ! config[6] ) )
+		{
+			iad_member = control + 1;
 		}
 		else if ( ( ( active ) || ( mbim_alternate ) ) && ( config[1] == 0x24 ) && ( length >= 3 ) )
 		{
@@ -98,6 +106,16 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 		*data = control;
 
 		return ( TRUE );
+	}
+
+	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && ( ! protocol ) && ( iad_member < 256 ) )
+	{
+		if ( ( member < 256 ) && ( member != iad_member ) )
+		{
+			return ( FALSE );
+		}
+
+		member = iad_member;
 	}
 
 	if ( ( size ) || ( member >= 256 ) || ( member == control ) )
@@ -189,9 +207,9 @@ ECM_Prepare( struct devUnit *unit, U32 *number )
 		return ( FALSE );
 	}
 
-	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
+	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) || ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) )
 	{
-		unit->unit_MBIMData = data;
+		unit->unit_CDCData = data;
 	}
 
 	if ( ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) || ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ) &&
@@ -206,8 +224,36 @@ ECM_Prepare( struct devUnit *unit, U32 *number )
 		return ( FALSE );
 	}
 
+	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && ( unit->unit_NCMCapabilities & NCM_HAS_EXTENDED ) )
+	{
+		unit->unit_ECMNotify = usb2->USB2_EPRes_ObtainTags( unit->unit_USBRegister,
+			USB2Tag_EPRes_InterfaceNr, unit->unit_USBInterface->IFC_Num, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
+			USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_AllowShortPackets, TRUE,
+			USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize, TAG_END );
+
+		if ( unit->unit_ECMNotify )
+		{
+			if ( ( NCM_Configure( unit, TRUE ) ) && ( usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, data, 1 ) ) )
+			{
+				*number = member;
+				unit->unit_ECMLink = FALSE;
+
+				return ( TRUE );
+			}
+
+			usb2->USB2_EPRes_Release( unit->unit_ECMNotify );
+
+			unit->unit_ECMNotify = NULL;
+
+			if ( ! NCM_RestoreLegacy( unit ) )
+			{
+				return ( FALSE );
+			}
+		}
+	}
+
 	if ( ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) || ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ) &&
-		( ! NCM_Configure( unit ) ) )
+		( ! NCM_Configure( unit, FALSE ) ) )
 	{
 		return ( FALSE );
 	}
@@ -273,9 +319,9 @@ ECM_Free( struct devUnit *unit )
 		usb2->USB2_EPRes_Release( unit->unit_ECMNotify );
 	}
 
-	if ( unit->unit_MBIMData )
+	if ( unit->unit_CDCData )
 	{
-		usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, unit->unit_MBIMData, 0 );
+		usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, unit->unit_CDCData, 0 );
 
 		if ( unit->unit_MBIMControlAlternate )
 		{

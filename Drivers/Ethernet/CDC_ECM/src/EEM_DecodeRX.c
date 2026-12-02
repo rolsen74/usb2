@@ -117,7 +117,7 @@ EEM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 
 			if ( header & 0x4000 )
 			{
-				if ( crc != EEM_CRC( buffer, length - 4 ) )
+				if ( crc != CDC_EthernetCRC( buffer, length - 4 ) )
 				{
 					return ( FALSE );
 				}

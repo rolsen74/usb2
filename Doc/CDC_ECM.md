@@ -24,14 +24,20 @@ the interface. Physical validation is pending.
 Install the matching class files beside the same `eth_CDC_ECM.Driver`.
 Each class registers an Ethernet unit on `usb2ethernet.device`.
 
-- `eth_CDC_NCM.Class` uses the NCM 1.0 transport with NTB16 or NTB32 and no
-  datagram CRC. It selects NTB32 when the adapter advertises and accepts it
-  and a full Ethernet frame fits within both the adapter's transfer limits
-  and the driver's 16 KiB block limit. It sends one Ethernet frame per USB
-  transfer and receives bundles with chained datagram tables. It requires an
-  Ethernet functional descriptor, a valid MAC address string, and the
-  associated CDC Data interface. NCM 1.1 adapters can use the NCM 1.0
-  transport in legacy mode.
+- `eth_CDC_NCM.Class` uses NTB16 or NTB32 in NCM 1.0 mode. It selects
+  NTB32 when the adapter advertises and accepts it and a full Ethernet
+  frame fits the adapter's transfer limits and the driver's 16 KiB block
+  limit. The driver accepts bundled frames and validates and strips any
+  receive-side CRC. For native devices that advertise NCM 1.1, the driver
+  attempts Extended Mode with basic NTBX traffic and link-state notifications
+  in either standard or unified form. Extended NTBs use the February 2026
+  metadata layout. If setup fails, it falls back to NCM 1.0 when the
+  function can be returned to legacy mode. Transmit uses one Ethernet frame per USB transfer.
+  Wake filters, presence offload, checksum and segmentation offload, VLAN
+  offload and receive-side scaling remain open. The driver requires an
+  Ethernet functional descriptor, a valid MAC address string and the
+  associated CDC Data interface, located through the Union descriptor or
+  the NCM Interface Association Descriptor.
 - `eth_CDC_EEM.Class` uses EEM packet framing on the interface's bulk pipes.
   It checks CRCs, reads packet bundles, responds to echo commands, and assigns
   a locally administered MAC address based on the USB port path when available.
@@ -59,4 +65,20 @@ and advertised extensions when that alternate is active and the interface
 advertises the NCM 1.1 capability bit. The diagnostic names medium, wake, and offload capabilities and
 prints additional capability bytes in hexadecimal. It uses read-only
 requests and leaves the active transport mode and alternate setting in
-place. [NCM 1.1 extended capability requests](https://www.usb.org/sites/default/files/NCM11.pdf#page=57)
+place. [NCM 1.1 extended capability requests](https://usb.org/document-library/usb-communications-class-subclass-specifications-network-control-model-devices-v11)
+
+On an idle, unclaimed native NCM interface, these commands read the
+standard transport parameters without changing them.
+
+| Command after `USB2Legacy ncm INDEX` | Result |
+| --- | --- |
+| `parameters` | Supported NTB formats, maximum IN and OUT sizes, and alignment rules. |
+| `ntb-format` | Current NTB16, NTB32 or NCM 1.1 Extended format. |
+| `input-size` | Current bulk IN size and, when advertised, the datagram limit. |
+| `net-address` | Current EUI-48 station address. |
+| `max-datagram` | Current maximum datagram size. |
+| `crc-mode` | Whether the device appends a CRC to inbound frames in NCM 1.0 mode. |
+
+The address, datagram size and CRC queries require the corresponding
+capability in the NCM Functional Descriptor.
+[USB-IF CDC NCM 1.1, §7.2](https://usb.org/document-library/usb-communications-class-subclass-specifications-network-control-model-devices-v11)

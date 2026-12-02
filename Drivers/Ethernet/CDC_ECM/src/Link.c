@@ -12,6 +12,65 @@
 
 // --
 
+static void
+NCM_LinkNotify( struct devUnit *unit, const U8 *packet, U32 size, U32 packet_max )
+{
+	U8 *notification;
+	U32 index;
+	U32 length;
+	U32 payload;
+	U8 code;
+
+	notification = unit->unit_NCMNotification;
+	length = unit->unit_NCMNotifyLength;
+
+	for( index = 0; index < size; index++ )
+	{
+		notification[length++] = packet[index];
+
+		if ( length < 8 )
+		{
+			continue;
+		}
+
+		code = notification[1];
+
+		payload = CDC_Get16( notification + 6 );
+
+		if ( ( notification[0] != 0xa1 ) ||
+			( CDC_Get16( notification + 4 ) != unit->unit_USBInterface->IFC_Num ) ||
+			( ( ( code != 0 ) || ( payload != 0 ) ) &&
+			  ( ( code != 0x2a ) || ( payload != 8 ) ) &&
+			  ( ( code != 0x2b ) || ( payload != 10 ) ) ) )
+		{
+			length = 0;
+
+			break;
+		}
+
+		if ( length != 8 + payload )
+		{
+			continue;
+		}
+
+		if ( ( ! code ) && ( CDC_Get16( notification + 2 ) <= 1 ) )
+		{
+			unit->unit_ECMLink = notification[2];
+		}
+		else if ( ( code == 0x2b ) && ( ! CDC_Get16( notification + 2 ) ) && ( notification[8] <= 1 ) )
+		{
+			// Extended Ethernet speed is in kbps. Zero means no link.
+			unit->unit_ECMLink = CDC_Get32( notification + 10 ) != 0;
+		}
+
+		length = 0;
+	}
+
+	unit->unit_NCMNotifyLength = size < packet_max ? 0 : length;
+}
+
+// --
+
 S32
 Wired_PHYLink( struct devUnit *unit )
 {
@@ -41,7 +100,22 @@ Wired_PHYLink( struct devUnit *unit )
 			return ( unit->unit_ECMLink );
 		}
 
-		if ( ( ! IExec->WaitIO( (PTR) io ) ) && ( io->io_Actual >= 8 ) )
+		if ( IExec->WaitIO( (PTR) io ) )
+		{
+			unit->unit_NCMNotifyLength = 0;
+		}
+		else if ( unit->unit_NCMExtended )
+		{
+			if ( io->io_Actual <= notify->EndPointMax )
+			{
+				NCM_LinkNotify( unit, notify->Buffers[0], io->io_Actual, notify->EndPointMax );
+			}
+			else
+			{
+				unit->unit_NCMNotifyLength = 0;
+			}
+		}
+		else if ( io->io_Actual >= 8 )
 		{
 			data = notify->Buffers[0];
 
@@ -59,6 +133,7 @@ Wired_PHYLink( struct devUnit *unit )
 					MBIM_Status( unit );
 				}
 			}
+
 			else if ( ( data[0] == 0xa1 ) && ( ! data[1] ) && ( data[2] <= 1 ) && ( ! data[3] ) &&
 				( data[4] == unit->unit_USBInterface->IFC_Num ) && ( ! data[5] ) && ( ! data[6] ) && ( ! data[7] ) )
 			{

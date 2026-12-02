@@ -118,6 +118,9 @@ S32 Legacy_Number( const char *text, U32 limit, U32 *number );
 S32 Legacy_Control( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index, U8 *bytes, U16 length );
 S32 Legacy_ControlTimeout( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index,
 	U8 *bytes, U16 length, U32 timeout );
+S32 Legacy_NCMControl( struct USB2_Register *reg, const struct LegacyTarget *target, U8 *capabilities );
+S32 Legacy_NCMParameterCommand( const char *command );
+S32 Legacy_NCMParameters( struct USB2_Register *reg, const struct LegacyTarget *target, const char *command );
 S32 Legacy_NCMCapabilities( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDStatus( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDAtr( struct USB2_Register *reg, const struct LegacyTarget *target );

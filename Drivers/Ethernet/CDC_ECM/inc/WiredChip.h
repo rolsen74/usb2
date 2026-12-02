@@ -11,6 +11,8 @@
 #ifndef CDC_ECM_WIRED_CHIP_H
 #define CDC_ECM_WIRED_CHIP_H
 
+#define NCM_MEDIUM_NOTIFICATION_SIZE 18U
+
 #define WIRED_CHIP_FIELDS \
 	struct USB2_EPResource *unit_ECMNotify; \
 	U8 unit_ECMLink; \
@@ -19,6 +21,9 @@
 	U8 unit_CDCSubclass; \
 	U8 unit_NCMCapabilities; \
 	U8 unit_NCMFormat32; \
+	U8 unit_NCMExtended; \
+	U8 unit_NCMNotifyLength; \
+	U8 unit_NCMNotification[NCM_MEDIUM_NOTIFICATION_SIZE]; \
 	U16 unit_NCMSequence; \
 	U16 unit_NCMNDP; \
 	U16 unit_NCMFrame; \
@@ -29,7 +34,7 @@
 	U32 unit_CDCSendSize; \
 	U32 unit_RNDISRequest; \
 	U64 unit_RNDISActivity; \
-	struct USB2_Interface *unit_MBIMData; \
+	struct USB2_Interface *unit_CDCData; \
 	U8 *unit_MBIMReply; \
 	U16 unit_MBIMControlSize; \
 	U16 unit_MBIMMTU; \
@@ -80,6 +85,9 @@
 #define NCM_NDP32_HEADER 16U
 #define NCM_NDP16_SIZE 16U
 #define NCM_NDP32_SIZE 32U
+#define NCM_NTHX_SIZE 16U
+#define NCM_NDPX_SIZE 44U
+#define NCM_HAS_EXTENDED 0x80
 
 struct devUnit;
 
@@ -94,8 +102,12 @@ void RNDIS_Keepalive( struct devUnit *unit );
 S32 Wired_LocalMAC( struct devUnit *unit );
 S32 EEM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 EEM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
-U32 EEM_CRC( const U8 *buffer, U32 length );
-S32 NCM_Configure( struct devUnit *unit );
+U32 CDC_EthernetCRC( const U8 *buffer, U32 length );
+S32 NCM_Configure( struct devUnit *unit, S32 extended );
+S32 NCM_RestoreLegacy( struct devUnit *unit );
+S32 NCM_ReserveRX( U32 *used, U32 offset, U32 length );
+S32 NCM_DecodeExtendedRX( struct devUnit *unit, U8 *buffer, U32 size );
+U32 NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length );
 S32 NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 S32 MBIM_Prepare( struct devUnit *unit );

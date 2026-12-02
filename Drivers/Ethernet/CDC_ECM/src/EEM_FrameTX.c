@@ -17,7 +17,7 @@ EEM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 {
 	U32 crc;
 
-	crc = EEM_CRC( buffer, length );
+	crc = CDC_EthernetCRC( buffer, length );
 
 	memmove( buffer + 2, buffer, length );
 

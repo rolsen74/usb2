@@ -13,7 +13,6 @@
 // --
 
 #define NCM_CS_INTERFACE 0x24
-#define NCM_FUNCTIONAL 0x1a
 #define NCM_EXTENDED_HEADER 0x1d
 #define NCM_EXTENDED_FEATURE 0x1e
 #define NCM_EXTENDED_SUPPORTED 0x80
@@ -39,7 +38,7 @@ static const struct NCMFeatureCode FeatureCodes[][7] =
 	[1] = { { "Virtual Wire", 14 }, { "Ethernet", 14 } },
 	[2] = { { "media connect", 5 }, { "media disconnect", 5 }, { "magic packet", 5 },
 		{ "pattern filter", 9 }, { "any packet", 7 }, { "TCP/UDP port", 7 }, { "mDNS responder", 5 } },
-	[3] = { { "ARP", 7 }, { "neighbor solicitation", 7 }, { "mDNS", 9 } },
+	[3] = { { "ARP", 8 }, { "neighbor solicitation", 8 }, { "mDNS", 9 } },
 	[4] = { { "checksum", 7 }, { "segmentation", 9 }, { "VLAN insertion", 5 } },
 	[5] = { { "checksum", 7 }, { "coalescing", 9 }, { "VLAN stripping", 5 },
 		{ "RSS", 7 }, { "store bad packets", 5 } }
@@ -51,76 +50,6 @@ static U16
 Little16( const U8 *data )
 {
 	return ( data[0] | ( (U16) data[1] << 8 ) );
-}
-
-// --
-
-static S32
-SupportsExtended( const struct LegacyTarget *target )
-{
-	const U8 *desc;
-	U8 *config;
-	U32 size;
-	U32 offset;
-	U32 length;
-	S32 selected;
-	S32 found;
-	S32 supported;
-
-	config = Legacy_Config( &target->Interface.FKT_ID, &size );
-
-	if ( ! config )
-	{
-		return ( FALSE );
-	}
-
-	selected = FALSE;
-	found = FALSE;
-	supported = FALSE;
-
-	for ( offset = 0; offset + 2 <= size; offset += length )
-	{
-		desc = config + offset;
-		length = desc[0];
-
-		if ( ( length < 2 ) || ( length > size - offset ) )
-		{
-			break;
-		}
-
-		if ( desc[1] == DSCTYPE_Interface )
-		{
-			if ( length < 9 )
-			{
-				break;
-			}
-
-			selected = ( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] ) &&
-				( desc[5] == USBCLASS_CDC_Control ) && ( desc[6] == 0x0d ) && ( ! desc[7] );
-		}
-		else if ( ( selected ) && ( desc[1] == NCM_CS_INTERFACE ) )
-		{
-			if ( length < 3 )
-			{
-				break;
-			}
-
-			if ( desc[2] == NCM_FUNCTIONAL )
-			{
-				if ( ( found ) || ( length != 6 ) || ( Little16( desc + 3 ) != 0x0100 ) )
-				{
-					break;
-				}
-
-				found = TRUE;
-				supported = ( desc[5] & NCM_EXTENDED_SUPPORTED ) != 0;
-			}
-		}
-	}
-
-	free( config );
-
-	return ( ( offset == size ) && ( supported ) );
 }
 
 // --
@@ -185,7 +114,9 @@ ValidFeatures( const U8 *data, U32 size )
 			{
 				code = FeatureCode( desc[3], desc[4] );
 
-				if ( ( code ) && ( length != code->Length ) )
+				// Earlier NCM 1.1 revisions omitted the ARP and NS MAC-address limit.
+				if ( ( code ) && ( length != code->Length ) &&
+					( ( desc[3] != 3 ) || ( desc[4] > 1 ) || ( length != 7 ) ) )
 				{
 					return ( FALSE );
 				}
@@ -248,14 +179,19 @@ Legacy_NCMCapabilities( struct USB2_Register *reg, const struct LegacyTarget *ta
 {
 	U8 header[NCM_HEADER_SIZE];
 	U8 mode[2];
-	U8 alternate;
+	U8 capabilities;
 	U8 *data;
 	U16 interface;
 	U16 size;
 	U16 operating_mode;
 	S32 valid;
 
-	if ( ( target->Interface.IFC_Num > 255 ) || ( ! SupportsExtended( target ) ) )
+	if ( ! Legacy_NCMControl( reg, target, &capabilities ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ! ( capabilities & NCM_EXTENDED_SUPPORTED ) )
 	{
 		fputs( "No NCM extended capabilities advertised on this interface.\n", stderr );
 
@@ -263,14 +199,6 @@ Legacy_NCMCapabilities( struct USB2_Register *reg, const struct LegacyTarget *ta
 	}
 
 	interface = target->Interface.IFC_Num;
-
-	if ( ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface,
-		REQCODE_Get_Interface, 0, interface, &alternate, 1 ) != 1 ) || ( alternate ) )
-	{
-		fputs( "Could not confirm the native NCM control alternate.\n", stderr );
-
-		return ( FALSE );
-	}
 
 	if ( ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
 		NCM_GET_EXTENDED_MODE, 0, interface, mode, sizeof( mode ) ) != sizeof( mode ) ) ||
