@@ -85,7 +85,7 @@ Queue_Alert( struct USBBase *usbbase, const struct RealFunctionNode *fn, U32 eve
 
 	in = usbbase->usb_Master_Intern;
 
-	if ( ( in ) && ( usbbase->usb_FullBootState == USB2_FullBoot_Ready ) &&
+	if ( ( in ) && ( ! in->AlertsStopping ) && ( usbbase->usb_FullBootState == USB2_FullBoot_Ready ) &&
 		( usbbase->usb_NotificationPrefs.Mode[event] ) && ( usbbase->usb_Master_Task.tn_TaskAdr ) &&
 		( ! usbbase->usb_Master_Task.tn_Parent ) )
 	{
@@ -248,6 +248,34 @@ USB2_Get_Device_Alerts( struct USBBase *usbbase, struct USB2_NotificationPrefs *
 
 // --
 
+SEC_CODE void
+USB2_Stop_Device_Alerts( struct USBBase *usbbase )
+{
+	struct ExecIFace *IExec;
+	struct intern *in;
+
+	IExec = usbbase->usb_IExec;
+
+	IExec->Disable();
+
+	in = usbbase->usb_Master_Intern;
+
+	if ( in )
+	{
+		in->AlertsStopping = TRUE;
+		in->AlertCount = 0;
+
+		if ( in->AlertTask )
+		{
+			IExec->Signal( in->AlertTask, SIGBREAKF_CTRL_C );
+		}
+	}
+
+	IExec->Enable();
+}
+
+// --
+
 SEC_CODE static void
 Device_Alert_Entry( void )
 {
@@ -256,11 +284,9 @@ Device_Alert_Entry( void )
 	struct intern *in;
 	struct Task *self;
 	struct DeviceAlert alert;
-	struct DesktopAlerts desktop;
 
 	U32 settings;
 	U32 event;
-	U32 enabled;
 	S32 available;
 	char path[USB2_NOTIFY_PATH_SIZE];
 
@@ -273,8 +299,6 @@ Device_Alert_Entry( void )
 
 	MISC_SETPROCWINDOW( -1 );
 
-	MEM_SET( &desktop, 0, sizeof( desktop ) );
-
 	IExec->Disable();
 
 	in->AlertTask = self;
@@ -285,8 +309,15 @@ Device_Alert_Entry( void )
 	{
 		IExec->Disable();
 
-		enabled = usbbase->usb_Master_Task.tn_Parent ? 0 : Alert_Modes( usbbase );
-		available = ( enabled ) && ( in->AlertCount );
+		if ( ( in->AlertsStopping ) || ( usbbase->usb_Master_Task.tn_Parent ) || ( ! Alert_Modes( usbbase ) ) ||
+			( IExec->SetSignal( 0, SIGBREAKF_CTRL_C ) & SIGBREAKF_CTRL_C ) )
+		{
+			IExec->Enable();
+
+			break;
+		}
+
+		available = ( in->AlertCount != 0 );
 		settings = 0;
 
 		if ( available )
@@ -306,11 +337,6 @@ Device_Alert_Entry( void )
 
 		IExec->Enable();
 
-		if ( ( ! enabled ) || ( IExec->SetSignal( 0, SIGBREAKF_CTRL_C ) & SIGBREAKF_CTRL_C ) )
-		{
-			break;
-		}
-
 		if ( ! available )
 		{
 			if ( IExec->Wait( SIGBREAKF_CTRL_C | SIGBREAKF_CTRL_D ) & SIGBREAKF_CTRL_C )
@@ -323,7 +349,7 @@ Device_Alert_Entry( void )
 
 		if ( settings & USB2_NOTIFY_DESKTOP )
 		{
-			Master_Show_Device_Alert( IExec, &desktop, &alert );
+			Master_Show_Device_Alert( usbbase, &alert );
 		}
 
 		if ( ( settings & USB2_NOTIFY_SOUND ) && ( ! Master_Play_Device_Alert( IExec, alert.Added, path ) ) )
@@ -332,15 +358,9 @@ Device_Alert_Entry( void )
 		}
 	}
 
-	Master_Close_Desktop_Alerts( IExec, &desktop );
-
 	IExec->Disable();
 
 	in->AlertTask = NULL;
-	in->AlertRunning = FALSE;
-
-	IExec->Signal( usbbase->usb_Master_Task.tn_TaskAdr, SIGBREAKF_CTRL_D );
-
 	IExec->Enable();
 }
 
@@ -358,7 +378,7 @@ Master_Service_Device_Alerts( struct USBBase *usbbase, struct intern *in )
 
 	IExec->Disable();
 
-	if ( ( in->Stopping ) || ( ! Alert_Modes( usbbase ) ) )
+	if ( ( in->Stopping ) || ( in->AlertsStopping ) || ( ! Alert_Modes( usbbase ) ) )
 	{
 		if ( in->AlertTask )
 		{
@@ -367,7 +387,7 @@ Master_Service_Device_Alerts( struct USBBase *usbbase, struct intern *in )
 	}
 	else if ( in->AlertCount )
 	{
-		if ( ! in->AlertRunning )
+		if ( ( ! in->AlertRunning ) && ( in->AlertDeathSignal >= 0 ) )
 		{
 			start = TRUE;
 			in->AlertRunning = TRUE;
@@ -382,9 +402,13 @@ Master_Service_Device_Alerts( struct USBBase *usbbase, struct intern *in )
 
 	// AHI can use a USB sound card, so Master must remain free to service it.
 	if ( ( start ) && ( ! usbbase->usb_IDOS->CreateNewProcTags( NP_Name, "USB2 Device Alerts", NP_Child, TRUE,
-		NP_StackSize, 32 * 1024, NP_Entry, Device_Alert_Entry, NP_UserData, usbbase, TAG_END ) ) )
+		NP_StackSize, 32 * 1024, NP_Entry, Device_Alert_Entry, NP_UserData, usbbase,
+			NP_NotifyOnDeathSigTask, usbbase->usb_Master_Task.tn_TaskAdr,
+			NP_NotifyOnDeathSignalBit, in->AlertDeathSignal, TAG_END ) ) )
 	{
 		in->AlertRunning = FALSE;
+
+		IExec->DebugPrintF( "USB2 Notify: could not start the alert worker.\n" );
 	}
 }
 

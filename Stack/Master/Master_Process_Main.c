@@ -16,8 +16,22 @@
 SEC_CODE void
 __myProcess_Main ( struct USBBase * usbbase, struct intern * in )
 {
+	struct ExecIFace *IExec;
+
+	U32 death;
 	U32 mask;
 	U32 wait;
+
+	IExec = usbbase->usb_IExec;
+
+	in->AlertDeathSignal = IExec->AllocSignal( -1 );
+
+	death = ( in->AlertDeathSignal >= 0 ) ? ( 1UL << in->AlertDeathSignal ) : 0;
+
+	if ( ! death )
+	{
+		IExec->DebugPrintF( "USB2 Notify: could not allocate the alert worker death signal.\n" );
+	}
 
 	while ( TRUE )
 	{
@@ -39,7 +53,7 @@ __myProcess_Main ( struct USBBase * usbbase, struct intern * in )
 		*/
 
 		// Master Exit signal
-		wait = SIGBREAKF_CTRL_C;
+		wait = SIGBREAKF_CTRL_C | death;
 
 		// Master Refresh signal
 		wait |= SIGBREAKF_CTRL_D;
@@ -68,6 +82,12 @@ __myProcess_Main ( struct USBBase * usbbase, struct intern * in )
 		if ( usbbase->usb_Master_Task.tn_Parent )
 		{
 			in->Stopping = TRUE;
+		}
+
+		if ( mask & death )
+		{
+			in->AlertTask = NULL;
+			in->AlertRunning = FALSE;
 		}
 
 		if ( mask & SIGBREAKF_CTRL_D )
@@ -138,6 +158,11 @@ __myProcess_Main ( struct USBBase * usbbase, struct intern * in )
 		{
 			Master_Service_Device_Alerts ( usbbase, in );
 		}
+	}
+
+	if ( death )
+	{
+		IExec->FreeSignal( in->AlertDeathSignal );
 	}
 }
 

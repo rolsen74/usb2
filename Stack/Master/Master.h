@@ -19,22 +19,6 @@
 
 #define DEVICE_ALERT_CAPACITY 8
 
-struct DeviceAlert
-{
-	char Device[DEVICE_ALERT_NAME_SIZE];
-	char Driver[DEVICE_ALERT_NAME_SIZE];
-	U16 VendorID;
-	U16 ProductID;
-	S32 Added;
-};
-
-struct DesktopAlerts
-{
-	struct Library *Base;
-	struct ApplicationIFace *Interface;
-	U32 ID;
-};
-
 struct intern
 {
 #ifdef DO_DEBUG
@@ -52,6 +36,8 @@ struct intern
 	U32 AlertHead;
 	U32 AlertCount;
 	S32 AlertRunning;
+	S32 AlertsStopping;
+	S32 AlertDeathSignal;
 
 	// -- Command MsgPort for Extern Commands
 	struct USB2_MsgPort Cmd_MsgPort;
@@ -80,9 +66,7 @@ struct MasterStartMsg
 
 SEC_CODE void Master_Service_Device_Alerts( struct USBBase *usbbase, struct intern *in );
 SEC_CODE S32 Master_Play_Device_Alert( struct ExecIFace *IExec, S32 added, const char *path );
-SEC_CODE void Master_Show_Device_Alert( struct ExecIFace *IExec, struct DesktopAlerts *desktop,
-	const struct DeviceAlert *alert );
-SEC_CODE void Master_Close_Desktop_Alerts( struct ExecIFace *IExec, struct DesktopAlerts *desktop );
+SEC_CODE void Master_Show_Device_Alert( struct USBBase *usbbase, const struct DeviceAlert *alert );
 
 #endif
 

@@ -10,119 +10,115 @@
 
 #include "usb2_all.h"
 #include "Master.h"
-#include <interfaces/application.h>
-#include <libraries/application.h>
 
 // --
 
 SEC_CODE void
-Master_Close_Desktop_Alerts( struct ExecIFace *IExec, struct DesktopAlerts *desktop )
+Master_Show_Device_Alert( struct USBBase *usbbase, const struct DeviceAlert *alert )
 {
-	if ( desktop->ID )
-	{
-		desktop->Interface->UnregisterApplication( desktop->ID, TAG_END );
+	struct USB2DesktopAlert *message;
+	struct ExecIFace *IExec;
+	struct DOSIFace *IDOS;
+	struct MsgPort *port;
+	struct Node *node;
 
-		desktop->ID = 0;
-	}
+	BPTR segment;
+	U32 count;
 
-	if ( desktop->Interface )
-	{
-		IExec->DropInterface( (PTR) desktop->Interface );
+	IExec = usbbase->usb_IExec;
+	IDOS = usbbase->usb_IDOS;
 
-		desktop->Interface = NULL;
-	}
+	message = IExec->AllocSysObjectTags( ASOT_MESSAGE, ASOMSG_Size, sizeof( *message ), TAG_END );
 
-	if ( desktop->Base )
-	{
-		IExec->CloseLibrary( desktop->Base );
-
-		desktop->Base = NULL;
-	}
-}
-
-// --
-
-SEC_CODE static S32
-Open_Desktop_Alerts( struct ExecIFace *IExec, struct DesktopAlerts *desktop )
-{
-	desktop->Base = IExec->OpenLibrary( "application.library", 53 );
-
-	if ( ! desktop->Base )
-	{
-		return ( FALSE );
-	}
-
-	desktop->Interface = (PTR) IExec->GetInterface( desktop->Base, "application", 2, NULL );
-
-	if ( desktop->Interface )
-	{
-		desktop->ID = desktop->Interface->RegisterApplication( "USB2", REGAPP_Hidden, TRUE,
-			REGAPP_NoIcon, TRUE, TAG_END );
-
-		if ( desktop->ID )
-		{
-			return ( TRUE );
-		}
-	}
-
-	Master_Close_Desktop_Alerts( IExec, desktop );
-
-	return ( FALSE );
-}
-
-// --
-
-SEC_CODE static char *
-Append_Text( char *dest, const char *text )
-{
-	while ( *text )
-	{
-		*dest++ = *text++;
-	}
-
-	*dest = 0;
-
-	return ( dest );
-}
-
-// --
-
-SEC_CODE void
-Master_Show_Device_Alert( struct ExecIFace *IExec, struct DesktopAlerts *desktop, const struct DeviceAlert *alert )
-{
-	static const char hex[] = "0123456789ABCDEF";
-
-	char title[DEVICE_ALERT_NAME_SIZE + sizeof( "Removed " )];
-	char text[DEVICE_ALERT_NAME_SIZE + sizeof( " (0000:0000)" )];
-	char *end;
-	U32 index;
-	U32 shift;
-
-	if ( ( ! desktop->ID ) && ( ! Open_Desktop_Alerts( IExec, desktop ) ) )
+	if ( ! message )
 	{
 		return;
 	}
 
-	end = Append_Text( title, alert->Added ? "Inserted " : "Removed " );
+	IExec->CopyMem( alert, &message->Alert, sizeof( *alert ) );
 
-	Append_Text( end, alert->Device[0] ? alert->Device : "USB device" );
+	// The passive port remains safe even if a desktop call stalls.
+	IExec->Forbid();
 
-	end = Append_Text( text, alert->Driver[0] ? alert->Driver : "USB device" );
-	*end++ = ' ';
+	port = IExec->FindPort( USB2_DESKTOP_ALERT_PORT );
 
-	end[0] = '(';
-	end[5] = ':';
-	end[10] = ')';
-	end[11] = 0;
-
-	for ( index = 0; index < 4; index++ )
+	if ( port )
 	{
-		shift = ( 3 - index ) * 4;
-		end[1 + index] = hex[( alert->VendorID >> shift ) & 15];
-		end[6 + index] = hex[( alert->ProductID >> shift ) & 15];
+		count = 0;
+
+		for ( node = port->mp_MsgList.lh_Head; ( node->ln_Succ ) && ( count < USB2_DESKTOP_ALERT_CAPACITY ); node = node->ln_Succ )
+		{
+			count++;
+		}
+
+		if ( count < USB2_DESKTOP_ALERT_CAPACITY )
+		{
+			IExec->PutMsg( port, &message->Message );
+
+			message = NULL;
+		}
 	}
 
-	desktop->Interface->Notify( desktop->ID, APPNOTIFY_Title, title, APPNOTIFY_Text, text, TAG_END );
+	IExec->Permit();
+
+	if ( port )
+	{
+		if ( message )
+		{
+			IExec->FreeSysObject( ASOT_MESSAGE, message );
+		}
+
+		return;
+	}
+
+	segment = IDOS->LoadSeg( USB2_DESKTOP_ALERT_PROGRAM );
+
+	if ( ! segment )
+	{
+		IExec->DebugPrintF( "USB2 Notify: could not load %s.\n", USB2_DESKTOP_ALERT_PROGRAM );
+
+		IExec->FreeSysObject( ASOT_MESSAGE, message );
+
+		return;
+	}
+
+	port = IExec->AllocSysObjectTags( ASOT_PORT, ASOPORT_AllocSig, FALSE,
+		ASOPORT_Action, PA_IGNORE, ASOPORT_Name, USB2_DESKTOP_ALERT_PORT, ASOPORT_CopyName, TRUE,
+		ASOPORT_Public, FALSE, TAG_END );
+
+	if ( port )
+	{
+		// AddPort initializes the message list, so queue the first alert afterwards.
+		IExec->AddPort( port );
+
+		IExec->PutMsg( port, &message->Message );
+
+		// DOS owns the executable after launch. The child owns the port and its messages.
+		if ( IDOS->CreateNewProcTags( NP_Name, "USB2 Notifications", NP_Child, FALSE,
+			NP_Seglist, segment, NP_FreeSeglist, TRUE, NP_UserData, port,
+			NP_Cli, TRUE, NP_Arguments, USB2_DESKTOP_ALERT_ARGUMENT "\n",
+			NP_WindowPtr, (PTR) -1, NP_StackSize, 32768, TAG_END ) )
+		{
+			return;
+		}
+
+		IExec->RemPort( port );
+
+		while ( ( message = (PTR) IExec->GetMsg( port ) ) )
+		{
+			IExec->FreeSysObject( ASOT_MESSAGE, message );
+		}
+
+		IExec->FreeSysObject( ASOT_PORT, port );
+	}
+	else
+	{
+		IExec->FreeSysObject( ASOT_MESSAGE, message );
+	}
+
+	IDOS->UnLoadSeg( segment );
+
+	IExec->DebugPrintF( "USB2 Notify: could not start the desktop helper.\n" );
 }
 
 // --

@@ -23,7 +23,7 @@ enum USB2_PortRecovery
 	PORT_RECOVERY_READY
 };
 
-#define DEVICE_ALERT_NAME_SIZE 64
+#include "USB2DesktopAlert.h"
 #define USBNC_DFUDetach 0xff00
 
 struct USB2_DFUDetachRequest

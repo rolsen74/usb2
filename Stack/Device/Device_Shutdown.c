@@ -27,6 +27,8 @@ ROMExit ( struct USBBase * usbbase, STR file UNUSED )
 
 	IExec = usbbase->usb_IExec;
 
+	USB2_Stop_Device_Alerts ( usbbase );
+
 	USB2_FullBoot_Complete ( usbbase, FALSE );
 
 	if ( usbbase->usb_HCDASync.ua_StructID == ID_USB2_ASYNC )
