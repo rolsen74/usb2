@@ -41,6 +41,8 @@
 #define RNDIS_OID_MAXIMUM_LIST_SIZE 0x01010104U
 #define RNDIS_OID_802_11_BSSID 0x0d010101U
 #define RNDIS_OID_802_11_SSID 0x0d010102U
+#define RNDIS_OID_802_11_NETWORK_TYPES_SUPPORTED 0x0d010203U
+#define RNDIS_OID_802_11_NETWORK_TYPE_IN_USE 0x0d010204U
 #define RNDIS_SSID_MAX 32U
 #define RNDIS_OID_802_11_RSSI 0x0d010206U
 
@@ -97,7 +99,8 @@ static const char * const DiagnosticNames[] =
 	[LEGACY_RNDIS_MEDIA] = "media",
 	[LEGACY_RNDIS_MULTICAST_CAPACITY] = "multicast capacity",
 	[LEGACY_RNDIS_SIGNAL] = "Wi-Fi signal strength",
-	[LEGACY_RNDIS_ASSOCIATION] = "Wi-Fi association"
+	[LEGACY_RNDIS_ASSOCIATION] = "Wi-Fi association",
+	[LEGACY_RNDIS_NETWORK_TYPES] = "Wi-Fi network type"
 };
 
 static const char *const CounterNames[] =
@@ -416,6 +419,47 @@ ShowSSID( const U8 *info, U32 size, const char *label )
 
 // --
 
+static void
+PrintNetworkType( const char *label, U32 value, S32 current )
+{
+	static const char * const types[] = { "FHSS", "DSSS", "5 GHz OFDM", "2.4 GHz OFDM" };
+
+	const char *name;
+
+	name = ( value < sizeof( types ) / sizeof( *types ) ) ? types[value] : "unknown";
+
+	if ( ( current ) && ( value == 4 ) )
+	{
+		name = "automatic";
+	}
+
+	printf( "%s %s (0x%08X)\n", label, name, (unsigned) value );
+}
+
+// --
+
+static S32
+ShowNetworkTypes( const U8 *info, U32 size, const char *label )
+{
+	U32 offset;
+
+	if ( ( size < 8 ) || ( size % 4 ) || ( Read32( info ) != ( size - 4 ) / 4 ) )
+	{
+		fprintf( stderr, "%s reply has an invalid network type count.\n", label );
+
+		return ( FALSE );
+	}
+
+	for ( offset = 4; offset < size; offset += 4 )
+	{
+		PrintNetworkType( label, Read32( info + offset ), FALSE );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
 static S32
 ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number, U32 *id, U8 *reply,
 	U32 oid, const char *label, S32 advertised )
@@ -465,6 +509,11 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 		return ( ShowSSID( info, size, label ) );
 	}
 
+	if ( ( status == RNDIS_QUERY_OK ) && ( oid == RNDIS_OID_802_11_NETWORK_TYPES_SUPPORTED ) )
+	{
+		return ( ShowNetworkTypes( info, size, label ) );
+	}
+
 	if ( ( status != RNDIS_QUERY_OK ) ||
 		( ( size != ( address ? 6U : 4U ) ) && ( ( ! counter ) || ( size != 8 ) ) ) )
 	{
@@ -502,6 +551,10 @@ ShowOIDValue( struct USB2_Register *reg, struct USB2_EPResource *events, U16 num
 	if ( oid == RNDIS_OID_LINK_SPEED )
 	{
 		printf( "%s %llu bps\n", label, (unsigned long long) value * 100 );
+	}
+	else if ( oid == RNDIS_OID_802_11_NETWORK_TYPE_IN_USE )
+	{
+		PrintNetworkType( label, value, TRUE );
 	}
 	else if ( oid == RNDIS_OID_802_11_RSSI )
 	{
@@ -591,6 +644,8 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	S32 signal;
 	S32 bssid;
 	S32 ssid;
+	S32 network_types;
+	S32 network_type_in_use;
 
 	media_state = FALSE;
 	link_speed = FALSE;
@@ -610,6 +665,8 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 	signal = FALSE;
 	bssid = FALSE;
 	ssid = FALSE;
+	network_types = FALSE;
+	network_type_in_use = FALSE;
 
 	length = WaitReply( reg, events, number, RNDIS_INIT, 1, reply );
 
@@ -675,6 +732,11 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		{
 			bssid |= oid == RNDIS_OID_802_11_BSSID;
 			ssid |= oid == RNDIS_OID_802_11_SSID;
+		}
+		else if ( mode == LEGACY_RNDIS_NETWORK_TYPES )
+		{
+			network_types |= oid == RNDIS_OID_802_11_NETWORK_TYPES_SUPPORTED;
+			network_type_in_use |= oid == RNDIS_OID_802_11_NETWORK_TYPE_IN_USE;
 		}
 		else if ( mode == LEGACY_RNDIS_PHYSICAL_MEDIUM )
 		{
@@ -744,6 +806,20 @@ Describe( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number,
 		ssid_ok = ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_802_11_SSID, "Wi-Fi SSID", ssid );
 
 		return ( ( bssid_ok ) && ( ssid_ok ) );
+	}
+
+	if ( mode == LEGACY_RNDIS_NETWORK_TYPES )
+	{
+		S32 supported_ok;
+		S32 current_ok;
+
+		supported_ok = ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_802_11_NETWORK_TYPES_SUPPORTED,
+			"Supported Wi-Fi network type", network_types );
+
+		current_ok = ShowOIDValue( reg, events, number, id, reply, RNDIS_OID_802_11_NETWORK_TYPE_IN_USE,
+			"Current Wi-Fi network type", network_type_in_use );
+
+		return ( ( supported_ok ) && ( current_ok ) );
 	}
 
 	if ( mode == LEGACY_RNDIS_PHYSICAL_MEDIUM )

@@ -927,6 +927,7 @@ USB2Legacy rndis 0 station-addresses
 USB2Legacy rndis 0 multicast-capacity
 USB2Legacy rndis 0 signal
 USB2Legacy rndis 0 association
+USB2Legacy rndis 0 network-types
 USB2Legacy rndis 0 packet-counters
 USB2Legacy rndis 0 vendor-info
 USB2Legacy rndis 0 media
@@ -968,6 +969,12 @@ advertises its OID. The SSID is displayed as counted bytes, escaping
 nonprintable bytes, quotes, and backslashes as `\xHH`. A zero-length
 SSID means the adapter reports no associated SSID.
 [Microsoft BSSID OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff559253%28v%3Dvs.85%29) · [Microsoft SSID OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff560040%28v%3Dvs.85%29)
+
+`rndis INDEX network-types` lists the advertised radio network types and
+the current type when the adapter reports it. It queries only advertised
+OIDs on an unclaimed connectionless EF/04/02 interface. Unknown types
+are shown numerically.
+[Microsoft supported network types OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff559310%28v%3Dvs.85%29) · [Microsoft current network type OID](https://learn.microsoft.com/en-us/previous-versions/windows/hardware/network/ff559313%28v%3Dvs.85%29)
 
 `rndis INDEX multicast-capacity` reports the maximum number of addresses
 in the multicast filter list on connectionless 802.3 devices. It prints
