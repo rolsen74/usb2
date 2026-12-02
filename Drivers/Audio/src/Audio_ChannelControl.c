@@ -42,6 +42,7 @@ Audio_ChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Aud
 	struct USB2_IORequest *control;
 
 	S32 gain;
+	S32 automatic;
 	S32 ranges;
 	S32 write;
 	S32 requested;
@@ -57,7 +58,9 @@ Audio_ChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Aud
 
 	channel = ioreq->io_Offset;
 	ranges = ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN_RANGES;
-	write = ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_GAIN );
+	automatic = ( ioreq->io_Command == AUDIO_CMD_GET_AUTOMATIC_GAIN ) || ( ioreq->io_Command == AUDIO_CMD_SET_AUTOMATIC_GAIN );
+	write = ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_GAIN ) ||
+		( ioreq->io_Command == AUDIO_CMD_SET_AUTOMATIC_GAIN );
 	gain = ( ranges ) || ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN ) ||
 		( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_GAIN );
 	size = ranges ? offsetof( struct AudioGainRanges, Ranges ) : gain ? sizeof( requested ) : 1;
@@ -78,18 +81,26 @@ Audio_ChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Aud
 		return;
 	}
 
-	if ( ( ! channel ) || ( channel > unit->Format.Channels ) || ( channel > AUDIO_UAC2_PCM_CHANNELS ) )
+	if ( ( ( ! automatic ) && ( ! channel ) ) || ( channel > unit->Format.Channels ) || ( channel > AUDIO_UAC2_PCM_CHANNELS ) )
 	{
 		ioreq->io_Error = IOERR_BADADDRESS;
 
 		return;
 	}
 
-	feature = gain ? unit->ChannelGainEntity[channel - 1] : unit->ChannelMuteEntity[channel - 1];
-	writable = gain ? unit->ChannelGainWritable : unit->ChannelMuteWritable;
+	if ( automatic )
+	{
+		feature = unit->AutomaticGainEntity[channel];
+		writable = unit->AutomaticGainWritable & ( 1U << channel );
+	}
+	else
+	{
+		feature = gain ? unit->ChannelGainEntity[channel - 1] : unit->ChannelMuteEntity[channel - 1];
+		writable = ( gain ? unit->ChannelGainWritable : unit->ChannelMuteWritable ) & ( 1U << ( channel - 1 ) );
+	}
 
 	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! feature ) ||
-		( ( write ) && ( ! ( writable & ( 1U << ( channel - 1 ) ) ) ) ) )
+		( ( automatic ) && ( ! ( unit->EndPoint & EPADR_Dir_Mask ) ) ) || ( ( write ) && ( ! writable ) ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
 
@@ -104,7 +115,7 @@ Audio_ChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Aud
 	}
 
 	interface = unit->ChannelControlInterface;
-	selector = ( gain ? 0x0200 : 0x0100 ) | channel;
+	selector = ( ( automatic ? AUDIO_FU_AUTOMATIC_GAIN : gain ? 2 : 1 ) << 8 ) | channel;
 	requested = 0;
 
 	if ( write )
@@ -211,7 +222,7 @@ Audio_ChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Aud
 transfer_failed:
 	control = unit->Register->Res_Control->IORequests[0];
 	ioreq->io_Error = control->io_Error == USB2Err_Device_Detached ? USB2Err_Device_Detached :
-		gain ? AUDIO_ERR_GAIN_QUERY : AUDIO_ERR_MUTE_CONTROL;
+		automatic ? AUDIO_ERR_AUTOMATIC_GAIN : gain ? AUDIO_ERR_GAIN_QUERY : AUDIO_ERR_MUTE_CONTROL;
 }
 
 // --

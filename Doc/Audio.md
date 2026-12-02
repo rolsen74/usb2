@@ -282,3 +282,19 @@ leave the hardware changed. Query the channel to confirm its state.
 The matching device commands are `AUDIO_CMD_SET_CHANNEL_MUTE` and
 `AUDIO_CMD_SET_CHANNEL_GAIN`.
 [USB-IF UAC2 Feature Unit requests](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=102)
+
+
+## UAC2 hardware automatic gain
+
+`USB2AudioTest AGC INPUT ID CHANNEL [ON|OFF]` reads or changes hardware
+automatic gain on an idle UAC2 PCM capture endpoint. Choose channel 0 for
+the master control or a 1-based PCM channel. Use `USB2AudioTest LIST` to
+find the endpoint ID. Reads require a readable Feature Unit control.
+Writes also require write permission and an unambiguous path owned by
+that capture stream. The driver confirms a write with a readback. Query
+the channel after an unsuccessful write to determine the hardware state.
+
+Applications use `AUDIO_CMD_GET_AUTOMATIC_GAIN` or
+`AUDIO_CMD_SET_AUTOMATIC_GAIN` with the channel in `io_Offset` and a single
+`U8` in `io_Data`. The value is 0 for off and 1 for on.
+[USB-IF UAC2 Automatic Gain Control](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=106)

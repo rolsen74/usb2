@@ -78,6 +78,11 @@
 #define AUDIO_CMD_SET_CHANNEL_GAIN 0x8013
 // Same buffer contract as GET_GAIN_RANGES, with a 1-based io_Offset.
 #define AUDIO_CMD_GET_CHANNEL_GAIN_RANGES 0x8014
+// On an idle UAC2 PCM capture unit, io_Offset selects master 0 or a 1-based
+// PCM channel. io_Data points to one U8 (0 off, 1 on). io_Length must be
+// at least one, and io_Actual is one on success. SET confirms via GET.
+#define AUDIO_CMD_GET_AUTOMATIC_GAIN 0x8015
+#define AUDIO_CMD_SET_AUTOMATIC_GAIN 0x8016
 #define AUDIO_GAIN_MAX_RANGES 32U
 #define AUDIO_GAIN_SILENCE (-32768)
 #define AUDIO_ENDPOINT_VERSION 1
@@ -114,6 +119,7 @@
 #define AUDIO_ERR_CLOCK_QUERY (-46)
 #define AUDIO_ERR_MUTE_CONTROL (-47)
 #define AUDIO_ERR_GAIN_QUERY (-48)
+#define AUDIO_ERR_AUTOMATIC_GAIN (-49)
 
 struct AudioFormat
 {

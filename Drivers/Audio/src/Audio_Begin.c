@@ -186,9 +186,9 @@ Audio_Begin( struct AudioUnit *unit )
 		}
 
 		channel_read = ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN ) ||
-			( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN_RANGES );
+			( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN_RANGES ) || ( ioreq->io_Command == AUDIO_CMD_GET_AUTOMATIC_GAIN );
 		channel_control = ( channel_read ) || ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_MUTE ) ||
-			( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_GAIN );
+			( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_GAIN ) || ( ioreq->io_Command == AUDIO_CMD_SET_AUTOMATIC_GAIN );
 
 		if ( ioreq->io_Flags & AUDIO_IO_ABORT )
 		{
