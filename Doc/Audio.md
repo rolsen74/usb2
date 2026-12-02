@@ -105,8 +105,12 @@ that physical control.
 
 ## Build and install
 
+The USB class driver lives in `Drivers/Audio/USB/`. Shared audio headers
+and WAV helpers live in `Drivers/Audio/Common/`, and PCI drivers use
+`Drivers/Audio/Common/PCI/` for their shared implementation.
+
 ```sh
-make -C Drivers/Audio
+make -C Drivers/Audio/USB
 make -C Drivers/Audio/Test
 ```
 

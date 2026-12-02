@@ -1,7 +1,7 @@
 #ifndef USB2_SDR_PLAYBACK_H
 #define USB2_SDR_PLAYBACK_H
 
-#include "../../Audio/inc/AudioDevice.h"
+#include "../../Audio/Common/AudioDevice.h"
 #include "FM.h"
 
 #define SDR_PLAYBACK_BLOCKS 2U

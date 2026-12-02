@@ -11,7 +11,7 @@ USB formats on compatible outputs.
 ## Build and install
 
 ```sh
-make -C Drivers/Audio
+make -C Drivers/Audio/USB
 make -C Drivers/Audio/AHI
 make -C Drivers/Audio/Test
 ```

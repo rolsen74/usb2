@@ -9,7 +9,7 @@
 // --
 
 #include "Bluetooth.h"
-#include "Drivers/Audio/inc/AudioDevice.h"
+#include "Drivers/Audio/Common/AudioDevice.h"
 
 // --
 

@@ -23,7 +23,7 @@ endif
 
 all: $(BINDIR)/$(TARGET) $(BINDIR)/USB2
 
-$(BINDIR)/$(TARGET): $(SOURCES) USB2AHI.h USB2ModeTags.h ../inc/AudioDevice.h ../../../inc_Public/devices/usb2.h ../../../inc_Public/interfaces/usb2.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2pcm.h ../../../inc_Public/devices/usb2defaults.h ../../../inc_Public/devices/usb2env.h | $(BINDIR)
+$(BINDIR)/$(TARGET): $(SOURCES) USB2AHI.h USB2ModeTags.h ../Common/AudioDevice.h ../../../inc_Public/devices/usb2.h ../../../inc_Public/interfaces/usb2.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2pcm.h ../../../inc_Public/devices/usb2defaults.h ../../../inc_Public/devices/usb2env.h | $(BINDIR)
 	$(CC) $(CFLAGS) -nostartfiles -o $@ $(SOURCES)
 
 $(BINDIR)/USB2: $(BINDIR)/USB2Mode-$(MODE_ID).o force_mode

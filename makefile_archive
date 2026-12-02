@@ -233,11 +233,11 @@ build_wacom: | build_dir_tree
 build_audio: | build_dir_tree
 	@echo "Building Audio Driver"
 	cd $(ROOTDIR)/Drivers/Audio && \
-	$(MAKE) -f makefile BINDIR=bin clean && \
-	$(MAKE) -f makefile BINDIR=bin && \
+	$(MAKE) -C USB BINDIR=bin clean && \
+	$(MAKE) -C USB BINDIR=bin && \
 	$(MAKE) -C AHI BINDIR=bin clean && \
 	$(MAKE) -C AHI BINDIR=bin && \
-	cp bin/cls_Audio.Driver cls_Audio.Class $(BINDIR)/usb2/Libs/USB2 && \
+	cp USB/bin/cls_Audio.Driver USB/cls_Audio.Class $(BINDIR)/usb2/Libs/USB2 && \
 	cp AHI/bin/usb2.audio $(BINDIR)/usb2/Devs/AHI && \
 	cp AHI/bin/USB2 $(BINDIR)/usb2/Devs/AudioModes
 	cd $(ROOTDIR)/Drivers/Audio/Test && \

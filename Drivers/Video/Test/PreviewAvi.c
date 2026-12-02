@@ -13,7 +13,7 @@
 #include <proto/dos.h>
 #include <devices/usb2.h>
 #include "../inc/VideoDevice.h"
-#include "../../Audio/Test/Wav.h"
+#include "../../Audio/Common/Wav.h"
 #include "PreviewAvi.h"
 
 // --

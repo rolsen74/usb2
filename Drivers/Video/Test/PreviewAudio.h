@@ -1,9 +1,9 @@
 #ifndef USB2_VIDEO_TEST_PREVIEW_AUDIO_H
 #define USB2_VIDEO_TEST_PREVIEW_AUDIO_H
 
-#include "../../Audio/inc/AudioDevice.h"
+#include "../../Audio/Common/AudioDevice.h"
 #include "PreviewRecording.h"
-#include "../../Audio/Test/Wav.h"
+#include "../../Audio/Common/Wav.h"
 
 #define PREVIEW_AUDIO_CHOICES ( AUDIO_MAX_UNITS - AUDIO_PLAYBACK_UNIT_BASE + 1 )
 #define PREVIEW_MONITOR_BUFFERS 4

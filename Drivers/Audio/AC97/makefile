@@ -1,3 +1,3 @@
 TARGET := pci_AC97.Driver
 
-include ../PCI/makefile
+include ../Common/PCI/Driver.mk

@@ -11,7 +11,7 @@ endif
 CFLAGS := -O2 -Wall -Wextra -MMD -MP -mcrt=newlib -I../../inc_Public -D__USE_INLINE__
 SOURCES := $(sort $(wildcard src/*.c))
 OBJECTS := $(patsubst src/%.c,$(OBJDIR)/%.o,$(SOURCES))
-OBJECTS += $(OBJDIR)/Wav.o
+OBJECTS += $(OBJDIR)/common/Wav.o
 SDR_DRIVER := ../../Drivers/SDR
 SDR_LIBRARY := $(SDR_DRIVER)/bin/libusb2sdr.a
 
@@ -32,8 +32,8 @@ $(OBJDIR)/%.o: src/%.c makefile
 	mkdir -p $(OBJDIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(OBJDIR)/Wav.o: ../../Drivers/Audio/Test/Wav.c makefile
-	mkdir -p $(OBJDIR)
+$(OBJDIR)/common/Wav.o: ../../Drivers/Audio/Common/Wav.c makefile
+	mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:

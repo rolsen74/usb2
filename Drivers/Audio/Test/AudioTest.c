@@ -18,8 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include "../inc/AudioDevice.h"
-#include "Wav.h"
+#include "../Common/AudioDevice.h"
+#include "../Common/Wav.h"
 
 // --
 

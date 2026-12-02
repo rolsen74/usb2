@@ -9,7 +9,7 @@
 // --
 
 #include "MediaDevice.h"
-#include "Drivers/Audio/inc/AudioDevice.h"
+#include "Drivers/Audio/Common/AudioDevice.h"
 #include "Drivers/Video/inc/VideoDevice.h"
 
 // --

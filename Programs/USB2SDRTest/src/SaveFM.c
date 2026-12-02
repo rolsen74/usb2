@@ -11,7 +11,7 @@
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include "SDRTest.h"
-#include "../../../Drivers/Audio/Test/Wav.h"
+#include "../../../Drivers/Audio/Common/Wav.h"
 #include "../../../Drivers/SDR/src/OutputFile.h"
 
 // --

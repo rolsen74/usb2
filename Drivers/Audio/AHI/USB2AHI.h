@@ -13,7 +13,7 @@
 #include <interfaces/utility.h>
 #include <interfaces/usb2.h>
 #include <devices/timer.h>
-#include "../inc/AudioDevice.h"
+#include "../Common/AudioDevice.h"
 
 #define USB2_AHI_DEFAULT_RATE 48000U
 #define USB2_AHI_RECORD_FRAMES 2048U
