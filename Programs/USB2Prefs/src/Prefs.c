@@ -279,7 +279,7 @@ struct Manager
 
 struct IntuitionIFace *IIntuition;
 
-static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.35 (02.12.2026)";
+static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.36 (02.12.2026)";
 static const char *const ClassNames[] =
 {
 	"window.class",

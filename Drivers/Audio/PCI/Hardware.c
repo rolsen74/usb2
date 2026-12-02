@@ -124,9 +124,16 @@ void
 PCIAudio_CloseHardware( struct PCIAudioBase *base )
 {
 	U16 command;
+	BOOL releaseDMA;
+
+	releaseDMA = TRUE;
 
 	if ( base->Device )
 	{
+#ifdef PCI_AUDIO_HAS_QUIESCE
+		releaseDMA = PCIAudio_Quiesce( base );
+#endif
+
 		if ( base->CommandChanged )
 		{
 			command = base->OriginalCommand;
@@ -144,7 +151,7 @@ PCIAudio_CloseHardware( struct PCIAudioBase *base )
 		base->PCI->FreeDevice( base->Device );
 	}
 
-	if ( base->DMA )
+	if ( ( base->DMA ) && ( releaseDMA ) )
 	{
 		base->Exec->UnlockMem( base->DMA, PCI_AUDIO_DMA_BYTES );
 

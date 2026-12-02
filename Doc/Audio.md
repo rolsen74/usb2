@@ -366,3 +366,27 @@ exactly 48 kHz. Direct `usb2audio.device` clients use the advertised rates.
 QEMU exposes this controller with `-device ES1370`. Direct playback at both
 native rates was verified in an AmigaOS 4.1 Sam460ex guest. Physical
 controller playback still needs testing.
+
+## VirtIO PCI sound playback
+
+`Libs/USB2/pci_VirtIOSound.Driver` registers one stereo 16-bit little-endian PCM
+output with the matching `usb2.kmod`. It selects the first VirtIO sound stream
+that supports stereo at both 44.1 kHz and 48 kHz. Direct clients can open
+unit 67 or select endpoint `pci-virtio-sound-1af4-1059`.
+
+Add these options to the QEMU command line to capture the guest output to a WAV file.
+
+```sh
+-audiodev wav,id=sound,path=virtio-sound.wav -device virtio-sound-pci,audiodev=sound
+```
+
+In USB2Prefs, select **VirtIO Sound** for **Speaker - Unit 0**. Applications
+play through the USB2 playback mode in AHI preferences. This driver supports
+playback through the modern VirtIO PCI transport.
+
+Use a QEMU build with the
+[VirtIO sound byte-order fix](https://github.com/qemu/qemu/blob/v9.0.2/hw/audio/virtio-snd.c#L370-L377)
+for PowerPC playback. The fix is included in QEMU 9.0.2.
+For older PowerPC builds that expect big-endian samples, save `1` in
+`ENVARC:USB2/USB2-VirtIOSound-BigEndian` and reboot. Remove the setting when
+using an emulator with the fix.

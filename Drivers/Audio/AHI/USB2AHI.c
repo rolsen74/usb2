@@ -25,8 +25,8 @@
 // --
 
 #define DRIVER_NAME "usb2.audio"
-#define DRIVER_REVISION 29
-#define DRIVER_ID DRIVER_NAME " 6.29 (02.12.2026)\r\n"
+#define DRIVER_REVISION 30
+#define DRIVER_ID DRIVER_NAME " 6.30 (02.12.2026)\r\n"
 #define WORKER_NAME "USB2 AHI playback"
 #define OUTPUT_NAME "USB audio"
 #define OUTPUT_VOLUME_FULL USB2_AHI_GAIN_UNITY

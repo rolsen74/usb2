@@ -246,7 +246,9 @@ build_audio: | build_dir_tree
 	cp USB2AudioTest $(BINDIR)/usb2/Tools
 	$(MAKE) -C Drivers/Audio/AC97
 	$(MAKE) -C Drivers/Audio/ES1370
-	cp Drivers/Audio/AC97/bin/pci_AC97.Driver Drivers/Audio/ES1370/bin/pci_ES1370.Driver $(BINDIR)/usb2/Libs/USB2
+	$(MAKE) -C Drivers/Audio/VirtIOSound
+	cp Drivers/Audio/AC97/bin/pci_AC97.Driver Drivers/Audio/ES1370/bin/pci_ES1370.Driver \
+		Drivers/Audio/VirtIOSound/bin/pci_VirtIOSound.Driver $(BINDIR)/usb2/Libs/USB2
 	mkdir -p $(addprefix $(BINDIR)/usb2/SDK/include/,devices interfaces)
 	cp inc_Public/devices/usb2audio.h $(BINDIR)/usb2/SDK/include/devices
 	cp inc_Public/interfaces/usb2media.h $(BINDIR)/usb2/SDK/include/interfaces

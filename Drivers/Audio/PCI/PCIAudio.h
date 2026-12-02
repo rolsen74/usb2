@@ -76,6 +76,9 @@ void PCIAudio_Submit( struct PCIAudioBase *base, struct IOStdReq *request, U32 s
 void PCIAudio_Poll( struct PCIAudioBase *base );
 
 BOOL PCIAudio_OpenHardware( struct PCIAudioBase *base, struct DOSIFace *dos );
+#ifdef PCI_AUDIO_HAS_QUIESCE
+BOOL PCIAudio_Quiesce( struct PCIAudioBase *base );
+#endif
 void PCIAudio_CloseHardware( struct PCIAudioBase *base );
 BOOL PCIAudio_StartWorker( struct PCIAudioBase *base, struct DOSIFace *dos );
 BOOL PCIAudio_Queue( struct PCIAudioBase *base, struct IOStdReq *request );

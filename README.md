@@ -179,6 +179,7 @@ usb2/
 │   │   ├── cls_Audio.Driver
 │   │   ├── pci_AC97.Driver
 │   │   ├── pci_ES1370.Driver
+│   │   ├── pci_VirtIOSound.Driver
 │   │   ├── cls_Bluetooth.Class
 │   │   ├── cls_Bluetooth.Driver
 │   │   ├── cls_CDCACM.Class

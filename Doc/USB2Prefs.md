@@ -57,7 +57,7 @@ different microphone uses its assigned Unit 2–4 level if available.
 
 These five units are USB2Prefs settings. Direct opens of
 `usb2audio.device` keep their existing device-unit numbering.
-Install USB2Prefs 1.35, `usb2.audio` 6.29, and `usb2.kmod` 1.145 together.
+Install USB2Prefs 1.36, `usb2.audio` 6.30, and `usb2.kmod` 1.146 together.
 
 ## Keyboard
 
