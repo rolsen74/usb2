@@ -25,14 +25,14 @@ Audio_ClockValidity( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! unit->ClockEntity ) || ( ! unit->ClockValidity ) )
+	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! unit->Clock.Entity ) || ( ! unit->Clock.Validity ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
 
 		return;
 	}
 
-	if ( ( Audio_EntityControl( unit, unit->ClockInterface, unit->ClockEntity, 0x0200, 1, TRUE,
+	if ( ( Audio_EntityControl( unit, unit->Clock.Interface, unit->Clock.Entity, 0x0200, 1, TRUE,
 		&reply, sizeof( reply ) ) != sizeof( reply ) ) || ( reply > 1 ) )
 	{
 		ioreq->io_Error = AUDIO_ERR_CLOCK_QUERY;

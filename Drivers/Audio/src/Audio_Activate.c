@@ -53,7 +53,7 @@ Audio_Activate( struct AudioUnit *unit )
 		(U32) unit->InterfaceNr, (U32) unit->AltNr, (U32) unit->EndPoint,
 		unit->Format.SampleRate, unit->PacketBytes, unit->IntervalUS );
 
-	if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( unit->ClockOriginalRate != unit->Format.SampleRate ) )
+	if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( Audio_ClockEffectiveRate( unit, unit->ClockOriginalSourceRate ) != unit->Format.SampleRate ) )
 	{
 		if ( ! Audio_ClockSetRate( unit, unit->Format.SampleRate ) )
 		{
@@ -179,11 +179,9 @@ Audio_Configure( struct AudioUnit *unit, U32 encoding, U8 alternate, U32 rate )
 			break;
 		}
 
-		if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( unit->ClockOriginalRate != unit->Format.SampleRate ) &&
-			( Audio_ClockRate( unit ) != unit->ClockOriginalRate ) )
+		if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( Audio_ClockEffectiveRate( unit, unit->ClockOriginalSourceRate ) != unit->Format.SampleRate ) )
 		{
-			if ( ( ! Audio_ClockProgram( unit, unit->ClockOriginalRate ) ) ||
-				( Audio_ClockRate( unit ) != unit->ClockOriginalRate ) )
+			if ( ! Audio_ClockRestore( unit ) )
 			{
 				break;
 			}

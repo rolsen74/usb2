@@ -61,7 +61,8 @@
 // its header size. io_Actual is the valid byte count on success, or the required
 // byte count on IOERR_BADLENGTH when the header fits but the subranges do not.
 #define AUDIO_CMD_GET_GAIN_RANGES 0x800e
-// On an idle UAC2 stream, return its selected Clock Source CUR as a native U32 in Hz.
+// On an idle UAC2 stream, return the live terminal clock rate as a native U32 in Hz.
+// The result includes any Clock Multipliers on the selected path.
 #define AUDIO_CMD_GET_CLOCK_RATE 0x800f
 // On an idle UAC2 unit, io_Offset selects a PCM channel (1-based), and
 // io_Data points to one U8 receiving 0 (unmuted) or 1 (muted).

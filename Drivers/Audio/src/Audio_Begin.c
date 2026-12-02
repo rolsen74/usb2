@@ -29,11 +29,13 @@ Audio_ApplyRate( struct AudioUnit *unit, U32 rate )
 
 	if ( ! Audio_Frequency( unit, rate ) )
 	{
-		unit->RateValid = Audio_Frequency( unit, previous );
-
-		if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( ! unit->ActiveAlt ) )
+		if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
 		{
-			unit->RateValid = FALSE;
+			unit->RateValid = ( unit->ActiveAlt ) && ( Audio_ClockRate( unit ) == previous );
+		}
+		else
+		{
+			unit->RateValid = Audio_Frequency( unit, previous );
 		}
 
 		return ( FALSE );

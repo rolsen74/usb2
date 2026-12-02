@@ -20,12 +20,12 @@ ReadLE32( const U8 *data )
 
 // --
 
-static S32
-ReadClockRate( struct AudioUnit *unit, U32 *value )
+SEC_CODE S32
+Audio_ReadClockSourceRate( struct AudioUnit *unit, const struct AudioClockPath *clock_path, U32 *value )
 {
 	U8 rate[4];
 
-	if ( Audio_EntityControl( unit, unit->ClockInterface, unit->ClockEntity, 0x0100, 1, TRUE, rate, sizeof( rate ) ) != sizeof( rate ) )
+	if ( Audio_EntityControl( unit, clock_path->Interface, clock_path->Entity, 0x0100, 1, TRUE, rate, sizeof( rate ) ) != sizeof( rate ) )
 	{
 		return ( FALSE );
 	}
@@ -38,11 +38,73 @@ ReadClockRate( struct AudioUnit *unit, U32 *value )
 // --
 
 SEC_CODE U32
+Audio_ClockEffectiveRate( struct AudioUnit *unit, U32 source_rate )
+{
+	U32 value;
+
+	return ( Audio_ClockScaleRate( source_rate, unit->Clock.Numerator, unit->Clock.Denominator, &value ) ? value : 0 );
+}
+
+// --
+
+static S32
+ReadClockRate( struct AudioUnit *unit, const struct AudioClockPath *clock_path, U32 *value )
+{
+	U32 source_rate;
+
+	if ( ! Audio_ReadClockSourceRate( unit, clock_path, &source_rate ) )
+	{
+		return ( FALSE );
+	}
+
+	return ( Audio_ClockScaleRate( source_rate, clock_path->Numerator, clock_path->Denominator, value ) );
+}
+
+// --
+
+static S32
+ReadCurrentPath( struct AudioUnit *unit, struct AudioClockPath *clock_path )
+{
+	U32 config_size;
+
+	if ( USB2_Attr_Get( unit->StartMsg->Function->FKT_ID, USB2Tag_Attr_ConfigSize,
+		&config_size, sizeof( config_size ) ) != sizeof( config_size ) )
+	{
+		return ( FALSE );
+	}
+
+	return ( Audio_FindClock( unit, config_size, unit->TerminalLink, unit->EndPoint, clock_path ) );
+}
+
+// --
+
+static S32
+ClockPathMatches( struct AudioUnit *unit )
+{
+	struct AudioClockPath current;
+
+	if ( ! unit->Clock.HasSelector )
+	{
+		return ( TRUE );
+	}
+
+	if ( ! ReadCurrentPath( unit, &current ) )
+	{
+		return ( FALSE );
+	}
+
+	return ( ( current.Interface == unit->Clock.Interface ) && ( current.Entity == unit->Clock.Entity ) &&
+		( current.Numerator == unit->Clock.Numerator ) && ( current.Denominator == unit->Clock.Denominator ) );
+}
+
+// --
+
+SEC_CODE U32
 Audio_ClockRate( struct AudioUnit *unit )
 {
 	U32 value;
 
-	return ( ReadClockRate( unit, &value ) ? value : 0 );
+	return ( ( ( ClockPathMatches( unit ) ) && ( ReadClockRate( unit, &unit->Clock, &value ) ) ) ? value : 0 );
 }
 
 // --
@@ -51,6 +113,7 @@ SEC_CODE void
 Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq )
 {
 	struct USB2_IORequest *control;
+	struct AudioClockPath clock_path;
 
 	U32 value;
 
@@ -68,7 +131,7 @@ Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! unit->ClockEntity ) )
+	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! unit->Clock.Entity ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
 
@@ -82,9 +145,12 @@ Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	if ( ! ReadClockRate( unit, &value ) )
+	control = unit->Register->Res_Control->IORequests[0];
+	control->io_Error = 0;
+
+	if ( ( ! ReadCurrentPath( unit, &clock_path ) ) ||
+		( ! ReadClockRate( unit, &clock_path, &value ) ) )
 	{
-		control = unit->Register->Res_Control->IORequests[0];
 		ioreq->io_Error = control->io_Error == USB2Err_Device_Detached ? USB2Err_Device_Detached : AUDIO_ERR_CLOCK_QUERY;
 
 		return;
@@ -120,12 +186,12 @@ Audio_ClockRanges( struct AudioUnit *unit )
 
 	unit->ClockRangeCount = 0;
 
-	if ( ! unit->ClockWritable )
+	if ( ! unit->Clock.Writable )
 	{
 		return;
 	}
 
-	bytes = Audio_EntityControl( unit, unit->ClockInterface, unit->ClockEntity, 0x0100, 2, TRUE, buffer, sizeof( buffer ) );
+	bytes = Audio_EntityControl( unit, unit->Clock.Interface, unit->Clock.Entity, 0x0100, 2, TRUE, buffer, sizeof( buffer ) );
 
 	if ( bytes < 2 )
 	{
@@ -134,7 +200,7 @@ Audio_ClockRanges( struct AudioUnit *unit )
 
 	count = buffer[0] | ( (U32) buffer[1] << 8 );
 
-	if ( ( count > AUDIO_CLOCK_RANGE_LIMIT ) || ( bytes < 2 + count * 12 ) )
+	if ( ( count > AUDIO_CLOCK_RANGE_LIMIT ) || ( bytes != 2 + count * 12 ) )
 	{
 		return;
 	}
@@ -149,15 +215,31 @@ Audio_ClockRanges( struct AudioUnit *unit )
 
 		resolution = ReadLE32( & buffer[offset + 8] );
 
-		if ( ( ! minimum ) || ( minimum > maximum ) || ( ( minimum != maximum ) && ( ! resolution ) ) )
+		if ( ( ! maximum ) || ( minimum > maximum ) || ( ( minimum != maximum ) && ( ! resolution ) ) )
 		{
 			continue;
 		}
 
-		range = & unit->ClockRanges[unit->ClockRangeCount++];
+		// Zero Hz is not a usable stream rate. Keep later points on the same grid.
+		if ( ! minimum )
+		{
+			minimum = resolution;
+
+			if ( minimum > maximum )
+			{
+				continue;
+			}
+		}
+
+		range = & unit->ClockRanges[unit->ClockRangeCount];
 		range->Minimum = minimum;
 		range->Maximum = maximum;
 		range->Resolution = resolution;
+
+		if ( Audio_ClockScaleRange( unit, range ) )
+		{
+			unit->ClockRangeCount++;
+		}
 	}
 }
 
@@ -268,17 +350,46 @@ Audio_ClockEndpointRates( struct AudioUnit *unit )
 
 // --
 
-SEC_CODE S32
-Audio_ClockProgram( struct AudioUnit *unit, U32 rate )
+static S32
+ProgramClockSource( struct AudioUnit *unit, U32 source_rate )
 {
 	U8 data[4];
 
-	data[0] = rate;
-	data[1] = rate >> 8;
-	data[2] = rate >> 16;
-	data[3] = rate >> 24;
+	if ( ! unit->Clock.Writable )
+	{
+		return ( FALSE );
+	}
 
-	return ( Audio_EntityControl( unit, unit->ClockInterface, unit->ClockEntity, 0x0100, 1, FALSE, data, sizeof( data ) ) == sizeof( data ) );
+	data[0] = source_rate;
+	data[1] = source_rate >> 8;
+	data[2] = source_rate >> 16;
+	data[3] = source_rate >> 24;
+
+	return ( Audio_EntityControl( unit, unit->Clock.Interface, unit->Clock.Entity, 0x0100, 1, FALSE, data, sizeof( data ) ) == sizeof( data ) );
+}
+
+// --
+
+static S32
+RestoreClockSource( struct AudioUnit *unit, U32 source_rate )
+{
+	U32 rate;
+
+	if ( ( Audio_ReadClockSourceRate( unit, &unit->Clock, &rate ) ) && ( rate == source_rate ) )
+	{
+		return ( TRUE );
+	}
+
+	return ( ( ProgramClockSource( unit, source_rate ) ) &&
+		( Audio_ReadClockSourceRate( unit, &unit->Clock, &rate ) ) && ( rate == source_rate ) );
+}
+
+// --
+
+SEC_CODE S32
+Audio_ClockRestore( struct AudioUnit *unit )
+{
+	return ( RestoreClockSource( unit, unit->ClockOriginalSourceRate ) );
 }
 
 // --
@@ -286,6 +397,11 @@ Audio_ClockProgram( struct AudioUnit *unit, U32 rate )
 SEC_CODE S32
 Audio_ClockSetRate( struct AudioUnit *unit, U32 rate )
 {
+	U32 source_rate;
+	U32 previous_source;
+	S32 was_active;
+	S32 recover;
+	S32 attempted;
 	S32 written;
 
 	if ( ! unit->ClockRangeCount )
@@ -293,28 +409,77 @@ Audio_ClockSetRate( struct AudioUnit *unit, U32 rate )
 		return ( rate == unit->Format.SampleRate );
 	}
 
-	if ( ( unit->ActiveAlt ) && ( Audio_ClockRate( unit ) == rate ) )
+	if ( ( ! rate ) || ( ! Audio_ClockScaleRate( rate, unit->Clock.Denominator, unit->Clock.Numerator, &source_rate ) ) )
 	{
-		return ( TRUE );
+		return ( FALSE );
 	}
 
-	if ( ( unit->ActiveAlt ) && ( ! USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, 0 ) ) )
+	was_active = unit->ActiveAlt;
+	recover = ( was_active ) || ( unit->Stream );
+	previous_source = 0;
+
+	if ( recover )
+	{
+		if ( ( ! ClockPathMatches( unit ) ) || ( ! Audio_ReadClockSourceRate( unit, &unit->Clock, &previous_source ) ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( was_active ) && ( previous_source == source_rate ) )
+		{
+			return ( TRUE );
+		}
+	}
+
+	if ( ( was_active ) && ( ! USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, 0 ) ) )
 	{
 		return ( FALSE );
 	}
 
 	unit->ActiveAlt = FALSE;
 
-	written = Audio_ClockProgram( unit, rate );
+	attempted = ClockPathMatches( unit );
 
-	if ( ! USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, unit->AltNr ) )
+	written = ( attempted ) && ( ProgramClockSource( unit, source_rate ) );
+
+	if ( written )
+	{
+		unit->ActiveAlt = USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, unit->AltNr ) != 0;
+	}
+
+	if ( ( written ) && ( unit->ActiveAlt ) && ( Audio_ClockRate( unit ) == rate ) )
+	{
+		return ( TRUE );
+	}
+
+	// Initial configuration restores its saved source after discarding the alternate.
+	if ( ! recover )
 	{
 		return ( FALSE );
 	}
 
-	unit->ActiveAlt = TRUE;
+	if ( attempted )
+	{
+		if ( ( unit->ActiveAlt ) && ( ! USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, 0 ) ) )
+		{
+			return ( FALSE );
+		}
 
-	return ( ( written ) && ( Audio_ClockRate( unit ) == rate ) );
+		unit->ActiveAlt = FALSE;
+
+		// Restore the physical source even if the device has switched to another one.
+		if ( ! RestoreClockSource( unit, previous_source ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	if ( ( was_active ) && ( ! unit->ActiveAlt ) )
+	{
+		unit->ActiveAlt = USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, unit->AltNr ) != 0;
+	}
+
+	return ( FALSE );
 }
 
 // --

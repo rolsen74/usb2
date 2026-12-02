@@ -221,38 +221,43 @@ Audio_EndpointRates( struct AudioUnit *unit )
 
 // --
 
-static U32
+static S32
 Audio_ProbeClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoint )
 {
 	U32 index;
 	U16 key;
 
-	if ( ! Audio_FindClock( unit, config_size, terminal, endpoint ) )
+	if ( ! Audio_FindClock( unit, config_size, terminal, endpoint, &unit->Clock ) )
 	{
-		return ( 0 );
+		return ( FALSE );
 	}
 
-	key = ( (U16) unit->ClockInterface << 8 ) | unit->ClockEntity;
+	key = ( (U16) unit->Clock.Interface << 8 ) | unit->Clock.Entity;
 
 	for( index = 0; index < unit->ClockProbes; index++ )
 	{
 		if ( unit->ClockKeys[index] == key )
 		{
-			return ( unit->ClockRates[index] );
+			unit->ClockOriginalSourceRate = unit->ClockRates[index];
+
+			return ( unit->ClockProbeValid[index] );
 		}
 	}
 
 	if ( unit->ClockProbes == AUDIO_CLOCK_PROBE_LIMIT )
 	{
-		return ( 0 );
+		return ( FALSE );
 	}
 
 	unit->ClockKeys[index] = key;
+	unit->ClockRates[index] = 0;
 	unit->ClockProbes++;
 
-	unit->ClockRates[index] = Audio_ClockRate( unit );
+	unit->ClockProbeValid[index] = Audio_ReadClockSourceRate( unit, &unit->Clock, &unit->ClockRates[index] );
 
-	return ( unit->ClockRates[index] );
+	unit->ClockOriginalSourceRate = unit->ClockRates[index];
+
+	return ( unit->ClockProbeValid[index] );
 }
 
 // --
@@ -267,6 +272,7 @@ Audio_SelectClockFallback( struct AudioUnit *unit, U32 current, U32 capacity, U3
 	U32 low;
 	U32 high;
 	U32 rate;
+	U32 remainder;
 	U32 distance;
 	U32 closest;
 	U32 selected;
@@ -308,7 +314,19 @@ Audio_SelectClockFallback( struct AudioUnit *unit, U32 current, U32 capacity, U3
 			continue;
 		}
 
-		rate = current > highest ? high : low;
+		rate = MAX( low, MIN( current, high ) );
+
+		if ( range->Resolution )
+		{
+			remainder = ( rate - low ) % range->Resolution;
+			rate -= remainder;
+
+			if ( ( remainder > range->Resolution - remainder ) && ( high - rate >= range->Resolution ) )
+			{
+				rate += range->Resolution;
+			}
+		}
+
 		distance = MAX( rate, current ) - MIN( rate, current );
 
 		if ( distance < closest )
@@ -319,6 +337,40 @@ Audio_SelectClockFallback( struct AudioUnit *unit, U32 current, U32 capacity, U3
 	}
 
 	return ( selected );
+}
+
+// --
+
+static U32
+Audio_SelectClockRate( struct AudioUnit *unit, U32 preferred, U32 capacity, U32 interval )
+{
+	U32 rate;
+
+	rate = Audio_ClockEffectiveRate( unit, unit->ClockOriginalSourceRate );
+
+	if ( ( preferred ) && ( preferred != rate ) )
+	{
+		unit->Format.SampleRate = rate;
+
+		Audio_ClockRanges( unit );
+
+		rate = Audio_ClockSupportsRate( unit, preferred ) ? preferred : 0;
+	}
+
+	if ( ( (U64) rate * interval >= 1000000U ) &&
+		( (U64) rate * interval <= (U64) capacity * 1000000U ) )
+	{
+		return ( rate );
+	}
+
+	if ( ( preferred ) || ( ! unit->Clock.Writable ) )
+	{
+		return ( 0 );
+	}
+
+	Audio_ClockRanges( unit );
+
+	return ( Audio_SelectClockFallback( unit, rate ? rate : 48000U, capacity, interval ) );
 }
 
 // --
@@ -458,33 +510,12 @@ U8 asynchronous;
 			{
 				if ( uac2 )
 				{
-					rate = Audio_ProbeClock( unit, config_size, terminal, endpoint );
-
-					unit->ClockOriginalRate = rate;
+					rate = 0;
 					unit->ClockRangeCount = 0;
 
-					if ( ( rate ) && ( preferred ) && ( preferred != rate ) )
+					if ( Audio_ProbeClock( unit, config_size, terminal, endpoint ) )
 					{
-						unit->Format.SampleRate = rate;
-
-						Audio_ClockRanges( unit );
-
-						rate = Audio_ClockSupportsRate( unit, preferred ) ? preferred : 0;
-					}
-
-					if ( ( (U64) rate * interval < 1000000U ) ||
-						( (U64) rate * interval > (U64) ( packet / ( channels * bytes ) ) * 1000000U ) )
-					{
-						if ( ( ! preferred ) && ( rate ) && ( unit->ClockWritable ) )
-						{
-							Audio_ClockRanges( unit );
-
-							rate = Audio_SelectClockFallback( unit, rate, packet / ( channels * bytes ), interval );
-						}
-						else
-						{
-							rate = 0;
-						}
+						rate = Audio_SelectClockRate( unit, preferred, packet / ( channels * bytes ), interval );
 					}
 				}
 				else

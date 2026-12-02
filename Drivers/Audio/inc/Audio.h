@@ -20,6 +20,7 @@
 #define AUDIO_XHCI_PACKET_COUNT 254U
 #define AUDIO_CLOCK_PROBE_LIMIT 4U
 #define AUDIO_CLOCK_RANGE_LIMIT 32U
+#define AUDIO_CLOCK_PATH_LIMIT 16U
 #define AUDIO_READ_TIMEOUT ( 5U * 1000000U )
 #define AUDIO_FEEDBACK_TIMEOUT 1000000U
 #define AUDIO_EMPTY_BATCH_LIMIT 4
@@ -84,6 +85,17 @@ struct AudioClockRange
 	U32 Resolution;
 };
 
+struct AudioClockPath
+{
+	U32 Numerator;
+	U32 Denominator;
+	U8 Interface;
+	U8 Entity;
+	U8 Writable;
+	U8 Validity;
+	U8 HasSelector;
+};
+
 struct AudioReadBatch
 {
 	U16 PacketLengths[AUDIO_PACKET_COUNT];
@@ -138,10 +150,12 @@ struct AudioUnit
 	U16 WritePacketLengths[AUDIO_USB_REQUESTS][AUDIO_PACKET_COUNT];
 	U16 ClockKeys[AUDIO_CLOCK_PROBE_LIMIT];
 	U32 ClockRates[AUDIO_CLOCK_PROBE_LIMIT];
+	U8 ClockProbeValid[AUDIO_CLOCK_PROBE_LIMIT];
 	U32 ClockProbes;
 	struct AudioClockRange ClockRanges[AUDIO_CLOCK_RANGE_LIMIT];
 	U32 ClockRangeCount;
-	U32 ClockOriginalRate;
+	U32 ClockOriginalSourceRate;
+	struct AudioClockPath Clock;
 	U8 InterfaceNr;
 	U8 Protocol;
 	U8 AltNr;
@@ -159,10 +173,6 @@ struct AudioUnit
 	U8 RatePending;
 	U8 RateValid;
 	U8 TerminalLink;
-	U8 ClockInterface;
-	U8 ClockEntity;
-	U8 ClockWritable;
-	U8 ClockValidity;
 	U8 GainInterface;
 	U8 GainEntity;
 	U8 GainChannel;
@@ -187,7 +197,12 @@ SEC_CODE void Audio_Main( struct AudioUnit *unit );
 SEC_CODE S32 Audio_Parse( struct AudioUnit *unit, U32 wanted, U8 alternate, U32 preferred );
 SEC_CODE U32 Audio_ProbeEncodings( struct AudioUnit *unit );
 SEC_CODE U32 Audio_EncodingOptions( struct AudioUnit *unit, U32 encoding, U32 rate );
-SEC_CODE S32 Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoint );
+SEC_CODE S32 Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoint, struct AudioClockPath *clock_path );
+SEC_CODE S32 Audio_ClockRatio( struct AudioUnit *unit, U8 interface, const U8 *entities, U32 count, struct AudioClockPath *clock_path );
+SEC_CODE S32 Audio_ClockScaleRate( U32 rate, U32 numerator, U32 denominator, U32 *result );
+SEC_CODE S32 Audio_ClockScaleRange( struct AudioUnit *unit, struct AudioClockRange *range );
+SEC_CODE S32 Audio_ReadClockSourceRate( struct AudioUnit *unit, const struct AudioClockPath *clock_path, U32 *value );
+SEC_CODE U32 Audio_ClockEffectiveRate( struct AudioUnit *unit, U32 source_rate );
 SEC_CODE U32 Audio_ClockRate( struct AudioUnit *unit );
 SEC_CODE void Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq );
 SEC_CODE void Audio_ClockValidity( struct AudioUnit *unit, struct IOStdReq *ioreq );
@@ -197,7 +212,7 @@ SEC_CODE void Audio_ClockRanges( struct AudioUnit *unit );
 SEC_CODE void Audio_ClockEndpointRates( struct AudioUnit *unit );
 SEC_CODE S32 Audio_ClockSupportsRate( struct AudioUnit *unit, U32 rate );
 SEC_CODE S32 Audio_ClockSetRate( struct AudioUnit *unit, U32 rate );
-SEC_CODE S32 Audio_ClockProgram( struct AudioUnit *unit, U32 rate );
+SEC_CODE S32 Audio_ClockRestore( struct AudioUnit *unit );
 SEC_CODE S32 Audio_Frequency( struct AudioUnit *unit, U32 sample_rate );
 SEC_CODE void Audio_EndpointInit( struct AudioUnit *unit );
 SEC_CODE void Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq );

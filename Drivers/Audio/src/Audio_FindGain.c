@@ -466,7 +466,7 @@ Audio_FindGain( struct AudioUnit *unit, U32 configSize )
 			}
 
 			control = ( data[3] == 0 ) && ( data[5] == USBCLASS_Audio ) && ( data[6] == 1 ) &&
-				( data[7] == unit->Protocol ) && ( ( ! uac2 ) || ( data[2] == unit->ClockInterface ) );
+				( data[7] == unit->Protocol ) && ( ( ! uac2 ) || ( data[2] == unit->Clock.Interface ) );
 			interface = data[2];
 			associated = ( control && uac2 );
 		}

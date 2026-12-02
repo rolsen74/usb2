@@ -65,7 +65,8 @@ Use `USB2AudioTest LIST` to find an endpoint ID and run
 The diagnostic reads the clock without starting PCM transfers.
 
 `USB2AudioTest CLOCKRATE INPUT ID` and `USB2AudioTest CLOCKRATE OUTPUT ID`
-read the live sampling frequency of the selected UAC2 Clock Source.
+read the live sampling frequency at the UAC2 stream terminal. This is the
+selected Clock Source frequency adjusted by any Clock Multipliers on the path.
 `AUDIO_CMD_GET_CLOCK_RATE` takes an `IOStdReq` and a buffer of at least
 four bytes. An idle stream returns a native `U32` frequency in Hz and
 sets `io_Actual` to four bytes. Fixed and writable Clock Sources use
@@ -73,7 +74,8 @@ the same read-only request. The unit must have no active USB audio
 transfers, including the input queue that can remain active between reads.
 `CMD_RESET` drains that queue. The command returns `IOERR_UNITBUSY` for
 an active stream, `IOERR_NOCMD` when no UAC2 Clock Source is selected,
-and `AUDIO_ERR_CLOCK_QUERY` for a failed or short control reply.
+and `AUDIO_ERR_CLOCK_QUERY` when the request fails or the live rate cannot
+be represented as a whole number of Hz.
 
 On a UAC1 or UAC2 endpoint with a single identifiable master mute,
 `AUDIO_CMD_GET_MUTE` returns `struct AudioMute` with byte values for
@@ -210,15 +212,19 @@ is reopened.
 
 ## USB Audio Class 2.0
 
-UAC2 capture and playback support the native mono and stereo integer PCM
-layouts listed above. The driver reads
-the active Clock Source through a direct connection or the selected clock
-selector pin. On a device with a single UAC2 streaming interface and a
-writable source, the driver can switch to a rate reported by the clock
-and supported by the selected stream's packet capacity. Devices with
+UAC2 capture and playback support the native integer PCM layouts listed
+above. The driver follows direct Clock Sources, the selected pin of a Clock
+Selector, and chains of readable Clock Multipliers. It combines the fixed
+multiplier ratios and uses the resulting terminal frequency for endpoint
+selection, packet capacity checks and the clock-rate diagnostic.
+
+On a device with a single UAC2 streaming interface and a writable source,
+the driver can change rates within the advertised source ranges. For a
+multiplier path it advertises only whole-Hz stream rates that map exactly
+to a supported source rate, and programs that source rate. Devices with
 multiple streaming interfaces use their current clock rate. Changing
-selector pins, clock multipliers and floating-point sample formats are
-outside the current implementation.
+selector pins and streaming floating-point or encoded audio remain open.
+[USB-IF UAC2 Clock Multipliers, §§3.13.11.3 and 5.2.5.3](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=99)
 
 Install both the updated `cls_Audio.Class` and `cls_Audio.Driver` and reboot.
 Use `USB2AudioTest PLAY` for playback or `USB2AudioTest` for capture.

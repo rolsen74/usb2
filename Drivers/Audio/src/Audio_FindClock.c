@@ -12,8 +12,14 @@
 
 // --
 
+#define AUDIO_CLOCK_SOURCE 0x0a
+#define AUDIO_CLOCK_SELECTOR 0x0b
+#define AUDIO_CLOCK_MULTIPLIER 0x0c
+
+// --
+
 SEC_CODE S32
-Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoint )
+Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoint, struct AudioClockPath *clock_path )
 {
 	const U8 *data;
 	const U8 *limit;
@@ -25,6 +31,10 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 	U32 first_interface;
 	U32 streams;
 	U32 hops;
+	U32 count;
+	U32 index;
+	U8 path[AUDIO_CLOCK_PATH_LIMIT];
+	U8 multipliers[AUDIO_CLOCK_PATH_LIMIT];
 	U8 clock;
 	U8 terminal_type;
 	U8 pins;
@@ -37,8 +47,11 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 	control_count = 0;
 	first_interface = 256;
 	streams = 0;
-	unit->ClockWritable = FALSE;
-	unit->ClockValidity = FALSE;
+	count = 0;
+	clock_path->Entity = 0;
+	clock_path->Writable = FALSE;
+	clock_path->Validity = FALSE;
+	clock_path->HasSelector = FALSE;
 
 	while( data < limit )
 	{
@@ -108,18 +121,35 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 		return ( FALSE );
 	}
 
-	for( hops = 0; hops < 16; hops++ )
+	for( hops = 0; hops < AUDIO_CLOCK_PATH_LIMIT; hops++ )
 	{
+		if ( ! clock )
+		{
+			return ( FALSE );
+		}
+
+		for( index = 0; index < hops; index++ )
+		{
+			if ( path[index] == clock )
+			{
+				return ( FALSE );
+			}
+		}
+
+		path[hops] = clock;
 		entity = NULL;
 
 		for( data = control + control[0]; ( data < limit ) && ( data[1] != DSCTYPE_Interface ); data += data[0] )
 		{
-			if ( ( data[0] >= 7 ) && ( data[1] == 0x24 ) &&
-				( ( data[2] == 0x0a ) || ( data[2] == 0x0b ) ) && ( data[3] == clock ) )
+			if ( ( data[0] >= 4 ) && ( data[1] == 0x24 ) &&
+				( data[2] >= AUDIO_CLOCK_SOURCE ) && ( data[2] <= AUDIO_CLOCK_MULTIPLIER ) && ( data[3] == clock ) )
 			{
-				entity = data;
+				if ( entity )
+				{
+					return ( FALSE );
+				}
 
-				break;
+				entity = data;
 			}
 		}
 
@@ -128,20 +158,44 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 			return ( FALSE );
 		}
 
-		if ( entity[2] == 0x0a )
+		if ( entity[2] == AUDIO_CLOCK_SOURCE )
 		{
 			if ( ( entity[0] < 8 ) || ( ! ( entity[5] & 1 ) ) )
 			{
 				return ( FALSE );
 			}
 
-			unit->ClockInterface = control[2];
-			unit->ClockEntity = clock;
+			if ( ! Audio_ClockRatio( unit, control[2], multipliers, count, clock_path ) )
+			{
+				return ( FALSE );
+			}
+
+			clock_path->Interface = control[2];
+			clock_path->Entity = clock;
 			// A clock change can affect every stream in the same clock domain.
-			unit->ClockWritable = ( streams == 1 ) && ( ( entity[5] & 3 ) == 3 );
-			unit->ClockValidity = ( entity[5] & 0x0c ) == 0x04;
+			clock_path->Writable = ( streams == 1 ) && ( ( entity[5] & 3 ) == 3 );
+			clock_path->Validity = ( entity[5] & 0x0c ) == 0x04;
 
 			return ( TRUE );
+		}
+
+		if ( entity[2] == AUDIO_CLOCK_MULTIPLIER )
+		{
+			// Both ratio controls are read-only and both values are required.
+			if ( ( entity[0] != 7 ) || ( entity[5] != 0x05 ) )
+			{
+				return ( FALSE );
+			}
+
+			multipliers[count++] = clock;
+			clock = entity[4];
+
+			continue;
+		}
+
+		if ( entity[0] < 7 )
+		{
+			return ( FALSE );
 		}
 
 		pins = entity[4];
@@ -157,6 +211,7 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoi
 			return ( FALSE );
 		}
 
+		clock_path->HasSelector = TRUE;
 		clock = entity[4 + selected];
 	}
 
