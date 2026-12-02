@@ -38,6 +38,7 @@ USB2MIDI UMP NAME DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP IDENTITY DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP PRODUCTID DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP STREAMCONFIG DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
+USB2MIDI UMP FUNCTIONBLOCK=0 DEVICE 0 OUTENDPOINT=0x01 INENDPOINT=0x82
 USB2MIDI UMP RECEIVE DEVICE 0
 USB2MIDI UMP RECEIVE DEVICE 0 ENDPOINT=0x82
 USB2MIDI UMP SEND "40903C00 FFFF0000"
@@ -84,6 +85,13 @@ sends an Endpoint Discovery request.
 `UMP IDENTITY` requests the Device Identity Notification through the same
 endpoint pair. It shows the manufacturer SysEx ID, family and model IDs,
 and software revision as hexadecimal values in message order.
+
+`FUNCTIONBLOCK=0-31` queries one UMP Function Block. It reports whether
+the block is active, its direction from the endpoint's perspective, and
+its zero-based first group and group count. Use `INFO` to see how many
+blocks the endpoint declares. The query uses the same endpoint pair
+and timeout as the other discovery commands.
+[UMP Function Block discovery specification](https://amei-music.github.io/midi2.0-docs/amei-pdf/M2-104-UM_v1-1-2_UMP_and_MIDI_2-0_Protocol_Specification.pdf#page=39)
 
 USB2MIDI supports UMP over
 bulk or interrupt endpoints. It exposes packet I/O to the Shell. MIDI-CI
