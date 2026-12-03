@@ -107,7 +107,7 @@ Buffer_Pump( struct PrinterUnit *unit )
 		unit->unit_PAR_IOReq_WaitingCount--;
 		request->io_Error = unit->unit_JobError;
 
-		Printer_Reply( (PTR)request );
+		Printer_Reply( unit, (PTR)request );
 
 		if ( unit->unit_JobError )
 		{

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check xHCI interrupt OUT zero-length transfer descriptor boundaries."""
+"""Check xHCI interrupt and bulk OUT zero-length transfer descriptor boundaries."""
 
 import os
 from pathlib import Path
@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 
-SOURCE = Path(__file__).resolve().parents[1] / "Interrupt_Build.c"
+SOURCE = Path(__file__).resolve().parents[1]
 
 STUBS = r"""
 #include <assert.h>
@@ -84,7 +84,8 @@ static U32 XHCI_Ring_Queue(struct XHCI_Ring *ring, U32 ptr, U32 high,
 """
 
 TESTS = r"""
-static void check(U32 command, U32 length, U32 flag, U32 packets, U32 zlp)
+static void check(S32 (*build)(struct USB2_HCDNode *, struct RealRequest *),
+    U32 command, U32 length, U32 flag, U32 packets, U32 zlp)
 {
     struct USB2_HCDNode hn = {0};
     struct Function function = {0};
@@ -99,7 +100,7 @@ static void check(U32 command, U32 length, U32 flag, U32 packets, U32 zlp)
     req.req_Public.io_Data = &req;
     req.req_Public.io_Command = command;
     req.req_Public.io_AddZeroPackets = flag;
-    assert(!XHCI_Interrupt_Build(&hn, &req));
+    assert(!build(&hn, &req));
     assert(ring->Enqueue == packets + zlp);
     assert(req.req_HCD.XHCI.First_TRB == ring->Physical);
     assert(req.req_HCD.XHCI.Last_TRB == ring->Physical + (ring->Enqueue - 1) * sizeof(struct XHCI_TRB));
@@ -124,14 +125,20 @@ static void check(U32 command, U32 length, U32 flag, U32 packets, U32 zlp)
     }
 }
 
+static void check_builder(S32 (*build)(struct USB2_HCDNode *, struct RealRequest *))
+{
+    check(build, CMD_WRITE, 128, 1, 1, 1);
+    check(build, CMD_WRITE, 4160, 1, 2, 1);
+    check(build, CMD_WRITE, 128, 0, 1, 0);
+    check(build, CMD_WRITE, 127, 1, 1, 0);
+    check(build, CMD_READ, 128, 1, 1, 0);
+    check(build, CMD_WRITE, 0, 1, 0, 1);
+}
+
 int main(void)
 {
-    check(CMD_WRITE, 128, 1, 1, 1);
-    check(CMD_WRITE, 4160, 1, 2, 1);
-    check(CMD_WRITE, 128, 0, 1, 0);
-    check(CMD_WRITE, 127, 1, 1, 0);
-    check(CMD_READ, 128, 1, 1, 0);
-    check(CMD_WRITE, 0, 1, 0, 1);
+    check_builder(XHCI_Interrupt_Build);
+    check_builder(XHCI_Bulk_Build);
 }
 """
 
@@ -142,14 +149,14 @@ def main():
         for header in ("usb2_all.h", "XHCI.h"):
             (tmp / header).write_text("")
         harness = tmp / "interrupt_zlp.c"
-        harness.write_text(STUBS + SOURCE.read_text() + TESTS)
+        harness.write_text(STUBS + (SOURCE / "Interrupt_Build.c").read_text() + (SOURCE / "Bulk_Build.c").read_text() + TESTS)
         binary = tmp / "interrupt_zlp"
         subprocess.run(
             [os.environ.get("CC", "cc"), "-std=c99", "-I", str(tmp), str(harness), "-o", str(binary)],
             check=True,
         )
         subprocess.run([str(binary)], check=True)
-    print("xHCI interrupt OUT zero-length transfer checks passed.")
+    print("xHCI interrupt and bulk OUT zero-length transfer checks passed.")
 
 
 if __name__ == "__main__":

@@ -366,8 +366,181 @@ EncodeRequest( U8 *body, const struct IPPRequest *request )
 
 // --
 
+static void
+StartReply( struct IPPReader *reader )
+{
+	struct USB2_IORequest *io;
+
+	io = reader->Endpoint->IORequests[0];
+	io->io_Command = CMD_READ;
+	io->io_Data = reader->Data + reader->End;
+	io->io_Length = reader->Endpoint->EndPointMax;
+	io->io_Actual = 0;
+	io->io_TimeOut = IPP_TIMEOUT;
+	io->io_AllowShortPackets = TRUE;
+	reader->Pending = TRUE;
+
+	SendIO( (PTR) io );
+}
+
+// --
+
 static S32
-Send( struct USB2_EPResource *out, const struct IPPRequest *request )
+FinishReply( struct IPPReader *reader, S32 cancel )
+{
+	struct USB2_IORequest *io;
+
+	io = reader->Endpoint->IORequests[0];
+
+	if ( ( cancel ) && ( ! CheckIO( (PTR) io ) ) )
+	{
+		AbortIO( (PTR) io );
+	}
+
+	WaitIO( (PTR) io );
+
+	if ( io->io_Actual <= sizeof( reader->Data ) - reader->End )
+	{
+		reader->End += io->io_Actual;
+	}
+
+	io->io_Data = NULL;
+	reader->Pending = FALSE;
+
+	return ( ( ! io->io_Error ) || ( io->io_Error == USB2Err_Host_Timeout ) );
+}
+
+// --
+
+static S32
+InterimReply( struct IPPReader *reader )
+{
+	U32 size;
+
+	while ( reader->End >= 12 )
+	{
+		if ( ( memcmp( reader->Data, "HTTP/1.1 ", 9 ) ) || ( reader->Data[9] != '1' ) ||
+			( reader->Data[10] < '0' ) || ( reader->Data[10] > '9' ) ||
+			( reader->Data[11] < '0' ) || ( reader->Data[11] > '9' ) ||
+			( ( reader->Data[10] == '0' ) && ( reader->Data[11] == '1' ) ) )
+		{
+			return ( FALSE );
+		}
+
+		for ( size = 12; size + 4 <= reader->End; size++ )
+		{
+			if ( ! memcmp( reader->Data + size, "\r\n\r\n", 4 ) )
+			{
+				break;
+			}
+		}
+
+		if ( size + 4 > reader->End )
+		{
+			break;
+		}
+
+		size += 4;
+		reader->End -= size;
+
+		memmove( reader->Data, reader->Data + size, reader->End );
+	}
+
+	return ( reader->Endpoint->EndPointMax <= sizeof( reader->Data ) - reader->End );
+}
+
+// --
+
+static S32
+ContinueUpload( struct IPPReader *reader )
+{
+	if ( ( reader->Pending ) && ( CheckIO( (PTR) reader->Endpoint->IORequests[0] ) ) )
+	{
+		if ( ( ! FinishReply( reader, FALSE ) ) || ( ! InterimReply( reader ) ) )
+		{
+			return ( FALSE );
+		}
+
+		StartReply( reader );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+SendChunk( struct USB2_EPResource *out, struct IPPReader *reader, U8 *data, U32 size, S32 last )
+{
+	struct USB2_IORequest *io;
+
+	U32 mask;
+	U32 signals;
+	S32 result;
+
+	if ( ( reader->Touched ) && ( ! ContinueUpload( reader ) ) )
+	{
+		return ( FALSE );
+	}
+
+	io = out->IORequests[0];
+	io->io_Command = CMD_WRITE;
+	io->io_Data = data;
+	io->io_Length = size;
+	io->io_Actual = 0;
+	io->io_TimeOut = IPP_TIMEOUT;
+	io->io_AllowShortPackets = FALSE;
+	io->io_AddZeroPackets = last;
+	mask = out->MsgPortBit | reader->Endpoint->MsgPortBit | SIGBREAKF_CTRL_C;
+	reader->Touched = TRUE;
+	result = TRUE;
+
+	SendIO( (PTR) io );
+
+	while ( ! CheckIO( (PTR) io ) )
+	{
+		if ( ! ContinueUpload( reader ) )
+		{
+			// A reply can arrive after the data, before the final OUT terminator retires.
+			if ( ( ! last ) || ( reader->End < 12 ) || ( memcmp( reader->Data, "HTTP/1.1 200", 12 ) ) )
+			{
+				result = FALSE;
+
+				break;
+			}
+		}
+
+		signals = Wait( mask );
+
+		if ( signals & SIGBREAKF_CTRL_C )
+		{
+			reader->Interrupted = TRUE;
+			result = FALSE;
+
+			break;
+		}
+	}
+
+	if ( ( ! result ) && ( ! CheckIO( (PTR) io ) ) )
+	{
+		AbortIO( (PTR) io );
+	}
+	else if ( ( last ) && ( ! reader->Interrupted ) )
+	{
+		result = TRUE;
+	}
+
+	WaitIO( (PTR) io );
+
+	io->io_Data = NULL;
+
+	return ( ( result ) && ( ! io->io_Error ) && ( io->io_Actual == size ) );
+}
+
+// --
+
+static S32
+Send( struct USB2_EPResource *out, struct IPPReader *reader, const struct IPPRequest *request )
 {
 	// The previous 921-byte maximum includes the 14-byte default job name.
 	// Allow the added printer capabilities and optional request attributes.
@@ -375,7 +548,7 @@ Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 		5 + sizeof( "output-bin" ) - 1 + 4 + IPP_LANGUAGE_MAX + IPP_OUTPUT_BIN_MAX +
 		sizeof( "finishings" ) - 1 + IPP_FINISHINGS_MAX * ( 5 + 4 ) + 5 + sizeof( "job-priority" ) - 1 + 4 +
 		5 + sizeof( "job-hold-until-supported" ) - 1 + 5 + sizeof( "job-hold-until" ) - 1 + IPP_KEYWORD_MAX +
-		5 + sizeof( "page-ranges-supported" ) - 1 + sizeof( "page-ranges" ) - 1 + IPP_PAGE_RANGES_MAX * ( 5 + 8 )];
+		255 + 5 + sizeof( "page-ranges-supported" ) - 1 + sizeof( "page-ranges" ) - 1 + IPP_PAGE_RANGES_MAX * ( 5 + 8 )];
 	U8 header[ sizeof( body ) + 104 ];
 	U8 *chunk;
 	U32 file_size;
@@ -408,19 +581,31 @@ Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 		return ( FALSE );
 	}
 
-	out->IORequests[0]->io_AddZeroPackets = ! file_size;
+	if ( ( reader->Endpoint->EndPointMax ) && ( reader->Endpoint->EndPointMax <= sizeof( reader->Data ) ) )
+	{
+		StartReply( reader );
+	}
 
-	result = Legacy_BulkTransferTimeout( out, header, header_size, FALSE, IPP_TIMEOUT ) == header_size;
+	result = SendChunk( out, reader, header, header_size, ! file_size );
 
 	while ( ( result ) && ( file_size ) )
 	{
 		amount = file_size < 16384 ? file_size : 16384;
-		out->IORequests[0]->io_AddZeroPackets = amount == file_size;
 
 		result = ( fread( chunk, 1, amount, request->File ) == amount ) &&
-			( Legacy_BulkTransferTimeout( out, chunk, amount, FALSE, IPP_TIMEOUT ) == (S32) amount );
+			( SendChunk( out, reader, chunk, amount, amount == file_size ) );
 
 		file_size -= amount;
+	}
+
+	if ( reader->Pending )
+	{
+		FinishReply( reader, ! result );
+	}
+
+	if ( reader->Interrupted )
+	{
+		SetSignal( SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C );
 	}
 
 	free( chunk );
@@ -431,13 +616,20 @@ Send( struct USB2_EPResource *out, const struct IPPRequest *request )
 // --
 
 static S32
-Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, const struct IPPRequest *request )
+Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, const struct IPPRequest *request, S32 *clean )
 {
+	struct IPPReader reader;
 	enum IPPReply result;
 
 	const char *action;
 	U8 *reply;
 	S32 size;
+	S32 sent;
+
+	memset( &reader, 0, sizeof( reader ) );
+
+	reader.Endpoint = in;
+	*clean = TRUE;
 
 	reply = malloc( IPP_RESPONSE_MAX );
 
@@ -448,15 +640,19 @@ Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, const struct 
 
 	result = IPP_REPLY_INVALID;
 
-	if ( Send( out, request ) )
-	{
-		size = IPP_ReadResponse( in, reply, IPP_RESPONSE_MAX, request->RequestID );
+	sent = Send( out, &reader, request );
 
-		if ( size > 0 )
+	if ( ( ! reader.Interrupted ) && ( ( sent ) || ( reader.End ) ) )
+	{
+		size = IPP_ReadResponse( &reader, reply, IPP_RESPONSE_MAX, request->RequestID );
+
+		if ( ( size > 0 ) && ( ( sent ) || ( reply[2] == 4 ) || ( reply[2] == 5 ) ) )
 		{
 			result = IPP_Describe( reply, size, request );
 		}
 	}
+
+	*clean = ( ! reader.Touched ) || ( ( sent ) && ( reader.Framed ) );
 
 	action = IPP_JobAction( request->Operation );
 
@@ -481,6 +677,29 @@ Exchange( struct USB2_EPResource *in, struct USB2_EPResource *out, const struct 
 
 // --
 
+static void
+RecoverIPP( struct USB2_Register *reg, U32 number, struct USB2_EPResource *in, struct USB2_EPResource *out )
+{
+	S32 reset;
+	S32 input;
+	S32 output;
+
+	// Recover the interface stream without repeating the submitted IPP operation.
+	reset = Legacy_Control( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+		2, 0, number, NULL, 0 );
+
+	input = USB2_EPRes_Destall( in );
+
+	output = USB2_EPRes_Destall( out );
+
+	if ( ( reset != 0 ) || ( ! input ) || ( ! output ) )
+	{
+		fputs( "Could not recover the printer's USB stream. Reconnect it before retrying.\n", stderr );
+	}
+}
+
+// --
+
 static S32
 RunIPP( struct USB2_Register *reg, struct LegacyTarget *target, struct IPPRequest *request )
 {
@@ -491,6 +710,7 @@ RunIPP( struct USB2_Register *reg, struct LegacyTarget *target, struct IPPReques
 	U32 number;
 	U8 previous;
 	S32 result;
+	S32 clean;
 
 	if ( clock_gettime( CLOCK_MONOTONIC, &time ) )
 	{
@@ -523,7 +743,12 @@ RunIPP( struct USB2_Register *reg, struct LegacyTarget *target, struct IPPReques
 
 		if ( out )
 		{
-			result = Exchange( in, out, request );
+			result = Exchange( in, out, request, &clean );
+
+			if ( ! clean )
+			{
+				RecoverIPP( reg, number, in, out );
+			}
 
 			USB2_EPRes_Release( out );
 		}
@@ -1134,7 +1359,7 @@ Legacy_IPP( struct USB2_Register *reg, struct LegacyTarget *target, int argc, ch
 		first_option++;
 	}
 
-	if ( ( ! ValidMediaType( format ) ) || ( strlen( format ) > 127 ) ||
+	if ( ( ! ValidMediaType( format ) ) ||
 		( ! ReadJobOptions( &request, argc - first_option, argv + first_option ) ) )
 	{
 		return ( FALSE );

@@ -19,7 +19,7 @@ Cmd_Write_Buffer( struct PrinterUnit *unit, struct IOStdReq *request )
 	{
 		request->io_Error = ParErr_InvParam;
 
-		Printer_Reply( (PTR)request );
+		Printer_Reply( unit, (PTR)request );
 
 		return;
 	}

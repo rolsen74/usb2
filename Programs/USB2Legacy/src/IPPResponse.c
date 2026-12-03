@@ -13,22 +13,36 @@
 #include <ctype.h>
 #include <errno.h>
 #include <strings.h>
+#include <time.h>
 
 // --
 
-struct IPPReader
+#define IPP_DISCARD_MAX ( 8U * 1024 * 1024 )
+#define IPP_REPLY_DEADLINE_US 60000000U
+
+// --
+
+static U64
+ReplyTime( void )
 {
-	struct USB2_EPResource *Endpoint;
-	U8 Data[4096];
-	U32 Start;
-	U32 End;
-};
+	struct timespec time;
+
+	if ( clock_gettime( CLOCK_MONOTONIC, &time ) )
+	{
+		return ( 0 );
+	}
+
+	return ( (U64) time.tv_sec * 1000000 + time.tv_nsec / 1000 );
+}
 
 // --
 
 static S32
 Fill( struct IPPReader *reader )
 {
+	U64 now;
+	U64 remaining;
+	U32 timeout;
 	U32 attempt;
 	S32 length;
 
@@ -39,7 +53,17 @@ Fill( struct IPPReader *reader )
 
 	for ( attempt = 0; attempt < 4; attempt++ )
 	{
-		length = Legacy_BulkTransferTimeout( reader->Endpoint, reader->Data, sizeof( reader->Data ), TRUE, IPP_TIMEOUT );
+		now = ReplyTime();
+
+		if ( ( ! now ) || ( now >= reader->Deadline ) )
+		{
+			return ( FALSE );
+		}
+
+		remaining = reader->Deadline - now;
+		timeout = remaining < IPP_TIMEOUT ? remaining : IPP_TIMEOUT;
+
+		length = Legacy_BulkTransferTimeout( reader->Endpoint, reader->Data, sizeof( reader->Data ), TRUE, timeout );
 
 		if ( length < 0 )
 		{
@@ -119,10 +143,14 @@ ReadBody( struct IPPReader *reader, U8 *body, U32 size )
 			amount = size;
 		}
 
-		memcpy( body, reader->Data + reader->Start, amount );
+		if ( body )
+		{
+			memcpy( body, reader->Data + reader->Start, amount );
+
+			body += amount;
+		}
 
 		reader->Start += amount;
-		body += amount;
 		size -= amount;
 	}
 
@@ -178,7 +206,7 @@ ReadChunks( struct IPPReader *reader, U8 *body, U32 capacity )
 	{
 		length = Line( reader, line, sizeof( line ) );
 
-		if ( ( length < 1 ) || ( ! Number( line, &end, 16, capacity - total, &amount ) ) ||
+		if ( ( length < 1 ) || ( ! Number( line, &end, 16, IPP_DISCARD_MAX - total, &amount ) ) ||
 			( ( *end ) && ( *end != ';' ) ) )
 		{
 			return ( -1 );
@@ -199,7 +227,8 @@ ReadChunks( struct IPPReader *reader, U8 *body, U32 capacity )
 			return ( -1 );
 		}
 
-		if ( ( ! ReadBody( reader, body + total, amount ) ) || ( Line( reader, line, sizeof( line ) ) != 0 ) )
+		if ( ( ! ReadBody( reader, total + amount <= capacity ? body + total : NULL, amount ) ) ||
+			( Line( reader, line, sizeof( line ) ) != 0 ) )
 		{
 			return ( -1 );
 		}
@@ -225,6 +254,8 @@ ReadMessage( struct IPPReader *reader, U8 *body, U32 capacity )
 	S32 chunked;
 	S32 is_ipp;
 	S32 body_size;
+
+	reader->Framed = FALSE;
 
 	for ( attempt = 0; attempt < 8; attempt++ )
 	{
@@ -274,7 +305,7 @@ ReadMessage( struct IPPReader *reader, U8 *body, U32 capacity )
 
 			if ( ! strcasecmp( line, "Content-Length" ) )
 			{
-				if ( ( has_size ) || ( ! Number( value, &end, 10, capacity, &size ) ) || ( *end ) )
+				if ( ( has_size ) || ( ! Number( value, &end, 10, IPP_DISCARD_MAX, &size ) ) || ( *end ) )
 				{
 					return ( -1 );
 				}
@@ -316,11 +347,13 @@ ReadMessage( struct IPPReader *reader, U8 *body, U32 capacity )
 			{
 				body_size = ReadChunks( reader, body, capacity );
 			}
-			else if ( ReadBody( reader, body, size ) )
+			else if ( ReadBody( reader, size <= capacity ? body : NULL, size ) )
 			{
 				body_size = size;
 			}
 		}
+
+		reader->Framed = ( body_size >= 0 ) && ( reader->Start == reader->End );
 
 		if ( status != 200 )
 		{
@@ -329,7 +362,7 @@ ReadMessage( struct IPPReader *reader, U8 *body, U32 capacity )
 			return ( -1 );
 		}
 
-		return ( is_ipp ? body_size : -1 );
+		return ( ( is_ipp ) && ( body_size >= 0 ) && ( (U32) body_size <= capacity ) ? body_size : -1 );
 	}
 
 	return ( -1 );
@@ -338,21 +371,25 @@ ReadMessage( struct IPPReader *reader, U8 *body, U32 capacity )
 // --
 
 S32
-IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity, U32 request_id )
+IPP_ReadResponse( struct IPPReader *reader, U8 *body, U32 capacity, U32 request_id )
 {
-	struct IPPReader reader;
-
+	U64 now;
 	U32 attempt;
 	U32 id;
 	S32 size;
 
-	reader.Endpoint = in;
-	reader.Start = 0;
-	reader.End = 0;
+	now = ReplyTime();
+
+	if ( ! now )
+	{
+		return ( -1 );
+	}
+
+	reader->Deadline = now + IPP_REPLY_DEADLINE_US;
 
 	for ( attempt = 0; attempt < 4; attempt++ )
 	{
-		size = ReadMessage( &reader, body, capacity );
+		size = ReadMessage( reader, body, capacity );
 
 		if ( ( size < 9 ) || ( ( body[0] != 1 ) && ( body[0] != 2 ) ) )
 		{

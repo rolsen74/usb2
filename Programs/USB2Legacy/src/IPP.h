@@ -33,6 +33,21 @@
 #define IPP_ORIENTATION_FIRST 3U
 #define IPP_ORIENTATION_COUNT 4U
 
+#define IPP_READ_SIZE 4096U
+
+struct IPPReader
+{
+	struct USB2_EPResource *Endpoint;
+	U8 Data[IPP_READ_SIZE];
+	U32 Start;
+	U32 End;
+	U64 Deadline;
+	S32 Framed;
+	S32 Pending;
+	S32 Touched;
+	S32 Interrupted;
+};
+
 extern const char *const IPP_OrientationNames[IPP_ORIENTATION_COUNT];
 
 enum IPPOperation
@@ -98,7 +113,7 @@ S32 IPP_JobOptions( const struct IPPRequest *request );
 S32 IPP_Language( const U8 *text, U32 length );
 S32 IPP_ValidJobName( const U8 *text, size_t length );
 S32 IPP_Keyword( const U8 *text, size_t length );
-S32 IPP_ReadResponse( struct USB2_EPResource *in, U8 *body, U32 capacity, U32 request_id );
+S32 IPP_ReadResponse( struct IPPReader *reader, U8 *body, U32 capacity, U32 request_id );
 const char *IPP_JobAction( enum IPPOperation operation );
 enum IPPReply IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request );
 

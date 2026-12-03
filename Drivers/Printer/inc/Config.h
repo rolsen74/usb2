@@ -24,13 +24,14 @@
 ** /A - Required
 */
 
-#define CONFIGTEMPLATE			"VENDORID/K/N,DEVICEID/K/N,BUFFERSIZE/K/N"
+#define CONFIGTEMPLATE			"VENDORID/K/N,DEVICEID/K/N,BUFFERSIZE/K/N,NOFORMFEED/S"
 
 struct ConfigOptions
 {
 	U32 *	VendorID;			// Accepted in older settings files
 	U32 *	DeviceID;
-	U32 *	BufferSize;			// Buffer size in kb ( 0 = Off, 1 = 1024 bytes )
+	S32 *	BufferSize;			// Buffer size in kb ( 0 = Off, 1 = 1024 bytes )
+	U32 NoFormFeed;
 };
 
 // --

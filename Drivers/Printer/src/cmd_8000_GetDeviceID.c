@@ -14,7 +14,7 @@
 // --
 
 static S32
-ReadControl( struct PrinterUnit *unit, U8 type, U8 command, U16 value, U16 index, PTR data, U16 length )
+ReadControl( struct PrinterUnit *unit, struct IOStdReq *request, U8 type, U8 command, U16 value, U16 index, PTR data, U16 length )
 {
 	struct USB2_EPResource *epr;
 	struct USB2_IORequest *io;
@@ -22,6 +22,7 @@ ReadControl( struct PrinterUnit *unit, U8 type, U8 command, U16 value, U16 index
 	struct USB2_SetupData saved;
 
 	S32 actual;
+	S32 error;
 	U32 timeout;
 	U8 allowShort;
 
@@ -44,9 +45,9 @@ ReadControl( struct PrinterUnit *unit, U8 type, U8 command, U16 value, U16 index
 	io->io_TimeOut = 500000;
 	io->io_AllowShortPackets = TRUE;
 
-	DoIO( (PTR) io );
+	error = Printer_ControlIO( unit, (PTR) request );
 
-	actual = io->io_Error ? io->io_Error : (S32) io->io_Actual;
+	actual = error ? error : (S32) io->io_Actual;
 	io->io_Data = NULL;
 	io->io_TimeOut = timeout;
 	io->io_AllowShortPackets = allowShort;
@@ -63,7 +64,7 @@ ReadControl( struct PrinterUnit *unit, U8 type, U8 command, U16 value, U16 index
 // --
 
 static S32
-ConfigurationIndex( struct PrinterUnit *unit )
+ConfigurationIndex( struct PrinterUnit *unit, struct IOStdReq *request )
 {
 	struct USB2_Device_Desc device;
 
@@ -77,7 +78,7 @@ ConfigurationIndex( struct PrinterUnit *unit )
 		return ( -1 );
 	}
 
-	actual = ReadControl( unit, REQTYPE_Read | REQTYPE_Device, REQCODE_Get_Configuration, 0, 0, &active, 1 );
+	actual = ReadControl( unit, request, REQTYPE_Read | REQTYPE_Device, REQCODE_Get_Configuration, 0, 0, &active, 1 );
 
 	if ( ( actual != 1 ) || ( ! active ) )
 	{
@@ -86,7 +87,7 @@ ConfigurationIndex( struct PrinterUnit *unit )
 
 	for ( index = 0 ; index < device.NumConfigurations ; index++ )
 	{
-		actual = ReadControl( unit, REQTYPE_Read | REQTYPE_Device, REQCODE_Get_Descriptor,
+		actual = ReadControl( unit, request, REQTYPE_Read | REQTYPE_Device, REQCODE_Get_Descriptor,
 			( DSCTYPE_Configuration << 8 ) | index, 0, config, sizeof( config ) );
 
 		if ( ( actual != (S32) sizeof( config ) ) || ( config[0] != sizeof( config ) ) || ( config[1] != DSCTYPE_Configuration ) )
@@ -129,21 +130,21 @@ Cmd_GetDeviceID( struct PrinterUnit *unit, struct IOStdReq *request )
 		goto done;
 	}
 
-	config = ConfigurationIndex( unit );
+	config = ConfigurationIndex( unit, request );
 
 	if ( config < 0 )
 	{
 		goto done;
 	}
 
-	actual = ReadControl( unit, REQTYPE_Read | REQTYPE_Interface, REQCODE_Get_Interface, 0, interface, &alternate, 1 );
+	actual = ReadControl( unit, request, REQTYPE_Read | REQTYPE_Interface, REQCODE_Get_Interface, 0, interface, &alternate, 1 );
 
 	if ( actual != 1 )
 	{
 		goto done;
 	}
 
-	actual = ReadControl( unit, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface, USBPRT_REQC_GET_DEVICE_ID,
+	actual = ReadControl( unit, request, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface, USBPRT_REQC_GET_DEVICE_ID,
 		config, ( (U16) interface << 8 ) | alternate, id, capacity );
 
 	if ( actual == USB2Err_Host_Stall )
@@ -177,7 +178,7 @@ done:
 		request->io_Error = ParErr_NotOpen;
 	}
 
-	Printer_Reply( (PTR) request );
+	Printer_Reply( unit, (PTR) request );
 }
 
 // --

@@ -2123,19 +2123,7 @@ Result( const struct IPPRequest *request, const struct IPPJob *job, U32 status, 
 
 	if ( request->Operation == IPP_PRINT_JOB )
 	{
-		if ( ( ! job->ID ) && ( ! job->State ) && ( ! job->Reasons ) )
-		{
-			return ( IPP_REPLY_INVALID );
-		}
-
-		if ( has_id )
-		{
-			printf( "Print job %u accepted (IPP status 0x%04X).\n", (unsigned) job->ID, (unsigned) status );
-		}
-		else
-		{
-			printf( "Print job accepted (IPP status 0x%04X). Job ID unavailable.\n", (unsigned) status );
-		}
+		printf( "Print job %u accepted (IPP status 0x%04X).\n", (unsigned) job->ID, (unsigned) status );
 
 		ShowJob( job );
 	}
@@ -2285,6 +2273,15 @@ IPP_Describe( const U8 *data, U32 size, const struct IPPRequest *request )
 		if ( tag == IPP_END_ATTRIBUTES )
 		{
 			if ( ( depth ) || ( data + 1 != limit ) )
+			{
+				return ( IPP_REPLY_INVALID );
+			}
+
+			if ( ( status < 0x100 ) &&
+				( ( ( request->Operation == IPP_GET_PRINTER_ATTRIBUTES ) && ( ! printer_group ) ) ||
+				  ( ( request->Operation == IPP_GET_JOB_ATTRIBUTES ) && ( ! job_group ) ) ||
+				  ( ( request->Operation == IPP_PRINT_JOB ) &&
+				    ( ( ! job_group ) || ( ! job->ID ) || ( job->ID > IPP_JOB_ID_MAX ) || ( ! job->State ) ) ) ) )
 			{
 				return ( IPP_REPLY_INVALID );
 			}

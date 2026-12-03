@@ -39,7 +39,7 @@ Printer_Entry( struct USB2DriverIFace *Self UNUSED, struct USB2_DriverMessage *m
 
 	protocol = msg->InterfaceDescriptor->InterfaceProtocol;
 
-	if ( ( protocol < USBPRT_PROTOCOL_UNIDIRECTIONAL ) || ( protocol > USBPRT_PROTOCOL_IEEE1284_4 ) )
+	if ( protocol > USBPRT_PROTOCOL_IEEE1284_4 )
 	{
 		return ( FALSE );
 	}
@@ -58,7 +58,7 @@ Printer_Entry( struct USB2DriverIFace *Self UNUSED, struct USB2_DriverMessage *m
 	}
 
 	unit->unit_USB_Interface = msg->Interface;
-	unit->unit_Dot4_Active = protocol == USBPRT_PROTOCOL_IEEE1284_4;
+	unit->unit_Protocol = protocol;
 	stage = "open " USB2_PRINTER_DEVICE;
 
 	memset( & request, 0, sizeof( request ) );

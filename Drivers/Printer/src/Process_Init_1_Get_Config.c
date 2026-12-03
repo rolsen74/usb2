@@ -73,10 +73,12 @@ __myProcess_1_Get_Config( struct PrinterUnit *unit )
 
 	if ( args )
 	{
-		if ( options.BufferSize )
+		if ( ( options.BufferSize ) && ( *options.BufferSize >= 0 ) )
 		{
 			unit->unit_Buffer_Size = MIN( *options.BufferSize, 1024 ) * 1024;
 		}
+
+		unit->unit_NoFormFeed = options.NoFormFeed != 0;
 
 		FreeArgs( args );
 	}

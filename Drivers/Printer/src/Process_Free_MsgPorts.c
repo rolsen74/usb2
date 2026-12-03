@@ -23,7 +23,7 @@ __myProcess_Drain_MsgPort( struct PrinterUnit *unit )
 		{
 			request->io_Error = ParErr_NotOpen;
 
-			Printer_Reply( request );
+			Printer_Reply( unit, request );
 		}
 	}
 }

@@ -156,9 +156,14 @@ __myProcess_Main_Direct( struct PrinterUnit *unit )
 //		USBERROR( "pario->io_Actual  : %ld", pario->io_Actual );
 //		USBERROR( "pario->io_Error   : %ld", pario->io_Error );
 
+		if ( ( ! unit->unit_JobError ) && ( pario->io_Error ) && ( pario->io_Error != IOERR_ABORTED ) )
+		{
+			unit->unit_JobError = pario->io_Error;
+		}
+
 		USBERROR( "__myProcess_Main_Direct : Reply ParIO %p", pario );
 
-		Printer_Reply( (PTR)pario );
+		Printer_Reply( unit, (PTR)pario );
 
 		AddTail( unit->unit_USB_IOReq_FreeList, (PTR) usbio );
 	}

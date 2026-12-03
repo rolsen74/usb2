@@ -37,9 +37,14 @@ Process_Main( struct PrinterUnit *unit )
 		unit->unit_PRT_Abort_MsgPortBit | unit->unit_Bulk_Tx_Resource->MsgPortBit |
 		( 1UL << unit->unit_CloseTimerPort->mp_SigBit );
 
+	if ( unit->unit_Bulk_Rx_Resource )
+	{
+		wait |= unit->unit_Bulk_Rx_Resource->MsgPortBit;
+	}
+
 	if ( unit->unit_Dot4_Active )
 	{
-		wait |= unit->unit_Bulk_Rx_Resource->MsgPortBit | reg->Res_Control->MsgPortBit;
+		wait |= reg->Res_Control->MsgPortBit;
 	}
 
 	while( ! unit->unit_Detached )
@@ -86,6 +91,8 @@ Process_Main( struct PrinterUnit *unit )
 		{
 			__myProcess_Main_Direct( unit );
 		}
+
+		Printer_ReadComplete( unit );
 
 		if ( unit->unit_Detached )
 		{

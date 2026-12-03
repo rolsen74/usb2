@@ -77,16 +77,16 @@ XHCI_Bulk_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 
 	for ( buffer = req->req_HCD.XHCI.Buffers; buffer; buffer = buffer->Next )
 	{
-		td_size = ( buffer->Next || add_zero )
-					  ? MIN ( 31, ( length + packet - 1 ) / packet - ( buffer->Offset + buffer->Length ) / packet + add_zero )
-					  : 0;
+		td_size = buffer->Next
+			? MIN ( 31, ( length + packet - 1 ) / packet - ( buffer->Offset + buffer->Length ) / packet )
+			: 0;
 		control = XHCI_TRB_TYPE ( XHCI_TRB_NORMAL ) | ( direction ? XHCI_TRB_ISP : 0 );
 
-		if ( buffer->Next || add_zero )
+		if ( buffer->Next )
 		{
 			control |= XHCI_TRB_CHAIN;
 		}
-		else
+		else if ( ! add_zero )
 		{
 			control |= XHCI_TRB_IOC;
 		}
@@ -95,7 +95,8 @@ XHCI_Bulk_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 		req->req_HCD.XHCI.Last_TRB = buffer->TRB_Physical;
 	}
 
-	if ( ! length || add_zero )
+	// A zero-length USB transaction uses its own transfer descriptor.
+	if ( ( ! length ) || ( add_zero ) )
 	{
 		req->req_HCD.XHCI.Last_TRB = XHCI_Ring_Queue ( ring, 0, 0, 0, XHCI_TRB_TYPE ( XHCI_TRB_NORMAL ) | XHCI_TRB_IOC );
 	}

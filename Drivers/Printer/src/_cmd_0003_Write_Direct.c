@@ -22,7 +22,7 @@ Cmd_Write_Direct( struct PrinterUnit *unit, struct IOStdReq *pario )
 		pario->io_Actual = 0;
 		pario->io_Error = ParErr_LineErr;
 
-		Printer_Reply( (PTR) pario );
+		Printer_Reply( unit, (PTR) pario );
 
 		return;
 	}
@@ -32,7 +32,7 @@ Cmd_Write_Direct( struct PrinterUnit *unit, struct IOStdReq *pario )
 		pario->io_Actual = 0;
 		pario->io_Error = 0;
 
-		Printer_Reply( (PTR) pario );
+		Printer_Reply( unit, (PTR) pario );
 
 		return;
 	}

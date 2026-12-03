@@ -14,13 +14,18 @@
 // --
 
 void
-Printer_Reply( struct IORequest *request )
+Printer_Reply( struct PrinterUnit *unit, struct IORequest *request )
 {
 	Disable();
 
 	if ( request->io_Flags & IOPARF_ABORT )
 	{
 		request->io_Error = IOERR_ABORTED;
+
+		if ( request->io_Command == CMD_WRITE )
+		{
+			unit->unit_JobCancelled = TRUE;
+		}
 
 		if ( ( request->io_Command == PDCMD_QUERY ) && ( request->io_Message.mn_Length >= sizeof( struct IOExtPar ) ) )
 		{

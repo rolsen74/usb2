@@ -23,6 +23,21 @@ Printer_Abort( struct PrinterUnit *unit )
 
 	Dot4_Abort( unit );
 
+	if ( ( unit->unit_ReadRequest ) && ( unit->unit_ReadRequest->io_Flags & IOPARF_ABORT ) )
+	{
+		AbortIO( (PTR) unit->unit_Bulk_Rx_Resource->IORequests[0] );
+	}
+
+	if ( ( unit->unit_JobCommand ) && ( unit->unit_JobCommand->io_Flags & IOPARF_ABORT ) )
+	{
+		request = unit->unit_JobCommand;
+		unit->unit_JobCommand = NULL;
+
+		Printer_Reply( unit, (PTR) request );
+
+		Signal( FindTask( NULL ), unit->unit_PRT_Begin_MsgPortBit );
+	}
+
 	for( index = 0; ( ! unit->unit_Buffer_Size ) && ( index < NR_of_TXs ); index++ )
 	{
 		usbio = unit->unit_Bulk_Tx_Active[index];
@@ -51,7 +66,7 @@ Printer_Abort( struct PrinterUnit *unit )
 			unit->unit_PAR_IOReq_WaitingCount--;
 			request->io_Error = IOERR_ABORTED;
 
-			Printer_Reply( (PTR) request );
+			Printer_Reply( unit, (PTR) request );
 		}
 
 		request = next;

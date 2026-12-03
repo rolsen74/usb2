@@ -20,6 +20,8 @@ Cmd_PDQuery( struct PrinterUnit *unit, struct IOExtPar *pario )
 	struct USB2_IORequest *usbio;
 	struct USB2_SetupData *sd;
 
+	S32 error;
+
 	// --
 
 	/*
@@ -53,11 +55,11 @@ Cmd_PDQuery( struct PrinterUnit *unit, struct IOExtPar *pario )
 	usbio->io_Actual = 0;
 	usbio->io_TimeOut = 2000000;
 
-	DoIO( (PTR) usbio );
+	error = Printer_ControlIO( unit, (PTR) pario );
 
 	// --
 
-	switch( usbio->io_Error )
+	switch( error )
 	{
 		case USB2Err_NoError:
 		{
@@ -125,7 +127,7 @@ Cmd_PDQuery( struct PrinterUnit *unit, struct IOExtPar *pario )
 
 	USBERROR( "Cmd_PDQuery : Reply IOReq %p", pario );
 
-	Printer_Reply( (PTR)pario );
+	Printer_Reply( unit, (PTR)pario );
 }
 
 // --

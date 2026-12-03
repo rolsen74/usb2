@@ -1121,8 +1121,9 @@ authentication for this operation.
 [PWG Identify-Printer](https://ftp.pwg.org/pub/pwg/candidates/cs-ippnodriver20-20230301-5100.13.pdf#page=24)
 
 The `print` command submits one file in a format the printer accepts,
-defaulting to `application/pdf`. It confirms acceptance and reports the job ID
-when the printer returns it. Pass that ID to `status` on the same printer to
+defaulting to `application/pdf`. It confirms acceptance only when the
+printer returns a valid job ID and job state. Pass that ID to `status`
+on the same printer to
 query the current state and available reasons. A completed job can become
 unavailable after the printer removes it from its history. The printer
 handles document rendering.
@@ -1260,10 +1261,16 @@ the requesting user name.
 [IPP Hold-Job](https://www.rfc-editor.org/rfc/rfc8011.html#section-4.3.5) ·
 [IPP Release-Job](https://www.rfc-editor.org/rfc/rfc8011.html#section-4.3.6)
 
-The Shell tool uses IPP 1.1 on a USB printer interface with protocol 04.
-It supports printers that accept requests without authentication and works
-independently of the AmigaOS print spooler. Physical printer testing is
-pending. [USB-IF IPP specification](https://www.usb.org/sites/default/files/IPP.zip)
+The Shell tool uses IPP 1.1 on an unclaimed USB printer interface with
+protocol 04. A legacy driver can already own an interface that also has
+an IPP alternate. Supported printers accept anonymous IPP requests.
+During document uploads the tool listens for early HTTP responses. If
+an exchange leaves the stream incomplete, it attempts to restore the
+USB interface without resending the print job. Check the printer queue
+if acceptance was unconfirmed.
+
+This path works independently of the AmigaOS print spooler. Physical
+printer testing is pending. [USB-IF IPP specification](https://www.usb.org/document-library/ipp-protocol-10)
 [IPP encoding and transport](https://www.rfc-editor.org/rfc/rfc8010.html)
 [IPP operations and job states](https://www.rfc-editor.org/rfc/rfc8011.html)
 

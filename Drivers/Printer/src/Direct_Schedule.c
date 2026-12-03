@@ -81,7 +81,7 @@ Direct_Schedule( struct PrinterUnit *unit )
 		{
 			pario->io_Error = IOERR_ABORTED;
 
-			Printer_Reply( (PTR) pario );
+			Printer_Reply( unit, (PTR) pario );
 
 			continue;
 		}

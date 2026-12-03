@@ -20,6 +20,15 @@ __myProcess_Free_Lists( struct PrinterUnit *unit )
 
 	USBERROR( "Printer : __myProcess_Free_Lists" );
 
+	if ( unit->unit_JobCommand )
+	{
+		pario = unit->unit_JobCommand;
+		unit->unit_JobCommand = NULL;
+		pario->io_Error = ParErr_NotOpen;
+
+		Printer_Reply( unit, (PTR) pario );
+	}
+
 	// --
 
 	if ( unit->unit_USB_IOReq_FreeList )
@@ -55,10 +64,9 @@ __myProcess_Free_Lists( struct PrinterUnit *unit )
 
 		while(( pario = (PTR) RemHead( unit->unit_PAR_IOReq_WaitingList )))
 		{
-			pario->io_Actual = 0;
 			pario->io_Error = ( pario->io_Flags & IOPARF_ABORT ) ? IOERR_ABORTED : ParErr_NotOpen;
 
-			Printer_Reply( (PTR) pario );
+			Printer_Reply( unit, (PTR) pario );
 		}
 
 		FreeSysObject( ASOT_LIST, unit->unit_PAR_IOReq_WaitingList );

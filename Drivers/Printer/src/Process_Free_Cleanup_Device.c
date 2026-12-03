@@ -22,6 +22,8 @@ __myProcess_CleanupDevice( struct PrinterUnit *unit )
 
 	USBERROR( "Printer : __myProcess_CleanupDevice" );
 
+	Printer_ReadStop( unit );
+
 	Dot4_Drain( unit );
 
 	for( index = 0; index < NR_of_TXs; index++ )
@@ -55,7 +57,7 @@ __myProcess_CleanupDevice( struct PrinterUnit *unit )
 			request->io_Actual = usbio->io_Actual;
 			request->io_Error = ( request->io_Flags & IOPARF_ABORT ) ? IOERR_ABORTED : ParErr_NotOpen;
 
-			Printer_Reply( (PTR) request );
+			Printer_Reply( unit, (PTR) request );
 		}
 	}
 
@@ -84,6 +86,11 @@ __myProcess_CleanupDevice( struct PrinterUnit *unit )
 
 	if ( unit->unit_USB_Register )
 	{
+		if ( ( unit->unit_ChangedAlternate ) && ( ! unit->unit_Detached ) )
+		{
+			USB2_Ifc_SetAlt( unit->unit_USB_Register, unit->unit_USB_Interface, unit->unit_OriginalAlternate );
+		}
+
 		USB2_Reg_Unregister( unit->unit_USB_Register );
 
 		unit->unit_USB_Register = NULL;

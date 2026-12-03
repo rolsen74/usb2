@@ -20,8 +20,15 @@ __myProcess_Main_BeginIO( struct PrinterUnit *unit )
 {
 	struct IORequest *ioreq;
 	struct IOExtPar *pario;
+	struct IOStdReq *request;
 
 	U32 index;
+
+	if ( ( unit->unit_JobCommand ) || ( unit->unit_ReadRequest ) ||
+		( ( unit->unit_Dot4_Request ) && ( unit->unit_Dot4_Request->io_Command == USB2PRINTER_CMD_READ_BACK ) ) )
+	{
+		return ( FALSE );
+	}
 
 	for ( index = 0 ; index < 32 ; index++ )
 	{
@@ -38,7 +45,7 @@ __myProcess_Main_BeginIO( struct PrinterUnit *unit )
 		{
 			ioreq->io_Error = IOERR_BADLENGTH;
 
-			Printer_Reply( (PTR) ioreq );
+			Printer_Reply( unit, (PTR) ioreq );
 
 			continue;
 		}
@@ -53,7 +60,7 @@ __myProcess_Main_BeginIO( struct PrinterUnit *unit )
 		{
 			ioreq->io_Error = ( ioreq->io_Flags & IOPARF_ABORT ) ? IOERR_ABORTED : ParErr_NotOpen;
 
-			Printer_Reply( (PTR) ioreq );
+			Printer_Reply( unit, (PTR) ioreq );
 
 			continue;
 		}
@@ -66,7 +73,7 @@ __myProcess_Main_BeginIO( struct PrinterUnit *unit )
 				{
 					ioreq->io_Error = unit->unit_JobError;
 
-					Printer_Reply( (PTR)ioreq );
+					Printer_Reply( unit, (PTR)ioreq );
 
 					break;
 				}
@@ -85,27 +92,72 @@ __myProcess_Main_BeginIO( struct PrinterUnit *unit )
 
 			case PDCMD_QUERY:
 			{
-				USBERROR( "BeginIO : PDCMD_QUERY" );
-
-				if ( ioreq->io_Message.mn_Length >= sizeof( struct IOExtPar ) )
-				{
-					Cmd_PDQuery( unit, (PTR) ioreq );
-				}
-				else
+				if ( ioreq->io_Message.mn_Length < sizeof( struct IOExtPar ) )
 				{
 					ioreq->io_Error = IOERR_BADLENGTH;
 
-					Printer_Reply( (PTR) ioreq );
+					Printer_Reply( unit, ioreq );
+
+					break;
 				}
 
-				break;
+				Cmd_PDQuery( unit, (PTR) ioreq );
+
+				Signal( FindTask( NULL ), unit->unit_PRT_Begin_MsgPortBit );
+
+				return ( FALSE );
 			}
 
 			case USB2PRINTER_CMD_GET_DEVICE_ID:
 			{
 				Cmd_GetDeviceID( unit, (PTR) ioreq );
 
-				break;
+				Signal( FindTask( NULL ), unit->unit_PRT_Begin_MsgPortBit );
+
+				return ( FALSE );
+			}
+
+			case USB2PRINTER_CMD_DRAIN:
+			case USB2PRINTER_CMD_SOFT_RESET:
+			case USB2PRINTER_CMD_READ_BACK:
+			{
+				if ( ( ioreq->io_Command == USB2PRINTER_CMD_SOFT_RESET ) && ( unit->unit_Dot4_Active ) )
+				{
+					ioreq->io_Error = IOERR_NOCMD;
+
+					Printer_Reply( unit, ioreq );
+
+					break;
+				}
+
+				request = (PTR) ioreq;
+
+				if ( ( ( ioreq->io_Command == USB2PRINTER_CMD_SOFT_RESET ) &&
+					( ( request->io_Data ) || ( request->io_Length ) ) ) ||
+					( ( ioreq->io_Command == USB2PRINTER_CMD_DRAIN ) &&
+						( ( request->io_Data ) || ( request->io_Length > 1 ) ) ) ||
+					( ( ioreq->io_Command == USB2PRINTER_CMD_READ_BACK ) &&
+						( ( ! request->io_Data ) || ( ! request->io_Length ) || ( request->io_Length > USB2PRINTER_READ_MAX ) ) ) )
+				{
+					ioreq->io_Error = IOERR_BADLENGTH;
+
+					Printer_Reply( unit, ioreq );
+
+					break;
+				}
+
+				if ( ( ioreq->io_Command == USB2PRINTER_CMD_READ_BACK ) && ( ! unit->unit_Bulk_Rx_Resource ) )
+				{
+					ioreq->io_Error = IOERR_NOCMD;
+
+					Printer_Reply( unit, ioreq );
+
+					break;
+				}
+
+				unit->unit_JobCommand = request;
+
+				return ( FALSE );
 			}
 
 			default:
@@ -114,7 +166,7 @@ __myProcess_Main_BeginIO( struct PrinterUnit *unit )
 
 				ioreq->io_Error = IOERR_NOCMD;
 
-				Printer_Reply( (PTR) ioreq );
+				Printer_Reply( unit, (PTR) ioreq );
 
 				break;
 			}

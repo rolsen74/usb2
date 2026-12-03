@@ -20,6 +20,7 @@
 
 #include <devices/newstyle.h>
 #include <devices/parallel.h>
+#include <devices/usb2printer.h>
 #include <devices/timer.h>
 #include <interfaces/timer.h>
 #include <interfaces/usb2port.h>
@@ -57,7 +58,7 @@ struct PrinterTimer
 enum Dot4Stage
 {
 	DOT4_Idle, DOT4_Reset, DOT4_ClearOut, DOT4_ClearIn, DOT4_Init, DOT4_Socket,
-	DOT4_Open, DOT4_Passive, DOT4_Credit, DOT4_SendData, DOT4_Close, DOT4_Exit
+	DOT4_Open, DOT4_Passive, DOT4_Credit, DOT4_Grant, DOT4_ReadData, DOT4_SendData, DOT4_Close, DOT4_Exit
 };
 
 enum Dot4Action
@@ -86,6 +87,8 @@ struct PrinterUnit
 	struct USB2_EPResource *		unit_Bulk_Rx_Resource;
 	struct USB2_IORequest *			unit_Dot4_IO;
 	struct IOStdReq *				unit_Dot4_Request;
+	struct IOStdReq *unit_JobCommand;
+	struct IOStdReq *unit_ReadRequest;
 	enum Dot4Stage					unit_Dot4_Stage;
 	enum Dot4Action					unit_Dot4_Action;
 	struct TimerIFace *				unit_Dot4_Clock;
@@ -102,6 +105,10 @@ struct PrinterUnit
 	U8								unit_Dot4_Dirty;
 	U8								unit_Dot4_CreditTries;
 	U8								unit_Dot4_RequestCredit;
+	U8 unit_Dot4_ReadCredit;
+	U32 unit_Dot4_ReadMaximum;
+	U32 unit_Dot4_ReadUsed;
+	U8 unit_Dot4_ReadBuffer[DOT4_MAX_PACKET];
 	U8								unit_Dot4_OutAddress;
 	U8								unit_Dot4_InAddress;
 	U32								unit_Dot4_RxUsed;
@@ -140,6 +147,11 @@ struct PrinterUnit
 	U8								unit_JobHasData;
 	S8 unit_JobError;
 	U8 unit_FormFeed;
+	U8 unit_NoFormFeed;
+	U8 unit_JobCancelled;
+	U8 unit_Protocol;
+	U8 unit_OriginalAlternate;
+	U8 unit_ChangedAlternate;
 	struct PrinterTimer unit_CloseTimer;
 	struct PrinterTimer unit_IdleTimer;
 	U8 unit_CloseAborting;
@@ -168,7 +180,6 @@ void	Buffer_Pump( struct PrinterUnit *unit );
 void	Buffer_Schedule(				struct PrinterUnit *unit );
 void	Direct_Schedule(				struct PrinterUnit *unit );
 S32		Process_Setup_Device( struct PrinterUnit *unit, struct USB2_DriverMessage *msg );
-S32		Dot4_Setup(					struct PrinterUnit *unit );
 void	Dot4_Schedule( struct PrinterUnit *unit );
 void	Dot4_Complete( struct PrinterUnit *unit, struct USB2_IORequest *io );
 void	Dot4_Abort( struct PrinterUnit *unit );
@@ -176,7 +187,12 @@ void	Dot4_Drain( struct PrinterUnit *unit );
 void	Dot4_Shutdown(					struct PrinterUnit *unit );
 U32		Printer_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg );
 void	Process_Main( struct PrinterUnit *unit );
-void	Printer_Reply( struct IORequest *request );
+void	Printer_Reply( struct PrinterUnit *unit, struct IORequest *request );
+void Printer_Read( struct PrinterUnit *unit, struct IOStdReq *request );
+void Printer_ReadComplete( struct PrinterUnit *unit );
+void Printer_ReadStop( struct PrinterUnit *unit );
+S32 Printer_ControlIO( struct PrinterUnit *unit, struct IORequest *request );
+void Printer_Reset( struct PrinterUnit *unit, struct IOStdReq *request );
 void	Printer_Abort( struct PrinterUnit *unit );
 S32 Send_FormFeed( struct PrinterUnit *unit );
 void Printer_FormFeedDone( struct PrinterUnit *unit, struct USB2_IORequest *usbio );

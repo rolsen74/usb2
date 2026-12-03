@@ -79,7 +79,12 @@ Dot4_Finish( struct PrinterUnit *unit, S32 error )
 	{
 		request->io_Error = error;
 
-		Printer_Reply( (PTR)request );
+		if ( request->io_Command == USB2PRINTER_CMD_READ_BACK )
+		{
+			Signal( FindTask( NULL ), unit->unit_PRT_Begin_MsgPortBit );
+		}
+
+		Printer_Reply( unit, (PTR)request );
 	}
 }
 
@@ -90,7 +95,8 @@ Dot4_Fail( struct PrinterUnit *unit )
 {
 	unit->unit_Dot4_Dirty = TRUE;
 
-	if ( ( unit->unit_Dot4_Request ) && ( ! unit->unit_Detached ) )
+	if ( ( unit->unit_Dot4_Request ) && ( unit->unit_Dot4_Request->io_Command == CMD_WRITE ) &&
+		( ! unit->unit_Detached ) )
 	{
 		unit->unit_JobError = ParErr_LineErr;
 	}
@@ -119,6 +125,7 @@ Dot4_Begin( struct PrinterUnit *unit, enum Dot4Stage stage )
 			break;
 
 		case DOT4_Passive:
+		case DOT4_ReadData:
 			unit->unit_Dot4_Action = DOT4_Receive;
 			break;
 
@@ -189,6 +196,7 @@ Dot4_Opcode( enum Dot4Stage stage )
 		case DOT4_Init: return ( DOT4_CMD_INIT );
 		case DOT4_Socket: return ( DOT4_CMD_GET_SOCKET_ID );
 		case DOT4_Open: return ( DOT4_CMD_OPEN_CHANNEL );
+		case DOT4_Grant: return ( DOT4_CMD_CREDIT_CHANNEL );
 		case DOT4_Credit: return ( DOT4_CMD_CREDIT_REQUEST );
 		case DOT4_Close: return ( DOT4_CMD_CLOSE_CHANNEL );
 		case DOT4_Exit: return ( DOT4_CMD_EXIT );
@@ -233,6 +241,14 @@ Dot4_CommandIO( struct PrinterUnit *unit, U32 timeout )
 			packet[14] = 16;
 			break;
 
+		case DOT4_Grant:
+			length = 11;
+			packet[7] = unit->unit_Dot4_Socket;
+			packet[8] = unit->unit_Dot4_Socket;
+			packet[9] = 0;
+			packet[10] = 1;
+			break;
+
 		case DOT4_Credit:
 			length = 11;
 			packet[7] = unit->unit_Dot4_Socket;
@@ -266,6 +282,9 @@ Dot4_ClearSession( struct PrinterUnit *unit )
 	unit->unit_Dot4_ChannelOpen = FALSE;
 	unit->unit_Dot4_RequestCredit = FALSE;
 	unit->unit_Dot4_Credits = 0;
+	unit->unit_Dot4_ReadCredit = 0;
+	unit->unit_Dot4_ReadMaximum = 0;
+	unit->unit_Dot4_ReadUsed = 0;
 	unit->unit_Dot4_RxUsed = 0;
 	unit->unit_Dot4_Socket = 0;
 }
@@ -312,6 +331,7 @@ Dot4_Reply( struct PrinterUnit *unit, U8 *packet, U32 length )
 				if ( maximum > DOT4_HEADER_SIZE )
 				{
 					unit->unit_Dot4_PacketSize = MIN( maximum, DOT4_MAX_PACKET );
+					unit->unit_Dot4_ReadMaximum = MIN( Dot4_Word( &packet[12] ), DOT4_MAX_PACKET );
 					unit->unit_Dot4_Credits = Dot4_Word( &packet[16] );
 					unit->unit_Dot4_Ready = TRUE;
 					unit->unit_Dot4_Dirty = FALSE;
@@ -319,6 +339,23 @@ Dot4_Reply( struct PrinterUnit *unit, U8 *packet, U32 length )
 
 					return;
 				}
+			}
+			break;
+
+		case DOT4_Grant:
+			if ( ( length >= 10 ) && ( packet[8] == unit->unit_Dot4_Socket ) &&
+				( packet[9] == unit->unit_Dot4_Socket ) )
+			{
+				if ( unit->unit_Dot4_ReadUsed )
+				{
+					unit->unit_Dot4_Stage = DOT4_Idle;
+				}
+				else
+				{
+					Dot4_Begin( unit, DOT4_ReadData );
+				}
+
+				return;
 			}
 			break;
 
@@ -395,7 +432,26 @@ Dot4_Packet( struct PrinterUnit *unit, U8 *packet, U32 length )
 	}
 	else if ( ( unit->unit_Dot4_ChannelOpen ) && ( packet[0] == socket ) && ( packet[1] == socket ) )
 	{
+		if ( ( ! unit->unit_Dot4_ReadCredit ) || ( length > unit->unit_Dot4_ReadMaximum ) )
+		{
+			return;
+		}
+
 		Dot4_Credits( unit, packet[4] );
+
+		unit->unit_Dot4_ReadCredit--;
+		length -= DOT4_HEADER_SIZE;
+
+		if ( length > sizeof( unit->unit_Dot4_ReadBuffer ) - unit->unit_Dot4_ReadUsed )
+		{
+			Dot4_Fail( unit );
+
+			return;
+		}
+
+		memcpy( unit->unit_Dot4_ReadBuffer + unit->unit_Dot4_ReadUsed, packet + DOT4_HEADER_SIZE, length );
+
+		unit->unit_Dot4_ReadUsed += length;
 	}
 }
 
@@ -444,6 +500,20 @@ Dot4_ReadIO( struct PrinterUnit *unit, U32 timeout )
 
 		if ( ( stage != unit->unit_Dot4_Stage ) || ( unit->unit_Dot4_Action != DOT4_Receive ) )
 		{
+			return;
+		}
+
+		if ( ( stage == DOT4_ReadData ) && ( ( unit->unit_Dot4_ReadUsed ) || ( ! unit->unit_Dot4_ReadCredit ) ) )
+		{
+			if ( unit->unit_Dot4_ReadUsed )
+			{
+				unit->unit_Dot4_Stage = DOT4_Idle;
+			}
+			else
+			{
+				Dot4_Finish( unit, 0 );
+			}
+
 			return;
 		}
 
@@ -504,7 +574,11 @@ Dot4_Progress( struct PrinterUnit *unit )
 
 		if ( remaining <= 0 )
 		{
-			if ( ( unit->unit_Dot4_Stage == DOT4_Passive ) && ( ! unit->unit_Dot4_RxUsed ) &&
+			if ( ( unit->unit_Dot4_Stage == DOT4_ReadData ) && ( ! unit->unit_Dot4_RxUsed ) )
+			{
+				Dot4_Finish( unit, 0 );
+			}
+			else if ( ( unit->unit_Dot4_Stage == DOT4_Passive ) && ( ! unit->unit_Dot4_RxUsed ) &&
 				( unit->unit_Dot4_Action == DOT4_Receive ) )
 			{
 				unit->unit_Dot4_RequestCredit = TRUE;
@@ -527,6 +601,11 @@ Dot4_Progress( struct PrinterUnit *unit )
 				break;
 
 			case DOT4_Command:
+				if ( unit->unit_Dot4_Stage == DOT4_Grant )
+				{
+					unit->unit_Dot4_ReadCredit = 1;
+				}
+
 				Dot4_CommandIO( unit, timeout );
 				break;
 
@@ -590,7 +669,11 @@ Dot4_Complete( struct PrinterUnit *unit, struct USB2_IORequest *io )
 		if ( unit->unit_Dot4_Stage != DOT4_Idle )
 		{
 			unit->unit_Dot4_Dirty = TRUE;
-			unit->unit_JobError = ParErr_LineErr;
+
+			if ( request->io_Command == CMD_WRITE )
+			{
+				unit->unit_JobError = ParErr_LineErr;
+			}
 		}
 
 		Dot4_Finish( unit, unit->unit_JobError );
@@ -611,6 +694,11 @@ Dot4_Complete( struct PrinterUnit *unit, struct USB2_IORequest *io )
 		if ( ( ! io->io_Error ) && ( io->io_Actual ) && ( io->io_Actual <= io->io_Length ) )
 		{
 			unit->unit_Dot4_RxUsed += io->io_Actual;
+		}
+		else if ( ( unit->unit_Dot4_Stage == DOT4_ReadData ) &&
+			( ( io->io_Error == USB2Err_Host_Timeout ) || ( ! io->io_Error ) ) )
+		{
+			// No frame data. Keep reading until the DOT4 deadline expires.
 		}
 		else if ( ( unit->unit_Dot4_Stage == DOT4_Passive ) && ( ! unit->unit_Dot4_RxUsed ) &&
 			( ( io->io_Error == USB2Err_Host_Timeout ) || ( ! io->io_Error ) ) )
@@ -700,7 +788,11 @@ Dot4_Abort( struct PrinterUnit *unit )
 		if ( unit->unit_Dot4_Stage != DOT4_Idle )
 		{
 			unit->unit_Dot4_Dirty = TRUE;
-			unit->unit_JobError = ParErr_LineErr;
+
+			if ( request->io_Command == CMD_WRITE )
+			{
+				unit->unit_JobError = ParErr_LineErr;
+			}
 		}
 
 		Printer_TimerStop( &unit->unit_IdleTimer );
@@ -737,6 +829,41 @@ Dot4_Drain( struct PrinterUnit *unit )
 	if ( unit->unit_Dot4_Request )
 	{
 		Dot4_Finish( unit, ParErr_NotOpen );
+	}
+}
+
+// --
+
+static void
+Dot4_ReadBack( struct PrinterUnit *unit, struct IOStdReq *request )
+{
+	U32 size;
+
+	if ( unit->unit_Dot4_ReadMaximum <= DOT4_HEADER_SIZE )
+	{
+		Dot4_Finish( unit, IOERR_NOCMD );
+	}
+	else if ( unit->unit_Dot4_ReadUsed )
+	{
+		size = MIN( unit->unit_Dot4_ReadUsed, request->io_Length );
+
+		memcpy( request->io_Data, unit->unit_Dot4_ReadBuffer, size );
+
+		unit->unit_Dot4_ReadUsed -= size;
+
+		memmove( unit->unit_Dot4_ReadBuffer, unit->unit_Dot4_ReadBuffer + size, unit->unit_Dot4_ReadUsed );
+
+		request->io_Actual = size;
+
+		Dot4_Finish( unit, 0 );
+	}
+	else if ( unit->unit_Dot4_ReadCredit )
+	{
+		Dot4_Begin( unit, DOT4_ReadData );
+	}
+	else
+	{
+		Dot4_Begin( unit, DOT4_Grant );
 	}
 }
 
@@ -786,7 +913,7 @@ Dot4_Schedule( struct PrinterUnit *unit )
 
 		if ( unit->unit_Dot4_Stage == DOT4_Idle )
 		{
-			if ( request->io_Actual == unit->unit_Dot4_WriteLength )
+			if ( ( request->io_Command == CMD_WRITE ) && ( request->io_Actual == unit->unit_Dot4_WriteLength ) )
 			{
 				Dot4_Finish( unit, 0 );
 
@@ -796,6 +923,19 @@ Dot4_Schedule( struct PrinterUnit *unit )
 			if ( unit->unit_Dot4_Dirty )
 			{
 				Dot4_Begin( unit, DOT4_Reset );
+			}
+			else if ( ! unit->unit_Dot4_Ready )
+			{
+				Dot4_Begin( unit, DOT4_Init );
+			}
+			else if ( request->io_Command == USB2PRINTER_CMD_READ_BACK )
+			{
+				Dot4_ReadBack( unit, request );
+
+				if ( ! unit->unit_Dot4_Request )
+				{
+					return;
+				}
 			}
 			else if ( unit->unit_Dot4_RxUsed )
 			{
@@ -851,16 +991,6 @@ Dot4_RunSetup( struct PrinterUnit *unit, enum Dot4Stage stage )
 			Dot4_Complete( unit, io );
 		}
 	}
-}
-
-// --
-
-S32
-Dot4_Setup( struct PrinterUnit *unit )
-{
-	Dot4_RunSetup( unit, DOT4_Init );
-
-	return ( unit->unit_Dot4_Ready );
 }
 
 // --
