@@ -60,6 +60,7 @@ S32 short_reply;
 		sd->Index		= LE_SWAP16( 0 );
 		sd->Length		= LE_SWAP16( sizeof( stat ));
 
+		ioreq->io_Command = CMD_READ;
 		ioreq->io_Data	= & stat ;
 		ioreq->io_Length= sizeof( stat );
 
