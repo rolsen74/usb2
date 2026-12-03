@@ -18,7 +18,7 @@ resident for the rest of the boot session.
 ## Guides
 
 - Host controllers and built-in drivers. [EHCI](Doc/EHCI.md), [OHCI](Doc/OHCI.md), [UHCI](Doc/UHCI.md), [xHCI](Doc/XHCI.md), [hubs](Doc/HUB.md), [HID](Doc/HID.md), [mass storage](Doc/MSD.md)
-- USB classes. [Audio](Doc/Audio.md), [AHI](Doc/AHI.md), [video](Doc/Video.md), [printers](Doc/Printer.md), [PTP and MTP](Doc/PTP.md), [serial](Doc/PL2303.md), [smart cards](Doc/SmartCard.md)
+- USB classes. [Audio](Doc/Audio.md), [AHI](Doc/AHI.md), [video](Doc/Video.md), [Audio/Video class](Doc/USB2AV.md), [printers](Doc/Printer.md), [PTP and MTP](Doc/PTP.md), [serial](Doc/PL2303.md), [smart cards](Doc/SmartCard.md)
 - Networking. [RTL8152](Doc/RTL8152.md), [RTL8188EU](Doc/RTL8188.md), [RT2870](Doc/RT2870.md), [Wi-Fi setup](Doc/USB2WirelessManager.md)
 - Bluetooth requires the companion stack. [Bluetooth2](https://github.com/rolsen74/bt2), [USB Bluetooth guide](Doc/USB2BluetoothTest.md)
 - Tools and controllers. [USB2Analyzer](Doc/USB2Analyzer.md), [Competition Pro](Doc/CompPro.md), [Xbox 360](Doc/Xbox360.md)
@@ -84,11 +84,11 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x0E` | `--` | `--` | Partial | USB Video Class (UVC). MJPEG and YUY2 preview, raw NV12 and frame-based H.264 capture, frame timing, live synchronous controls, status events, and same-mode still capture. MJPEG was tested on X5000/20. Recent transport and control changes await hardware validation. [Video](Doc/Video.md) · [USB2Legacy](Doc/USB2Legacy.md#uvc-processing-unit-controls) |
 | `0x0F` | `--` | `--` | Supported (Untested) | Personal Healthcare Device Class transport via USB2Legacy. Bidirectional bulk sessions, metadata and QoS, and Interrupt IN capture. [USB2Legacy](Doc/USB2Legacy.md#personal-healthcare-0f-00-00) |
 | `0x10` | `0x01` | `0x00` |  | AVControl (undefined protocol). |
-| `0x10` | `0x01` | `0x10` | Partial (Untested) | AVControl 1.0. Reads AV descriptions and supports addressed current and staged property reads and writes, plus immediate and event-synchronized commits of staged values from Shell. [USB2AV](Doc/USB2AV.md) |
+| `0x10` | `0x01` | `0x10` | Partial (Untested) | AVControl 1.0. Addressed controls, staged commits, asynchronous events, AVDD inspection, and bulk framebuffer commands. Includes a descriptor-validated Basic Device Profile match. [USB2AV](Doc/USB2AV.md) |
 | `0x10` | `0x02` | `0x00` |  | AVData video streaming (undefined protocol). |
-| `0x10` | `0x02` | `0x10` | Partial (Untested) | AVData video streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
+| `0x10` | `0x02` | `0x10` | Partial (Untested) | AVData video streaming 1.0. Mode-selected capture, preframed isochronous output, and unprotected frame reconstruction. [USB2AV](Doc/USB2AV.md) |
 | `0x10` | `0x03` | `0x00` |  | AVData audio streaming (undefined protocol). |
-| `0x10` | `0x03` | `0x10` | Partial (Untested) | AVData audio streaming 1.0. Raw isochronous capture. [USB2AV](Doc/USB2AV.md) |
+| `0x10` | `0x03` | `0x10` | Partial (Untested) | AVData audio streaming 1.0. Mode-selected capture, preframed isochronous output, and unprotected PCM extraction. [USB2AV](Doc/USB2AV.md) |
 | `0x11` | `0x00` | `0x00` | Supported (Untested) | Billboard. The stack reads capabilities and Analyzer displays alternate-mode status. [USB2Analyzer](Doc/USB2Analyzer.md) |
 | `0x12` | `0x00` | `0x00` | Partial (Untested) | USB Type-C Bridge descriptors and USB PPM queries for platform capabilities with feature flags and revisions, connector capabilities and detailed status, bounded connector-change watching, current, advertised, and maximum local Source PDO pages, local Sink PDO pages, partner Source and Sink PDO pages, and command error details. PDO queries decode Fixed, Battery, and Variable Supply capabilities, plus SPR PPS and SPR AVS Source capabilities. [USB2Legacy](Doc/USB2Legacy.md#usb-type-c-bridge-12-00-00) |
 | `0x13` | `0x00` | `0x00` | Partial (Untested) | VESA USB Bulk Display. Analyzer decodes stream sink mappings and validates the data and notification endpoints for the selected alternate setting. The Shell tool supports notification monitoring, raw command and response transfers, time-correlation reports, and pre-encoded primary, secondary, and cursor data. [USB2Legacy](Doc/USB2Legacy.md#vesa-bulk-display) |
@@ -179,6 +179,9 @@ usb2/
 │   ├── USB2/
 │   │   ├── cls_Audio.Class
 │   │   ├── cls_Audio.Driver
+│   │   ├── cls_AVControl.Class
+│   │   ├── cls_AVControl.Driver
+│   │   ├── cls_AVControl_Legacy.Class
 │   │   ├── pci_AC97.Driver
 │   │   ├── pci_ES1370.Driver
 │   │   ├── pci_VirtIOSound.Driver
@@ -223,10 +226,12 @@ usb2/
 │   └── USB2
 ├── SDK/
 │   ├── include/
+│   │   └── interfaces/usb2av.h
 │   └── lib/libusb2sdr.a
 └── Tools/
     ├── USB2Analyzer
     ├── USB2AudioTest
+    ├── USB2AV
     ├── Bluetooth
     ├── USB2Braille
     ├── USB2CAMD

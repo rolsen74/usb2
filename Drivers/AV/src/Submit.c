@@ -9,6 +9,7 @@
 // --
 
 #include "inc/AV.h"
+#include <dos/dos.h>
 
 // --
 
@@ -20,6 +21,8 @@ AV_Submit( struct USB2AVIFace *Self, const struct USB2_AVInfo *target, struct AV
 	struct Node *node;
 	struct MsgPort *reply;
 
+	U32 signals;
+	U32 mask;
 	S32 queued;
 
 	reply = IExec->AllocSysObjectTags( ASOT_PORT, TAG_END );
@@ -55,9 +58,34 @@ AV_Submit( struct USB2AVIFace *Self, const struct USB2_AVInfo *target, struct AV
 
 	if ( queued )
 	{
-		IExec->WaitPort( reply );
+		mask = ( 1UL << reply->mp_SigBit ) | SIGBREAKF_CTRL_C;
 
-		IExec->GetMsg( reply );
+		while ( ! IExec->GetMsg( reply ) )
+		{
+			signals = IExec->Wait( mask );
+
+			if ( signals & SIGBREAKF_CTRL_C )
+			{
+				__atomic_store_n( &request->Cancelled, TRUE, __ATOMIC_RELEASE );
+
+				IExec->ObtainSemaphore( &base->Lock );
+
+				for ( node = IExec->GetHead( &base->Functions ); node; node = IExec->GetSucc( node ) )
+				{
+					av = (PTR) node;
+
+					if ( ( av->Info.FunctionID == target->FunctionID ) &&
+						( av->Info.InterfaceNumber == target->InterfaceNumber ) )
+					{
+						IExec->Signal( av->Commands->mp_SigTask, 1UL << av->Commands->mp_SigBit );
+
+						break;
+					}
+				}
+
+				IExec->ReleaseSemaphore( &base->Lock );
+			}
+		}
 	}
 
 	IExec->FreeSysObject( ASOT_PORT, reply );

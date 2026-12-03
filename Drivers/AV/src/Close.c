@@ -12,12 +12,18 @@
 
 // --
 
-void
+S32
 AV_Close( struct AVFunction *av )
 {
 	struct USB2IFace *usb;
 
 	usb = av->USB;
+
+	AV_ResetReceive( av );
+
+	AV_ClearEvents( av );
+
+	av->ControlFault = FALSE;
 
 	if ( av->In )
 	{
@@ -35,13 +41,15 @@ AV_Close( struct AVFunction *av )
 
 	if ( av->Active )
 	{
-		usb->USB2_Ifc_SetAlt( av->Registration, av->Interface, 0 );
+		if ( ( ! av->Detached ) && ( ! usb->USB2_Ifc_SetAlt( av->Registration, av->Interface, 0 ) ) )
+		{
+			av->RecoveryFailed = TRUE;
+		}
 
 		av->Active = FALSE;
 	}
 
-	av->ReceiveOffset = 0;
-	av->ReceiveSize = 0;
+	return ( ! av->RecoveryFailed );
 }
 
 // --

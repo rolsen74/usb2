@@ -49,6 +49,7 @@ enum ClassDescriptorType
 #define DESC_UUID(name)    { #name, 16, DESC_GUID }
 #define DESC_FIELDS(...)   ( (const struct DescriptorField[]) { __VA_ARGS__, { NULL, 0, DESC_HEX } } )
 
+const struct ClassDescriptor *AV_Descriptor( const U8 *interface, const U8 *data, U32 length );
 const struct ClassDescriptor *Audio_Descriptor( const U8 *interface, const U8 *data, U32 length );
 const struct ClassDescriptor *Video_Descriptor( const U8 *interface, const U8 *data, U32 length );
 const struct ClassDescriptor *PHDC_Descriptor( const U8 *data, U32 length, S32 ieee_extension );

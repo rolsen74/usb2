@@ -1,0 +1,6 @@
+TYPE Interface
+TITLE "USB Audio/Video Basic Device Profile"
+DRIVER "cls_AVControl.Driver"
+CLASS 0x10
+SUBCLASS 0x00
+PROTOCOL 0x00

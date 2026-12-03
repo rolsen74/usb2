@@ -302,7 +302,8 @@ Descriptor_List ( struct DescriptorOutput * out, const U8 * data, U32 length, U3
 // --
 
 static U32
-Class_Fields_Layout ( struct DescriptorOutput * out, const struct ClassDescriptor * layout, const U8 * data, U32 length )
+Class_Fields_Layout ( struct DescriptorOutput * out, const struct ClassDescriptor * layout,
+	const U8 * data, U32 length, S32 has_subtype )
 {
 	const struct DescriptorField * field;
 
@@ -312,7 +313,7 @@ Class_Fields_Layout ( struct DescriptorOutput * out, const struct ClassDescripto
 
 	start = 2;
 
-	if ( ( data[1] == DESC_CLASS_INTERFACE ) || ( data[1] == DESC_CLASS_ENDPOINT ) )
+	if ( ( has_subtype ) && ( ( data[1] == DESC_CLASS_INTERFACE ) || ( data[1] == DESC_CLASS_ENDPOINT ) ) )
 	{
 		Field ( out, "bDescriptorSubtype", 1, data[2], layout->Name );
 
@@ -931,7 +932,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 		name  = hid ? "HID descriptor" : Descriptor_Name ( type );
 
-		if ( phdc && layout )
+		if ( ( layout ) && ( ( phdc ) || ( ( interface ) && ( interface[5] == USBCLASS_AV_Device ) ) ) )
 		{
 			name = layout->Name;
 		}
@@ -1101,7 +1102,8 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 				Note ( out, "Descriptor placement", "Content Security interface descriptors must precede endpoints" );
 			}
 
-			decoded = Class_Fields_Layout ( out, layout, descriptor, length );
+			decoded = Class_Fields_Layout ( out, layout, descriptor, length,
+				( ! interface ) || ( interface[5] != USBCLASS_AV_Device ) );
 
 			if ( ( type == 0x21 ) && ( interface ) && ( interface[5] == USBCLASS_Bulk_Display ) )
 			{

@@ -12,8 +12,8 @@
 
 // --
 
-#define DRIVER_REVISION 0
-#define DRIVER_ID USB2_AV_DRIVER " 1.0 (30.11.2026)\r\n"
+#define DRIVER_REVISION 1
+#define DRIVER_ID USB2_AV_DRIVER " 1.1 (3.12.2026)\r\n"
 
 struct Library *SysBase;
 struct ExecIFace *IExec;
@@ -81,9 +81,15 @@ static const PTR DriverVectors[] =
 	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) AV_Entry, (PTR) -1
 };
 
-static const PTR AVVectors[] =
+static const PTR AVVectorsV1[] =
 {
 	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) AV_GetFunctions, (PTR) AV_Control, (PTR) AV_Capture, (PTR) -1
+};
+
+static const PTR AVVectors[] =
+{
+	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) AV_GetFunctions, (PTR) AV_Control, (PTR) AV_Capture,
+	(PTR) AV_GetEvent, (PTR) AV_StreamInfo, (PTR) AV_Playback, (PTR) AV_CaptureMode, (PTR) -1
 };
 
 static const struct TagItem ManagerTags[] =
@@ -102,17 +108,25 @@ static const struct TagItem DriverTags[] =
 	{ TAG_END, 0 }
 };
 
+static const struct TagItem AVTagsV1[] =
+{
+	{ MIT_Name, (Tag) USB2_AV_INTERFACE },
+	{ MIT_VectorTable, (Tag) AVVectorsV1 },
+	{ MIT_Version, 1 },
+	{ TAG_END, 0 }
+};
+
 static const struct TagItem AVTags[] =
 {
 	{ MIT_Name, (Tag) USB2_AV_INTERFACE },
 	{ MIT_VectorTable, (Tag) AVVectors },
-	{ MIT_Version, 1 },
+	{ MIT_Version, USB2_AV_INTERFACE_VERSION },
 	{ TAG_END, 0 }
 };
 
 static const PTR Interfaces[] =
 {
-	(PTR) ManagerTags, (PTR) DriverTags, (PTR) AVTags, NULL
+	(PTR) ManagerTags, (PTR) DriverTags, (PTR) AVTagsV1, (PTR) AVTags, NULL
 };
 
 // --

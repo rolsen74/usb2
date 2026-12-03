@@ -19,6 +19,11 @@ AV_Open( struct AVFunction *av )
 
 	usb = av->USB;
 
+	if ( av->RecoveryFailed )
+	{
+		return ( FALSE );
+	}
+
 	if ( ! usb->USB2_Ifc_SetAlt( av->Registration, av->Interface, 1 ) )
 	{
 		return ( FALSE );
@@ -36,7 +41,7 @@ AV_Open( struct AVFunction *av )
 
 	if ( ( ! av->In ) || ( ! av->Out ) || ( av->In->BufferSize < AV_BUFFER_SIZE ) ||
 		( av->Out->BufferSize < AV_BUFFER_SIZE ) || ( ! av->In->EndPointMax ) ||
-		( ! av->Out->EndPointMax ) || ( AV_BUFFER_SIZE % av->In->EndPointMax ) ||
+		( av->Out->EndPointMax <= AV_ALIGNMENT ) || ( AV_BUFFER_SIZE % av->In->EndPointMax ) ||
 		( AV_BUFFER_SIZE % av->Out->EndPointMax ) )
 	{
 		AV_Close( av );

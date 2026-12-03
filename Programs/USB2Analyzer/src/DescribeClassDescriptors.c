@@ -278,6 +278,9 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 
 	switch ( interface[5] )
 	{
+		case USBCLASS_AV_Device:
+			return ( AV_Descriptor( interface, data, length ) );
+
 		case USBCLASS_Audio:
 			return ( Audio_Descriptor( interface, data, length ) );
 

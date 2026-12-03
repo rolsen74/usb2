@@ -169,7 +169,7 @@ build_uwb: | build_dir_tree
 build_av: | build_dir_tree
 	$(MAKE) -C Drivers/AV
 	$(MAKE) -C Programs/USB2AV
-	cp Drivers/AV/bin/cls_AVControl.Driver Drivers/AV/cls_AVControl.Class $(BINDIR)/usb2/Libs/USB2
+	cp Drivers/AV/bin/cls_AVControl.Driver Drivers/AV/cls_AVControl.Class Drivers/AV/cls_AVControl_Legacy.Class $(BINDIR)/usb2/Libs/USB2
 	cp Programs/USB2AV/bin/USB2AV $(BINDIR)/usb2/Tools
 	mkdir -p $(BINDIR)/usb2/SDK/include/interfaces
 	cp inc_Public/interfaces/usb2av.h $(BINDIR)/usb2/SDK/include/interfaces

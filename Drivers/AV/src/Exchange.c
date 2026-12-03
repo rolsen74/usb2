@@ -9,11 +9,12 @@
 // --
 
 #include "inc/AV.h"
+#include <dos/dos.h>
 
 // --
 
-static U32
-Get32( const U8 *data )
+U32
+AV_Get32( const U8 *data )
 {
 	return ( data[0] | ( (U32) data[1] << 8 ) | ( (U32) data[2] << 16 ) | ( (U32) data[3] << 24 ) );
 }
@@ -50,9 +51,23 @@ Write( struct AVFunction *av, const U8 *header, const U8 *payload, U32 size )
 	U32 amount;
 	U32 copy;
 	U32 index;
+	S32 failed;
 
 	io = av->Out->IORequests[0];
 	buffer = av->Out->Buffers[0];
+
+	while ( av->NullPending )
+	{
+		if ( ( AV_CheckStop( av ) ) || ( AV_Cancelled( av->Exchange ) ) || ( ! AV_ServiceControl( av ) ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( av->NullPending )
+		{
+			av->Stopped |= ( IExec->Wait( AV_ServiceMask( av ) ) & SIGBREAKF_CTRL_C ) != 0;
+		}
+	}
 
 	padded = PaddedSize( size );
 
@@ -64,7 +79,7 @@ Write( struct AVFunction *av, const U8 *header, const U8 *payload, U32 size )
 
 	for ( position = 0; position < padded; position += amount )
 	{
-		if ( AV_CheckStop( av ) )
+		if ( ( AV_CheckStop( av ) ) || ( AV_Cancelled( av->Exchange ) ) || ( ! AV_ServiceControl( av ) ) )
 		{
 			return ( FALSE );
 		}
@@ -85,7 +100,7 @@ Write( struct AVFunction *av, const U8 *header, const U8 *payload, U32 size )
 		{
 			index = MIN( size - index, amount - copy );
 
-			IExec->CopyMem( payload + position + copy - AV_HEADER_SIZE, buffer + copy, index );
+			IExec->CopyMem( payload + ( position + copy - AV_HEADER_SIZE ), buffer + copy, index );
 
 			copy += index;
 		}
@@ -101,7 +116,31 @@ Write( struct AVFunction *av, const U8 *header, const U8 *payload, U32 size )
 		io->io_TimeOut = AV_TIMEOUT;
 		io->io_AddZeroPackets = ( position + amount == padded ) && ( ! ( amount % av->Out->EndPointMax ) );
 
-		if ( ( IExec->DoIO( (PTR) io ) ) || ( io->io_Actual != amount ) )
+		failed = FALSE;
+
+		IExec->SendIO( (PTR) io );
+
+		while ( ! IExec->CheckIO( (PTR) io ) )
+		{
+			if ( ( AV_CheckStop( av ) ) || ( AV_Cancelled( av->Exchange ) ) || ( ! AV_ServiceControl( av ) ) )
+			{
+				failed = TRUE;
+
+				if ( ! IExec->CheckIO( (PTR) io ) )
+				{
+					IExec->AbortIO( (PTR) io );
+				}
+
+				break;
+			}
+
+			if ( ! IExec->CheckIO( (PTR) io ) )
+			{
+				av->Stopped |= ( IExec->Wait( AV_ServiceMask( av ) ) & SIGBREAKF_CTRL_C ) != 0;
+			}
+		}
+
+		if ( ( IExec->WaitIO( (PTR) io ) ) || ( failed ) || ( io->io_Actual != amount ) )
 		{
 			return ( FALSE );
 		}
@@ -112,157 +151,29 @@ Write( struct AVFunction *av, const U8 *header, const U8 *payload, U32 size )
 
 // --
 
-static S32
-Read( struct AVFunction *av, U8 *data, U32 size )
-{
-	struct USB2_IORequest *io;
-
-	U32 amount;
-	U32 empty;
-
-	io = av->In->IORequests[0];
-	empty = 0;
-
-	while ( size )
-	{
-		if ( av->ReceiveOffset == av->ReceiveSize )
-		{
-			if ( AV_CheckStop( av ) )
-			{
-				return ( FALSE );
-			}
-
-			io->io_Command = CMD_READ;
-			io->io_Data = av->In->Buffers[0];
-			io->io_Length = AV_BUFFER_SIZE;
-			io->io_TimeOut = AV_TIMEOUT;
-
-			if ( ( IExec->DoIO( (PTR) io ) ) || ( io->io_Actual > AV_BUFFER_SIZE ) )
-			{
-				return ( FALSE );
-			}
-
-			av->ReceiveOffset = 0;
-			av->ReceiveSize = io->io_Actual;
-
-			if ( av->ReceiveSize )
-			{
-				empty = 0;
-			}
-			else if ( ++empty == 8 )
-			{
-				return ( FALSE );
-			}
-		}
-
-		amount = MIN( size, av->ReceiveSize - av->ReceiveOffset );
-
-		if ( ( data ) && ( amount ) )
-		{
-			IExec->CopyMem( av->In->Buffers[0] + av->ReceiveOffset, data, amount );
-
-			data += amount;
-		}
-
-		av->ReceiveOffset += amount;
-		size -= amount;
-	}
-
-	return ( TRUE );
-}
-
-// --
-
-static S32
-ReadResponse( struct AVFunction *av, const U8 *header, struct AVRequest *request )
-{
-	U8 reply[AV_HEADER_SIZE];
-	U32 attempt;
-	U32 flags;
-	U32 length;
-	U32 padded;
-	U32 type;
-	S32 result;
-
-	for ( attempt = 0; attempt < 128; attempt++ )
-	{
-		if ( ! Read( av, reply, sizeof( reply ) ) )
-		{
-			return ( USB2_AV_IO_ERROR );
-		}
-
-		flags = Get32( reply );
-
-		length = Get32( reply + 12 );
-
-		if ( length > USB2_AV_MAX_PAYLOAD )
-		{
-			return ( USB2_AV_BAD_RESPONSE );
-		}
-
-		padded = PaddedSize( length ) - AV_HEADER_SIZE;
-		type = ( flags >> 16 ) & 15;
-
-		if ( ( ! flags && ! length ) || ( ( flags & 0xffff ) && ( type == 4 ) ) )
-		{
-			if ( ! Read( av, NULL, padded ) )
-			{
-				return ( USB2_AV_IO_ERROR );
-			}
-
-			continue;
-		}
-
-		if ( ( ( flags & 0x7fffffff ) != Get32( header ) ) ||
-			( Get32( reply + 4 ) != Get32( header + 4 ) ) ||
-			( Get32( reply + 8 ) != Get32( header + 8 ) ) ||
-			( ( length ) && ( ( flags & 0x80000000 ) || ( type == USB2_AV_SET ) ) ) )
-		{
-			return ( USB2_AV_BAD_RESPONSE );
-		}
-
-		if ( length > request->Capacity )
-		{
-			if ( ! Read( av, NULL, padded ) )
-			{
-				return ( USB2_AV_IO_ERROR );
-			}
-
-			request->Actual = length;
-
-			return ( USB2_AV_SHORT_BUFFER );
-		}
-
-		if ( ( ! Read( av, request->Output, length ) ) || ( ! Read( av, NULL, padded - length ) ) )
-		{
-			return ( USB2_AV_IO_ERROR );
-		}
-
-		request->Actual = length;
-		result = ( flags & 0x80000000 ) ? USB2_AV_REJECTED : USB2_AV_OK;
-
-		return ( result );
-	}
-
-	return ( USB2_AV_BAD_RESPONSE );
-}
-
-// --
-
 S32
 AV_Exchange( struct AVFunction *av, struct AVRequest *request )
 {
 	const struct USB2_AVCommand *command;
 
 	U8 header[AV_HEADER_SIZE];
+	U32 started;
 	S32 result;
+	S32 written;
+	S32 receive_ok;
+
+	if ( av->ControlFault )
+	{
+		return ( USB2_AV_RECOVERY_FAILED );
+	}
 
 	if ( ( ! av->Active ) && ( ! AV_Open( av ) ) )
 	{
-		return ( USB2_AV_IO_ERROR );
+		return ( av->RecoveryFailed ? USB2_AV_RECOVERY_FAILED : USB2_AV_IO_ERROR );
 	}
 
 	command = &request->Command;
+	result = USB2_AV_IO_ERROR;
 
 	Put32( header, command->Entity | ( (U32) command->Type << 16 ) | ( (U32) command->Property << 20 ) );
 
@@ -272,18 +183,73 @@ AV_Exchange( struct AVFunction *av, struct AVRequest *request )
 
 	Put32( header + 12, request->Size );
 
-	if ( Write( av, header, request->Input, request->Size ) )
+	av->Exchange = request;
+	av->ReceiveError = USB2_AV_OK;
+	av->Writing = TRUE;
+
+	written = Write( av, header, request->Input, request->Size );
+
+	av->Writing = FALSE;
+	started = av->Ticks;
+
+	if ( ! written && av->ReceiveError )
 	{
-		result = ReadResponse( av, header, request );
-	}
-	else
-	{
-		result = USB2_AV_IO_ERROR;
+		result = av->ReceiveError;
 	}
 
-	if ( ( result == USB2_AV_IO_ERROR ) || ( result == USB2_AV_BAD_RESPONSE ) )
+	if ( written )
 	{
+		while ( ( ! AV_CheckStop( av ) ) && ( ! AV_Cancelled( request ) ) )
+		{
+			receive_ok = AV_ServiceControl( av );
+
+			if ( ! receive_ok )
+			{
+				result = av->ReceiveError;
+				break;
+			}
+
+			if ( request->Complete )
+			{
+				result = request->Result;
+				break;
+			}
+
+			if ( av->Ticks - started >= 100 )
+			{
+				break;
+			}
+
+			av->Stopped |= ( IExec->Wait( AV_ServiceMask( av ) ) & SIGBREAKF_CTRL_C ) != 0;
+		}
+	}
+
+	av->Exchange = NULL;
+
+	if ( ( request->Complete ) && ( ( result == USB2_AV_BAD_RESPONSE ) || ( result == USB2_AV_IO_ERROR ) ) )
+	{
+		// The response is valid even if a subsequent frame invalidates the pipe.
 		AV_Close( av );
+
+		return ( request->Result );
+	}
+
+	if ( AV_Cancelled( request ) )
+	{
+		result = USB2_AV_CANCELLED;
+	}
+
+	if ( ( result == USB2_AV_IO_ERROR ) || ( result == USB2_AV_BAD_RESPONSE ) || ( result == USB2_AV_CANCELLED ) )
+	{
+		if ( av->StreamIO )
+		{
+			// A control reset also disables the associated streaming interfaces.
+			av->ControlFault = TRUE;
+		}
+		else if ( ! AV_Close( av ) )
+		{
+			result = USB2_AV_RECOVERY_FAILED;
+		}
 	}
 
 	return ( result );

@@ -28,12 +28,70 @@ AV_CheckStop( struct AVFunction *av )
 		if ( message->nm_Command == USBNC_Detached )
 		{
 			av->Stopped = TRUE;
+			av->Detached = TRUE;
 		}
 
 		IExec->ReplyMsg( (PTR) message );
 	}
 
 	return ( av->Stopped );
+}
+
+// --
+
+void
+AV_ProcessRequests( struct AVFunction *av )
+{
+	struct AVRequest *request;
+
+	while ( ( ! AV_CheckStop( av ) ) && ( request = (PTR) IExec->GetMsg( av->Commands ) ) )
+	{
+		if ( AV_Cancelled( request ) )
+		{
+			request->Result = USB2_AV_CANCELLED;
+		}
+		else
+		{
+			switch ( request->Operation )
+			{
+				case AV_GET_EVENT:
+					request->Result = AV_DequeueEvent( av, request );
+					break;
+
+				case AV_STREAM_INFO:
+					request->Result = AV_DescribeStream( av, request );
+					break;
+
+				case AV_CAPTURE:
+				case AV_PLAYBACK:
+					if ( av->Streaming )
+					{
+						request->Result = USB2_AV_BUSY;
+					}
+					else
+					{
+						av->Streaming = TRUE;
+
+						request->Result = AV_ReadStream( av, request );
+
+						av->Streaming = FALSE;
+					}
+					break;
+
+				default:
+					request->Result = av->StreamIO ? USB2_AV_BUSY : AV_Exchange( av, request );
+					break;
+			}
+		}
+
+		IExec->ReplyMsg( &request->Message );
+
+		// In the isochronous wait path, return after each command.
+		if ( av->Streaming )
+		{
+			break;
+		}
+	}
 }
 
 // --
@@ -48,7 +106,7 @@ AV_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	struct AVRequest *request;
 	const struct USB2_Interface_Desc *desc;
 
-	U32 mask;
+	S32 legacy;
 
 	if ( ( ! msg ) || ( ! msg->IUSB2 ) || ( ! msg->Interface ) || ( ! msg->InterfaceDescriptor ) )
 	{
@@ -57,8 +115,11 @@ AV_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 
 	desc = msg->InterfaceDescriptor;
 
-	if ( ( desc->InterfaceClass != USBCLASS_AV_Device ) || ( desc->InterfaceSubClass != USB2_AV_CONTROL_SUBCLASS ) ||
-		( desc->InterfaceProtocol != USB2_AV_PROTOCOL_1_0 ) )
+	legacy = ( ! desc->InterfaceSubClass ) && ( ! desc->InterfaceProtocol );
+
+	if ( ( desc->InterfaceClass != USBCLASS_AV_Device ) ||
+		( ( ! legacy ) && ( ( desc->InterfaceSubClass != USB2_AV_CONTROL_SUBCLASS ) ||
+			( desc->InterfaceProtocol != USB2_AV_PROTOCOL_1_0 ) ) ) )
 	{
 		return ( FALSE );
 	}
@@ -72,6 +133,16 @@ AV_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	av.Info.VendorID = msg->VendorID;
 	av.Info.ProductID = msg->DeviceID;
 	av.Info.InterfaceNumber = desc->InterfaceNumber;
+	av.Info.FunctionID = av.Interface->FKT_ID;
+	av.LegacyProfile = legacy;
+
+	if ( ( ! AV_Identify( &av ) ) ||
+		( av.USB->USB2_Attr_Get( av.Info.FunctionID, USB2Tag_Attr_Speed, &av.Speed, sizeof( av.Speed ) ) != sizeof( av.Speed ) ) )
+	{
+		return ( FALSE );
+	}
+
+	IExec->NewList( &av.Events );
 
 	av.Commands = IExec->AllocSysObjectTags( ASOT_PORT, TAG_END );
 
@@ -90,8 +161,16 @@ AV_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 		return ( FALSE );
 	}
 
-	av.Info.FunctionID = av.Registration->FKT_ID;
-	mask = av.Registration->Stack_MsgPortBit | ( 1UL << av.Commands->mp_SigBit ) | SIGBREAKF_CTRL_C;
+	if ( ! AV_StartClock( &av ) )
+	{
+		AV_StopClock( &av );
+
+		av.USB->USB2_Reg_Unregister( av.Registration );
+
+		IExec->FreeSysObject( ASOT_PORT, av.Commands );
+
+		return ( FALSE );
+	}
 
 	IExec->ObtainSemaphore( &base->Lock );
 
@@ -101,20 +180,16 @@ AV_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 
 	while ( ! AV_CheckStop( &av ) )
 	{
-		request = (PTR) IExec->GetMsg( av.Commands );
-
-		if ( request )
+		if ( ! AV_ServiceControl( &av ) )
 		{
-			request->Result = request->Packets ? AV_ReadStream( &av, request ) : AV_Exchange( &av, request );
-
-			IExec->ReplyMsg( &request->Message );
+			AV_Close( &av );
 		}
-		else
+
+		AV_ProcessRequests( &av );
+
+		if ( ! av.Stopped )
 		{
-			if ( IExec->Wait( mask ) & SIGBREAKF_CTRL_C )
-			{
-				av.Stopped = TRUE;
-			}
+			av.Stopped = ( IExec->Wait( AV_ServiceMask( &av ) ) & SIGBREAKF_CTRL_C ) != 0;
 		}
 	}
 
@@ -132,6 +207,8 @@ AV_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	}
 
 	AV_Close( &av );
+
+	AV_StopClock( &av );
 
 	av.USB->USB2_Reg_Unregister( av.Registration );
 
