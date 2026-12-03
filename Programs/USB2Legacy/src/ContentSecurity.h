@@ -24,8 +24,12 @@ struct CSIConfig
 	U32 Version;
 };
 
-S32 CSI_Parse( struct CSIConfig *csi, U32 number, const U8 *data, U32 size );
+S32 CSI_Parse( struct CSIConfig *csi, U32 number, U8 alternate, const U8 *data, U32 size );
 S32 CSI_SupportsMethod( const struct CSIConfig *csi, U8 channel, U8 method );
+S32 CSI_GetMethod( struct USB2_Register *reg, U32 number, const struct CSIConfig *csi, U8 channel, U8 *method );
+S32 CSI_Notify( struct USB2_Register *reg, U32 number, const struct CSIConfig *csi, S32 follow, U32 count );
+S32 CSI_SetMethod( struct USB2_Register *reg, U32 number, const struct CSIConfig *csi, U8 channel, U8 method );
+S32 CSI_DTCP( struct USB2_Register *reg, U32 number, const struct CSIConfig *csi, int argc, char **argv );
 void CSI_Show( const struct CSIConfig *csi );
 
 #endif

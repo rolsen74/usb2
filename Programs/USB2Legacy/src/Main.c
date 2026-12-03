@@ -133,7 +133,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			matched = ( mode == LEGACY_MCTP ) ? ( Legacy_MCTPMatch( &target ) > 0 ) :
 				Legacy_Match( &target, base_class, subclass, protocol,
 				( mode <= LEGACY_WAMP ) || ( mode == LEGACY_HEALTHCARE ),
-				( mode == LEGACY_IPP ) || ( mode == LEGACY_HEALTHCARE ) || ( mode == LEGACY_BULK_DISPLAY ) ? -1 : 0 );
+				( mode == LEGACY_IPP ) || ( mode == LEGACY_HEALTHCARE ) || ( mode == LEGACY_BULK_DISPLAY ) || ( mode == LEGACY_CONTENT_SECURITY ) ? -1 : 0 );
 		}
 
 		if ( ( ! matched ) && ( mode == LEGACY_GDB ) )
@@ -168,6 +168,11 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			printf( "%u  %04X:%04X  interface %u  %s (protocol %02X)\n", (unsigned) count,
 				(unsigned) LE_SWAP16( target.Device.VendorID ), (unsigned) LE_SWAP16( target.Device.DeviceID ),
 				(unsigned) target.Interface.IFC_Num, name, (unsigned) target.Protocol );
+
+			if ( ( mode == LEGACY_CONTENT_SECURITY ) && ( ! Legacy_ContentSecurityValid( &target ) ) )
+			{
+				puts( "   No valid Content Security descriptors in the cached alternates." );
+			}
 
 			if ( mode == LEGACY_DVBCI )
 			{
@@ -465,7 +470,7 @@ Mode( int argc, char **argv )
 		return ( LEGACY_CBAF );
 	}
 
-	if ( ( ! strcmp( argv[1], "content" ) ) && ( argc <= 6 ) )
+	if ( ( ! strcmp( argv[1], "content" ) ) && ( argc <= 8 ) )
 	{
 		return ( LEGACY_CONTENT_SECURITY );
 	}
@@ -762,7 +767,9 @@ main( int argc, char **argv )
 	{
 		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE]]"
 			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]"
-			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify]]"
+			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify | watch [COUNT]]]"
+			"\nUSB2Legacy content INDEX dtcp CHANNEL {get-command|get-response|get-data} FILE LENGTH"
+			"\nUSB2Legacy content INDEX dtcp CHANNEL {put-command|put-response|put-data} FILE"
 			"\nUSB2Legacy phdc [INDEX [exchange INPUT OUTPUT LIMIT [PAIR]]]"
 			"\nUSB2Legacy phdc INDEX alternate NUMBER"
 			"\nUSB2Legacy phdc INDEX raw-send ENDPOINT INPUT"

@@ -15,96 +15,49 @@
 
 #define CSI_GET_SETTINGS 0x01
 #define CSI_SET_SETTINGS 0x02
-#define CSI_CHANGE_SETTINGS 0x01
 #define CSI_CLASS_IN ( REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface )
 #define CSI_CLASS_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
 
 // --
 
-static S32
-Notify( struct USB2_Register *reg, U32 number, const struct CSIConfig *csi )
+S32
+CSI_GetMethod( struct USB2_Register *reg, U32 number, const struct CSIConfig *csi, U8 channel, U8 *method )
 {
-	struct USB2_EPResource *resource;
-	struct USB2_IORequest *io;
+	U8 reply[2];
+	U16 index;
 
-	U8 data[255];
-	U32 limit;
-	U32 received;
-	U32 requested;
-	U32 length;
-	U32 index;
-	S32 error;
-	S32 valid;
+	index = ( (U16) channel << 8 ) | number;
 
-	resource = USB2_EPRes_ObtainTags( reg, USB2Tag_EPRes_InterfaceNr, number, USB2Tag_EPRes_EPType, EPATT_Type_Interrupt,
-		USB2Tag_EPRes_EPDirection, EPADR_Dir_In, TAG_END );
-
-	if ( ! resource )
+	if ( ( ! csi->Channels[channel] ) ||
+		( Legacy_Control( reg, CSI_CLASS_IN, CSI_GET_SETTINGS, 0, index, reply, sizeof( reply ) ) != sizeof( reply ) ) ||
+		( reply[1] ) )
 	{
 		return ( FALSE );
 	}
 
-	io = resource->IORequests[0];
-	limit = resource->EndPointMax;
-	length = limit < sizeof( data ) ? limit : sizeof( data );
-	received = 0;
-	valid = FALSE;
-
-	while ( received < length )
+	if ( ! CSI_SupportsMethod( csi, channel, reply[0] ) )
 	{
-		requested = length - received;
-		requested = requested < limit ? requested : limit;
-		io->io_Command = CMD_READ;
-		io->io_Data = data + received;
-		io->io_Length = requested;
-		io->io_TimeOut = LEGACY_TIMEOUT;
-		io->io_AllowShortPackets = TRUE;
+		fprintf( stderr, "Channel %u returned unadvertised method %u.\n", channel, reply[0] );
 
-		error = DoIO( (PTR) io );
-
-		if ( error == USB2Err_Host_Stall )
-		{
-			USB2_EPRes_Destall( resource );
-		}
-
-		if ( ( error ) || ( ! io->io_Actual ) || ( io->io_Actual > requested ) )
-		{
-			break;
-		}
-
-		received += io->io_Actual;
-		length = data[0];
-
-		if ( ( length < 3 ) || ( received > length ) || ( ( received < length ) && ( io->io_Actual < requested ) ) )
-		{
-			break;
-		}
-
-		if ( received == length )
-		{
-			valid = ( csi->Channels[data[1]] ) &&
-				( ( data[2] >= 0x80 ) || ( ( data[2] == CSI_CHANGE_SETTINGS ) &&
-					( length == 4 ) && ( CSI_SupportsMethod( csi, data[1], data[3] ) ) ) );
-
-			break;
-		}
+		return ( FALSE );
 	}
 
-	USB2_EPRes_Release( resource );
+	*method = reply[0];
 
-	if ( valid )
-	{
-		printf( "Channel %u, notification %02X", data[1], data[2] );
+	return ( TRUE );
+}
 
-		for ( index = 3; index < length; index++ )
-		{
-			printf( " %02X", data[index] );
-		}
+// --
 
-		putchar( '\n' );
-	}
+S32
+CSI_SetMethod( struct USB2_Register *reg, U32 number, const struct CSIConfig *csi, U8 channel, U8 method )
+{
+	U16 index;
 
-	return ( valid );
+	index = ( (U16) channel << 8 ) | number;
+
+	return ( ( CSI_SupportsMethod( csi, channel, method ) ) &&
+		( Legacy_Control( reg, CSI_CLASS_OUT, CSI_SET_SETTINGS, method, index, NULL, 0 ) == 0 ) );
 }
 
 // --
@@ -112,38 +65,155 @@ Notify( struct USB2_Register *reg, U32 number, const struct CSIConfig *csi )
 static S32
 ChannelSettings( struct USB2_Register *reg, U32 number, const struct CSIConfig *csi, int argc, char **argv )
 {
-	U8 reply[2];
 	U32 channel;
 	U32 method;
-	U16 index;
+	U8 active;
 
-	if ( ( argc < 2 ) || ( ! Legacy_Number( argv[1], 255, &channel ) ) || ( ! csi->Channels[channel] ) )
+	if ( ( argc < 2 ) || ( ! Legacy_Number( argv[1], 255, &channel ) ) )
 	{
 		return ( FALSE );
 	}
 
-	index = ( channel << 8 ) | number;
-
-	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "get" ) ) )
+	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "get" ) ) &&
+		( CSI_GetMethod( reg, number, csi, channel, &active ) ) )
 	{
-		if ( ( Legacy_Control( reg, CSI_CLASS_IN, CSI_GET_SETTINGS, 0, index, reply, sizeof( reply ) ) != sizeof( reply ) ) ||
-			( reply[1] ) )
-		{
-			return ( FALSE );
-		}
-
-		printf( "Channel %u, method %u\n", (unsigned) channel, reply[0] );
+		printf( "Channel %u, method %u\n", (unsigned) channel, active );
 
 		return ( TRUE );
 	}
 
-	if ( ( argc == 3 ) && ( ! strcmp( argv[0], "set" ) ) && ( Legacy_Number( argv[2], 255, &method ) ) &&
-		( CSI_SupportsMethod( csi, channel, method ) ) )
+	if ( ( argc == 3 ) && ( ! strcmp( argv[0], "set" ) ) && ( Legacy_Number( argv[2], 255, &method ) ) )
 	{
-		return ( Legacy_Control( reg, CSI_CLASS_OUT, CSI_SET_SETTINGS, method, index, NULL, 0 ) == 0 );
+		return ( CSI_SetMethod( reg, number, csi, channel, method ) );
 	}
 
 	return ( FALSE );
+}
+
+// --
+
+static S32
+CSI_ActiveAlternate( struct USB2_Register *reg, U32 number, const U8 *data, U32 size, U8 *alternate )
+{
+	const U8 *desc;
+	U32 offset;
+
+	for ( offset = 0; offset + 2 <= size; offset += desc[0] )
+	{
+		desc = data + offset;
+
+		if ( ( desc[0] < 2 ) || ( desc[0] > size - offset ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( desc[1] == DSCTYPE_Interface ) && ( desc[0] >= 9 ) && ( desc[2] == number ) && ( desc[3] ) )
+		{
+			return ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Interface, REQCODE_Get_Interface, 0,
+				number, alternate, 1 ) == 1 );
+		}
+	}
+
+	*alternate = 0;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+CSI_CachedAlternate( struct CSIConfig *csi, U32 number, const U8 *data, U32 size, U8 *alternate )
+{
+	const U8 *desc;
+	U32 offset;
+
+	for ( offset = 0; offset + 2 <= size; offset += desc[0] )
+	{
+		desc = data + offset;
+
+		if ( ( desc[0] < 2 ) || ( desc[0] > size - offset ) )
+		{
+			break;
+		}
+
+		if ( ( desc[1] == DSCTYPE_Interface ) && ( desc[0] >= 9 ) && ( desc[2] == number ) &&
+			( desc[5] == USBCLASS_Content_Security ) && ( ! desc[6] ) && ( ! desc[7] ) )
+		{
+			memset( csi, 0, sizeof( *csi ) );
+
+			if ( CSI_Parse( csi, number, desc[3], data, size ) )
+			{
+				*alternate = desc[3];
+
+				return ( TRUE );
+			}
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+static U8 *
+CSI_Load( struct USB2_Register *reg, const struct LegacyTarget *target, struct CSIConfig *csi, U8 *alternate )
+{
+	U8 *data;
+	U32 size;
+	U32 number;
+	S32 valid;
+
+	data = Legacy_Config( &target->Interface.FKT_ID, &size );
+
+	if ( ! data )
+	{
+		return ( NULL );
+	}
+
+	number = target->Interface.IFC_Num;
+
+	if ( reg )
+	{
+		memset( csi, 0, sizeof( *csi ) );
+
+		valid = ( CSI_ActiveAlternate( reg, number, data, size, alternate ) ) &&
+			( CSI_Parse( csi, number, *alternate, data, size ) );
+	}
+	else
+	{
+		valid = CSI_CachedAlternate( csi, number, data, size, alternate );
+	}
+
+	if ( ! valid )
+	{
+		free( data );
+
+		return ( NULL );
+	}
+
+	return ( data );
+}
+
+// --
+
+S32
+Legacy_ContentSecurityValid( const struct LegacyTarget *target )
+{
+	struct CSIConfig csi;
+
+	U8 *data;
+	U8 alternate;
+
+	data = CSI_Load( NULL, target, &csi, &alternate );
+
+	if ( ! data )
+	{
+		return ( FALSE );
+	}
+
+	free( data );
+
+	return ( TRUE );
 }
 
 // --
@@ -154,36 +224,50 @@ Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *ta
 	struct CSIConfig csi;
 
 	U8 *data;
-	U32 size;
+	U8 alternate;
 	U32 number;
+	U32 count;
 	S32 result;
 
-	data = Legacy_Config( &target->Interface.FKT_ID, &size );
+	data = CSI_Load( reg, target, &csi, &alternate );
 
 	if ( ! data )
 	{
+		fputs( "No valid Content Security descriptors for the selected alternate.\n", stderr );
+
 		return ( FALSE );
 	}
 
-	memset( &csi, 0, sizeof( csi ) );
-
 	number = target->Interface.IFC_Num;
-	result = CSI_Parse( &csi, number, data, size );
+	count = 0;
+	result = FALSE;
 
-	if ( result )
+	if ( ! argc )
 	{
-		if ( ! argc )
+		printf( "Interface %u, alternate %u\n", (unsigned) number, alternate );
+
+		CSI_Show( &csi );
+
+		result = TRUE;
+	}
+	else if ( ( argc == 1 ) && ( ! strcmp( argv[0], "notify" ) ) )
+	{
+		result = CSI_Notify( reg, number, &csi, FALSE, 1 );
+	}
+	else if ( ! strcmp( argv[0], "watch" ) )
+	{
+		if ( ( argc == 1 ) || ( ( argc == 2 ) && ( Legacy_Number( argv[1], LEGACY_LIMIT, &count ) ) && ( count ) ) )
 		{
-			CSI_Show( &csi );
+			result = CSI_Notify( reg, number, &csi, TRUE, count );
 		}
-		else if ( ( argc == 1 ) && ( ! strcmp( argv[0], "notify" ) ) )
-		{
-			result = Notify( reg, number, &csi );
-		}
-		else
-		{
-			result = ChannelSettings( reg, number, &csi, argc, argv );
-		}
+	}
+	else if ( ! strcmp( argv[0], "dtcp" ) )
+	{
+		result = CSI_DTCP( reg, number, &csi, argc - 1, argv + 1 );
+	}
+	else
+	{
+		result = ChannelSettings( reg, number, &csi, argc, argv );
 	}
 
 	free( data );

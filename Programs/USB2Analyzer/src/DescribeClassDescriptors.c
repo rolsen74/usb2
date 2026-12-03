@@ -109,6 +109,30 @@ CS_Channel_Methods( struct DescriptorOutput *out, const U8 *data, U32 length, U3
 	return ( offset );
 }
 
+// --
+
+static U32
+CS_AVData_Methods( struct DescriptorOutput *out, const U8 *data, U32 length, U32 offset )
+{
+	while ( offset < length )
+	{
+		offset = Descriptor_Fields( out, data, length, offset, DESC_FIELDS( DESC_BYTE(bMethod) ) );
+
+		if ( length - offset >= 2 )
+		{
+			offset = Descriptor_Fields( out, data, length, offset, DESC_FIELDS( DESC_BITS(Padding, 1) ) );
+		}
+		else
+		{
+			break;
+		}
+	}
+
+	return ( offset );
+}
+
+// --
+
 static const struct ClassDescriptor CSGeneral =
 {
 	"Content Security general descriptor", DESC_FIELDS( DESC_VERSION(bcdVersion) ), NULL
@@ -143,7 +167,7 @@ static const struct ClassDescriptor CSAVDataChannel =
 {
 	"Content Security AVData channel",
 	DESC_FIELDS( DESC_BYTE(bChannelID), DESC_BITS(bResourceType, 1), DESC_BYTE(bInterfaceNumber),
-		DESC_BYTE(bAlternateSetting), DESC_WORD(wEntityID), DESC_BYTE(bAVDataAltSetting) ), CS_Channel_Methods
+		DESC_BYTE(bAlternateSetting), DESC_WORD(wEntityID), DESC_BYTE(bAVDataAltSetting) ), CS_AVData_Methods
 };
 
 // --

@@ -67,19 +67,34 @@ USB2Legacy content INDEX
 USB2Legacy content INDEX get CHANNEL
 USB2Legacy content INDEX set CHANNEL METHOD
 USB2Legacy content INDEX notify
+USB2Legacy content INDEX watch [COUNT]
+USB2Legacy content INDEX dtcp CHANNEL {get-command|get-response|get-data} FILE LENGTH
+USB2Legacy content INDEX dtcp CHANNEL {put-command|put-response|put-data} FILE
 ```
 
-The first command lists available Content Security interfaces. Selecting
-an index displays the interface version, channels, and supported method
-IDs. USB2 Analyzer also decodes the Content Security descriptors.
+The first command lists Content Security interfaces and indicates when
+none of the interface's cached alternates passes validation. Selecting an
+index displays the first valid cached alternate, its version, channels,
+and advertised methods. For AVData targets the check resolves the
+AVControl interface and alternate. Commands that communicate with the
+device use its active alternate. USB2Analyzer also decodes the class
+descriptors.
 
-`get` reads a channel's active method. `set` selects a method advertised
-for that channel. Method ID `0` deactivates the selected method.
-`notify` reads one event from the optional interrupt endpoint.
+`get` reads a channel's active method. `set` selects an advertised method.
+Method ID `0` deactivates the selected method. `notify` passively captures one
+event from the optional Interrupt IN endpoint. `watch` follows valid
+channel change requests and reports method-specific events, including
+pending DTCP requests. It stops at Ctrl+C, disconnect, an invalid event
+or transfer error, or the optional event count. Exiting `watch` leaves
+the selected method in place.
 
-These commands implement the common USB class operations. Authentication,
-key exchange, and protected playback require a separate implementation of
-the specific content protection method. Physical device testing is pending.
+The `dtcp` diagnostic exchanges raw CSM-2 payloads on a channel with method
+`2` active. Use `get-command`, `get-response`, or `get-data` with a new output
+file and a maximum length in bytes. Use `put-command`, `put-response`, or
+`put-data` with an input file. End the watch before running a separate
+DTCP command so it can claim the interface. DTCP and HDCP authentication,
+provider provisioning, and protected playback remain pending. Hardware
+validation is pending.
 
 [USB-IF Content Security specification](https://www.usb.org/sites/default/files/ContentSecurity_v2.0.pdf)
 

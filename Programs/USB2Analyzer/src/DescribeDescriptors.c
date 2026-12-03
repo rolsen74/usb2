@@ -866,6 +866,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 	U32	 scope_end;
 	U32	 decoded;
 	S32	 endpoint;
+	S32	 endpoint_seen;
 	S32	 hid;
 	char title[96];
 	char description[64];
@@ -877,6 +878,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 	last_interface	= 0;
 	interface		= NULL;
 	endpoint		= FALSE;
+	endpoint_seen	= FALSE;
 
 	while ( offset < size )
 	{
@@ -921,6 +923,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 				last_interface = 0;
 				interface	   = NULL;
 				endpoint	   = FALSE;
+				endpoint_seen  = FALSE;
 
 				if ( length >= 9 )
 				{
@@ -934,6 +937,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 				last_interface = 0;
 				interface	   = NULL;
 				endpoint	   = FALSE;
+				endpoint_seen  = FALSE;
 
 				if ( length >= 8 )
 				{
@@ -945,6 +949,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 			case DSCTYPE_Interface:
 				interface = ( length >= 9 ) ? descriptor : NULL;
 				endpoint  = FALSE;
+				endpoint_seen = FALSE;
 				level	  = interface_only ? 0 : 1;
 
 				if ( length >= 9 )
@@ -963,6 +968,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 			case DSCTYPE_EndPoint:
 				endpoint = ( length >= 7 );
+				endpoint_seen = TRUE;
 
 				if ( length >= 7 )
 				{
@@ -1039,6 +1045,11 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 		}
 		else if ( layout )
 		{
+			if ( ( endpoint_seen ) && ( interface ) && ( interface[5] == USBCLASS_Content_Security ) )
+			{
+				Note ( out, "Descriptor placement", "Content Security interface descriptors must precede endpoints" );
+			}
+
 			decoded = Class_Fields_Layout ( out, layout, descriptor, length );
 
 			if ( ( type == 0x21 ) && ( interface ) && ( interface[5] == USBCLASS_Bulk_Display ) )

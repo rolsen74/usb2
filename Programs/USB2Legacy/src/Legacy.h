@@ -136,6 +136,7 @@ S32 Legacy_ICCDBAPDU( struct USB2_Register *reg, const struct LegacyTarget *targ
 S32 Legacy_ICCDBExtended( struct USB2_Register *reg, const struct LegacyTarget *target, const char *path );
 S32 Legacy_ICCDPowerOffStatus( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_Sync( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
+S32 Legacy_ContentSecurityValid( const struct LegacyTarget *target );
 S32 Legacy_ContentSecurity( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 struct USB2_EPResource *Legacy_BulkEndpoint( struct USB2_Register *reg, U32 number, U8 endpoint );
 S32 Legacy_BulkTransferTimeout( struct USB2_EPResource *resource, U8 *buffer, U32 size, S32 read, U32 timeout );
