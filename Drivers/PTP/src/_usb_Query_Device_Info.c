@@ -12,6 +12,61 @@
 
 // --
 
+static S32
+AndroidExtension( const U8 *data, U32 count )
+{
+	static const char extension[] = "android.com: 1.0";
+
+	U32 start;
+	U32 end;
+	U32 index;
+
+	if ( ( ! count ) || ( data[2 * ( count - 1 )] ) || ( data[2 * ( count - 1 ) + 1] ) )
+	{
+		return ( FALSE );
+	}
+
+	count--;
+	start = 0;
+
+	while ( start < count )
+	{
+		while ( ( start < count ) && ( data[2 * start] == ' ' ) && ( ! data[2 * start + 1] ) )
+		{
+			start++;
+		}
+
+		end = start;
+
+		while ( ( end < count ) && ( ( data[2 * end] != ';' ) || ( data[2 * end + 1] ) ) )
+		{
+			end++;
+		}
+
+		if ( end - start == sizeof( extension ) - 1 )
+		{
+			for ( index = 0; index < sizeof( extension ) - 1; index++ )
+			{
+				if ( ( data[2 * ( start + index )] != extension[index] ) || ( data[2 * ( start + index ) + 1] ) )
+				{
+					break;
+				}
+			}
+
+			if ( index == sizeof( extension ) - 1 )
+			{
+				return ( TRUE );
+			}
+		}
+
+		start = end + 1;
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 S32
 _usb_Query_Device_Info( struct USB_Struct *us )
 {
@@ -37,6 +92,8 @@ _usb_Query_Device_Info( struct USB_Struct *us )
 	S32 object_removed;
 	S32 valid;
 	S32 mtp;
+	S32 android;
+	U32 extension;
 
 	memset( & request, 0, sizeof( request ) );
 
@@ -74,7 +131,12 @@ _usb_Query_Device_Info( struct USB_Struct *us )
 		goto done;
 	}
 
-	mtp = ( data[2] == 6 ) && ( ! data[3] ) && ( ! data[4] ) && ( ! data[5] );
+	memcpy( &extension, data + 2, sizeof( extension ) );
+
+	extension = LE_SWAP32( extension );
+	mtp = ( extension == 6 ) || ( extension == UINT32_MAX );
+
+	android = mtp && AndroidExtension( data + 9, data[8] );
 
 	data += bytes;
 	remaining -= bytes;
@@ -111,6 +173,10 @@ _usb_Query_Device_Info( struct USB_Struct *us )
 
 					switch ( code )
 					{
+						case PTP_Get_Partial_Object: capabilities |= PTP_CAP_PARTIAL; break;
+						case PTP_MTP_GetPartialObject64: capabilities |= PTP_CAP_PARTIAL64; break;
+						case PTP_MTP_GetObjectPropsSupported: capabilities |= PTP_CAP_GET_PROPS_SUPPORTED; break;
+						case PTP_MTP_GetObjectPropDesc: capabilities |= PTP_CAP_GET_PROP_DESC; break;
 						case PTP_MTP_GetObjectPropValue: capabilities |= PTP_CAP_GET_PROP; break;
 						case PTP_MTP_GetObjectPropList: capabilities |= PTP_CAP_GET_PROP_LIST; break;
 						case PTP_MTP_SetObjectPropValue: capabilities |= PTP_CAP_SET_PROP; break;
@@ -130,6 +196,11 @@ _usb_Query_Device_Info( struct USB_Struct *us )
 					store_removed |= code == PTP_Event_StoreRemoved;
 					object_added |= code == PTP_Event_ObjectAdded;
 					object_removed |= code == PTP_Event_ObjectRemoved;
+
+					if ( ( code == PTP_Event_ObjectInfoChanged ) || ( code == PTP_Event_ObjectPropChanged ) )
+					{
+						capabilities |= PTP_CAP_OBJECT_CHANGE;
+					}
 				}
 			}
 		}
@@ -151,6 +222,16 @@ _usb_Query_Device_Info( struct USB_Struct *us )
 
 	capabilities |= info ? PTP_CAP_SEND_INFO : 0;
 
+	if ( android )
+	{
+		capabilities |= PTP_CAP_ANDROID;
+
+		if ( ( send ) && ( info ) && ( storage_info ) )
+		{
+			capabilities |= PTP_CAP_ANDROID_LARGE_UPLOAD;
+		}
+	}
+
 	if ( ! send )
 	{
 		capabilities &= ~PTP_CAP_SEND_PROP_LIST;
@@ -167,8 +248,6 @@ _usb_Query_Device_Info( struct USB_Struct *us )
 		__atomic_store_n( &us->us_CameraNode.cin_MTP, TRUE, __ATOMIC_RELAXED );
 	}
 	us->us_CameraNode.cin_FormatCount = format_count;
-
-	__atomic_store_n( &us->us_CameraNode.cin_NoPartial, FALSE, __ATOMIC_RELAXED );
 
 	memcpy( us->us_CameraNode.cin_Formats, formats, format_count * sizeof( formats[0] ) );
 

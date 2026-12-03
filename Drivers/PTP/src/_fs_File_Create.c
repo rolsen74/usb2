@@ -13,56 +13,19 @@
 // --
 
 struct FS_ObjLock *
-_fs_File_Create( struct FS_Struct *fs, S32 *res2, struct FS_ObjLock *rel, STR name )
+_fs_File_Create( struct FS_Struct *fs, S32 *res2, struct FS_ObjLock *rel, STR path )
 {
 	struct FS_ObjNode *parent;
 	struct FS_ObjNode *node;
 	struct FS_ObjLock *lock;
 	struct CameraInfoNode *camera;
 
-	U32 length;
-	U32 index;
-	U8 ch;
+	const char *name;
 
-	if ( ( ! name ) || ( ! *name ) )
-	{
-		*res2 = ERROR_INVALID_COMPONENT_NAME;
-
-		return ( NULL );
-	}
-
-	length = strlen( name );
-
-	if ( ( length > 254 ) || ( length == 1 && name[0] == '*' ) )
-	{
-		*res2 = ERROR_INVALID_COMPONENT_NAME;
-
-		return ( NULL );
-	}
-
-	for( index = 0; index < length; index++ )
-	{
-		ch = name[index];
-
-		if ( ( ch < 32 ) || ( ch == 255 ) || ( ch == ':' ) || ( ch == '/' ) )
-		{
-			*res2 = ERROR_INVALID_COMPONENT_NAME;
-
-			return ( NULL );
-		}
-	}
-
-	parent = _fs_Node_Locate_Rel( fs, res2, rel, "" );
+	parent = _fs_New_Object_Parent( fs, res2, rel, path, &name );
 
 	if ( ! parent )
 	{
-		return ( NULL );
-	}
-
-	if ( parent->on_Type != FSO_TYPE_DIRECTORY )
-	{
-		*res2 = ERROR_OBJECT_WRONG_TYPE;
-
 		return ( NULL );
 	}
 
@@ -75,14 +38,7 @@ _fs_File_Create( struct FS_Struct *fs, S32 *res2, struct FS_ObjLock *rel, STR na
 		return ( NULL );
 	}
 
-	*res2 = _fs_Node_Load( fs, parent );
-
-	if ( *res2 )
-	{
-		return ( NULL );
-	}
-
-	node = _fs_Node_Find( parent, name, length );
+	node = _fs_Node_Find( parent, (STR) name, strlen( name ) );
 
 	if ( node )
 	{
@@ -105,7 +61,7 @@ _fs_File_Create( struct FS_Struct *fs, S32 *res2, struct FS_ObjLock *rel, STR na
 		return ( NULL );
 	}
 
-	node = _fs_Node_CreateDir( fs, res2, name );
+	node = _fs_Node_CreateDir( fs, res2, (STR) name );
 
 	if ( ! node )
 	{

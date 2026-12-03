@@ -121,7 +121,7 @@ _usb_Init( struct USB_Struct *us )
 
 	if ( us->us_StartMsg->InterfaceDescriptor->InterfaceClass != USBCLASS_Image )
 	{
-		if ( ! _usb_MTP_Interface( us ) )
+		if ( ( ! us->us_EventAddress ) || ( ! _usb_MTP_Interface( us ) ) )
 		{
 			return ( FALSE );
 		}

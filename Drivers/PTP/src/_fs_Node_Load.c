@@ -72,6 +72,38 @@ IndexObject( struct NameIndex *names, struct FS_ObjNode *child )
 
 // --
 
+static void
+UnindexObject( struct NameIndex *names, struct FS_ObjNode *child )
+{
+	struct FS_ObjNode **link;
+
+	U32 bucket;
+
+	if ( names->Buckets )
+	{
+		bucket = NameBucket( names, child->on_Name, child->on_NameLen );
+
+		for ( link = &names->Buckets[bucket]; *link != child; link = &( *link )->on_NameIndexNext )
+		{
+		}
+
+		*link = child->on_NameIndexNext;
+	}
+
+	if ( names->Handles )
+	{
+		bucket = ( child->on_Handle ^ ( child->on_Handle >> 16 ) ) & names->Mask;
+
+		for ( link = &names->Handles[bucket]; *link != child; link = &( *link )->on_HandleIndexNext )
+		{
+		}
+
+		*link = child->on_HandleIndexNext;
+	}
+}
+
+// --
+
 static struct FS_ObjNode *
 FindHandle( const struct NameIndex *names, struct FS_ObjNode *parent, U32 id )
 {
@@ -216,7 +248,6 @@ LeapDays( S32 year )
 static S32
 ObjectDate( const U8 *text, U32 size, struct DateStamp *date )
 {
-	U32 capture_size;
 	U32 length;
 	U32 idx;
 	U32 fraction;
@@ -240,16 +271,6 @@ ObjectDate( const U8 *text, U32 size, struct DateStamp *date )
 		return ( FALSE );
 	}
 
-	capture_size = 1 + 2 * text[0];
-
-	if ( ( capture_size >= size ) ||
-		( ( capture_size > 1 ) && ( text[capture_size - 1] || text[capture_size - 2] ) ) )
-	{
-		return ( FALSE );
-	}
-
-	text += capture_size;
-	size -= capture_size;
 	length = *text++;
 
 	if ( ( length < 16 ) || ( 2 * length > size - 1 ) )
@@ -388,14 +409,23 @@ ObjectDate( const U8 *text, U32 size, struct DateStamp *date )
 // --
 
 static S32
-AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *names, struct FS_ObjNode *previous, U32 id, S32 refresh, S32 reconcile )
+AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *names, struct FS_ObjNode *previous, U32 id, S32 refresh, S32 reconcile, S32 poll,
+	const struct FS_MTPObject *object, const struct CommandMessage *batch )
 {
 	struct FS_ObjNode *node;
 	struct FS_ObjNode *ancestor;
 	struct CommandMessage request;
 	struct DateStamp modified;
 
-	U8 *data;
+	const U8 *data;
+	const U8 *filename;
+	const U8 *date;
+	const U8 *capture;
+	U8 wire_name[1 + 2 * 255];
+	U32 wire_size;
+	U32 date_size;
+	U32 capture_size;
+	U32 storage;
 	U32 index;
 	U32 length;
 	U32 code;
@@ -417,94 +447,180 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 		}
 	}
 
-	if ( ( refresh ) && ( ! previous ) && ( FindHandle( names, parent, id ) ) )
+	if ( ( refresh ) && ( ! previous ) )
 	{
-		return ( 0 );
+		previous = FindHandle( names, parent, id );
+
+		if ( ( previous ) && ( ! poll ) )
+		{
+			return ( 0 );
+		}
 	}
 
-	memset( & request, 0, sizeof( request ) );
+	capture = NULL;
+	capture_size = 0;
 
-	request.cm_Operation = PTP_Get_Object_Info;
-	request.cm_ParameterCount = 1;
-	request.cm_Parameters[0] = id;
-	request.cm_Allocate = TRUE;
-	request.cm_WantData = TRUE;
-	request.cm_Limit = PTP_METADATA_LIMIT;
-
-	error = _fs_Camera_Request_Node( parent, &request );
-
-	if ( error )
+	if ( ( object ) && ( object->Size <= INT64_MAX ) )
 	{
+		request = *batch;
+		request.cm_Data = NULL;
+		format = object->Format;
+		storage = object->Storage;
+		parent_handle = object->Parent;
+		size = object->Size;
+		filename = object->Name;
+		date = object->Date;
+		date_size = date ? 1 + 2 * date[0] : 0;
+	}
+	else
+	{
+		object = NULL;
+
+		memset( &request, 0, sizeof( request ) );
+
+		request.cm_Operation = PTP_Get_Object_Info;
+		request.cm_ParameterCount = 1;
+		request.cm_Parameters[0] = id;
+		request.cm_Allocate = TRUE;
+		request.cm_WantData = TRUE;
+		request.cm_Limit = PTP_METADATA_LIMIT;
+
+		error = _fs_Camera_Request_Node( parent, &request );
+
+		if ( error )
+		{
+			FreeVec( request.cm_Data );
+
+			return ( ( request.cm_Response == PTP_Response_InvalidHandle ) && ( ! reconcile ) ? 0 : error );
+		}
+
+		data = request.cm_Data;
+
+		if ( request.cm_Actual < 53 )
+		{
+			FreeVec( request.cm_Data );
+
+			return ( ERROR_OBJECT_WRONG_TYPE );
+		}
+
+		format = data[4] | ( (U16) data[5] << 8 );
+		filename = data + 52;
+		length = 1 + 2 * filename[0];
+
+		if ( length > request.cm_Actual - 52 )
+		{
+			FreeVec( request.cm_Data );
+
+			return ( ERROR_OBJECT_WRONG_TYPE );
+		}
+
+		size = Read32( data + 8 );
+		storage = Read32( data );
+		parent_handle = Read32( data + 38 );
+		date = filename + length;
+		date_size = request.cm_Actual - 52 - length;
+
+		// ObjectInfo puts CaptureDate before DateModified.
+		if ( date_size )
+		{
+			length = 1 + 2 * date[0];
+
+			if ( length > date_size )
+			{
+				date_size = 0;
+			}
+			else
+			{
+				capture = date;
+				capture_size = length;
+				date += length;
+				date_size -= length;
+			}
+		}
+	}
+
+	if ( parent_handle == UINT32_MAX )
+	{
+		parent_handle = 0;
+	}
+
+	if ( ( ( refresh ) || ( object ) ) && ( ( storage != parent->on_Storage ) || ( parent_handle != parent->on_Handle ) ) )
+	{
+		if ( previous )
+		{
+			parent->on_ReconcilePending = TRUE;
+		}
+
 		FreeVec( request.cm_Data );
 
-		return ( ( request.cm_Response == PTP_Response_InvalidHandle ) && ( ! reconcile ) ? 0 : error );
+		return ( reconcile ? ERROR_OBJECT_NOT_FOUND : 0 );
 	}
 
-	data = request.cm_Data;
-
-	if ( request.cm_Actual < 53 )
-	{
-		FreeVec( data );
-
-		return ( ERROR_OBJECT_WRONG_TYPE );
-	}
-
-	format = data[4] | ( (U16) data[5] << 8 );
-
-	if ( refresh )
-	{
-		parent_handle = Read32( data + 38 );
-
-		if ( parent_handle == 0xffffffffU )
-		{
-			parent_handle = 0;
-		}
-
-		if ( ( Read32( data ) != parent->on_Storage ) || ( parent_handle != parent->on_Handle ) )
-		{
-			if ( previous )
-			{
-				parent->on_ReconcilePending = TRUE;
-			}
-
-			FreeVec( data );
-
-			return ( reconcile ? ERROR_OBJECT_NOT_FOUND : 0 );
-		}
-	}
-
-	if ( ( previous ) && ( ( previous->on_Type != FSO_TYPE_FILE ) != ( format == 0x3001 ) ) )
+	if ( ( previous ) && ( ! poll ) && ( ( previous->on_Type != FSO_TYPE_FILE ) != ( format == PTP_Format_Association ) ) )
 	{
 		parent->on_ReconcilePending = TRUE;
 
-		FreeVec( data );
+		FreeVec( request.cm_Data );
 
 		return ( ERROR_OBJECT_WRONG_TYPE );
 	}
 
-	length = data[52];
-	size = Read32( data + 8 );
+	length = filename[0];
 
-	if ( ( 53 + length * 2 > request.cm_Actual ) || ( length && ( data[51 + length * 2] || data[52 + length * 2] ) ) )
+	if ( length && ( filename[2 * length - 1] || filename[2 * length] ) )
 	{
-		FreeVec( data );
+		FreeVec( request.cm_Data );
 
 		return ( ERROR_OBJECT_WRONG_TYPE );
 	}
 
-	for( index = 0; index + 1 < length; index++ )
+	for ( index = 0; index + 1 < length; index++ )
 	{
-		code = data[53 + index * 2] | ( (U32) data[54 + index * 2] << 8 );
+		code = filename[1 + index * 2] | ( (U32) filename[2 + index * 2] << 8 );
 
 		name[index] = ( ( code < 32 ) || ( code >= 255 ) || ( code == '/' ) || ( code == ':' ) ) ? '_' : code;
 	}
 
 	name[index] = 0;
-	length = 53 + length * 2;
+	wire_size = 1 + 2 * length;
 
-	has_date = ObjectDate( data + length, request.cm_Actual - length, &modified );
+	memcpy( wire_name, filename, wire_size );
 
-	FreeVec( data );
+	has_date = ( ( date_size ) && ( ObjectDate( date, date_size, &modified ) ) ) ||
+		( ( capture_size ) && ( ObjectDate( capture, capture_size, &modified ) ) );
+
+	FreeVec( request.cm_Data );
+
+	size_unknown = FALSE;
+
+	if ( ( ! object ) && ( format != PTP_Format_Association ) && ( size == UINT32_MAX ) )
+	{
+		// ObjectInfo keeps its 32-bit size in MTP. Ask for the 64-bit property.
+		error = _ptp_Object_Size( parent, id, &size );
+		size_unknown = error == ERROR_ACTION_NOT_KNOWN;
+
+		if ( ( error ) && ( error != ERROR_ACTION_NOT_KNOWN ) )
+		{
+			return ( error );
+		}
+	}
+
+	if ( ( poll ) && ( previous ) && ( previous->on_Format == format ) &&
+		( previous->on_ObjectName ?
+			( ( previous->on_ObjectName[0] == wire_name[0] ) &&
+			  ( ! memcmp( previous->on_ObjectName, wire_name, wire_size ) ) ) :
+			( ! strcmp( previous->on_Name, name ) ) ) &&
+		( ( format == PTP_Format_Association ) ||
+		  ( ( (U64) previous->on_File_Size == size ) && ( previous->on_SizeUnknown == size_unknown ) &&
+		    ( ( ! has_date ) || ( ! memcmp( &previous->on_Date, &modified, sizeof( modified ) ) ) ) ) ) )
+	{
+		if ( ( has_date ) && ( format == PTP_Format_Association ) )
+		{
+			previous->on_Date = modified;
+		}
+
+		return ( 0 );
+	}
 
 	unique = NULL;
 	node = index ? FindIndexedName( names, parent, name, index ) : NULL;
@@ -559,22 +675,6 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 		}
 	}
 
-	size_unknown = FALSE;
-
-	if ( ( format != PTP_Format_Association ) && ( size == 0xffffffffU ) )
-	{
-		// ObjectInfo keeps its 32-bit size in MTP. Ask for the 64-bit property.
-		error = _ptp_Object_Size( parent, id, &size );
-		size_unknown = error == ERROR_ACTION_NOT_KNOWN;
-
-		if ( ( error ) && ( error != ERROR_ACTION_NOT_KNOWN ) )
-		{
-			FreeVec( unique );
-
-			return ( error );
-		}
-	}
-
 	node = _fs_Node_CreateDir( fs, & error, unique ? unique : name );
 
 	FreeVec( unique );
@@ -584,11 +684,23 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 		return ( error );
 	}
 
+	node->on_ObjectName = AllocVecTags( wire_size, TAG_END );
+
+	if ( ! node->on_ObjectName )
+	{
+		_fs_Node_Delete( fs, node );
+
+		return ( ERROR_NO_FREE_STORE );
+	}
+
+	memcpy( node->on_ObjectName, wire_name, wire_size );
+
 	node->on_Parent_dir = parent;
 	node->on_CameraRoot = parent->on_CameraRoot;
 	node->on_StorageRoot = parent->on_StorageRoot;
 	node->on_Storage = parent->on_Storage;
 	node->on_Handle = id;
+	node->on_Format = format;
 	node->on_ObjectSerial = request.cm_ObjectSerial;
 	node->on_Depth = parent->on_Depth + 1;
 
@@ -604,7 +716,17 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 		node->on_SizeUnknown = size_unknown;
 	}
 
+	if ( previous )
+	{
+		UnindexObject( names, previous );
+	}
+
 	error = PublishObject( fs, node, previous, &request );
+
+	if ( ( error ) && ( previous ) )
+	{
+		IndexObject( names, previous );
+	}
 
 	if ( ! error )
 	{
@@ -617,7 +739,7 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 // --
 
 static S32
-DirectoryNotices( struct FS_ObjNode *node, U64 *serial, struct PTPObjectNotice *notices, U32 *count, S32 *rescan )
+DirectoryNotices( struct FS_ObjNode *node, U64 *serial, struct PTPObjectNotice *notices, U32 *count, S32 *rescan, S32 *poll )
 {
 	struct CameraInfoNode *camera;
 	struct FS_ObjNode *child;
@@ -634,6 +756,7 @@ DirectoryNotices( struct FS_ObjNode *node, U64 *serial, struct PTPObjectNotice *
 
 	*count = 0;
 	*rescan = FALSE;
+	*poll = FALSE;
 
 	ObtainSemaphore( &camera->cin_Gate );
 
@@ -657,7 +780,9 @@ DirectoryNotices( struct FS_ObjNode *node, U64 *serial, struct PTPObjectNotice *
 
 	if ( node->on_Loaded )
 	{
-		*rescan = ( node->on_ReconcilePending ) || ( node->on_NoticeSerial < camera->cin_RescanSerial ) ||
+		*poll = _fs_MTP_RefreshDue( node, now );
+
+		*rescan = ( *poll ) || ( node->on_ReconcilePending ) || ( node->on_NoticeSerial < camera->cin_RescanSerial ) ||
 			( ( ( ! camera->cin_EventsReliable ) || ( ! camera->cin_ObjectEvents ) ) && ( now - node->on_DirectoryChecked >= 3 ) );
 
 		for ( idx = 0; idx < camera->cin_ObjectNoticeCount; idx++ )
@@ -857,7 +982,11 @@ S32
 _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 {
 	struct FS_ObjNode *child;
+	struct CameraInfoNode *camera;
 	struct CommandMessage request;
+	struct CommandMessage batch;
+	struct FS_MTPObject *objects;
+	const struct FS_MTPObject *object;
 	struct NameIndex names;
 	struct PTPObjectNotice notices[PTP_MAX_OBJECT_NOTICES];
 
@@ -869,11 +998,15 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	U32 newer;
 	U64 serial;
 	S32 rescan;
+	S32 poll;
 	S32 refresh_error;
 	S32 error;
 
 	memset( &names, 0, sizeof( names ) );
 
+	memset( &batch, 0, sizeof( batch ) );
+
+	objects = NULL;
 	refresh_error = 0;
 
 	if ( ! node->on_CameraRoot )
@@ -891,7 +1024,7 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 		return ( _fs_Storage_Load( fs, node ) );
 	}
 
-	error = DirectoryNotices( node, &serial, notices, &notice_count, &rescan );
+	error = DirectoryNotices( node, &serial, notices, &notice_count, &rescan, &poll );
 
 	if ( error )
 	{
@@ -929,7 +1062,7 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 					child = FindHandle( &names, node, notices[index].Handle );
 				}
 
-				error = AddObject( fs, node, &names, child, notices[index].Handle, TRUE, notices[index].Kind == PTP_NOTICE_CHANGED );
+				error = AddObject( fs, node, &names, child, notices[index].Handle, TRUE, notices[index].Kind == PTP_NOTICE_CHANGED, FALSE, NULL, NULL );
 
 				if ( error == ERROR_DEVICE_NOT_MOUNTED )
 				{
@@ -1024,6 +1157,41 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 		}
 	}
 
+	camera = node->on_CameraRoot->on_Camera;
+
+	// Limit the all-properties query to small, explicitly scoped directories.
+	if ( ( node->on_Handle ) && ( count > 1 ) && ( count <= 512 ) &&
+		( ! __atomic_load_n( &camera->cin_NoDirectoryBatch, __ATOMIC_RELAXED ) ) &&
+		( __atomic_load_n( &camera->cin_Capabilities, __ATOMIC_RELAXED ) & PTP_CAP_GET_PROP_LIST ) )
+	{
+		objects = AllocVecTags( count * sizeof( *objects ), AVT_Clear, 0, TAG_END );
+
+		if ( objects )
+		{
+			for ( index = 0; index < count; index++ )
+			{
+				objects[index].Handle = rescan ? ((const U32 *) ( request.cm_Data + 4 ))[index] :
+					Read32( request.cm_Data + 4 + index * 4 );
+			}
+
+			error = _ptp_Directory_Properties( node, &batch, objects, count );
+
+			if ( error )
+			{
+				FreeVec( objects );
+
+				objects = NULL;
+
+				if ( ( error == ERROR_DEVICE_NOT_MOUNTED ) || ( error == ERROR_BREAK ) )
+				{
+					goto done;
+				}
+
+				error = 0;
+			}
+		}
+	}
+
 	for ( index = 0 ; index < count ; index++ )
 	{
 		id = rescan ? ((const U32 *) ( request.cm_Data + 4 ))[index] : Read32( request.cm_Data + 4 + index * 4 );
@@ -1033,7 +1201,14 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 			continue;
 		}
 
-		error = AddObject( fs, node, &names, NULL, id, node->on_Loaded, rescan );
+		object = objects ? _ptp_Directory_Object( objects, count, id ) : NULL;
+
+		if ( ( object ) && ( ( object->Storage != node->on_Storage ) || ( object->Parent != node->on_Handle ) ) )
+		{
+			object = NULL;
+		}
+
+		error = AddObject( fs, node, &names, NULL, id, node->on_Loaded, rescan, poll, object, &batch );
 
 		if ( ( error ) && ( ( ! node->on_Loaded ) || ( error == ERROR_DEVICE_NOT_MOUNTED ) ) )
 		{
@@ -1066,6 +1241,10 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	}
 
 done:
+
+	FreeVec( objects );
+
+	FreeVec( batch.cm_Data );
 
 	FreeVec( names.Handles );
 

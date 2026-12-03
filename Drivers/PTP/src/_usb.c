@@ -31,7 +31,7 @@ _usb_Entry( struct USB2DriverIFace *Self UNUSED, struct USB2_DriverMessage *msg 
 	if ( ! ( ( ( descriptor->InterfaceClass == USBCLASS_Image ) &&
 		( descriptor->InterfaceSubClass == 1 ) && ( descriptor->InterfaceProtocol == 1 ) ) ||
 		( ( descriptor->InterfaceClass == 0xff ) && ( descriptor->InterfaceSubClass == 0xff ) &&
-		  ( ! descriptor->InterfaceProtocol ) && ( descriptor->InterfaceStrNr ) &&
+		  ( ! descriptor->InterfaceProtocol ) &&
 		  ( descriptor->NumEndPoints == 3 ) ) ) )
 	{
 		return ( FALSE );

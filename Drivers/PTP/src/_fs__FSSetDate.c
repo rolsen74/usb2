@@ -25,7 +25,6 @@ _fs__FSSetDate( struct FSVP *vp, LONG *res2, struct Lock *relative, const char *
 {
 	struct FS_Struct *fs;
 	struct FS_ObjNode *node;
-	struct CameraInfoNode *camera;
 	struct CommandMessage request;
 
 	static const U8 month_days[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
@@ -70,15 +69,12 @@ _fs__FSSetDate( struct FSVP *vp, LONG *res2, struct Lock *relative, const char *
 		goto done;
 	}
 
-	camera = node->on_CameraRoot->on_Camera;
-
-	if ( ! ( __atomic_load_n( &camera->cin_Capabilities, __ATOMIC_RELAXED ) & PTP_CAP_SET_PROP ) )
-	{
-		error = ERROR_ACTION_NOT_KNOWN;
-		goto done;
-	}
-
 	error = _fs_Storage_CheckAccess( node, FALSE );
+
+	if ( ! error )
+	{
+		error = _ptp_Object_Property_Writable( node, PTP_MTP_DateModified );
+	}
 
 	if ( error )
 	{

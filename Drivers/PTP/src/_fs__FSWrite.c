@@ -57,7 +57,7 @@ _fs__FSWrite( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, 
 	}
 
 	limit = ( __atomic_load_n( &node->on_CameraRoot->on_Camera->cin_Capabilities, __ATOMIC_RELAXED ) &
-		PTP_CAP_SEND_PROP_LIST ) ? 0x7fffffffffffffffULL : PTP_MAX_UPLOAD;
+		( PTP_CAP_SEND_PROP_LIST | PTP_CAP_ANDROID_LARGE_UPLOAD ) ) ? 0x7fffffffffffffffULL : PTP_MAX_UPLOAD;
 
 	if ( ( lock->Position > limit ) || ( (U64) count > limit - lock->Position ) )
 	{

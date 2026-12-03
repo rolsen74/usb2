@@ -173,6 +173,13 @@ _usb_Transaction( struct USB_Struct *us, struct CommandMessage *request )
 
 		if ( ( length < 12 ) || ( remaining > request->cm_Limit ) )
 		{
+			if ( ( length >= 12 ) && ( request->cm_Operation == PTP_MTP_GetObjectPropList ) &&
+				( request->cm_ParameterCount == 5 ) && ( request->cm_Parameters[4] == 1 ) )
+			{
+				// Keep the ObjectInfo fallback after transport recovery.
+				__atomic_store_n( &us->us_CameraNode.cin_NoDirectoryBatch, TRUE, __ATOMIC_RELAXED );
+			}
+
 			goto broken;
 		}
 

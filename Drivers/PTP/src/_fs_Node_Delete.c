@@ -34,6 +34,8 @@ _fs_Node_Delete( struct FS_Struct *fs, struct FS_ObjNode *node )
 		FreeVec( node->on_Name );
 	}
 
+	FreeVec( node->on_ObjectName );
+
 	FreeVec( node );
 }
 

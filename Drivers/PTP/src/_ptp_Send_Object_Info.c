@@ -58,6 +58,12 @@ _ptp_Send_Object_Info( struct FS_ObjNode *node, U16 format, U64 size, U32 use_pr
 		request.cm_ParameterCount = 2;
 		info[4] = format;
 		info[5] = format >> 8;
+		if ( size > PTP_MAX_UPLOAD )
+		{
+			request.cm_Requires = PTP_CAP_ANDROID_LARGE_UPLOAD;
+		}
+
+		size = MIN( size, (U64) UINT32_MAX );
 		info[8] = size;
 		info[9] = size >> 8;
 		info[10] = size >> 16;
@@ -99,6 +105,7 @@ _ptp_Send_Object_Info( struct FS_ObjNode *node, U16 format, U64 size, U32 use_pr
 	}
 
 	node->on_Handle = handle;
+	node->on_Format = format;
 	node->on_ObjectSerial = request.cm_ObjectSerial;
 
 	return ( 0 );

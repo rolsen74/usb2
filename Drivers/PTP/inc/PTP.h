@@ -43,10 +43,16 @@ enum ContainerType
 #define PTP_Get_DevicePropValue 0x1015
 #define PTP_Set_DevicePropValue 0x1016
 #define PTP_Move_Object 0x1019
+#define PTP_MTP_GetObjectPropsSupported 0x9801
+#define PTP_MTP_GetObjectPropDesc 0x9802
+#define PTP_MTP_GetPartialObject64 0x95c1
 #define PTP_MTP_GetObjectPropValue 0x9803
 #define PTP_MTP_SetObjectPropValue 0x9804
 #define PTP_MTP_GetObjectPropList 0x9805
 #define PTP_MTP_SendObjectPropList 0x9808
+#define PTP_MTP_StorageID 0xdc01
+#define PTP_MTP_ObjectFormat 0xdc02
+#define PTP_MTP_ParentObject 0xdc0b
 #define PTP_MTP_ObjectSize 0xdc04
 #define PTP_MTP_ObjectFileName 0xdc07
 #define PTP_MTP_DateModified 0xdc09
@@ -55,6 +61,7 @@ enum ContainerType
 #define PTP_Format_Association 0x3001
 
 #define PTP_Response_SessionNotOpen 0x2003
+#define PTP_Response_SessionAlreadyOpen 0x201e
 #define PTP_Response_TransactionCancelled 0x201f
 #define PTP_Response_Unsupported	0x2005
 #define PTP_Response_DevicePropUnsupported 0x200a

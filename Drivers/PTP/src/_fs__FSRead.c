@@ -21,6 +21,8 @@ _fs__FSRead( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, L
 	struct CameraInfoNode *camera;
 	struct CommandMessage request;
 
+	U32 capabilities;
+	U32 partial;
 	S32 result;
 	S32 full_object;
 	S32 error;
@@ -79,41 +81,80 @@ _fs__FSRead( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, L
 
 	count = MIN( (U64) count, (U64) node->on_File_Size - lock->Position );
 
-	full_object = ( __atomic_load_n( &camera->cin_NoPartial, __ATOMIC_RELAXED ) ) || ( node->on_File_Size > 0xffffffffU );
+	capabilities = __atomic_load_n( &camera->cin_Capabilities, __ATOMIC_RELAXED );
+	full_object = FALSE;
 
-	if ( ( ! node->on_Pending ) && ( ! lock->Cache ) && ( ! full_object ) )
+	if ( ( ! node->on_Pending ) && ( ! lock->Cache ) )
 	{
-		memset( & request, 0, sizeof( request ) );
-
-		request.cm_Operation = PTP_Get_Partial_Object;
-		request.cm_ParameterCount = 3;
-		request.cm_Parameters[0] = node->on_Handle;
-		request.cm_Parameters[1] = lock->Position;
-		request.cm_Parameters[2] = count;
-		request.cm_WantData = TRUE;
-		request.cm_Data = (PTR) buffer;
-		request.cm_Limit = count;
-
-		error = _fs_Camera_Request_Node( node, &request );
-
-		if ( ! error )
+		for ( ;; )
 		{
-			result = request.cm_Actual;
+			if ( ( capabilities & PTP_CAP_PARTIAL64 ) &&
+				( ( node->on_File_Size > UINT32_MAX ) || ( ! ( capabilities & PTP_CAP_PARTIAL ) ) ) )
+			{
+				partial = PTP_CAP_PARTIAL64;
+			}
+			else if ( ( capabilities & PTP_CAP_PARTIAL ) && ( lock->Position <= UINT32_MAX ) )
+			{
+				partial = PTP_CAP_PARTIAL;
+			}
+			else
+			{
+				full_object = TRUE;
+				break;
+			}
 
-			if ( ( request.cm_ReplyCount != 1 ) || ( request.cm_Reply[0] != (U32) result ) )
+			memset( &request, 0, sizeof( request ) );
+
+			request.cm_Parameters[0] = node->on_Handle;
+			request.cm_Parameters[1] = lock->Position;
+			request.cm_Requires = partial;
+			request.cm_WantData = TRUE;
+			request.cm_Data = (PTR) buffer;
+			request.cm_Limit = count;
+
+			if ( partial == PTP_CAP_PARTIAL64 )
+			{
+				request.cm_Operation = PTP_MTP_GetPartialObject64;
+				request.cm_ParameterCount = 4;
+				request.cm_Parameters[2] = lock->Position >> 32;
+				request.cm_Parameters[3] = count;
+			}
+			else
+			{
+				request.cm_Operation = PTP_Get_Partial_Object;
+				request.cm_ParameterCount = 3;
+				request.cm_Parameters[2] = count;
+			}
+
+			error = _fs_Camera_Request_Node( node, &request );
+
+			if ( request.cm_Response != PTP_Response_Unsupported )
+			{
+				break;
+			}
+
+			__atomic_fetch_and( &camera->cin_Capabilities, ~partial, __ATOMIC_RELAXED );
+
+			capabilities &= ~partial;
+			error = 0;
+		}
+
+		if ( ( ! error ) && ( ! full_object ) )
+		{
+			if ( ( request.cm_Actual > (U32) count ) || ( request.cm_ReplyCount != 1 ) ||
+				( request.cm_Reply[0] != request.cm_Actual ) )
 			{
 				error = ERROR_SEEK_ERROR;
 			}
-			else if ( ( result < count ) && ( ( result ) || ( ! lock->Position ) ) )
+			else
 			{
-				node->on_File_Size = lock->Position + result;
+				result = request.cm_Actual;
+
+				if ( ( result < count ) && ( ( result ) || ( ! lock->Position ) ) )
+				{
+					node->on_File_Size = lock->Position + result;
+				}
 			}
-		}
-		else if ( request.cm_Response == PTP_Response_Unsupported )
-		{
-			__atomic_store_n( &camera->cin_NoPartial, TRUE, __ATOMIC_RELAXED );
-			full_object = TRUE;
-			error = 0;
 		}
 	}
 

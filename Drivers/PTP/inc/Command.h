@@ -53,6 +53,13 @@ enum PTPCapability
 	PTP_CAP_DESCRIBE_DEVICE_PROP = 1U << 9,
 	PTP_CAP_GET_DEVICE_PROP = 1U << 10,
 	PTP_CAP_SET_DEVICE_PROP = 1U << 11,
+	PTP_CAP_PARTIAL = 1U << 12,
+	PTP_CAP_PARTIAL64 = 1U << 13,
+	PTP_CAP_ANDROID_LARGE_UPLOAD = 1U << 14,
+	PTP_CAP_OBJECT_CHANGE = 1U << 15,
+	PTP_CAP_GET_PROPS_SUPPORTED = 1U << 16,
+	PTP_CAP_GET_PROP_DESC = 1U << 17,
+	PTP_CAP_ANDROID = 1U << 18,
 };
 
 struct CameraInfoNode
@@ -80,11 +87,11 @@ struct CameraInfoNode
 	S32						cin_EventsReliable;
 	S32 cin_StorageEvents;
 	S32 cin_ObjectEvents;
+	S32 cin_NoDirectoryBatch;
 	U32 cin_StorageInfoSerial;
 	S32						cin_Apple;
 	S32						cin_MTP;
 	S32						cin_Online;
-	S32						cin_NoPartial;
 	S32						cin_CanUpload;
 	U32 cin_Capabilities;
 	U32 cin_FormatCount;

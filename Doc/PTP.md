@@ -8,7 +8,9 @@ reports read/write access through `GetStorageInfo`.
 `cls_PTP.Class` matches the USB Still Image Capture interface (`06/01/01`).
 The driver reads the DeviceInfo vendor extension ID to identify MTP on that
 interface. `cls_MTP.Class` also recognizes Android-style vendor interfaces
-(`FF/FF/00`) that identify themselves with the USB interface name `MTP`.
+(`FF/FF/00`) with bulk input, bulk output, and interrupt input. The
+driver looks for the interface name `MTP` in the device's advertised
+languages or an interface-specific `MTP` Microsoft OS 1.0 Compatible ID.
 The filesystem requires DOS 53.95 or later on AmigaOS 4.
 
 ## Build and install
@@ -56,8 +58,14 @@ If the notice queue overflows, a subsequent read or listing first
 reconciles affected ancestor directories against complete handle lists. If the driver can no longer identify which removal notices were lost, it
 rebuilds the affected cache and old locks may need to be reopened.
 The driver revalidates the cache after `UnreportedStatus` and reopens
-a lost PTP session. Storage changes refresh access, capacity and labels.
-MTP property-change events refresh object metadata. A same-ID media
+a lost PTP session. During MTP recovery, a matching already-open reply
+allows the driver to close and reopen the device session. Storage changes
+refresh access, capacity and labels. MTP property-change events refresh
+object metadata. On Android and on MTP devices with missing or unreliable
+change notifications, a read or listing rechecks directory metadata if
+three seconds have elapsed since the previous check. Where the device supports it, the driver fetches properties in
+batches for small subdirectories and uses individual object information
+for entries the batch cannot supply. A same-ID media
 swap without a notice can still require reconnecting.
 Characters that cannot be represented in an Amiga filename are replaced
 with underscores.
@@ -66,9 +74,10 @@ The driver reads requested ranges when the camera supports PTP partial reads.
 For other cameras it downloads the whole object into a temporary file under
 `T:` on the first read and removes the file when the object is closed. Make
 sure `T:` has room for the full object on those cameras. On MTP devices,
-the driver reads the 64-bit Object Size property when the legacy size
-overflows and streams the object into `T:`. The filesystem holding `T:`
-must support the required file size.
+the driver uses the 64-bit Object Size property when the legacy size
+overflows. It uses `GetPartialObject64` for large objects when the device
+advertises it. Full-file staging remains available for other MTP devices
+and requires a filesystem that supports the object's size.
 
 Dismount `PTP:` after closing its files and disconnecting its cameras.
 The next camera attach can start the volume again.
@@ -100,15 +109,20 @@ accept deletes when the device advertises that operation.
 The file is staged under `T:` and uploaded when the destination file handle
 closes. `T:` must have space for the full file. Legacy PTP uploads are
 limited to 4 GiB minus 13 bytes. Devices advertising MTP
-`SendObjectPropList` can accept larger objects, subject to available space
-and the device's limits. A failed staging write prevents upload on close.
+`SendObjectPropList` can accept larger objects. Compatible Android
+devices can also use `SendObjectInfo` with a large-size marker and a
+streamed `SendObject` after the driver checks current free space. The
+device can impose a per-file size limit on either path. A failed staging
+write prevents upload on close.
 Use a new filename for each upload.
 
 ## Manage files
 
 When the device advertises support, create folders, delete files,
 move objects by keeping their name within the same store, and use MTP
-to rename objects or set their modification time. The driver rejects
+to rename objects or set their modification time. When the device
+provides per-format property information, the driver checks whether it
+allows each change. The driver rejects
 recursive directory deletion, moves across stores, and moves that also
 change the filename. Existing files are protected from implicit replacement.
 

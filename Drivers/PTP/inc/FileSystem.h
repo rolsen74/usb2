@@ -28,6 +28,18 @@ struct FS_StorageSpace
 	U16 Access;
 };
 
+struct FS_MTPObject
+{
+	const U8 *Name;
+	const U8 *Date;
+	U64 Size;
+	U32 Handle;
+	U32 Storage;
+	U32 Parent;
+	U16 Format;
+	U8 Fields;
+};
+
 struct FS_ObjNode
 {
 	struct Node				on_Node;
@@ -65,6 +77,8 @@ struct FS_ObjNode
 	S64						on_File_Size;
 	U8 on_SizeUnknown;
 	U32						on_Protection;
+	U16 on_Format;
+	U8 *on_ObjectName;
 	struct DateStamp		on_Date;
 };
 

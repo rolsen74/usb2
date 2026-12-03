@@ -163,7 +163,20 @@ _fs_File_Upload( struct FS_Struct *fs, struct FS_ObjLock *lock )
 
 	if ( ( size > PTP_MAX_UPLOAD ) && ( ! properties ) )
 	{
-		return ( ERROR_OBJECT_TOO_LARGE );
+		if ( ! ( capabilities & PTP_CAP_ANDROID_LARGE_UPLOAD ) )
+		{
+			return ( ERROR_OBJECT_TOO_LARGE );
+		}
+
+		if ( ! node->on_StorageRoot->on_StorageSpace.Capacity )
+		{
+			return ( ERROR_ACTION_NOT_KNOWN );
+		}
+
+		if ( size > node->on_StorageRoot->on_StorageSpace.Free )
+		{
+			return ( ERROR_DISK_FULL );
+		}
 	}
 
 	if ( ( properties ) && ( node->on_StorageRoot->on_StorageSpace.Capacity ) &&

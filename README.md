@@ -146,7 +146,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xFE` | `0x03` | `0x00` | Supported (Untested) | USB Test and Measurement Class (USBTMC). Bulk instrument commands, queries, and abort and clear recovery. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFE` | `0x03` | `0x01` | Supported (Untested) | USBTMC USB488. Status bytes, service requests, triggers, and remote and local controls. [USB2TMC](Doc/USB2TMC.md#usb488) |
 | `0xFF` | `0x00` | `0x00` | Device-specific | Vendor-specific device or interface. USB-IF assigns no standard protocol to this combination. Binding depends on additional identifiers such as VID:PID and a matching driver rule. |
-| `0xFF` | `0xFF` | `0x00` | Device-specific (Untested) | Android-style MTP through `PTP:` when the USB interface string is exactly `MTP`. Includes device-dependent file management and MTP large-object transfers. [PTP and MTP](Doc/PTP.md) |
+| `0xFF` | `0xFF` | `0x00` | Device-specific (Untested) | Android-style MTP through `PTP:` for interfaces with bulk IN, bulk OUT, and interrupt IN plus an `MTP` interface name or an `MTP` Microsoft OS 1.0 Compatible ID on that interface. Supports nested uploads, 64-bit transfers on capable devices, and device-dependent file management. [PTP and MTP](Doc/PTP.md) |
 | `0xFF` | `--` | `--` | Device-specific | Other vendor-specific device and interface codes. See the device's driver rules for support. [FTDI and PL2303 serial](Doc/PL2303.md), [USB-IF class codes](https://www.usb.org/defined-class-codes) |
 
 </details>

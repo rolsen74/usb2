@@ -113,9 +113,10 @@ _fs__FSRename( struct FSVP *vp, LONG *res2, struct Lock *from, const char *sourc
 			goto done;
 		}
 
-		if ( ! ( capabilities & PTP_CAP_SET_PROP ) )
+		error = _ptp_Object_Property_Writable( node, PTP_MTP_ObjectFileName );
+
+		if ( error )
 		{
-			error = ERROR_ACTION_NOT_KNOWN;
 			goto done;
 		}
 

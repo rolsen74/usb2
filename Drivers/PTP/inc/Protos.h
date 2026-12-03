@@ -134,6 +134,7 @@ void _fs_Object_Track( struct CameraInfoNode *camera, struct FS_ObjNode *node );
 void _fs_Object_Untrack( struct FS_ObjNode *node );
 void _fs_Object_MarkChanged( struct CameraInfoNode *camera, const struct PTPObjectNotice *notice );
 S32 _fs_Object_Current( const struct CameraInfoNode *camera, const struct FS_ObjNode *node, S32 allow_rescan );
+S32 _fs_MTP_RefreshDue( struct FS_ObjNode *node, U32 now );
 S32 _fs_Object_Refresh( struct FS_Struct *fs, struct FS_ObjNode *node );
 void _fs_Object_Retire( struct FS_Struct *fs, struct FS_ObjNode *node );
 STR _fs_Camera_Name( struct FS_Struct *fs, struct CameraInfoNode *camera );
@@ -151,6 +152,10 @@ S32 _fs_Storage_CheckWrite( struct FS_ObjNode *node );
 void _fs_Storage_Protection( struct FS_ObjNode *store, struct CameraInfoNode *camera );
 U32 _fs_Storage_Time( void );
 STR _fs_Unique_Name( struct FS_ObjNode *parent, STR base, const struct FS_ObjNode *ignore );
+S32 _ptp_Directory_Properties( struct FS_ObjNode *parent, struct CommandMessage *request,
+	struct FS_MTPObject *objects, U32 count );
+const struct FS_MTPObject *_ptp_Directory_Object( const struct FS_MTPObject *objects, U32 count, U32 handle );
+S32 _ptp_Object_Property_Writable( struct FS_ObjNode *node, U16 code );
 S32 _ptp_Object_Size( struct FS_ObjNode *parent, U32 handle, U64 *size );
 S32 _ptp_Send_Object_Info( struct FS_ObjNode *node, U16 format, U64 size, U32 use_properties );
 U32 _ptp_Read_Name( const U8 *data, U32 remaining, STR name, U32 size );
