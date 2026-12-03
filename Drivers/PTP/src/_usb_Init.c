@@ -12,6 +12,78 @@
 
 // --
 
+static S32
+DiscoverEndpoints( struct USB_Struct *us )
+{
+	struct USB2_Config_Desc *config;
+	struct USB2_EndPoint_Desc *ep;
+
+	const U8 *start;
+	const U8 *next;
+	const U8 *end;
+	U32 type;
+	U32 address;
+
+	config = (PTR) us->us_StartMsg->ConfigDescriptors;
+
+	if ( ! config )
+	{
+		return ( FALSE );
+	}
+
+	start = (PTR) config;
+	end = start + LE_SWAP16( config->TotalLength );
+	next = (PTR) us->us_StartMsg->InterfaceDescriptor;
+
+	if ( ( next < start ) || ( next >= end ) || ( next[0] < sizeof( struct USB2_Interface_Desc ) ) ||
+		( end - next < next[0] ) )
+	{
+		return ( FALSE );
+	}
+
+	next += next[0];
+
+	while ( end - next >= 2 )
+	{
+		if ( ( next[0] < 2 ) || ( next[0] > end - next ) || ( next[1] == DSCTYPE_Interface ) )
+		{
+			break;
+		}
+
+		if ( ( next[1] == DSCTYPE_EndPoint ) && ( next[0] >= sizeof( *ep ) ) )
+		{
+			ep = (PTR) next;
+			address = ep->EndPointAddress;
+			type = ep->Attributes & EPATT_Type_Mask;
+
+			if ( EPADR_Dir_Number( address ) )
+			{
+				if ( type == EPATT_Type_Bulk )
+				{
+					if ( ( address & EPADR_Dir_In ) && ( ! us->us_BulkInAddress ) )
+					{
+						us->us_BulkInAddress = address;
+					}
+					else if ( ( ! ( address & EPADR_Dir_In ) ) && ( ! us->us_BulkOutAddress ) )
+					{
+						us->us_BulkOutAddress = address;
+					}
+				}
+				else if ( ( type == EPATT_Type_Interrupt ) && ( address & EPADR_Dir_In ) && ( ! us->us_EventAddress ) )
+				{
+					us->us_EventAddress = address;
+				}
+			}
+		}
+
+		next += next[0];
+	}
+
+	return ( ( us->us_BulkInAddress ) && ( us->us_BulkOutAddress ) );
+}
+
+// --
+
 U32
 _usb_Init( struct USB_Struct *us )
 {
@@ -22,6 +94,11 @@ _usb_Init( struct USB_Struct *us )
 
 	usb = us->us_StartMsg->IUSB2;
 	interface = us->us_StartMsg->InterfaceDescriptor->InterfaceNumber;
+
+	if ( ! DiscoverEndpoints( us ) )
+	{
+		return ( FALSE );
+	}
 
 	InitSemaphore( & us->us_CameraNode.cin_Gate );
 
@@ -57,6 +134,7 @@ _usb_Init( struct USB_Struct *us )
 		USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize_16,
 		USB2Tag_EPRes_AllowShortPackets, TRUE,
 		USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
+		USB2Tag_EPRes_EndPointNr, us->us_BulkInAddress,
 		USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
 		TAG_END );
 
@@ -69,6 +147,7 @@ _usb_Init( struct USB_Struct *us )
 		USB2Tag_EPRes_InterfaceNr, interface,
 		USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize_16,
 		USB2Tag_EPRes_EPDirection, EPADR_Dir_Out,
+		USB2Tag_EPRes_EndPointNr, us->us_BulkOutAddress,
 		USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
 		TAG_END );
 
@@ -77,13 +156,17 @@ _usb_Init( struct USB_Struct *us )
 		return ( FALSE );
 	}
 
-	us->us_Res_Events = usb->USB2_EPRes_ObtainTags( us->us_Register,
-		USB2Tag_EPRes_InterfaceNr, interface,
-		USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize,
-		USB2Tag_EPRes_AllowShortPackets, TRUE,
-		USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
-		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt,
-		TAG_END );
+	if ( us->us_EventAddress )
+	{
+		us->us_Res_Events = usb->USB2_EPRes_ObtainTags( us->us_Register,
+			USB2Tag_EPRes_InterfaceNr, interface,
+			USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize,
+			USB2Tag_EPRes_AllowShortPackets, TRUE,
+			USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
+			USB2Tag_EPRes_EndPointNr, us->us_EventAddress,
+			USB2Tag_EPRes_EPType, EPATT_Type_Interrupt,
+			TAG_END );
+	}
 
 	memset( & request, 0, sizeof( request ) );
 

@@ -399,11 +399,12 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 	U32 index;
 	U32 length;
 	U32 code;
-	U32 size;
+	U64 size;
 	U32 suffix;
 	U32 parent_handle;
 	U16 format;
 	S32 has_date;
+	S32 size_unknown;
 	S32 error;
 	char name[256];
 	STR unique;
@@ -558,6 +559,22 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 		}
 	}
 
+	size_unknown = FALSE;
+
+	if ( ( format != PTP_Format_Association ) && ( size == 0xffffffffU ) )
+	{
+		// ObjectInfo keeps its 32-bit size in MTP. Ask for the 64-bit property.
+		error = _ptp_Object_Size( parent, id, &size );
+		size_unknown = error == ERROR_ACTION_NOT_KNOWN;
+
+		if ( ( error ) && ( error != ERROR_ACTION_NOT_KNOWN ) )
+		{
+			FreeVec( unique );
+
+			return ( error );
+		}
+	}
+
 	node = _fs_Node_CreateDir( fs, & error, unique ? unique : name );
 
 	FreeVec( unique );
@@ -584,6 +601,7 @@ AddObject( struct FS_Struct *fs, struct FS_ObjNode *parent, struct NameIndex *na
 	{
 		node->on_Type = FSO_TYPE_FILE;
 		node->on_File_Size = size;
+		node->on_SizeUnknown = size_unknown;
 	}
 
 	error = PublishObject( fs, node, previous, &request );
@@ -606,10 +624,14 @@ DirectoryNotices( struct FS_ObjNode *node, U64 *serial, struct PTPObjectNotice *
 	const struct PTPObjectNotice *notice;
 
 	U32 idx;
+	U32 now;
 	S32 pending;
 	S32 error;
 
 	camera = node->on_CameraRoot->on_Camera;
+
+	now = _fs_Storage_Time();
+
 	*count = 0;
 	*rescan = FALSE;
 
@@ -635,7 +657,8 @@ DirectoryNotices( struct FS_ObjNode *node, U64 *serial, struct PTPObjectNotice *
 
 	if ( node->on_Loaded )
 	{
-		*rescan = ( node->on_ReconcilePending ) || ( node->on_NoticeSerial < camera->cin_RescanSerial );
+		*rescan = ( node->on_ReconcilePending ) || ( node->on_NoticeSerial < camera->cin_RescanSerial ) ||
+			( ( ( ! camera->cin_EventsReliable ) || ( ! camera->cin_ObjectEvents ) ) && ( now - node->on_DirectoryChecked >= 3 ) );
 
 		for ( idx = 0; idx < camera->cin_ObjectNoticeCount; idx++ )
 		{
@@ -846,12 +869,12 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	U32 newer;
 	U64 serial;
 	S32 rescan;
-	S32 retry;
+	S32 refresh_error;
 	S32 error;
 
 	memset( &names, 0, sizeof( names ) );
 
-	retry = FALSE;
+	refresh_error = 0;
 
 	if ( ! node->on_CameraRoot )
 	{
@@ -913,17 +936,20 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 					return ( error );
 				}
 
-				retry |= error != 0;
+				if ( ( error ) && ( ! refresh_error ) )
+				{
+					refresh_error = error;
+				}
 			}
 		}
 
-		if ( ! retry )
+		if ( ! refresh_error )
 		{
 			node->on_NoticeSerial = serial;
 			node->on_CheckedSerial = serial;
 		}
 
-		return ( 0 );
+		return ( refresh_error );
 	}
 
 	if ( node->on_Depth >= PTP_MAX_DEPTH )
@@ -1014,7 +1040,11 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 			break;
 		}
 
-		retry |= error != 0;
+		if ( ( error ) && ( ! refresh_error ) )
+		{
+			refresh_error = error;
+		}
+
 		error = 0;
 	}
 
@@ -1025,10 +1055,12 @@ _fs_Node_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 			_fs_Node_Delete( fs, child );
 		}
 	}
-	else if ( ( ! error ) && ( ! retry ) )
+	else if ( ( ! error ) && ( ! refresh_error ) )
 	{
 		node->on_Loaded = TRUE;
 		node->on_ReconcilePending = FALSE;
+
+		node->on_DirectoryChecked = _fs_Storage_Time();
 		node->on_NoticeSerial = serial;
 		node->on_CheckedSerial = serial;
 	}
@@ -1041,12 +1073,7 @@ done:
 
 	FreeVec( request.cm_Data );
 
-	if ( ( node->on_Loaded ) && ( error != ERROR_DEVICE_NOT_MOUNTED ) )
-	{
-		error = 0;
-	}
-
-	return ( error );
+	return ( error ? error : refresh_error );
 }
 
 // --

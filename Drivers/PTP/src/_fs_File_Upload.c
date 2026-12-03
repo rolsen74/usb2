@@ -62,14 +62,14 @@ _fs_File_Upload( struct FS_Struct *fs, struct FS_ObjLock *lock )
 	struct FS_ObjNode *node;
 	struct CommandMessage request;
 
-	U8 info[52 + 1 + 2 * 255 + 3];
-	U32 parent;
-	U32 handle;
+	U64 size;
+	U32 capabilities;
 	U32 index;
-	U32 size;
+	U16 fallback;
 	U16 format;
 	S32 error;
 	S32 closed;
+	S32 properties;
 
 	if ( lock->WriteError )
 	{
@@ -122,56 +122,62 @@ _fs_File_Upload( struct FS_Struct *fs, struct FS_ObjLock *lock )
 		return ( error ? error : ERROR_OBJECT_NOT_FOUND );
 	}
 
-	parent = node->on_Parent_dir->on_Handle;
 	size = node->on_File_Size;
 
 	format = ObjectFormat( node->on_Name );
 
-	memset( info, 0, sizeof( info ) );
+	camera = node->on_CameraRoot->on_Camera;
 
-	// The wire dataset is little endian with a counted UTF-16 filename.
-	info[4] = format;
-	info[5] = format >> 8;
-	info[8] = size;
-	info[9] = size >> 8;
-	info[10] = size >> 16;
-	info[11] = size >> 24;
-	info[52] = node->on_NameLen + 1;
+	ObtainSemaphore( &camera->cin_Gate );
 
-	for( index = 0; index < node->on_NameLen; index++ )
+	fallback = 0;
+
+	for ( index = 0; index < camera->cin_FormatCount; index++ )
 	{
-		info[53 + 2 * index] = node->on_Name[index];
+		if ( camera->cin_Formats[index] == format )
+		{
+			break;
+		}
+
+		if ( camera->cin_Formats[index] == 0x3000 )
+		{
+			fallback = 0x3000;
+		}
 	}
 
-	memset( & request, 0, sizeof( request ) );
+	if ( ( camera->cin_FormatCount ) && ( index == camera->cin_FormatCount ) )
+	{
+		format = fallback;
+	}
 
-	request.cm_Operation = PTP_Send_Object_Info;
-	request.cm_ParameterCount = 2;
-	request.cm_Parameters[0] = node->on_Storage;
-	request.cm_Parameters[1] = parent ? parent : 0xffffffffU;
-	request.cm_SendData = TRUE;
-	request.cm_Data = info;
-	request.cm_Limit = 53 + 2 * ( node->on_NameLen + 1 ) + 3;
+	ReleaseSemaphore( &camera->cin_Gate );
 
-	error = _fs_Camera_Request_Node( node, &request );
+	if ( ! format )
+	{
+		return ( ERROR_OBJECT_WRONG_TYPE );
+	}
+
+	capabilities = __atomic_load_n( &camera->cin_Capabilities, __ATOMIC_RELAXED );
+	properties = ( ( size > PTP_MAX_UPLOAD ) || ( ! ( capabilities & PTP_CAP_SEND_INFO ) ) ) &&
+		( capabilities & PTP_CAP_SEND_PROP_LIST );
+
+	if ( ( size > PTP_MAX_UPLOAD ) && ( ! properties ) )
+	{
+		return ( ERROR_OBJECT_TOO_LARGE );
+	}
+
+	if ( ( properties ) && ( node->on_StorageRoot->on_StorageSpace.Capacity ) &&
+		( size > node->on_StorageRoot->on_StorageSpace.Free ) )
+	{
+		return ( ERROR_DISK_FULL );
+	}
+
+	error = _ptp_Send_Object_Info( node, format, size, properties );
 
 	if ( error )
 	{
 		return ( error );
 	}
-
-	handle = request.cm_Reply[2];
-
-	if ( ( request.cm_ReplyCount != 3 ) || ( request.cm_Reply[0] != node->on_Storage ) ||
-		( ( request.cm_Reply[1] != parent ) && ( parent || request.cm_Reply[1] != 0xffffffffU ) ) ||
-		( ! handle ) || ( handle == 0xffffffffU ) )
-	{
-		return ( ERROR_OBJECT_WRONG_TYPE );
-	}
-
-	// Fence the reserved handle before sending the second half of the upload.
-	node->on_Handle = handle;
-	node->on_ObjectSerial = request.cm_ObjectSerial;
 
 	memset( & request, 0, sizeof( request ) );
 

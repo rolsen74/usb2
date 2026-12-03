@@ -24,7 +24,9 @@ _usb_WriteBulk( struct USB_Struct *us, U32 length, S32 final )
 	io->io_AddZeroPackets = final;
 	io->io_TimeOut = 5000000;
 
-	DoIO( (PTR) io );
+	_usb_Bulk_IO( us, us->us_Res_BulkOut );
+
+	us->us_BulkError = io->io_Error;
 
 	if ( io->io_Error == USB2Err_Device_Detached )
 	{

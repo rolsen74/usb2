@@ -199,6 +199,9 @@ build_ptp: | build_dir_tree
 	$(MAKE) -f makefile && \
 	$(MAKE) -f makefile strip && \
 	cp bin/cls_PTP.Driver cls_PTP.Class cls_MTP.Class $(BINDIR)/usb2/Libs/USB2
+	$(MAKE) -C Programs/USB2PTP clean
+	$(MAKE) -C Programs/USB2PTP
+	cp Programs/USB2PTP/bin/USB2PTP $(BINDIR)/usb2/Tools
 	@echo "PTP done"
 
 ###########################################################################

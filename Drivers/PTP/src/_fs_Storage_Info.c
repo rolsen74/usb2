@@ -50,7 +50,7 @@ _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 i
 		label[0] = 0;
 	}
 
-	if ( ( ! store ) && ( ! camera->cin_CanReadStorageInfo ) )
+	if ( ( ! store ) && ( ! __atomic_load_n( &camera->cin_CanReadStorageInfo, __ATOMIC_RELAXED ) ) )
 	{
 		return ( 0 );
 	}
@@ -78,7 +78,7 @@ _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 i
 
 		// Both protocols use the 32-bit free-space sentinel. PTP also uses it for capacity.
 		if ( ( capacity != UINT64_MAX ) && ( free_space != UINT32_MAX ) && ( free_space <= capacity ) &&
-			( ( camera->cin_MTP ) || ( capacity != UINT32_MAX ) ) )
+			( ( __atomic_load_n( &camera->cin_MTP, __ATOMIC_RELAXED ) ) || ( capacity != UINT32_MAX ) ) )
 		{
 			space->Capacity = capacity;
 			space->Free = free_space;
@@ -114,7 +114,7 @@ _fs_Storage_Protection( struct FS_ObjNode *store, struct CameraInfoNode *camera 
 {
 	store->on_Protection |= EXDF_NO_WRITE;
 
-	if ( ( camera->cin_CanUpload ) && ( store->on_StorageSpace.Access == PTP_STORAGE_ACCESS_READ_WRITE ) )
+	if ( ( __atomic_load_n( &camera->cin_CanUpload, __ATOMIC_RELAXED ) ) && ( store->on_StorageSpace.Access == PTP_STORAGE_ACCESS_READ_WRITE ) )
 	{
 		store->on_Protection &= ~EXDF_NO_WRITE;
 	}
@@ -128,16 +128,53 @@ _fs_Storage_RefreshInfo( struct FS_ObjNode *store, U32 now, struct FS_ObjNode *u
 	struct CameraInfoNode *camera;
 	struct FS_StorageSpace space;
 
+	char description[127];
+	char label[127];
+	STR name;
+	U32 serial;
+	S32 rename;
 	S32 error;
 
 	camera = store->on_CameraRoot->on_Camera;
 
-	if ( ( ! upload_target ) && ( ( ! camera->cin_CanReadStorageInfo ) || ( now - store->on_StorageChecked < 2 ) ) )
+	serial = __atomic_load_n( &camera->cin_StorageInfoSerial, __ATOMIC_RELAXED );
+
+	if ( ( ! upload_target ) && ( ( ! __atomic_load_n( &camera->cin_CanReadStorageInfo, __ATOMIC_RELAXED ) ) ||
+		( ( serial == store->on_StorageInfoSerial ) && ( now - store->on_StorageChecked < 2 ) ) ) )
 	{
 		return ( 0 );
 	}
 
-	error = _fs_Storage_Info( camera, upload_target ? upload_target : store, store->on_Storage, &space, NULL, NULL );
+	rename = serial != store->on_StorageInfoSerial;
+
+	error = _fs_Storage_Info( camera, upload_target ? upload_target : store, store->on_Storage, &space,
+		rename ? description : NULL, rename ? label : NULL );
+
+	if ( ( ! error ) && ( rename ) )
+	{
+		if ( ( label[0] ) || ( description[0] ) )
+		{
+			name = ASPrintf( "%s", label[0] ? label : description );
+		}
+		else
+		{
+			name = ASPrintf( "Storage-%08lx", store->on_Storage );
+		}
+
+		name = _fs_Unique_Name( store->on_Parent_dir, name, store );
+
+		if ( name )
+		{
+			FreeVec( store->on_Name );
+
+			store->on_Name = name;
+			store->on_NameLen = strlen( name );
+		}
+		else
+		{
+			error = ERROR_NO_FREE_STORE;
+		}
+	}
 
 	if ( error )
 	{
@@ -146,7 +183,11 @@ _fs_Storage_RefreshInfo( struct FS_ObjNode *store, U32 now, struct FS_ObjNode *u
 	}
 
 	store->on_StorageSpace = space;
-	store->on_StorageChecked = now;
+	if ( ! error )
+	{
+		store->on_StorageChecked = now;
+		store->on_StorageInfoSerial = serial;
+	}
 
 	_fs_Storage_Protection( store, camera );
 

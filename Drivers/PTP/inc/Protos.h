@@ -54,6 +54,8 @@ void				_fs_Handler__FSVector(			struct FS_Struct *fs );
 void				_fs_Handler__Commands(			struct FS_Struct *fs );
 
 // Helper Functions
+struct USB2_PTPCameraRequest;
+S32 _fs_Camera_Command( struct FS_Struct *fs, struct USB2_PTPCameraRequest *command, U32 size );
 struct FS_ObjNode *_fs_Node_CreateDir( struct FS_Struct *fs, S32 *res2, STR name );
 void _fs_Node_Delete( struct FS_Struct *fs, struct FS_ObjNode *node );
 struct FS_ObjNode *_fs_Node_Locate_Rel( struct FS_Struct *fs, S32 *res2, struct FS_ObjLock *lock, STR name );
@@ -110,9 +112,12 @@ void _usb_Loop_Stack( struct USB_Struct *us );
 S32 _usb_Read_Events( struct USB_Struct *us, struct USB2_IORequest *io );
 void _usb_Forget_Notice( struct CameraInfoNode *camera, const struct PTPObjectNotice *notice );
 void _usb_Resolve_Objects( struct USB_Struct *us );
-void _usb_Query_Device_Info( struct USB_Struct *us );
+S32 _usb_Query_Device_Info( struct USB_Struct *us );
 S32 _usb_MTP_Interface( struct USB_Struct *us );
 S32 _usb_SendData( struct USB_Struct *us, struct CommandMessage *request, U32 transaction );
+U32 _usb_Class_Request( struct USB_Struct *us, U8 code, U32 read, PTR data, U16 length );
+S32 _usb_Bulk_IO( struct USB_Struct *us, struct USB2_EPResource *resource );
+S32 _usb_Cancel( struct USB_Struct *us, S32 responder );
 S32 _usb_Recover( struct USB_Struct *us );
 S32 _usb_WriteBulk( struct USB_Struct *us, U32 length, S32 final );
 void _usb_Transaction( struct USB_Struct *us, struct CommandMessage *request );
@@ -136,10 +141,18 @@ STR _fs_Storage_Name( struct FS_ObjNode *parent, U32 id, struct FS_StorageSpace 
 S32 _fs_Storage_Info( struct CameraInfoNode *camera, struct FS_ObjNode *store, U32 id,
 	struct FS_StorageSpace *space, STR description, STR label );
 S32 _fs_Storage_RefreshInfo( struct FS_ObjNode *store, U32 now, struct FS_ObjNode *upload_target );
+struct FS_ObjNode *_fs_New_Object_Parent( struct FS_Struct *fs, S32 *error, struct FS_ObjLock *relative, const char *path, const char **name );
+struct Lock *_fs__FSCreateDir( struct FSVP *vp, LONG *res2, struct Lock *relative, const char *path );
+LONG _fs__FSSetDate( struct FSVP *vp, LONG *res2, struct Lock *relative, const char *path, const struct DateStamp *date );
+LONG _fs__FSDelete( struct FSVP *vp, LONG *res2, struct Lock *relative, const char *path );
+LONG _fs__FSRename( struct FSVP *vp, LONG *res2, struct Lock *from, const char *source, struct Lock *to, const char *destination );
+S32 _fs_Storage_CheckAccess( struct FS_ObjNode *node, S32 deleting );
 S32 _fs_Storage_CheckWrite( struct FS_ObjNode *node );
 void _fs_Storage_Protection( struct FS_ObjNode *store, struct CameraInfoNode *camera );
 U32 _fs_Storage_Time( void );
-STR _fs_Unique_Name( struct FS_ObjNode *parent, STR base );
+STR _fs_Unique_Name( struct FS_ObjNode *parent, STR base, const struct FS_ObjNode *ignore );
+S32 _ptp_Object_Size( struct FS_ObjNode *parent, U32 handle, U64 *size );
+S32 _ptp_Send_Object_Info( struct FS_ObjNode *node, U16 format, U64 size, U32 use_properties );
 U32 _ptp_Read_Name( const U8 *data, U32 remaining, STR name, U32 size );
 
 #endif

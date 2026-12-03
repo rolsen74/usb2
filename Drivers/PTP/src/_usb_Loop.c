@@ -66,6 +66,8 @@ RecoverTransport( struct USB_Struct *us )
 	if ( us->us_Running )
 	{
 		StartEvents( us );
+
+		us->us_RefreshDeviceInfo = TRUE;
 	}
 }
 
@@ -74,6 +76,16 @@ RecoverTransport( struct USB_Struct *us )
 static void
 ServiceObjects( struct USB_Struct *us )
 {
+	if ( ( us->us_RefreshDeviceInfo ) && ( ! us->us_TransportFailed ) && ( ! us->us_Detached ) )
+	{
+		us->us_RefreshDeviceInfo = FALSE;
+
+		if ( ! _usb_Query_Device_Info( us ) )
+		{
+			us->us_RefreshDeviceInfo = TRUE;
+		}
+	}
+
 	_usb_Resolve_Objects( us );
 
 	if ( ( us->us_TransportFailed ) && ( ! us->us_Detached ) )
@@ -253,6 +265,19 @@ _usb_Loop( struct USB_Struct *us )
 			{
 				request->cm_Error = ERROR_DEVICE_NOT_MOUNTED;
 			}
+			else if ( __atomic_load_n( &request->cm_Cancelled, __ATOMIC_RELAXED ) )
+			{
+				request->cm_Error = ERROR_BREAK;
+			}
+			else if ( ( request->cm_Requires ) && ( us->us_RefreshDeviceInfo ) )
+			{
+				request->cm_Error = ERROR_OBJECT_IN_USE;
+			}
+			else if ( ( request->cm_Requires ) &&
+				( ! ( __atomic_load_n( &camera->cin_Capabilities, __ATOMIC_RELAXED ) & request->cm_Requires ) ) )
+			{
+				request->cm_Error = ERROR_ACTION_NOT_KNOWN;
+			}
 			else if ( request->cm_Command == CMD_Camera_Fence )
 			{
 				request->cm_Error = 0;
@@ -263,8 +288,9 @@ _usb_Loop( struct USB_Struct *us )
 
 				_usb_Transaction( us, request );
 
-				upload_pending = ( request->cm_Operation == PTP_Send_Object_Info ) &&
-					( request->cm_Response == PTP_Response_OK );
+				upload_pending = ( ( request->cm_Operation == PTP_Send_Object_Info ) ||
+					( request->cm_Operation == PTP_MTP_SendObjectPropList ) ) &&
+					( request->cm_Response == PTP_Response_OK ) && ( ! request->cm_NoObjectData );
 			}
 
 			_usb_Service_Events( us );

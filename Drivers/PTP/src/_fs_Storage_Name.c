@@ -34,7 +34,7 @@ _fs_Storage_Name( struct FS_ObjNode *parent, U32 id, struct FS_StorageSpace *spa
 		base = ASPrintf( "Storage-%08lx", id );
 	}
 
-	return ( _fs_Unique_Name( parent, base ) );
+	return ( _fs_Unique_Name( parent, base, NULL ) );
 }
 
 // --

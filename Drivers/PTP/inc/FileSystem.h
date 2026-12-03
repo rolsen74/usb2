@@ -48,11 +48,13 @@ struct FS_ObjNode
 	U32						on_StorageGeneration;
 	U64						on_NoticeSerial;
 	U64						on_CheckedSerial;
+	U32 on_DirectoryChecked;
 	U64						on_ObjectSerial;
 	U64						on_ChangeSerial;
 	S32						on_StorageSeen;
 	S32						on_StorageNew;
 	U32						on_StorageChecked;
+	U32 on_StorageInfoSerial;
 	struct FS_StorageSpace	on_StorageSpace;
 	S32						on_StorageRemoved;
 	S32						on_ObjectRemoved;
@@ -61,6 +63,7 @@ struct FS_ObjNode
 	S32						on_Pending;
 	S32						on_Type;
 	S64						on_File_Size;
+	U8 on_SizeUnknown;
 	U32						on_Protection;
 	struct DateStamp		on_Date;
 };

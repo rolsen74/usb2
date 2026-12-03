@@ -34,7 +34,7 @@ CameraStorageSpace( struct FS_Struct *fs, struct FS_ObjNode *root, struct FS_Sto
 	camera_space.Capacity = 0;
 	camera_space.Free = 0;
 
-	if ( ( ! camera->cin_CanReadStorageInfo ) || ( ! _fs_Node_Online( root ) ) ||
+	if ( ( ! __atomic_load_n( &camera->cin_CanReadStorageInfo, __ATOMIC_RELAXED ) ) || ( ! _fs_Node_Online( root ) ) ||
 		( _fs_Storage_Load( fs, root ) ) )
 	{
 		return;
@@ -121,7 +121,7 @@ _fs__FSDeviceInfoData( struct FSVP *vp, LONG *res2, struct InfoData *info )
 	{
 		if ( root->on_Camera )
 		{
-			if ( root->on_Camera->cin_CanUpload )
+			if ( __atomic_load_n( &root->on_Camera->cin_CanUpload, __ATOMIC_RELAXED ) )
 			{
 				info->id_DiskState = ID_DISKSTATE_VALIDATED;
 			}

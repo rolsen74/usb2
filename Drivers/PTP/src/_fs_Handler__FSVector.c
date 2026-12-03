@@ -9,6 +9,7 @@
 // --
 
 #include "inc/All.h"
+#include <devices/usb2ptp.h>
 
 // --
 
@@ -47,6 +48,11 @@ struct Message *msg;
 					fs->fs_ShutdownMsg = msg;
 					continue;
 				}
+			}
+			else if ( dp->dp_Action == ACTION_USB2_PTP_CAMERA )
+			{
+				dp->dp_Res2 = _fs_Camera_Command( fs, (PTR) dp->dp_Arg1, dp->dp_Arg2 );
+				dp->dp_Res1 = dp->dp_Res2 ? DOSFALSE : DOSTRUE;
 			}
 			else if ( fs->fs_FSVector_Port->FSV.DOSEmulatePacket )
 			{

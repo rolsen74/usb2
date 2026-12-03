@@ -21,11 +21,11 @@ _usb_SendData( struct USB_Struct *us, struct CommandMessage *request, U32 transa
 	U8 *buffer;
 	U32 header;
 	U32 count;
-	U32 remaining;
+	U64 remaining;
 
 	output = us->us_Res_BulkOut;
 	container = output->Buffers[0];
-	container->Length = LE_SWAP32( 12 + request->cm_Limit );
+	container->Length = LE_SWAP32( (U32) MIN( 0xffffffffULL, 12 + request->cm_Limit ) );
 	container->Type = LE_SWAP16( CTYPE_Data );
 	container->Code = LE_SWAP16( request->cm_Operation );
 	container->TransID = LE_SWAP32( transaction );
@@ -47,7 +47,7 @@ _usb_SendData( struct USB_Struct *us, struct CommandMessage *request, U32 transa
 	{
 		_usb_Service_Events( us );
 
-		if ( ! _usb_Check_Fence( us, request ) )
+		if ( ( us->us_TransportFailed ) || ( ! _usb_Check_Fence( us, request ) ) )
 		{
 			request->cm_Error = ERROR_DEVICE_NOT_MOUNTED;
 

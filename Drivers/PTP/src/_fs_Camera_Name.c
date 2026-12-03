@@ -27,11 +27,11 @@ _fs_Camera_Name( struct FS_Struct *fs, struct CameraInfoNode *camera )
 	}
 	else
 	{
-		base = ASPrintf( "%s-%08lx%08lx", camera->cin_MTP ? "Device" : "Camera",
+		base = ASPrintf( "%s-%08lx%08lx", __atomic_load_n( &camera->cin_MTP, __ATOMIC_RELAXED ) ? "Device" : "Camera",
 			(U32) ( camera->cin_ID >> 32 ), (U32) camera->cin_ID );
 	}
 
-	return ( _fs_Unique_Name( fs->fs_RootNode, base ) );
+	return ( _fs_Unique_Name( fs->fs_RootNode, base, NULL ) );
 }
 
 // --

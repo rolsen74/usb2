@@ -21,6 +21,7 @@ _fs__FSWrite( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, 
 
 	S32 error;
 	S32 written;
+	U64 limit;
 
 	fs = vp->FSV.FSPrivate;
 	error = 0;
@@ -55,10 +56,13 @@ _fs__FSWrite( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, 
 		goto done;
 	}
 
-	if ( (U64) count > PTP_MAX_UPLOAD - lock->Position )
+	limit = ( __atomic_load_n( &node->on_CameraRoot->on_Camera->cin_Capabilities, __ATOMIC_RELAXED ) &
+		PTP_CAP_SEND_PROP_LIST ) ? 0x7fffffffffffffffULL : PTP_MAX_UPLOAD;
+
+	if ( ( lock->Position > limit ) || ( (U64) count > limit - lock->Position ) )
 	{
 		error = ERROR_OBJECT_TOO_LARGE;
-		goto done;
+		goto failed;
 	}
 
 	if ( ! count )

@@ -13,7 +13,7 @@
 // --
 
 S32
-_fs_Storage_CheckWrite( struct FS_ObjNode *node )
+_fs_Storage_CheckAccess( struct FS_ObjNode *node, S32 deleting )
 {
 	struct FS_ObjNode *store;
 	struct CameraInfoNode *camera;
@@ -24,7 +24,7 @@ _fs_Storage_CheckWrite( struct FS_ObjNode *node )
 	store = node->on_StorageRoot;
 	camera = node->on_CameraRoot ? node->on_CameraRoot->on_Camera : NULL;
 
-	if ( ( ! store ) || ( ! camera ) || ( ! camera->cin_CanUpload ) )
+	if ( ( ! store ) || ( ! camera ) )
 	{
 		return ( ERROR_DISK_WRITE_PROTECTED );
 	}
@@ -49,12 +49,30 @@ _fs_Storage_CheckWrite( struct FS_ObjNode *node )
 	}
 
 	// Reserved access values retain the upload path's conservative handling.
-	if ( store->on_StorageSpace.Access != PTP_STORAGE_ACCESS_READ_WRITE )
+	if ( ( store->on_StorageSpace.Access != PTP_STORAGE_ACCESS_READ_WRITE ) &&
+		( ( ! deleting ) || ( store->on_StorageSpace.Access != PTP_STORAGE_ACCESS_READ_ONLY_DELETE ) ) )
 	{
 		return ( ERROR_DISK_WRITE_PROTECTED );
 	}
 
 	return ( 0 );
+}
+
+// --
+
+S32
+_fs_Storage_CheckWrite( struct FS_ObjNode *node )
+{
+	struct CameraInfoNode *camera;
+
+	camera = node->on_CameraRoot ? node->on_CameraRoot->on_Camera : NULL;
+
+	if ( ( ! camera ) || ( ! __atomic_load_n( &camera->cin_CanUpload, __ATOMIC_RELAXED ) ) )
+	{
+		return ( ERROR_DISK_WRITE_PROTECTED );
+	}
+
+	return ( _fs_Storage_CheckAccess( node, FALSE ) );
 }
 
 // --

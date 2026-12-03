@@ -35,6 +35,15 @@ struct USB_Struct
 	S32								us_Published;
 	S32								us_TransportFailed;
 	S32								us_SplitHeader;
+	S32 us_RefreshDeviceInfo;
+	S32 us_SessionLost;
+	S32 us_BulkError;
+	S32 us_BulkSubmitted;
+	U32 us_ActiveTransaction;
+	struct CommandMessage *us_ActiveRequest;
+	U8 us_BulkInAddress;
+	U8 us_BulkOutAddress;
+	U8 us_EventAddress;
 	S32								us_Running;
 	S32								us_Detached;
 };

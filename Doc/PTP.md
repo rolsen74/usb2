@@ -2,8 +2,8 @@
 
 cls_PTP.Driver uses one `PTP:` volume for compatible PTP cameras, MTP phones,
 and media players. Browse and download files from each device's directory.
-Uploads require the device to advertise `SendObjectInfo` and `SendObject`
-and to report the target store as read/write through `GetStorageInfo`.
+Uploads require an advertised upload operation and a target store that
+reports read/write access through `GetStorageInfo`.
 
 `cls_PTP.Class` matches the USB Still Image Capture interface (`06/01/01`).
 The driver reads the DeviceInfo vendor extension ID to identify MTP on that
@@ -39,7 +39,10 @@ List PTP:iPhone/Storage-00010001
 Copy PTP:iPhone/Storage-00010001/DCIM/IMG_0001.JPG RAM:
 ```
 
-Directory listings are cached for each mounted store. Removing media
+Directory listings are cached for each mounted store. Failed refreshes
+return an error so a stale or partial listing does not look complete.
+When object notifications are unavailable, opening a directory listing
+periodically fetches the current object handles again. Removing media
 invalidates the old directory tree and its open handles when the driver
 receives a removal event or observes the storage ID disappear. If USB event
 monitoring is unavailable, a cached storage ID list can be reused for up to
@@ -52,15 +55,20 @@ safely, and unrelated cached objects and open files stay available.
 If the notice queue overflows, a subsequent read or listing first
 reconciles affected ancestor directories against complete handle lists. If the driver can no longer identify which removal notices were lost, it
 rebuilds the affected cache and old locks may need to be reopened.
-Reconnect to refresh changes the device did not report or a same-ID swap missed by polling.
+The driver revalidates the cache after `UnreportedStatus` and reopens
+a lost PTP session. Storage changes refresh access, capacity and labels.
+MTP property-change events refresh object metadata. A same-ID media
+swap without a notice can still require reconnecting.
 Characters that cannot be represented in an Amiga filename are replaced
 with underscores.
 
 The driver reads requested ranges when the camera supports PTP partial reads.
 For other cameras it downloads the whole object into a temporary file under
 `T:` on the first read and removes the file when the object is closed. Make
-sure `T:` has room for the full object on those cameras. Objects whose size
-cannot be represented in the standard PTP object record cannot be copied.
+sure `T:` has room for the full object on those cameras. On MTP devices,
+the driver reads the 64-bit Object Size property when the legacy size
+overflows and streams the object into `T:`. The filesystem holding `T:`
+must support the required file size.
 
 Dismount `PTP:` after closing its files and disconnecting its cameras.
 The next camera attach can start the volume again.
@@ -86,19 +94,45 @@ Copy RAM:IMG_0002.JPG "PTP:Digital Camera/Storage-00010001/DCIM/"
 Storage directories show write access when the device reports that the store
 is writable and supports uploads. The driver checks the destination store
 before staging the file and again before sending it. Both read-only access
-modes are write-protected, including the mode that permits object deletion
-on the device.
+modes block uploads. A store that explicitly permits deletion can still
+accept deletes when the device advertises that operation.
 
 The file is staged under `T:` and uploaded when the destination file handle
-closes. `T:` must have space for the full file. Uploads are limited to
-4 GiB minus 13 bytes by the USB PTP container size. A successful close makes
-the new file visible in `PTP:`. The camera may limit which file types or
-filenames it accepts. Use a new filename for each upload. The driver protects
-existing files and folders against replacement, renaming, and deletion.
+closes. `T:` must have space for the full file. Legacy PTP uploads are
+limited to 4 GiB minus 13 bytes. Devices advertising MTP
+`SendObjectPropList` can accept larger objects, subject to available space
+and the device's limits. A failed staging write prevents upload on close.
+Use a new filename for each upload.
 
-Directory browsing, downloads, and uploads have been tested with a mocked
-camera. MTP identification and shared-volume browsing and transfers have
-been tested with mocked devices. Testing on physical hardware is pending.
+## Manage files
+
+When the device advertises support, create folders, delete files,
+move objects by keeping their name within the same store, and use MTP
+to rename objects or set their modification time. The driver rejects
+recursive directory deletion, moves across stores, and moves that also
+change the filename. Existing files are protected from implicit replacement.
+
+## Camera commands
+
+`Tools/USB2PTP` uses the session owned by `PTP:`. Commands depend on
+the operations reported by the selected camera. Press Ctrl-C to cancel
+an active command. Capture requests return when the device accepts the
+request. The new image can take time to appear.
+
+```text
+USB2PTP "PTP:Digital Camera" CAPTURE
+USB2PTP "PTP:Digital Camera/Storage-00010001/DCIM/IMG_0001.JPG" THUMB RAM:thumb.jpg
+USB2PTP "PTP:Digital Camera" DESCRIBE 0x5001 FILE RAM:battery-desc.bin
+USB2PTP "PTP:Digital Camera" GETPROP 0x5001 FILE RAM:battery.bin
+```
+
+`CAPTURE` accepts an optional `FORMAT` code. `DESCRIBE` and `GETPROP`
+save binary PTP datasets. `SETPROP` takes the property code and a raw
+value from `FILE` in the format the camera reports.
+
+The earlier PTP browsing and file-transfer path has been used on physical
+hardware. The new recovery, MTP large-object, file management, and camera
+command paths still await hardware validation.
 
 ## File modification dates
 

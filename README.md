@@ -61,7 +61,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x02` | `0x0E` | `0x00` | Partial (Untested) | Mobile Broadband Interface Model (MBIM). Primary IPv4, IPv6 or dual-stack SANA-II session with carrier authentication, automatic reconnect, and live IP configuration reporting. IPv6 can use static settings or SLAAC in the host TCP/IP stack. Data uses NTB16 or NTB32. USB2MBIM supports fragmented commands and replies, dual-mode modem probes, SIM PIN1, radio control and modem diagnostics. Additional IP sessions and DSS use raw datagram queues through the SDK and the `stream` Shell command. Additional IP sessions wait for the modem’s session MTU before accepting traffic. [USB2MBIM](Doc/USB2MBIM.md) |
 | `0x03` | `--` | `--` | Partial | Keyboards, mice, pen tablets, touchscreens, touchpads, and native gamepad polling. Includes calibrated touchscreen input, two-finger touchpad scrolling, touch frame history, playback controls, and raw HID reports. AmigaInput integration is pending. [HID](Doc/HID.md) |
 | `0x05` | `--` | `--` | Partial (Untested) | Physical Interface Device class. USB2 discovers HID PID reports, reads feature reports including pool information and device-wide gain, and sends output or feature reports. Dedicated Device Gain Feature reports support setting and readback. Supports interrupt OUT and PID state snapshots. Applications manage force-feedback effects. [HID and PID](Doc/HID.md#physical-interface-devices) |
-| `0x06` | `0x01` | `0x01` | Supported | Still Image Capture using PTP, with reported storage capacity and free space in DOS volume information, per-store write protection, device-reported file modification dates and directory refresh on ObjectAdded, ObjectRemoved, and ObjectInfoChanged. MTP recognition through the DeviceInfo vendor extension ID is untested. [PTP and MTP](Doc/PTP.md) |
+| `0x06` | `0x01` | `0x01` | Supported | Still Image Capture through `PTP:` with file transfers, storage information, session recovery, and device-dependent file management and camera commands. MTP large-object transfers and the new operations await hardware validation. [PTP and MTP](Doc/PTP.md) |
 | `0x07` | `0x01` | `0x00` |  | Reserved printer protocol. |
 | `0x07` | `0x01` | `0x01` | Supported (Untested) | Unidirectional USB printing and IEEE 1284 identification through `usb2printer.device`. [Printer](Doc/Printer.md) |
 | `0x07` | `0x01` | `0x02` | Supported (Untested) | Printing and IEEE 1284 identification on bidirectional interfaces through `usb2printer.device`. [Printer](Doc/Printer.md) |
@@ -144,7 +144,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xFE` | `0x03` | `0x00` | Supported (Untested) | USB Test and Measurement Class (USBTMC). Bulk instrument commands, queries, and abort and clear recovery. [USB2TMC](Doc/USB2TMC.md) |
 | `0xFE` | `0x03` | `0x01` | Supported (Untested) | USBTMC USB488. Status bytes, service requests, triggers, and remote and local controls. [USB2TMC](Doc/USB2TMC.md#usb488) |
 | `0xFF` | `0x00` | `0x00` | Device-specific | Vendor-specific device or interface. USB-IF assigns no standard protocol to this combination. Binding depends on additional identifiers such as VID:PID and a matching driver rule. |
-| `0xFF` | `0xFF` | `0x00` | Device-specific (Untested) | Android-style MTP with reported storage capacity and free space in DOS volume information, per-store write protection, device-reported file modification dates and directory refresh on ObjectAdded, ObjectRemoved, and ObjectInfoChanged, matched when the USB interface string is exactly `MTP`. Other interfaces with these values can use vendor-defined protocols. [PTP and MTP](Doc/PTP.md) |
+| `0xFF` | `0xFF` | `0x00` | Device-specific (Untested) | Android-style MTP through `PTP:` when the USB interface string is exactly `MTP`. Includes device-dependent file management and MTP large-object transfers. [PTP and MTP](Doc/PTP.md) |
 | `0xFF` | `--` | `--` | Device-specific | Other vendor-specific device and interface codes. See the device's driver rules for support. [FTDI and PL2303 serial](Doc/PL2303.md), [USB-IF class codes](https://www.usb.org/defined-class-codes) |
 
 </details>
@@ -233,6 +233,7 @@ usb2/
     ├── USB2Gamepads
     ├── USB2MBIM
     ├── USB2MIDI
+    ├── USB2PTP
     ├── USB2SDR
     ├── USB2SDRTest
     ├── USB2SerialMonitor

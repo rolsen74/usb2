@@ -27,14 +27,14 @@ static struct FileSystemVectors FSVectors =
 /* FSLock				*/ _fs__FSLock,					//  8 : ACTION_LOCATE_OBJECT
 /* FSUnLock				*/ _fs__FSUnLock,				// 15 : ACTION_FREE_LOCK
 /* FSDupLock			*/ _fs__FSDupLock,				// 19 : ACTION_COPY_LOCK
-/* FSCreateDir			*/ NULL,
+/* FSCreateDir			*/ _fs__FSCreateDir,
 /* FSParentDir			*/ _fs__FSParentDir,			// 29 : ACTION_PARENT
 /* FSDupLockFromFH		*/ _fs__FSDupLockFromFH,		// 19 : ACTION_COPY_LOCK_FH
 /* FSOpenFromLock		*/ _fs__FSOpenFromLock,
 /* FSParentOfFH			*/ _fs__FSParentOfFH,			// 1031 : ACTION_PARENT_FH
 /* FSOpen				*/ _fs__FSOpen,
 /* FSClose				*/ _fs__FSClose,
-/* FSDelete				*/ NULL,
+/* FSDelete				*/ _fs__FSDelete,
 /* FSRead				*/ _fs__FSRead,
 /* FSWrite				*/ _fs__FSWrite,
 /* FSFlush				*/ NULL,
@@ -48,12 +48,12 @@ static struct FileSystemVectors FSVectors =
 /* FSChangeLockMode		*/ NULL,
 /* FSChangeFileMode		*/ NULL,
 
-/* FSSetDate			*/ NULL,
+/* FSSetDate			*/ _fs__FSSetDate,
 /* FSSetProtection		*/ NULL,						// 21 : ACTION_SET_PROTECT
 /* FSSetComment			*/ NULL,
 /* FSSetGroup			*/ NULL,
 /* FSSetOwner			*/ NULL,
-/* FSRename				*/ NULL,
+/* FSRename				*/ _fs__FSRename,
 
 /* FSCreateSoftLink		*/ NULL,
 /* FSCreateHardLink		*/ NULL,

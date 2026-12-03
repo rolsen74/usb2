@@ -18,6 +18,9 @@ _fs_Camera_Request( struct CameraInfoNode *camera, struct CommandMessage *reques
 	struct MsgPort *reply;
 
 	S32 queued;
+	U32 signal;
+	U32 signals;
+	U32 wait;
 
 	if ( ! camera )
 	{
@@ -41,6 +44,7 @@ _fs_Camera_Request( struct CameraInfoNode *camera, struct CommandMessage *reques
 	ObtainSemaphore( & camera->cin_Gate );
 
 	queued = ( camera->cin_Online ) &&
+		( ( ! request->cm_ExternalCancel ) || ( ! __atomic_load_n( request->cm_ExternalCancel, __ATOMIC_RELAXED ) ) ) &&
 		( ( ! request->cm_Fenced ) || ( ( request->cm_Generation == camera->cin_StorageGeneration ) &&
 			( _fs_Object_Current( camera, request->cm_Object, FALSE ) ) ) );
 
@@ -50,20 +54,47 @@ _fs_Camera_Request( struct CameraInfoNode *camera, struct CommandMessage *reques
 	}
 	else
 	{
-		request->cm_Error = ERROR_DEVICE_NOT_MOUNTED;
+		request->cm_Error = ( ( request->cm_ExternalCancel ) &&
+			( __atomic_load_n( request->cm_ExternalCancel, __ATOMIC_RELAXED ) ) ) ? ERROR_BREAK : ERROR_DEVICE_NOT_MOUNTED;
 	}
 
 	ReleaseSemaphore( & camera->cin_Gate );
 
 	if ( queued )
 	{
-		WaitPort( reply );
+		signal = 1UL << reply->mp_SigBit;
+		wait = signal | SIGBREAKF_CTRL_C | ( request->cm_ExternalCancel ? SIGBREAKF_CTRL_D : 0 );
 
-		GetMsg( reply );
+		while ( ! GetMsg( reply ) )
+		{
+			if ( ( request->cm_ExternalCancel ) && ( __atomic_load_n( request->cm_ExternalCancel, __ATOMIC_RELAXED ) ) )
+			{
+				signals = SIGBREAKF_CTRL_C;
+				request->cm_ExternalCancel = NULL;
+			}
+			else
+			{
+				signals = Wait( wait );
+			}
+
+			if ( signals & SIGBREAKF_CTRL_C )
+			{
+				__atomic_store_n( &request->cm_Cancelled, TRUE, __ATOMIC_RELAXED );
+
+				ObtainSemaphore( &camera->cin_Gate );
+
+				if ( camera->cin_Online )
+				{
+					Signal( camera->cin_MsgPort->mp_SigTask, SIGBREAKF_CTRL_D );
+				}
+
+				ReleaseSemaphore( &camera->cin_Gate );
+			}
+		}
 
 		ObtainSemaphore( &camera->cin_Gate );
 
-		if ( ( request->cm_Fenced ) && ( ( request->cm_Generation != camera->cin_StorageGeneration ) ||
+		if ( ( request->cm_Error != ERROR_BREAK ) && ( request->cm_Fenced ) && ( ( request->cm_Generation != camera->cin_StorageGeneration ) ||
 			( ! _fs_Object_Current( camera, request->cm_Object, FALSE ) ) ) )
 		{
 			request->cm_Error = ERROR_DEVICE_NOT_MOUNTED;

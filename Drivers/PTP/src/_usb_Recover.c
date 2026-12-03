@@ -12,70 +12,13 @@
 
 // --
 
-#define PTP_USB_DEVICE_RESET 0x66
-
-// --
-
-S32
-_usb_Recover( struct USB_Struct *us )
+static S32
+OpenSession( struct USB_Struct *us )
 {
-	struct USB2_EPResource *control;
-	struct USB2_IORequest *io;
-	struct USB2_SetupData *setup;
-	struct USB2IFace *usb;
 	struct CommandMessage request;
 
-	usb = us->us_StartMsg->IUSB2;
-	control = us->us_Register->Res_Control;
-	io = control->IORequests[0];
-	setup = control->SetupData;
-
-	_usb_Loop_Stack( us );
-
-	if ( us->us_Detached )
-	{
-		return ( FALSE );
-	}
-
-	// Still Image Capture Device Reset closes the out-of-sync session.
-	setup->RequestType = REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface;
-	setup->RequestCode = PTP_USB_DEVICE_RESET;
-	setup->Value = LE_SWAP16( 0 );
-	setup->Index = LE_SWAP16( us->us_StartMsg->InterfaceDescriptor->InterfaceNumber );
-	setup->Length = LE_SWAP16( 0 );
-	io->io_Command = CMD_WRITE;
-	io->io_Length = 0;
-	io->io_Data = NULL;
-	io->io_TimeOut = 1000000;
-
-	DoIO( (PTR)io );
-
-	if ( io->io_Error == USB2Err_Device_Detached )
-	{
-		us->us_Detached = TRUE;
-	}
-
-	if ( io->io_Error )
-	{
-		return ( FALSE );
-	}
-
-	us->us_Session = FALSE;
-
-	if ( ( ! usb->USB2_EPRes_Destall( us->us_Res_BulkIn ) ) ||
-		( ! usb->USB2_EPRes_Destall( us->us_Res_BulkOut ) ) )
-	{
-		return ( FALSE );
-	}
-
-	_usb_Loop_Stack( us );
-
-	if ( us->us_Detached )
-	{
-		return ( FALSE );
-	}
-
 	us->us_TransactionID = 0;
+	us->us_Session = FALSE;
 	us->us_TransportFailed = FALSE;
 
 	memset( &request, 0, sizeof( request ) );
@@ -92,9 +35,47 @@ _usb_Recover( struct USB_Struct *us )
 	}
 
 	us->us_Session = TRUE;
+	us->us_SessionLost = FALSE;
 	us->us_TransactionID = 1;
 
 	return ( TRUE );
+}
+
+// --
+
+S32
+_usb_Recover( struct USB_Struct *us )
+{
+	struct USB2IFace *usb;
+
+	usb = us->us_StartMsg->IUSB2;
+
+	_usb_Loop_Stack( us );
+
+	if ( us->us_Detached )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( us->us_SessionLost ) && ( OpenSession( us ) ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( ( us->us_Detached ) || ( _usb_Class_Request( us, PTP_USB_DeviceReset, FALSE, NULL, 0 ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( ! usb->USB2_EPRes_Destall( us->us_Res_BulkIn ) ) ||
+		( ! usb->USB2_EPRes_Destall( us->us_Res_BulkOut ) ) )
+	{
+		return ( FALSE );
+	}
+
+	_usb_Loop_Stack( us );
+
+	return ( ( ! us->us_Detached ) && ( OpenSession( us ) ) );
 }
 
 // --

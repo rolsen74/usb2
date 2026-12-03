@@ -40,7 +40,7 @@ _fs_FileCache( struct FS_ObjLock *lock )
 
 	error = _fs_Camera_Request_Node( node, &request );
 
-	if ( ( ! error ) && ( request.cm_Actual != node->on_File_Size ) )
+	if ( ( ! error ) && ( request.cm_Actual != (U64) node->on_File_Size ) )
 	{
 		error = ERROR_SEEK_ERROR;
 	}

@@ -68,7 +68,7 @@ _fs_File_Create( struct FS_Struct *fs, S32 *res2, struct FS_ObjLock *rel, STR na
 
 	camera = parent->on_CameraRoot ? parent->on_CameraRoot->on_Camera : NULL;
 
-	if ( ( ! parent->on_Storage ) || ( ! camera ) || ( ! camera->cin_CanUpload ) )
+	if ( ( ! parent->on_Storage ) || ( ! camera ) || ( ! __atomic_load_n( &camera->cin_CanUpload, __ATOMIC_RELAXED ) ) )
 	{
 		*res2 = ERROR_DISK_WRITE_PROTECTED;
 

@@ -170,6 +170,33 @@ _usb_Read_Events( struct USB_Struct *us, struct USB2_IORequest *io )
 				QueueObject( camera, LE_SWAP32( storage ), code == PTP_Event_ObjectAdded ? PTP_NOTICE_ADDED :
 					( code == PTP_Event_ObjectRemoved ? PTP_NOTICE_REMOVED : PTP_NOTICE_CHANGED ) );
 			}
+			else if ( ( type == CTYPE_Event ) && ( ( code == PTP_Event_DeviceReset ) ||
+				( code == PTP_Event_UnreportedStatus ) ) )
+			{
+				us->us_RefreshDeviceInfo = TRUE;
+
+				if ( code == PTP_Event_DeviceReset )
+				{
+					us->us_SessionLost = TRUE;
+					us->us_TransportFailed = TRUE;
+				}
+
+				_usb_Invalidate_Storage( us, FALSE );
+			}
+			else if ( ( type == CTYPE_Event ) && ( code == PTP_Event_DeviceInfoChanged ) )
+			{
+				us->us_RefreshDeviceInfo = TRUE;
+			}
+			else if ( ( type == CTYPE_Event ) && ( length >= 16 ) && ( code == PTP_Event_StorageInfoChanged ) )
+			{
+				__atomic_add_fetch( &camera->cin_StorageInfoSerial, 1, __ATOMIC_RELAXED );
+			}
+			else if ( ( type == CTYPE_Event ) && ( length >= 20 ) && ( code == PTP_Event_ObjectPropChanged ) )
+			{
+				memcpy( &storage, us->us_EventData + 12, sizeof( storage ) );
+
+				QueueObject( camera, LE_SWAP32( storage ), PTP_NOTICE_CHANGED );
+			}
 			else if ( ( type == CTYPE_Event ) && ( length >= 16 ) &&
 				( ( code == PTP_Event_StoreAdded ) || ( code == PTP_Event_StoreRemoved ) ) )
 			{

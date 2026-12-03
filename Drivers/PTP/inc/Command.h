@@ -20,6 +20,7 @@
 #define PTP_MAX_REMOVALS 16
 #define PTP_MAX_OBJECT_NOTICES 32
 #define PTP_CACHED_BUCKETS 64
+#define PTP_MAX_FORMATS 128
 
 enum PTPObjectNoticeKind
 {
@@ -36,6 +37,22 @@ struct PTPObjectNotice
 	U32 Parent;
 	U16 Format;
 	enum PTPObjectNoticeKind Kind;
+};
+
+enum PTPCapability
+{
+	PTP_CAP_GET_PROP = 1U << 0,
+	PTP_CAP_GET_PROP_LIST = 1U << 1,
+	PTP_CAP_SET_PROP = 1U << 2,
+	PTP_CAP_SEND_PROP_LIST = 1U << 3,
+	PTP_CAP_SEND_INFO = 1U << 4,
+	PTP_CAP_DELETE = 1U << 5,
+	PTP_CAP_MOVE = 1U << 6,
+	PTP_CAP_CAPTURE = 1U << 7,
+	PTP_CAP_THUMBNAIL = 1U << 8,
+	PTP_CAP_DESCRIBE_DEVICE_PROP = 1U << 9,
+	PTP_CAP_GET_DEVICE_PROP = 1U << 10,
+	PTP_CAP_SET_DEVICE_PROP = 1U << 11,
 };
 
 struct CameraInfoNode
@@ -61,11 +78,17 @@ struct CameraInfoNode
 	U32						cin_LostRemovalCount;
 	S32						cin_InvalidateStores;
 	S32						cin_EventsReliable;
+	S32 cin_StorageEvents;
+	S32 cin_ObjectEvents;
+	U32 cin_StorageInfoSerial;
 	S32						cin_Apple;
 	S32						cin_MTP;
 	S32						cin_Online;
 	S32						cin_NoPartial;
 	S32						cin_CanUpload;
+	U32 cin_Capabilities;
+	U32 cin_FormatCount;
+	U16 cin_Formats[PTP_MAX_FORMATS];
 	S32						cin_CanReadStorageInfo;
 	char					cin_Name[127];	// File-system-safe model name
 };
@@ -87,18 +110,22 @@ struct CommandMessage
 	U32						cm_Command;
 	U32						cm_Generation;
 	S32						cm_Fenced;
+	S32 cm_Cancelled;
+	const volatile ULONG *cm_ExternalCancel;
+	U32 cm_Requires;
 	U16						cm_Operation;
 	U16						cm_Response;
 	U32						cm_ParameterCount;
-	U32						cm_Parameters[3];
+	U32						cm_Parameters[5];
 	U8 *					cm_Data;
-	U32						cm_Limit;
-	U32						cm_Actual;
-	U32						cm_Reply[3];
+	U64						cm_Limit;
+	U64						cm_Actual;
+	U32						cm_Reply[5];
 	U32						cm_ReplyCount;
 	BPTR					cm_Output;
 	BPTR					cm_Input;
 	S32						cm_SendData;
+	S32 cm_NoObjectData;
 	S32						cm_Allocate;
 	S32						cm_WantData;
 	S32					cm_Error;

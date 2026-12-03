@@ -61,6 +61,7 @@ _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	U32 removals[PTP_MAX_REMOVALS];
 	U32 removal_count;
 	U32 generation;
+	U32 info_serial;
 	U32 count;
 	U32 index;
 	U32 id;
@@ -84,7 +85,8 @@ _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	ObtainSemaphore( &camera->cin_Gate );
 
 	generation = camera->cin_StorageGeneration;
-	reliable = camera->cin_EventsReliable;
+	reliable = camera->cin_EventsReliable && camera->cin_StorageEvents;
+	info_serial = __atomic_load_n( &camera->cin_StorageInfoSerial, __ATOMIC_RELAXED );
 	invalidate = camera->cin_InvalidateStores;
 	removal_count = camera->cin_RemovalCount;
 
@@ -95,6 +97,19 @@ _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 	if ( ( node->on_Loaded ) && ( node->on_StorageGeneration == generation ) &&
 		( ( reliable ) || ( now - node->on_StorageChecked < 2 ) ) )
 	{
+		for ( child = (PTR) GetHead( &node->on_Content_List ); child; child = (PTR) GetSucc( &child->on_Node ) )
+		{
+			if ( child->on_StorageInfoSerial != info_serial )
+			{
+				error = _fs_Storage_RefreshInfo( child, now, NULL );
+
+				if ( error )
+				{
+					return ( error );
+				}
+			}
+		}
+
 		return ( 0 );
 	}
 
@@ -187,12 +202,23 @@ _fs_Storage_Load( struct FS_Struct *fs, struct FS_ObjNode *node )
 			child->on_Storage = id;
 			child->on_StorageSpace = space;
 			child->on_StorageChecked = now;
+			child->on_StorageInfoSerial = info_serial;
 			child->on_StorageNew = TRUE;
 
 			_fs_Storage_Protection( child, camera );
 
 			// Keep staged names unique under the filesystem semaphore.
 			AddTail( &node->on_Content_List, &child->on_Node );
+		}
+
+		if ( child->on_StorageInfoSerial != info_serial )
+		{
+			error = _fs_Storage_RefreshInfo( child, now, NULL );
+
+			if ( error )
+			{
+				goto done;
+			}
 		}
 
 		child->on_StorageSeen = TRUE;

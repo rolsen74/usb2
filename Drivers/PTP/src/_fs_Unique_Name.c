@@ -14,12 +14,21 @@
 
 // Takes ownership of base and returns the allocated directory name.
 STR
-_fs_Unique_Name( struct FS_ObjNode *parent, STR base )
+_fs_Unique_Name( struct FS_ObjNode *parent, STR base, const struct FS_ObjNode *ignore )
 {
+	struct FS_ObjNode *found;
+
 	STR name;
 	U32 suffix;
 
-	if ( ( ! base ) || ( ! _fs_Node_Find( parent, base, strlen( base ) ) ) )
+	if ( ! base )
+	{
+		return ( NULL );
+	}
+
+	found = _fs_Node_Find( parent, base, strlen( base ) );
+
+	if ( ( ! found ) || ( found == ignore ) )
 	{
 		return ( base );
 	}
@@ -28,7 +37,9 @@ _fs_Unique_Name( struct FS_ObjNode *parent, STR base )
 	{
 		name = ASPrintf( "%s-%lu", base, suffix );
 
-		if ( ( ! name ) || ( ! _fs_Node_Find( parent, name, strlen( name ) ) ) )
+		found = name ? _fs_Node_Find( parent, name, strlen( name ) ) : NULL;
+
+		if ( ( ! found ) || ( found == ignore ) )
 		{
 			break;
 		}

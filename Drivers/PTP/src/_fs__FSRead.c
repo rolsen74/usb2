@@ -22,6 +22,7 @@ _fs__FSRead( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, L
 	struct CommandMessage request;
 
 	S32 result;
+	S32 full_object;
 	S32 error;
 
 	fs = vp->FSV.FSPrivate;
@@ -70,7 +71,7 @@ _fs__FSRead( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, L
 		goto done;
 	}
 
-	if ( node->on_File_Size == 0xffffffffU )
+	if ( node->on_SizeUnknown )
 	{
 		error = ERROR_OBJECT_TOO_LARGE;
 		goto done;
@@ -78,7 +79,9 @@ _fs__FSRead( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, L
 
 	count = MIN( (U64) count, (U64) node->on_File_Size - lock->Position );
 
-	if ( ( ! node->on_Pending ) && ( ! lock->Cache ) && ( ! camera->cin_NoPartial ) )
+	full_object = ( __atomic_load_n( &camera->cin_NoPartial, __ATOMIC_RELAXED ) ) || ( node->on_File_Size > 0xffffffffU );
+
+	if ( ( ! node->on_Pending ) && ( ! lock->Cache ) && ( ! full_object ) )
 	{
 		memset( & request, 0, sizeof( request ) );
 
@@ -97,19 +100,24 @@ _fs__FSRead( struct FSVP *vp, LONG *res2, struct FileHandle *file, STR buffer, L
 		{
 			result = request.cm_Actual;
 
-			if ( ! result )
+			if ( ( request.cm_ReplyCount != 1 ) || ( request.cm_Reply[0] != (U32) result ) )
 			{
 				error = ERROR_SEEK_ERROR;
+			}
+			else if ( ( result < count ) && ( ( result ) || ( ! lock->Position ) ) )
+			{
+				node->on_File_Size = lock->Position + result;
 			}
 		}
 		else if ( request.cm_Response == PTP_Response_Unsupported )
 		{
-			camera->cin_NoPartial = TRUE;
+			__atomic_store_n( &camera->cin_NoPartial, TRUE, __ATOMIC_RELAXED );
+			full_object = TRUE;
 			error = 0;
 		}
 	}
 
-	if ( ( ! error ) && ( camera->cin_NoPartial ) && ( ! lock->Cache ) )
+	if ( ( ! error ) && ( full_object ) && ( ! lock->Cache ) )
 	{
 		error = _fs_FileCache( lock );
 	}
