@@ -22,10 +22,15 @@
 #define MBIM_ACTIVATED 1U
 #define MBIM_DEACTIVATED 3U
 #define MBIM_IPV4 1U
+#define MBIM_IPV6 2U
+#define MBIM_IPV4V6 3U
+#define MBIM_IPV6_MIN_MTU 1280U
 
 #define MBIM_APN_VAR "USB2-MBIM-APN"
 #define MBIM_APN_OLD_VAR "USB2MBIM_APN"
-#define MBIM_CONNECT_INFO_MAX 260U
+#define MBIM_IP_TYPE_VAR "USB2-MBIM-IP-Type"
+#define MBIM_CONNECT_HEADER 60U
+#define MBIM_CONNECT_INFO_MAX 1284U
 #define MBIM_IP_INFO_SIZE 60U
 #define MBIM_CONTROL_MAX 4096U
 #define MBIM_CONTROL_MIN 512U
@@ -34,7 +39,14 @@
 
 U32 MBIM_Exchange( struct devUnit *unit, U32 type, U8 *request, U16 size, U32 timeout );
 U32 MBIM_BasicCommand( struct devUnit *unit, U32 cid, S32 set, const U8 *data, U16 size, U32 timeout );
-S32 MBIM_ActivateIPv4( struct devUnit *unit );
-S32 MBIM_ReadIPv4( struct devUnit *unit );
+S32 MBIM_EncodeCredentials( U8 *request, U32 capacity, U32 *size );
+void MBIM_ClearSecret( void *data, U32 size );
+S32 MBIM_ActivateSession( struct devUnit *unit );
+S32 MBIM_ReadIPConfig( struct devUnit *unit );
+S32 MBIM_ConfigRange( U32 offset, U32 bytes, U32 length );
+S32 MBIM_DecodeIPv4( struct MBIMIPConfig *config, const U8 *data, U32 length );
+S32 MBIM_DecodeIPv6( struct MBIMIPConfig *config, const U8 *data, U32 length );
+U32 MBIM_IPLength( const U8 *data, U32 size );
+S32 MBIM_ResolveIPv6( struct devUnit *unit, const U8 *frame, U32 length, const U8 *modem );
 
 #endif

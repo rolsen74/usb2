@@ -59,7 +59,7 @@ MBIM_Reconnect( struct devUnit *unit )
 		return ( TRUE );
 	}
 
-	if ( ! MBIM_ActivateIPv4( unit ) )
+	if ( ! MBIM_ActivateSession( unit ) )
 	{
 		return ( FALSE );
 	}

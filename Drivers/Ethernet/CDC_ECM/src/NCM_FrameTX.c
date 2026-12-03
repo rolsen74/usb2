@@ -9,6 +9,7 @@
 // --
 
 #include "All.h"
+#include "MBIM.h"
 
 // --
 
@@ -35,7 +36,7 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 
 	if ( header )
 	{
-		length = ( (U32) buffer[16] << 8 ) | buffer[17];
+		length = MBIM_IPLength( buffer + header, length );
 	}
 
 	memmove( buffer + frame, buffer + header, length );

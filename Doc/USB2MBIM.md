@@ -1,6 +1,6 @@
 # USB2MBIM
 
-## IPv4 mobile data
+## IPv4 and IPv6 mobile data
 
 Install `eth_CDC_ECM.Driver` and the `eth_CDC_MBIM.Class`,
 `eth_CDC_NCM.Class`, and `eth_CDC_NCM_MBIM.Class` rules from the archive
@@ -16,33 +16,71 @@ missing. For example, if your carrier uses `internet`:
 SetEnv USB2/USB2-MBIM-APN internet
 ```
 
+The default IP type is `IPv4`. For a modem and carrier that provide
+static IPv6 settings, select `IPv6` or `IPv4v6` before connecting the modem.
+
+```text
+SetEnv USB2/USB2-MBIM-IP-Type IPv4v6
+```
+
 For a combined NCM/MBIM modem, a valid APN selects control alternate 1
 and data alternate 2. Without an APN, a modem with an NCM control
 protocol of `00` can still bind in NCM mode.
 
 The driver opens the MBIM control channel, attaches to packet service,
-and activates IPv4 session 0. It registers a unit on
-`usb2ethernet.device` and writes its assigned IPv4 address and prefix,
-gateway, DNS servers, and MTU into `ENV:USB2/USB2-MBIM-Unit-<unit>`.
+and activates session 0 in the selected mode. It registers a SANA-II
+unit on `usb2ethernet.device` and writes the addresses, prefixes, gateways,
+DNS servers, and common MTU to `ENV:USB2/USB2-MBIM-Unit-<unit>`.
 For unit 0:
 
 ```text
 Type ENV:USB2/USB2-MBIM-Unit-0
 ```
 
-Use these values for static IPv4 configuration in your TCP/IP stack.
-Add an on-link host route to the reported gateway when it lies outside
-the reported prefix, including a `/32` prefix. A modem that supplies no
-gateway gets a local gateway address from the driver. The driver answers
-IPv4 ARP locally and exchanges IP datagrams with the modem using NTB16.
-Replug the modem after changing the APN. If the modem deactivates the
-session, take the SANA-II unit offline and online in your TCP/IP stack to
-retry with the configured APN. Check the republished address, gateway,
-DNS servers, and MTU before resuming traffic.
+Use these values for static configuration in your TCP/IP stack. For IPv4,
+add an on-link host route to a gateway outside the reported prefix,
+including when the prefix is `/32`. If the modem supplies no IPv4 gateway,
+the driver publishes a local one and answers IPv4 ARP locally.
 
-This implementation covers a single IPv4 session with an APN and no
-carrier username or password. IPv6 data remains outside this implementation.
-Physical modem and carrier testing are pending.
+For IPv6, the output labels are `IPv6`, `IPv6Gateway`, and `IPv6DNS`.
+Use the gateway as the next hop for IPv6 traffic. Scope a link-local
+gateway to the MBIM SANA-II interface and use a distinct local link-local
+address. Add an on-link host route for a non-link-local gateway outside
+the configured prefix. If the modem supplies no usable gateway, the driver uses
+`fe80::1` on this interface. The driver answers Neighbor Solicitations
+for this next hop. The modem carries raw IPv6, so route destinations
+through the next hop even when they fall within the modem-reported prefix.
+The driver selects the first usable non-link-local IPv6 address reported
+by the modem. Modems that require host-side SLAAC to obtain an address
+need separate support.
+
+`IPv4v6` requires settings for both families before the unit comes online.
+Any IPv6-capable mode requires a common MTU of at least 1280 bytes.
+The two families share one MBIM data session and use the same NTB16 channel.
+
+Replug the modem after changing the APN or IP type. If the modem deactivates
+the session, take the SANA-II unit offline and online in your TCP/IP stack
+to retry with the configured settings. Check the republished IP settings
+before resuming traffic. If the driver cannot write the environment record,
+read the new configuration from the serial debug output.
+
+The driver uses one APN per session. Physical modem and carrier testing
+are pending.
+
+## Carrier authentication
+
+The default is `None`. If your carrier requires credentials, set
+`ENV:USB2/USB2-MBIM-Auth` to `PAP`, `CHAP`, or `MSCHAPv2`. Provide
+the username and password in `ENV:USB2/USB2-MBIM-User` and
+`ENV:USB2/USB2-MBIM-Password`. Both values must be nonempty,
+printable ASCII without a trailing newline. The combined request
+must fit the modem's advertised control-message size. The driver
+reads these values when it activates or reconnects the session.
+
+Keep the credential variables in volatile ENV. Other tasks can read
+them while present. The MBIM request sends the credential strings to the
+modem over USB. The driver clears its temporary copies and omits
+credentials from the published IP settings.
 
 ## Unlocking PIN1
 

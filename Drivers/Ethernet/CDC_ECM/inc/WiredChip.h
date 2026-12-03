@@ -13,6 +13,21 @@
 
 #define NCM_MEDIUM_NOTIFICATION_SIZE 18U
 
+struct MBIMIPConfig
+{
+	U8 IPv4Address[4];
+	U8 IPv4Gateway[4];
+	U8 IPv4DNS[2][4];
+	U8 IPv6Address[16];
+	U8 IPv6Gateway[16];
+	U8 IPv6DNS[2][16];
+	U32 IPv4Prefix;
+	U32 IPv6Prefix;
+	U16 MTU;
+};
+
+// --
+
 #define WIRED_CHIP_FIELDS \
 	struct USB2_EPResource *unit_ECMNotify; \
 	U8 unit_ECMLink; \
@@ -45,14 +60,12 @@
 	U16 unit_MBIMMaxMTU; \
 	U32 unit_MBIMTransaction; \
 	U8 unit_MBIMCapabilities; \
+	U8 unit_MBIMIPType; \
 	U8 unit_MBIMControlAlternate; \
 	U8 unit_MBIMOpened; \
 	U8 unit_MBIMActivationSent; \
 	U8 unit_MBIMPublished; \
-	U8 unit_MBIMAddress[4]; \
-	U8 unit_MBIMGateway[4]; \
-	U8 unit_MBIMDNS[2][4]; \
-	U32 unit_MBIMPrefix; \
+	struct MBIMIPConfig unit_MBIMIPConfig; \
 	char unit_MBIMAPN[101];
 
 #define WIRED_ADAPTER USB2ETH_ADAPTER_UNKNOWN

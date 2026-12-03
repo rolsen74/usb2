@@ -190,6 +190,12 @@ MBIM_BasicCommand( struct devUnit *unit, U32 cid, S32 set, const U8 *data, U16 s
 	}
 
 	length = MBIM_Exchange( unit, MBIM_COMMAND, request, 48 + size, timeout );
+
+	if ( ( cid == MBIM_CID_CONNECT ) && ( set ) )
+	{
+		MBIM_ClearSecret( request, 48 + size );
+	}
+
 	reply = unit->unit_MBIMReply;
 
 	if ( ( length < 48 ) || ( CDC_Get32( reply + 12 ) != 1 ) || ( CDC_Get32( reply + 16 ) ) ||
