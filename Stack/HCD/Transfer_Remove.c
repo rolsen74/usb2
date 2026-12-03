@@ -164,7 +164,9 @@ __HCD_Transfer_Remove ( struct USBBase * usbbase, struct USB2_HCDNode * hn, stru
 	actual = 0;
 
 	if ( ( ioreq->req_Public.io_Error == USB2Err_NoError ) ||
-		( ( hn->hn_HCDType == HCDTYPE_UHCI ) && ( active ) ) )
+		( ( hn->hn_HCDType == HCDTYPE_UHCI ) && ( active ) ) ||
+		( ( active ) && ( ep->ep_Type == EPATT_Type_Isochronous ) &&
+		  ( ioreq->req_Public.io_Command == CMD_WRITE ) && ( ioreq->req_Public.io_IsoPacketLengths ) ) )
 	{
 		switch ( ep->ep_Type )
 		{

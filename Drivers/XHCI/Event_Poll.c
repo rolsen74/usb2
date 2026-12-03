@@ -83,7 +83,16 @@ TransferEvent ( struct RealRequest * req, U32 physical, U32 completion, U32 resi
 				req->req_HCD.XHCI.Iso_Lost = TRUE;
 				break;
 
+			case XHCI_CC_STOPPED:
+			case XHCI_CC_STOPPED_LENGTH_INVALID:
+			case XHCI_CC_STOPPED_SHORT_PACKET:
+				buffer->Failed = TRUE;
+				req->req_HCD.XHCI.Iso_Lost = TRUE;
+
+				return;
+
 			default:
+				buffer->Failed = TRUE;
 				req->req_HCD.XHCI.Completion = completion;
 				req->req_HCD.XHCI.Finished = TRUE;
 

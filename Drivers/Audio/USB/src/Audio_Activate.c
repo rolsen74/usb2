@@ -46,16 +46,160 @@ Audio_IdleAlternate( struct AudioUnit *unit )
 
 // --
 
+SEC_CODE void
+Audio_PrimeStream( struct AudioUnit *unit )
+{
+	U64 length;
+
+	length = 0;
+
+	if ( unit->LockDelayUnits == 1 )
+	{
+		length = (U32) unit->LockDelay * 1000U;
+	}
+	else if ( unit->LockDelayUnits == 2 )
+	{
+		length = ( (U64) unit->LockDelay * 1000000U + unit->Format.SampleRate - 1 ) / unit->Format.SampleRate;
+	}
+
+	unit->LockIntervals = ( length + unit->IntervalUS - 1 ) / unit->IntervalUS;
+}
+
+// --
+
 static S32
-Audio_Activate( struct AudioUnit *unit )
+SelectAlternate( struct AudioUnit *unit, U32 rate )
+{
+	if ( Audio_ClockEffectiveRate( unit, unit->ClockOriginalSourceRate ) != rate )
+	{
+		return ( Audio_ClockSetRate( unit, rate ) );
+	}
+
+	return ( ( Audio_ValidAlternate( unit ) ) &&
+		( USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, unit->AltNr ) ) );
+}
+
+// --
+
+static S32
+SelectClockAlternate( struct AudioUnit *unit, U32 preferred )
+{
+	struct AudioEndpoint rates;
+
+	U32 index;
+	U32 initial;
+
+	initial = unit->Format.SampleRate;
+
+	if ( SelectAlternate( unit, initial ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( ( preferred ) || ( ! unit->Clock.Writable ) || ( ! ( unit->StreamControls & 4 ) ) )
+	{
+		return ( FALSE );
+	}
+
+	Audio_ClockRanges( unit );
+
+	Audio_ClockEndpointRates( unit, &rates );
+
+	for( index = 1; index < rates.RateCount; index++ )
+	{
+		if ( ( ! Audio_IdleAlternate( unit ) ) || ( ! Audio_ClockRestore( unit ) ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( SelectAlternate( unit, rates.Rates[index] ) )
+		{
+			unit->Format.SampleRate = rates.Rates[index];
+
+			return ( TRUE );
+		}
+	}
+
+	if ( Audio_IdleAlternate( unit ) )
+	{
+		Audio_ClockRestore( unit );
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+static S32
+VerifyCaptureFormat( struct AudioUnit *unit, U32 requested )
+{
+	U8 value[8];
+	U32 encoding;
+	U32 length;
+	U32 index;
+
+	if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC4 ) || ( ! ( unit->EndPoint & EPADR_Dir_Mask ) ) ||
+		( ! ( unit->StreamFormats & ( unit->StreamFormats - 1 ) ) ) )
+	{
+		return ( TRUE );
+	}
+
+	length = ( unit->Protocol == AUDIO_PROTOCOL_UAC3 ) ? 8 : 4;
+
+	if ( ( Audio_EntityControl( unit, unit->InterfaceNr, 0, 0x0300, 1, TRUE, value, length ) != length ) ||
+		( ! ( unit->StreamFormats & value[0] ) ) )
+	{
+		return ( FALSE );
+	}
+
+	for( index = 1; index < length; index++ )
+	{
+		if ( value[index] )
+		{
+			return ( FALSE );
+		}
+	}
+
+	if ( value[0] == 1 )
+	{
+		encoding = ( unit->Format.Encoding == AUDIO_ENCODING_PCM_U8 ) ? AUDIO_ENCODING_PCM_S8 : unit->Format.Encoding;
+	}
+	else if ( ( value[0] == 2 ) && ( unit->Format.BitsPerSample == 8 ) )
+	{
+		encoding = AUDIO_ENCODING_PCM_U8;
+	}
+	else
+	{
+		return ( FALSE );
+	}
+
+	if ( ( requested ) && ( requested != encoding ) )
+	{
+		return ( FALSE );
+	}
+
+	unit->Format.Encoding = encoding;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+Audio_Activate( struct AudioUnit *unit, U32 encoding, U32 preferred )
 {
 	AUDIO_TRACE( "interface %lu alt %lu endpoint $%02lx, %lu Hz, packet %lu bytes, interval %lu us\n",
 		(U32) unit->InterfaceNr, (U32) unit->AltNr, (U32) unit->EndPoint,
 		unit->Format.SampleRate, unit->PacketBytes, unit->IntervalUS );
 
-	if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( Audio_ClockEffectiveRate( unit, unit->ClockOriginalSourceRate ) != unit->Format.SampleRate ) )
+	if ( ( unit->BADD ) && ( ! Audio_BADD_Wake( unit ) ) )
 	{
-		if ( ! Audio_ClockSetRate( unit, unit->Format.SampleRate ) )
+		return ( FALSE );
+	}
+
+	if ( AUDIO_CLOCK_ENTITIES( unit ) )
+	{
+		if ( ! SelectClockAlternate( unit, preferred ) )
 		{
 			return ( FALSE );
 		}
@@ -69,10 +213,15 @@ Audio_Activate( struct AudioUnit *unit )
 
 	unit->ActiveAlt = TRUE;
 
-	if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( Audio_ClockRate( unit ) != unit->Format.SampleRate ) )
+	if ( ( AUDIO_CLOCK_ENTITIES( unit ) ) && ( Audio_ClockRate( unit ) != unit->Format.SampleRate ) )
 	{
 		AUDIO_TRACE( "interface %lu clock rate changed after selecting the alternate setting\n", (U32) unit->InterfaceNr );
 
+		return ( FALSE );
+	}
+
+	if ( ! VerifyCaptureFormat( unit, encoding ) )
+	{
 		return ( FALSE );
 	}
 
@@ -89,6 +238,8 @@ Audio_Activate( struct AudioUnit *unit )
 
 		return ( FALSE );
 	}
+
+	Audio_PrimeStream( unit );
 
 	unit->RateValid = TRUE;
 
@@ -159,14 +310,14 @@ Audio_Configure( struct AudioUnit *unit, U32 encoding, U8 alternate, U32 rate )
 			}
 		}
 
-		if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
+		if ( AUDIO_CLOCK_ENTITIES( unit ) )
 		{
 			confirmations++;
 		}
 
-		if ( Audio_Activate( unit ) )
+		if ( Audio_Activate( unit, encoding, rate ) )
 		{
-			if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
+			if ( AUDIO_CLOCK_ENTITIES( unit ) )
 			{
 				Audio_ClockRanges( unit );
 			}
@@ -179,7 +330,7 @@ Audio_Configure( struct AudioUnit *unit, U32 encoding, U8 alternate, U32 rate )
 			break;
 		}
 
-		if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) && ( Audio_ClockEffectiveRate( unit, unit->ClockOriginalSourceRate ) != unit->Format.SampleRate ) )
+		if ( ( AUDIO_CLOCK_ENTITIES( unit ) ) && ( Audio_ClockEffectiveRate( unit, unit->ClockOriginalSourceRate ) != unit->Format.SampleRate ) )
 		{
 			if ( ! Audio_ClockRestore( unit ) )
 			{

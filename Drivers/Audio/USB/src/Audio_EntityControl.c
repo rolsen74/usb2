@@ -13,8 +13,8 @@
 // --
 
 SEC_CODE U32
-Audio_EntityControl( struct AudioUnit *unit, U8 interface, U8 entity,
-	U16 selector, U8 request, U32 read, U8 *buffer, U16 length )
+Audio_ControlTransfer( struct AudioUnit *unit, U8 request, U16 value, U16 index,
+	U32 read, U8 *buffer, U16 length )
 {
 	struct USB2_EPResource *control;
 	struct USB2_IORequest *ioreq;
@@ -27,8 +27,8 @@ Audio_EntityControl( struct AudioUnit *unit, U8 interface, U8 entity,
 	setup = control->SetupData;
 	setup->RequestType = ( read ? REQTYPE_Read : REQTYPE_Write ) | REQTYPE_Class | REQTYPE_Interface;
 	setup->RequestCode = request;
-	setup->Value = LE_SWAP16( selector );
-	setup->Index = LE_SWAP16( ( (U16) entity << 8 ) | interface );
+	setup->Value = LE_SWAP16( value );
+	setup->Index = LE_SWAP16( index );
 	setup->Length = LE_SWAP16( length );
 	ioreq->io_Command = read ? CMD_READ : CMD_WRITE;
 	ioreq->io_Data = buffer;
@@ -46,7 +46,7 @@ Audio_EntityControl( struct AudioUnit *unit, U8 interface, U8 entity,
 	if ( ioreq->io_Error )
 	{
 		AUDIO_TRACE( "entity %lu interface %lu request %lu failed, USB error %ld\n",
-			(U32) entity, (U32) interface, (U32) request, (S32) ioreq->io_Error );
+			(U32) ( index >> 8 ), (U32) ( index & 0xff ), (U32) request, (S32) ioreq->io_Error );
 
 		if ( ioreq->io_Error == USB2Err_Host_Stall )
 		{
@@ -57,6 +57,21 @@ Audio_EntityControl( struct AudioUnit *unit, U8 interface, U8 entity,
 	}
 
 	return ( ioreq->io_Actual );
+}
+
+// --
+
+SEC_CODE U32
+Audio_EntityControl( struct AudioUnit *unit, U8 interface, U16 entity,
+	U16 selector, U8 request, U32 read, U8 *buffer, U16 length )
+{
+	if ( unit->Protocol == AUDIO_PROTOCOL_UAC4 )
+	{
+		return ( Audio_UAC4Command( unit, interface, entity, selector >> 8,
+			request == 2 ? 3 : 1, read, buffer, length ) );
+	}
+
+	return ( Audio_ControlTransfer( unit, request, selector, ( entity << 8 ) | interface, read, buffer, length ) );
 }
 
 // --

@@ -13,10 +13,8 @@
 // --
 
 SEC_CODE void
-Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
+Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq, struct AudioMute *mute )
 {
-	struct AudioMute mute;
-
 	U32 size;
 	S32 read;
 	U8 code;
@@ -24,7 +22,7 @@ Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 
 	ioreq->io_Actual = 0;
 	read = ioreq->io_Command == AUDIO_CMD_GET_MUTE;
-	size = read ? sizeof( mute ) : sizeof( value );
+	size = read ? sizeof( *mute ) : sizeof( value );
 
 	if ( ( ! unit->MuteEntity ) || ( ( ! read ) && ( ! unit->MuteWritable ) ) )
 	{
@@ -56,7 +54,7 @@ Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	code = ( ( read ) && ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) ) ? 0x81 : 0x01;
+	code = ( ( read ) && ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) && ( unit->Protocol != AUDIO_PROTOCOL_UAC3 ) ) ) ? 0x81 : 0x01;
 
 	if ( ( Audio_EntityControl( unit, unit->MuteInterface, unit->MuteEntity,
 		0x0100, code, read, &value, sizeof( value ) ) != sizeof( value ) ) || ( value > 1 ) )
@@ -68,10 +66,8 @@ Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 
 	if ( read )
 	{
-		mute.Muted = value;
-		mute.Writable = unit->MuteWritable;
-
-		CopyMem( &mute, ioreq->io_Data, sizeof( mute ) );
+		mute->Muted = value;
+		mute->Writable = unit->MuteWritable;
 	}
 
 	ioreq->io_Actual = size;

@@ -2247,12 +2247,15 @@ failed:
 // --
 
 static enum AHIOutputSelection
-DiscoverOutput( char *id )
+DiscoverPreferences( char *id, char *mic )
 {
 	struct Task *task;
 	struct Library *base;
 	struct DOSIFace *dos;
+	struct USB2AudioUnitChoice choices[USB2_AHI_UNIT_COUNT];
 	enum AHIOutputSelection selection;
+
+	mic[0] = 0;
 
 	task = FindTask( NULL );
 
@@ -2274,6 +2277,11 @@ DiscoverOutput( char *id )
 	if ( dos )
 	{
 		selection = AHI_OutputPreference( dos, id );
+
+		if ( USB2_ReadAudioUnitChoices( dos, IExec, choices, FALSE ) )
+		{
+			CopyMem( choices[1].ID, mic, sizeof( choices[1].ID ) );
+		}
 
 		DropInterface( (APTR) dos );
 	}
@@ -2338,8 +2346,10 @@ ModeAttribute( struct Playback *play, const struct TagItem *tags, ULONG attribut
 	enum AHIOutputSelection selection;
 
 	char id[AUDIO_ENDPOINT_ID_SIZE];
+	char mic[AUDIO_ENDPOINT_ID_SIZE];
 	ULONG count;
 	ULONG inputs;
+	ULONG recordInputs;
 	ULONG index;
 	ULONG bits;
 	BOOL playback;
@@ -2372,11 +2382,11 @@ ModeAttribute( struct Playback *play, const struct TagItem *tags, ULONG attribut
 	}
 	else
 	{
-		selection = AHI_OUTPUT_INVALID;
+		selection = DiscoverPreferences( id, mic );
 
-		if ( ! capture )
+		if ( capture )
 		{
-			selection = DiscoverOutput( id );
+			selection = AHI_OUTPUT_INVALID;
 		}
 
 		entries = AHI_EnumerateEndpoints( & count );
@@ -2394,17 +2404,25 @@ ModeAttribute( struct Playback *play, const struct TagItem *tags, ULONG attribut
 		available = & rates;
 
 		inputs = FilterInputs( entries, count );
+		recordInputs = inputs;
 
-		AHI_GetInputRates( & rates, entries, inputs );
+		if ( mic[0] )
+		{
+			index = PreferInput( entries, inputs, mic );
+
+			recordInputs = ( index < inputs ) ? 1 : 0;
+		}
+
+		AHI_GetInputRates( & rates, entries, recordInputs );
 
 		if ( capture )
 		{
-			record = inputs != 0;
+			record = recordInputs != 0;
 		}
 		else if ( rate )
 		{
 			rate = PlaybackRates.Values[NearestRateIndex( & PlaybackRates, rate )];
-			record = playback && ( InputForRate( entries, inputs, rate ) < inputs );
+			record = playback && ( InputForRate( entries, recordInputs, rate ) < recordInputs );
 		}
 		else
 		{
@@ -2412,7 +2430,7 @@ ModeAttribute( struct Playback *play, const struct TagItem *tags, ULONG attribut
 
 			for( index = 0; ( playback ) && ( ! record ) && ( index < PlaybackRates.Count ); index++ )
 			{
-				record = InputForRate( entries, inputs, PlaybackRates.Values[index] ) < inputs;
+				record = InputForRate( entries, recordInputs, PlaybackRates.Values[index] ) < recordInputs;
 			}
 		}
 
@@ -2425,7 +2443,7 @@ ModeAttribute( struct Playback *play, const struct TagItem *tags, ULONG attribut
 		case AHIDB_FullDuplex: return ( ( record ) && ( playback ) );
 		case AHIDB_Inputs: return ( inputs );
 		case AHIDB_Input:
-			return ( ( ( argument >= 0 ) && ( (ULONG) argument < inputs ) ) ? (LONG) names[argument] : fallback );
+			return ( ( ( argument >= 0 ) && ( (ULONG) argument < MIN( inputs, sizeof( names ) / sizeof( names[0] ) ) ) ) ? (LONG) names[argument] : fallback );
 		case AHIDB_MaxRecordSamples: return ( record ? (LONG) USB2_AHI_RECORD_CALLBACK_FRAMES : fallback );
 		case AHIDB_MinInputGain: return ( record ? 0 : USB2_AHI_GAIN_UNITY );
 		case AHIDB_MaxInputGain: return ( USB2_AHI_GAIN_UNITY );

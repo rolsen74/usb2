@@ -62,8 +62,8 @@ ReadClockRate( struct AudioUnit *unit, const struct AudioClockPath *clock_path, 
 
 // --
 
-static S32
-ReadCurrentPath( struct AudioUnit *unit, struct AudioClockPath *clock_path )
+SEC_CODE S32
+Audio_CurrentClockPath( struct AudioUnit *unit, struct AudioClockPath *clock_path )
 {
 	U32 config_size;
 
@@ -88,7 +88,7 @@ ClockPathMatches( struct AudioUnit *unit )
 		return ( TRUE );
 	}
 
-	if ( ! ReadCurrentPath( unit, &current ) )
+	if ( ! Audio_CurrentClockPath( unit, &current ) )
 	{
 		return ( FALSE );
 	}
@@ -131,7 +131,7 @@ Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! unit->Clock.Entity ) )
+	if ( ( ! AUDIO_CLOCK_ENTITIES( unit ) ) || ( ! unit->Clock.Entity ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
 
@@ -148,7 +148,7 @@ Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq )
 	control = unit->Register->Res_Control->IORequests[0];
 	control->io_Error = 0;
 
-	if ( ( ! ReadCurrentPath( unit, &clock_path ) ) ||
+	if ( ( ! Audio_CurrentClockPath( unit, &clock_path ) ) ||
 		( ! ReadClockRate( unit, &clock_path, &value ) ) )
 	{
 		ioreq->io_Error = control->io_Error == USB2Err_Device_Detached ? USB2Err_Device_Detached : AUDIO_ERR_CLOCK_QUERY;
@@ -170,16 +170,80 @@ Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq )
 
 // --
 
+SEC_CODE S32
+Audio_AlternateRate( const struct AudioUnit *unit, U32 rate )
+{
+	U32 index;
+
+	for( index = 0; index < unit->ASRateCount; index++ )
+	{
+		if ( ( rate >= unit->ASRates[index].Minimum ) && ( rate <= unit->ASRates[index].Maximum ) )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( ! unit->ASRateCount );
+}
+
+// --
+
+static void
+StoreClockRange( struct AudioUnit *unit, const struct AudioClockRange *range )
+{
+	struct AudioClockRange clipped;
+
+	U32 index;
+	U64 minimum;
+	U32 maximum;
+
+	if ( ! unit->ASRateCount )
+	{
+		unit->ClockRanges[unit->ClockRangeCount++] = *range;
+
+		return;
+	}
+
+	for( index = 0; ( index < unit->ASRateCount ) && ( unit->ClockRangeCount < AUDIO_CLOCK_RANGE_LIMIT ); index++ )
+	{
+		minimum = MAX( range->Minimum, unit->ASRates[index].Minimum );
+		maximum = MIN( range->Maximum, unit->ASRates[index].Maximum );
+
+		if ( minimum > maximum )
+		{
+			continue;
+		}
+
+		if ( range->Resolution )
+		{
+			minimum = range->Minimum + ( ( minimum - range->Minimum + range->Resolution - 1 ) /
+				range->Resolution ) * range->Resolution;
+			maximum -= ( maximum - range->Minimum ) % range->Resolution;
+		}
+
+		if ( minimum <= maximum )
+		{
+			clipped.Minimum = minimum;
+			clipped.Maximum = maximum;
+			clipped.Resolution = range->Resolution;
+			unit->ClockRanges[unit->ClockRangeCount++] = clipped;
+		}
+	}
+}
+
+// --
+
 SEC_CODE void
 Audio_ClockRanges( struct AudioUnit *unit )
 {
-	struct AudioClockRange *range;
+	struct AudioClockRange range;
 
 	U8 buffer[2 + 12 * AUDIO_CLOCK_RANGE_LIMIT];
 	U32 bytes;
 	U32 count;
 	U32 index;
 	U32 offset;
+	U32 stride;
 	U32 minimum;
 	U32 maximum;
 	U32 resolution;
@@ -199,23 +263,31 @@ Audio_ClockRanges( struct AudioUnit *unit )
 	}
 
 	count = buffer[0] | ( (U32) buffer[1] << 8 );
+	stride = unit->Clock.RangeValues ? 4 : 12;
 
-	if ( ( count > AUDIO_CLOCK_RANGE_LIMIT ) || ( bytes != 2 + count * 12 ) )
+	if ( ( count > AUDIO_CLOCK_RANGE_LIMIT ) || ( bytes != 2 + count * stride ) )
 	{
 		return;
 	}
 
-	for( index = 0; index < count; index++ )
+	for( index = 0; ( index < count ) && ( unit->ClockRangeCount < AUDIO_CLOCK_RANGE_LIMIT ); index++ )
 	{
-		offset = 2 + 12 * index;
+		offset = 2 + stride * index;
 
 		minimum = ReadLE32( & buffer[offset] );
 
-		maximum = ReadLE32( & buffer[offset + 4] );
+		maximum = minimum;
+		resolution = 0;
 
-		resolution = ReadLE32( & buffer[offset + 8] );
+		if ( ! unit->Clock.RangeValues )
+		{
+			maximum = ReadLE32( & buffer[offset + 4] );
 
-		if ( ( ! maximum ) || ( minimum > maximum ) || ( ( minimum != maximum ) && ( ! resolution ) ) )
+			resolution = ReadLE32( & buffer[offset + 8] );
+		}
+
+		if ( ( ! maximum ) || ( minimum > maximum ) ||
+			( ( minimum != maximum ) && ( ! resolution ) && ( unit->Protocol != AUDIO_PROTOCOL_UAC4 ) ) )
 		{
 			continue;
 		}
@@ -223,7 +295,7 @@ Audio_ClockRanges( struct AudioUnit *unit )
 		// Zero Hz is not a usable stream rate. Keep later points on the same grid.
 		if ( ! minimum )
 		{
-			minimum = resolution;
+			minimum = MAX( 1U, resolution );
 
 			if ( minimum > maximum )
 			{
@@ -231,14 +303,13 @@ Audio_ClockRanges( struct AudioUnit *unit )
 			}
 		}
 
-		range = & unit->ClockRanges[unit->ClockRangeCount];
-		range->Minimum = minimum;
-		range->Maximum = maximum;
-		range->Resolution = resolution;
+		range.Minimum = minimum;
+		range.Maximum = maximum;
+		range.Resolution = resolution;
 
-		if ( Audio_ClockScaleRange( unit, range ) )
+		if ( Audio_ClockScaleRange( unit, &range ) )
 		{
-			unit->ClockRangeCount++;
+			StoreClockRange( unit, &range );
 		}
 	}
 }
@@ -274,13 +345,9 @@ Audio_ClockSupportsRate( struct AudioUnit *unit, U32 rate )
 // --
 
 static void
-AddClockRate( struct AudioUnit *unit, U32 rate )
+AddClockRate( struct AudioUnit *unit, struct AudioEndpoint *endpoint, U32 rate )
 {
-	struct AudioEndpoint *endpoint;
-
 	U32 index;
-
-	endpoint = & unit->Endpoint;
 
 	if ( ( endpoint->RateCount == AUDIO_ENDPOINT_MAX_RATES ) || ( ! Audio_Rate_Valid( unit, rate ) ) )
 	{
@@ -301,7 +368,7 @@ AddClockRate( struct AudioUnit *unit, U32 rate )
 // --
 
 SEC_CODE void
-Audio_ClockEndpointRates( struct AudioUnit *unit )
+Audio_ClockEndpointRates( struct AudioUnit *unit, struct AudioEndpoint *endpoint )
 {
 	SEC_RODATA static const U32 common[] =
 	{
@@ -315,14 +382,14 @@ Audio_ClockEndpointRates( struct AudioUnit *unit )
 	U32 item;
 	U32 count;
 
-	unit->Endpoint.Rates[0] = unit->Format.SampleRate;
-	unit->Endpoint.RateCount = 1;
+	endpoint->Rates[0] = unit->Format.SampleRate;
+	endpoint->RateCount = 1;
 
 	for( index = 0; index < unit->ClockRangeCount; index++ )
 	{
 		range = & unit->ClockRanges[index];
 
-		AddClockRate( unit, range->Minimum );
+		AddClockRate( unit, endpoint, range->Minimum );
 
 		if ( range->Resolution )
 		{
@@ -332,19 +399,19 @@ Audio_ClockEndpointRates( struct AudioUnit *unit )
 			{
 				for( item = 1; item <= count; item++ )
 				{
-					AddClockRate( unit, range->Minimum + item * range->Resolution );
+					AddClockRate( unit, endpoint, range->Minimum + item * range->Resolution );
 				}
 			}
 			else
 			{
-				AddClockRate( unit, range->Minimum + count * range->Resolution );
+				AddClockRate( unit, endpoint, range->Minimum + count * range->Resolution );
 			}
 		}
 	}
 
 	for( index = 0; index < sizeof( common ) / sizeof( common[0] ); index++ )
 	{
-		AddClockRate( unit, common[index] );
+		AddClockRate( unit, endpoint, common[index] );
 	}
 }
 
@@ -390,6 +457,50 @@ SEC_CODE S32
 Audio_ClockRestore( struct AudioUnit *unit )
 {
 	return ( RestoreClockSource( unit, unit->ClockOriginalSourceRate ) );
+}
+
+// --
+
+SEC_CODE S32
+Audio_ValidAlternate( struct AudioUnit *unit )
+{
+	U8 data[33];
+	U32 actual;
+	U32 byte;
+
+	if ( ! ( unit->StreamControls & 4 ) )
+	{
+		return ( TRUE );
+	}
+
+	actual = Audio_EntityControl( unit, unit->InterfaceNr, 0, 0x0200, 1, TRUE, data, sizeof( data ) );
+
+	byte = unit->AltNr / 8 + 1;
+
+	return ( ( actual > byte ) && ( actual == data[0] + 1U ) && ( data[1] & 1 ) &&
+		( data[byte] & ( 1U << ( unit->AltNr % 8 ) ) ) );
+}
+
+// --
+
+SEC_CODE S32
+Audio_ClockStreamReady( struct AudioUnit *unit )
+{
+	U8 value;
+
+	if ( ! AUDIO_CLOCK_ENTITIES( unit ) )
+	{
+		return ( unit->RateValid );
+	}
+
+	if ( ( unit->StreamControls & 1 ) &&
+		( ( Audio_EntityControl( unit, unit->InterfaceNr, 0, 0x0100, 1, TRUE, &value, 1 ) != 1 ) ||
+		  ( value != unit->AltNr ) ) )
+	{
+		return ( FALSE );
+	}
+
+	return ( Audio_ClockRate( unit ) == unit->Format.SampleRate );
 }
 
 // --
@@ -442,7 +553,7 @@ Audio_ClockSetRate( struct AudioUnit *unit, U32 rate )
 
 	written = ( attempted ) && ( ProgramClockSource( unit, source_rate ) );
 
-	if ( written )
+	if ( ( written ) && ( Audio_ValidAlternate( unit ) ) )
 	{
 		unit->ActiveAlt = USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, unit->AltNr ) != 0;
 	}

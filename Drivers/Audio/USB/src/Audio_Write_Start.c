@@ -16,100 +16,166 @@ SEC_CODE void
 Audio_Write_Start( struct AudioUnit *unit )
 {
 	struct USB2_IORequest *ioreq;
+	struct AudioWriteBatch *batch;
 	struct AudioWrite *write;
 
-	const U8 *source;
+	U8 pcm[3 * 1024];
 	U8 *dest;
 	U64 samples;
 	U32 framesize;
+	U32 queued;
 	U32 slot;
-	U32 index;
+	U32 packet;
 	U32 bytes;
 	U32 offset;
+	U32 index;
 	U32 request;
 	U32 nominal;
+	U32 available;
+	U32 capacity;
+	U32 length;
+	U32 byte;
 
-	if ( unit->Detached )
+	if ( ( unit->Detached ) || ( ! unit->WriteCount ) )
 	{
 		return;
 	}
 
-	framesize = AudioPCM_FrameBytes( & unit->Format );
-
-	Audio_Feedback_Start( unit );
+	framesize = AudioPCM_FrameBytes( &unit->Format );
+	capacity = unit->PacketBytes;
+	queued = 0;
 
 	for( request = 0; request < unit->WriteCount; request++ )
 	{
-		write = & unit->Writes[( unit->WriteHead + request ) % AUDIO_WRITE_REQUESTS];
+		write = &unit->Writes[( unit->WriteHead + request ) % AUDIO_WRITE_REQUESTS];
 
 		if ( write->Request->io_Flags & AUDIO_IO_ABORT )
 		{
 			return;
 		}
 
-		while( write->Queued < write->Request->io_Length )
+		available = write->Request->io_Length - write->Queued;
+		queued += MIN( available, ~0U - queued );
+	}
+
+	if ( ( unit->ImplicitAddress ) && ( ! Audio_ImplicitRate( unit ) ) )
+	{
+		Audio_Write_Stop( unit, AUDIO_ERR_FEEDBACK );
+
+		return;
+	}
+
+	Audio_Feedback_Start( unit );
+
+	while( queued )
+	{
+		slot = unit->WriteSlot;
+		batch = &unit->WriteBatches[slot];
+
+		if ( batch->Owners )
 		{
-			slot = unit->WriteSlot;
-
-			if ( unit->WriteOwners[slot] )
-			{
-				return;
-			}
-
-			ioreq = unit->Stream->IORequests[slot];
-			offset = write->Queued;
-			ioreq->io_Command = CMD_WRITE;
-			ioreq->io_Actual = 0;
-			ioreq->io_Offset = 0;
-			ioreq->io_Data = unit->Stream->Buffers[slot];
-			ioreq->io_AllowShortPackets = FALSE;
-			ioreq->io_IsoPacketLengths = unit->WritePacketLengths[slot];
-			ioreq->io_TimeOut = AUDIO_READ_TIMEOUT;
-			ioreq->io_UserValue = slot;
-			unit->WriteWireBytes[slot] = 0;
-
-			for( index = 0; ( index < unit->PacketCount ) &&
-				( write->Queued < write->Request->io_Length ); index++ )
-			{
-				samples = (U64) unit->Format.SampleRate * unit->IntervalUS + unit->WritePhase;
-				nominal = samples / 1000000U;
-				bytes = MIN( nominal * framesize, write->Request->io_Length - write->Queued );
-				unit->WritePhase = samples % 1000000U;
-				source = (U8 *) write->Request->io_Data + write->Queued;
-				dest = (U8 *) ioreq->io_Data + index * unit->PacketBytes;
-
-				if ( unit->Feedback )
-				{
-					if ( unit->FeedbackAge >= AUDIO_FEEDBACK_TIMEOUT )
-					{
-						Audio_Write_Stop( unit, AUDIO_ERR_FEEDBACK );
-
-						return;
-					}
-
-					unit->FeedbackAge += unit->IntervalUS;
-
-					unit->WritePacketLengths[slot][index] = Audio_Feedback_Packet( unit, source, dest, bytes / framesize, nominal );
-				}
-				else
-				{
-					CopyMem( (PTR) source, dest, bytes );
-
-					unit->WritePacketLengths[slot][index] = bytes;
-				}
-
-				unit->WriteWireBytes[slot] += unit->WritePacketLengths[slot][index];
-				write->Queued += bytes;
-			}
-
-			ioreq->io_Length = index * unit->PacketBytes;
-			ioreq->io_IsoPacketCount = index;
-			unit->WriteBytes[slot] = write->Queued - offset;
-			unit->WriteOwners[slot] = write;
-			unit->WriteSlot = ( slot + 1 ) % AUDIO_USB_REQUESTS;
-
-			SendIO( (PTR) ioreq );
+			return;
 		}
+
+		if ( ( ( unit->Feedback ) || ( unit->ImplicitAddress ) ) && ( unit->FeedbackAge >= AUDIO_FEEDBACK_TIMEOUT ) )
+		{
+			Audio_Write_Stop( unit, AUDIO_ERR_FEEDBACK );
+
+			return;
+		}
+
+		ioreq = unit->Stream->IORequests[slot];
+
+		for( packet = 0; ( packet < unit->PacketCount ) && ( queued ); packet++ )
+		{
+			samples = (U64) unit->Format.SampleRate * unit->IntervalUS + unit->WritePhase;
+			nominal = samples / 1000000U;
+			length = nominal * framesize;
+
+			unit->WritePhase = samples % 1000000U;
+			dest = (U8 *) unit->Stream->Buffers[slot] + packet * capacity;
+			offset = 0;
+
+			for( request = 0; request < AUDIO_WRITE_REQUESTS; request++ )
+			{
+				batch->Source[packet][request] = 0;
+			}
+
+			if ( unit->LockIntervals )
+			{
+				unit->LockIntervals--;
+
+				for( byte = 0; byte < length; byte++ )
+				{
+					dest[byte] = ( unit->Format.Encoding == AUDIO_ENCODING_PCM_U8 ) ? 0x80 : 0;
+				}
+
+				batch->Owners |= AUDIO_WRITE_WARMUP;
+				batch->Wire[packet] = length;
+				batch->Payload[packet] = 0;
+				batch->Lengths[packet] = length;
+
+				continue;
+			}
+
+			length = MIN( length, queued );
+
+			for( request = 0; ( request < unit->WriteCount ) && ( offset < length ); request++ )
+			{
+				index = ( unit->WriteHead + request ) % AUDIO_WRITE_REQUESTS;
+				write = &unit->Writes[index];
+				bytes = MIN( length - offset, write->Request->io_Length - write->Queued );
+
+				if ( bytes )
+				{
+					CopyMem( (U8 *) write->Request->io_Data + write->Queued,
+						( ( unit->Feedback || unit->ImplicitAddress ) ? pcm : dest ) + offset, bytes );
+
+					batch->Source[packet][index] = bytes;
+					batch->Owners |= 1U << index;
+					write->Queued += bytes;
+					offset += bytes;
+				}
+			}
+
+			if ( ( unit->Feedback ) || ( unit->ImplicitAddress ) )
+			{
+				length = Audio_Feedback_Packet( unit, pcm, dest, length / framesize, nominal );
+
+				unit->FeedbackAge += unit->IntervalUS;
+			}
+
+			batch->Payload[packet] = length;
+
+			// Clocked sinks can require a complete service interval, including the final write.
+			if ( ( ! unit->Feedback ) && ( ! unit->ImplicitAddress ) )
+			{
+				for( byte = length; byte < nominal * framesize; byte++ )
+				{
+					dest[byte] = ( unit->Format.Encoding == AUDIO_ENCODING_PCM_U8 ) ? 0x80 : 0;
+				}
+
+				length = nominal * framesize;
+			}
+
+			batch->Wire[packet] = length;
+			batch->Lengths[packet] = length;
+			queued -= offset;
+		}
+
+		ioreq->io_Command = CMD_WRITE;
+		ioreq->io_Actual = 0;
+		ioreq->io_Offset = 0;
+		ioreq->io_Data = unit->Stream->Buffers[slot];
+		ioreq->io_AllowShortPackets = FALSE;
+		ioreq->io_IsoPacketLengths = batch->Lengths;
+		ioreq->io_TimeOut = AUDIO_READ_TIMEOUT;
+		ioreq->io_UserValue = slot;
+		ioreq->io_Length = packet * capacity;
+		ioreq->io_IsoPacketCount = packet;
+		unit->WriteSlot = ( slot + 1 ) % AUDIO_USB_REQUESTS;
+
+		SendIO( (PTR) ioreq );
 	}
 }
 

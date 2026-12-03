@@ -977,6 +977,8 @@ struct USB2_AHIPlaybackRoute
 };
 
 #define USB2Tag_Attr_AHIUnitLevel ( USB2Tag_Dummy + 292 )
+// Function ID. USB2HCDType giving the controller implementation, independent of board model.
+#define USB2Tag_Attr_HCDController ( USB2Tag_Dummy + 293 )
 #define USB2_AHI_UNIT_COUNT 5
 // ID selects unit 0–4. Get returns a U32 percentage, Set takes USB2_AHIPlaybackControl.
 

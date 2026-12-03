@@ -122,7 +122,7 @@ Audio_Rate_Valid( struct AudioUnit *unit, U32 sample_rate )
 	U32 count;
 	U32 index;
 
-	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) && ( ! unit->FrequencyControl ) )
+	if ( ( ! AUDIO_CLOCK_ENTITIES( unit ) ) && ( ! unit->FrequencyControl ) )
 	{
 		return ( sample_rate == unit->Format.SampleRate );
 	}
@@ -130,12 +130,12 @@ Audio_Rate_Valid( struct AudioUnit *unit, U32 sample_rate )
 	samples = (U64) sample_rate * unit->IntervalUS;
 
 	if ( ( samples < 1000000U ) ||
-		( samples > (U64) ( unit->PacketBytes / ( AudioPCM_FrameBytes( & unit->Format ) ) ) * 1000000U ) )
+		( samples > (U64) ( unit->Format.PacketBytes / ( AudioPCM_FrameBytes( & unit->Format ) ) ) * 1000000U ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
+	if ( AUDIO_CLOCK_ENTITIES( unit ) )
 	{
 		return ( Audio_ClockSupportsRate( unit, sample_rate ) );
 	}
@@ -163,22 +163,22 @@ Audio_Rate_Valid( struct AudioUnit *unit, U32 sample_rate )
 // --
 
 SEC_CODE void
-Audio_EndpointRates( struct AudioUnit *unit )
+Audio_EndpointRates( struct AudioUnit *unit, struct AudioEndpoint *endpoint )
 {
-	struct AudioEndpoint *endpoint;
-
 	const U8 *format;
 	U32 count;
 	U32 index;
 	U32 rate;
 	U32 limit;
 
-	endpoint = & unit->Endpoint;
 	format = unit->RateDescriptor;
+	endpoint->RateCount = 0;
+	endpoint->MinimumRate = 0;
+	endpoint->MaximumRate = 0;
 
-	if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
+	if ( AUDIO_CLOCK_ENTITIES( unit ) )
 	{
-		Audio_ClockEndpointRates( unit );
+		Audio_ClockEndpointRates( unit, endpoint );
 
 		return;
 	}
@@ -195,7 +195,7 @@ Audio_EndpointRates( struct AudioUnit *unit )
 
 	if ( ! count )
 	{
-		limit = (U64) ( unit->PacketBytes / ( AudioPCM_FrameBytes( & unit->Format ) ) ) * 1000000U / unit->IntervalUS;
+		limit = (U64) ( unit->Format.PacketBytes / ( AudioPCM_FrameBytes( & unit->Format ) ) ) * 1000000U / unit->IntervalUS;
 
 		endpoint->MinimumRate = Audio_Rate24( format + 8 );
 
@@ -222,17 +222,17 @@ Audio_EndpointRates( struct AudioUnit *unit )
 // --
 
 static S32
-Audio_ProbeClock( struct AudioUnit *unit, U32 config_size, U8 terminal, U8 endpoint )
+Audio_ProbeClock( struct AudioUnit *unit, U32 config_size, U16 terminal, U8 endpoint )
 {
 	U32 index;
-	U16 key;
+	U32 key;
 
 	if ( ! Audio_FindClock( unit, config_size, terminal, endpoint, &unit->Clock ) )
 	{
 		return ( FALSE );
 	}
 
-	key = ( (U16) unit->Clock.Interface << 8 ) | unit->Clock.Entity;
+	key = ( (U32) unit->Clock.Interface << 16 ) | unit->Clock.Entity;
 
 	for( index = 0; index < unit->ClockProbes; index++ )
 	{
@@ -357,7 +357,7 @@ Audio_SelectClockRate( struct AudioUnit *unit, U32 preferred, U32 capacity, U32 
 		rate = Audio_ClockSupportsRate( unit, preferred ) ? preferred : 0;
 	}
 
-	if ( ( (U64) rate * interval >= 1000000U ) &&
+	if ( ( Audio_AlternateRate( unit, rate ) ) && ( (U64) rate * interval >= 1000000U ) &&
 		( (U64) rate * interval <= (U64) capacity * 1000000U ) )
 	{
 		return ( rate );
@@ -379,9 +379,11 @@ SEC_CODE S32
 Audio_Parse( struct AudioUnit *unit, U32 wanted, U8 alternate, U32 preferred )
 {
 struct USB2_Config_Desc *config;
+struct AudioUAC4Format modern;
 
 const U8 *data;
 const U8 *format;
+const U8 *descriptors;
 U32 remaining;
 U32 config_size;
 U32 length;
@@ -391,11 +393,20 @@ U32 candidate_packet;
 U32 speed;
 U32 hcd;
 U32 interval;
+U32 transaction_capacity;
 U32 transactions;
+U32 stride;
+U32 feedback_size;
 U32 encoding;
+U64 formats;
+U32 positions;
 U32 bytes;
 U32 bits;
 S32 uac2;
+S32 uac3;
+S32 uac4;
+S32 clocked;
+S32 badd;
 S32 ehci;
 S32 ohci;
 U8 endpoint;
@@ -404,15 +415,24 @@ U8 alt;
 U8 active;
 U8 pcm;
 U8 frequency;
-U8 terminal;
+U16 terminal;
+U16 cluster;
 U8 channels;
+U8 channel_names;
+U8 controls;
 U8 endpoints;
 U8 feedback;
 U8 feedback_bytes;
 U8 feedback_link;
 U8 feedback_count;
 U8 legacy_feedback;
-U8 asynchronous;
+U8 needs_feedback;
+U8 implicit_address;
+U8 implicit_source;
+S32 explicit_feedback;
+U8 lock_units;
+U16 lock_delay;
+const U8 *companion;
 
 
 	config = (PTR) unit->StartMsg->ConfigDescriptors;
@@ -441,7 +461,7 @@ U8 asynchronous;
 
 	if ( ( USB2_Attr_Get( unit->StartMsg->Function->FKT_ID, USB2Tag_Attr_Speed,
 		& speed, sizeof( speed ) ) != sizeof( speed ) ) ||
-		( ( speed != USBSPEED_Full ) && ( speed != USBSPEED_High ) ) )
+		( ( speed != USBSPEED_Full ) && ( speed != USBSPEED_High ) && ( speed != USBSPEED_Super ) ) )
 	{
 		AUDIO_TRACE( "could not query a supported USB speed\n" );
 
@@ -450,18 +470,25 @@ U8 asynchronous;
 
 	hcd = HCDTYPE_Last;
 
-	USB2_Attr_Get( unit->StartMsg->Function->FKT_ID, USB2Tag_Attr_HCDType, & hcd, sizeof( hcd ) );
+	if ( USB2_Attr_Get( unit->StartMsg->Function->FKT_ID, USB2Tag_Attr_HCDController, &hcd, sizeof( hcd ) ) != sizeof( hcd ) )
+	{
+		USB2_Attr_Get( unit->StartMsg->Function->FKT_ID, USB2Tag_Attr_HCDType, &hcd, sizeof( hcd ) );
+	}
 
 	ehci = ( hcd == HCDTYPE_EHCI ) || ( hcd == HCDTYPE_P5020 ) ||
 		( hcd == HCDTYPE_P5040 ) || ( hcd == HCDTYPE_TABOR ) ||
 		( ( hcd == HCDTYPE_SAM460 ) && ( speed == USBSPEED_High ) );
 	ohci = ( hcd == HCDTYPE_OHCI ) || ( hcd == HCDTYPE_SAM440 ) || ( hcd == HCDTYPE_SAM460 );
+	feedback_size = ( speed == USBSPEED_Super ) ? 8 : ( speed == USBSPEED_High ? 4 : 3 );
 	data = unit->ParseNext ? unit->ParseNext : (PTR) config;
 	remaining = config_size - ( data - (const U8 *) config );
 	rate = 0;
 	packet = 0;
+	stride = 0;
 	interval = 0;
 	format = NULL;
+	descriptors = NULL;
+	cluster = 0;
 	endpoint = 0;
 	descriptor_endpoint = 0;
 	alt = 0;
@@ -470,6 +497,10 @@ U8 asynchronous;
 	bytes = 0;
 	bits = 0;
 	encoding = 0;
+	formats = 0;
+	positions = 0;
+	controls = 0;
+	channel_names = 0;
 	frequency = FALSE;
 	terminal = 0;
 	channels = 0;
@@ -479,8 +510,18 @@ U8 asynchronous;
 	feedback_link = 0;
 	feedback_count = 0;
 	legacy_feedback = FALSE;
-	asynchronous = FALSE;
-	uac2 = ( unit->Protocol == AUDIO_PROTOCOL_UAC2 );
+	needs_feedback = FALSE;
+	implicit_address = 0;
+	implicit_source = FALSE;
+	lock_units = 0;
+	lock_delay = 0;
+	uac2 = unit->Protocol == AUDIO_PROTOCOL_UAC2;
+	uac3 = unit->Protocol == AUDIO_PROTOCOL_UAC3;
+	uac4 = unit->Protocol == AUDIO_PROTOCOL_UAC4;
+	badd = ( uac3 ) && ( Audio_BADD_Function( unit, config_size ) );
+	unit->BADD = badd;
+	clocked = AUDIO_CLOCK_ENTITIES( unit );
+	unit->ASRateCount = 0;
 
 	for( ;; )
 	{
@@ -499,16 +540,57 @@ U8 asynchronous;
 		if ( ( ! remaining ) || ( ( data[1] == DSCTYPE_Interface ) &&
 			( length >= sizeof( struct USB2_Interface_Desc ) ) ) )
 		{
+			if ( ( uac4 ) && ( active ) && ( endpoint ) &&
+				( Audio_UAC4Format( unit, config_size, descriptors, data, alt, endpoint, &modern ) ) )
+			{
+				format = descriptors;
+				pcm = modern.PCM;
+				bytes = modern.Bytes;
+				bits = modern.Bits;
+				terminal = modern.Terminal;
+				channels = modern.Channels;
+				controls = modern.Controls;
+				lock_units = modern.StartUnits <= 2 ? modern.StartUnits : 0;
+				lock_delay = modern.StartDelay;
+				unit->ASRateCount = modern.RateCount;
+
+				CopyMem( modern.Rates, unit->ASRates, modern.RateCount * sizeof( modern.Rates[0] ) );
+			}
+
+			if ( ( uac2 ) || ( ( uac3 ) && ( ! badd ) ) )
+			{
+				pcm = ( formats & 1 ) ? 1 : 0;
+
+				if ( ( formats & 2 ) && ( ( ! pcm ) || ( wanted == AUDIO_ENCODING_PCM_U8 ) ) )
+				{
+					pcm = 2;
+				}
+			}
+
+			if ( ( uac3 ) && ( ! badd ) && ( active ) && ( pcm ) && ( format ) && ( endpoint ) )
+			{
+				channels = Audio_UAC3Channels( unit, config_size, cluster );
+			}
+
 			encoding = Audio_Encoding( pcm, bytes, bits );
+
+			explicit_feedback = ( feedback_count == 1 ) && ( ( feedback ^ endpoint ) & EPADR_Dir_Mask ) &&
+				( ( ! legacy_feedback ) || ( feedback_link == feedback ) ) &&
+				( ( ! feedback_link ) || ( feedback_link == feedback ) );
+
+			if ( ( active ) && ( needs_feedback ) && ( ! explicit_feedback ) && ( ! ( endpoint & EPADR_Dir_Mask ) ) )
+			{
+				implicit_address = clocked ? EPADR_Dir_Mask : feedback_link;
+			}
 
 			if ( ( active ) && ( encoding ) && ( ( ! wanted ) || ( wanted == encoding ) ) &&
 				( format ) && ( endpoint ) && ( channels ) &&
-				( ( channels <= 2 ) || ( endpoint & EPADR_Dir_Mask ) ) &&
-				( ( ! asynchronous ) || ( ( feedback_count == 1 ) &&
-					( ( ! legacy_feedback ) || ( feedback_link == feedback ) ) &&
-					( ( ! feedback_link ) || ( feedback_link == feedback ) ) ) ) )
+				( ( ! unit->ImplicitFilter ) || ( endpoint & EPADR_Dir_Mask ) ) &&
+				( ( ! needs_feedback ) || ( explicit_feedback ) ||
+				  ( ( implicit_address & EPADR_Dir_Mask ) &&
+				    ( Audio_ImplicitAvailable( unit, config_size, implicit_address ) ) ) ) )
 			{
-				if ( uac2 )
+				if ( clocked )
 				{
 					rate = 0;
 					unit->ClockRangeCount = 0;
@@ -518,18 +600,25 @@ U8 asynchronous;
 						rate = Audio_SelectClockRate( unit, preferred, packet / ( channels * bytes ), interval );
 					}
 				}
+				else if ( badd )
+				{
+					rate = ( ! preferred || preferred == AUDIO_BADD_RATE ) ? AUDIO_BADD_RATE : 0;
+				}
 				else
 				{
 					rate = Audio_SelectRate( format, packet, interval, frequency, FALSE, preferred );
 				}
 
-				if ( rate )
+				if ( ( rate ) && ( ( ! unit->ImplicitFilter ) ||
+					( Audio_ImplicitMatches( unit->ImplicitFilter, &unit->Clock, endpoint, implicit_source ) ) ) )
 				{
 					unit->ParseNext = data;
 
 					break;
 				}
 			}
+
+			rate = 0;
 
 			if ( ! remaining )
 			{
@@ -540,6 +629,9 @@ U8 asynchronous;
 				( data[5] == USBCLASS_Audio ) && ( data[6] == 0x02 ) && ( data[7] == unit->Protocol );
 			alt = data[3];
 			endpoints = data[4];
+			descriptors = data + length;
+			cluster = 0;
+			unit->ASRateCount = 0;
 
 			if ( active )
 			{
@@ -548,11 +640,16 @@ U8 asynchronous;
 			}
 
 			packet = 0;
+			stride = 0;
 			interval = 0;
 			format = NULL;
 			endpoint = 0;
 			descriptor_endpoint = 0;
 			pcm = 0;
+			formats = 0;
+			positions = 0;
+			controls = 0;
+			channel_names = 0;
 			bytes = 0;
 			bits = 0;
 			frequency = FALSE;
@@ -563,21 +660,54 @@ U8 asynchronous;
 			feedback_link = 0;
 			feedback_count = 0;
 			legacy_feedback = FALSE;
-			asynchronous = FALSE;
+			needs_feedback = FALSE;
+			implicit_address = 0;
+			implicit_source = FALSE;
+			lock_units = 0;
+			lock_delay = 0;
 		}
-		else if ( ( active ) && ( data[1] == 0x24 ) && ( length >= 4 ) )
+		else if ( ( active ) && ( ! badd ) && ( ! uac4 ) && ( data[1] == 0x24 ) && ( length >= 4 ) )
 		{
-			if ( uac2 )
+			if ( uac3 )
+			{
+				if ( ( data[2] == 1 ) && ( length >= 23 ) && ( ! data[20] ) && ( ! data[21] ) && ( ! data[22] ) )
+				{
+					terminal = data[3];
+					controls = data[4];
+					cluster = data[8] | ( (U16) data[9] << 8 );
+					formats = (U64) data[10] | ( (U64) data[11] << 8 ) | ( (U64) data[12] << 16 ) |
+						( (U64) data[13] << 24 ) | ( (U64) data[14] << 32 ) | ( (U64) data[15] << 40 ) |
+						( (U64) data[16] << 48 ) | ( (U64) data[17] << 56 );
+					format = data;
+					bytes = data[18];
+					bits = data[19];
+				}
+				else if ( data[2] == 2 )
+				{
+					if ( ( length != 11 ) || ( unit->ASRateCount == AUDIO_CLOCK_RANGE_LIMIT ) )
+					{
+						return ( FALSE );
+					}
+
+					unit->ASRates[unit->ASRateCount].Minimum = (U32) data[3] | ( (U32) data[4] << 8 ) |
+						( (U32) data[5] << 16 ) | ( (U32) data[6] << 24 );
+					unit->ASRates[unit->ASRateCount].Maximum = (U32) data[7] | ( (U32) data[8] << 8 ) |
+						( (U32) data[9] << 16 ) | ( (U32) data[10] << 24 );
+					unit->ASRateCount++;
+				}
+			}
+			else if ( uac2 )
 			{
 				if ( ( data[2] == 0x01 ) && ( length >= 16 ) )
 				{
 					terminal = data[3];
+					controls = data[4];
 					channels = data[10];
-					if ( ( data[5] == 1 ) && ( ( data[6] == 1 ) || ( data[6] == 2 ) ) &&
-						( ! data[7] ) && ( ! data[8] ) && ( ! data[9] ) && ( channels >= 1 ) && ( channels <= AUDIO_UAC2_PCM_CHANNELS ) )
-					{
-						pcm = data[6];
-					}
+					positions = (U32) data[11] | ( (U32) data[12] << 8 ) |
+						( (U32) data[13] << 16 ) | ( (U32) data[14] << 24 );
+					channel_names = data[15];
+					formats = ( data[5] == 1 ) ? (U32) data[6] | ( (U32) data[7] << 8 ) |
+						( (U32) data[8] << 16 ) | ( (U32) data[9] << 24 ) : 0;
 				}
 				else if ( ( data[2] == 0x02 ) && ( length >= 6 ) &&
 					( data[3] == 1 ) )
@@ -594,8 +724,6 @@ U8 asynchronous;
 			}
 			else if ( ( data[2] == 0x02 ) && ( length >= 11 ) &&
 				( data[3] == 1 ) && ( data[4] >= 1 ) &&
-				( ( data[4] <= 2 ) || ( ( data[4] == 4 ) && ( data[5] == 2 ) && ( data[6] == 16 ) &&
-					( unit->StartMsg->VendorID == 0x1415 ) && ( unit->StartMsg->DeviceID == 0x2000 ) ) ) &&
 				( length >= 8U + 3U * ( data[7] ? data[7] : 2 ) ) )
 			{
 				format = data;
@@ -612,13 +740,17 @@ U8 asynchronous;
 			U8 sync;
 
 			descriptor_endpoint = ( length >= 3 ) ? data[2] : 0;
-			legacy_sync = ( ! uac2 ) && ( length >= 9 ) && ( data[3] == 1 ) &&
+			legacy_sync = ( ! clocked ) && ( ! badd ) && ( length >= 9 ) && ( data[3] == 1 ) &&
 				( data[7] ) && ( ! data[8] );
 
-			if ( ( length >= 7 ) && ( data[2] & EPADR_Dir_Mask ) && ( data[2] & 0x0f ) &&
+			if ( ( length >= 7 ) && ( data[2] & 0x0f ) &&
 				( ( ( data[3] & 0x33 ) == 0x11 ) || ( legacy_sync ) ) &&
 				( data[6] >= 1 ) && ( data[6] <= 8 ) &&
-				( ! data[5] ) && ( data[4] == ( speed == USBSPEED_High ? 4 : 3 ) ) )
+				( ! data[5] ) && ( data[4] == feedback_size ) &&
+				( ( speed != USBSPEED_Super ) ||
+				  ( ( remaining - length >= 6 ) && ( data[length] == 6 ) && ( data[length + 1] == 0x30 ) &&
+				    ( ! data[length + 2] ) && ( ! data[length + 3] ) &&
+				    ( data[length + 4] == feedback_size ) && ( ! data[length + 5] ) ) ) )
 			{
 				feedback = data[2];
 				feedback_bytes = data[4];
@@ -631,44 +763,81 @@ U8 asynchronous;
 				continue;
 			}
 
-			if ( ( ! endpoint ) && ( length >= ( uac2 ? 7U : 9U ) ) &&
+			if ( ( ! endpoint ) && ( length >= ( ( clocked || badd ) ? 7U : 9U ) ) &&
 				( data[2] & 0x0f ) && ( data[6] >= 1 ) && ( data[6] <= 8 ) &&
-				( ( data[3] & 0x33 ) == EPATT_Type_Isochronous ) )
+				( ( ( data[3] & 0x33 ) == EPATT_Type_Isochronous ) ||
+				  ( ( data[2] & EPADR_Dir_Mask ) && ( ( data[3] & 0x33 ) == 0x21 ) ) ) )
 			{
 				sync = data[3] & 0x0c;
-				no_feedback = uac2 ? ( endpoints == 1 ) : ( ! data[8] );
+				no_feedback = ( clocked || badd ) ? ( endpoints == 1 ) : ( ! data[8] );
 				candidate_packet = (U32) data[4] | ( (U32) data[5] << 8 );
 				transactions = ( candidate_packet >> 11 ) & 3;
 				candidate_packet &= 0x7ff;
+				transaction_capacity = candidate_packet * ( transactions + 1 );
+
+				if ( speed == USBSPEED_Super )
+				{
+					companion = data + length;
+					transaction_capacity = 0;
+
+					if ( ( remaining - length >= 6 ) && ( companion[0] == 6 ) && ( companion[1] == 0x30 ) &&
+						( ! companion[2] ) && ( ! companion[3] ) )
+					{
+						transaction_capacity = companion[4] | ( (U32) companion[5] << 8 );
+					}
+				}
 
 				// Some full-speed outputs omit the sync type and use fixed-size packets.
 				fixed_packet = FALSE;
 
-				if ( ( ! uac2 ) && ( ! sync ) && ( speed == USBSPEED_Full ) &&
+				if ( ( ! clocked ) && ( ! badd ) && ( ! sync ) && ( speed == USBSPEED_Full ) &&
 					( data[6] == 1 ) && ( format ) && ( format[7] == 1 ) )
 				{
 					fixed_packet = ( Audio_Rate24( format + 8 ) * format[4] * format[5] == candidate_packet * 1000U );
 				}
 
-				if ( ( candidate_packet ) && ( transactions <= 2 ) &&
+				if ( ( candidate_packet ) && ( transaction_capacity ) && ( transactions <= 2 ) &&
 					( ( ( speed == USBSPEED_High ) && ( candidate_packet <= 1024 ) ) ||
+					  ( ( speed == USBSPEED_Super ) && ( candidate_packet <= 1024 ) && ( ! transactions ) &&
+					    ( transaction_capacity <= candidate_packet ) ) ||
 					  ( ( speed == USBSPEED_Full ) && ( candidate_packet <= 1023 ) && ( ! transactions ) ) ) &&
 					( ( data[2] & EPADR_Dir_Mask ) ||
-					  ( sync == 0x04 ) ||
-					  ( ( no_feedback ) && ( ( sync >= 0x08 ) || ( fixed_packet ) ) ) ) )
+					  ( ( sync == 0x04 ) || ( ( no_feedback ) && ( ( sync >= 0x08 ) || ( fixed_packet ) ) ) ) ) )
 				{
 					endpoint = data[2];
-					packet = candidate_packet * ( transactions + 1 );
-					interval = ( speed == USBSPEED_High ? 125U : 1000U ) << ( data[6] - 1 );
-					asynchronous = ( ! ( endpoint & EPADR_Dir_Mask ) ) && ( sync == 0x04 );
-					feedback_link = ( asynchronous && ! uac2 ) ? data[8] : 0;
+					implicit_source = ( data[3] & 0x30 ) == 0x20;
+					packet = transaction_capacity;
+					stride = candidate_packet * ( transactions + 1 );
+					interval = ( speed == USBSPEED_Full ? 1000U : 125U ) << ( data[6] - 1 );
+					needs_feedback = ( endpoint & EPADR_Dir_Mask ) ? ( sync == 0x08 ) : ( sync == 0x04 );
+					feedback_link = ( needs_feedback && ! clocked && ! badd ) ? data[8] : 0;
+
+					if ( ( badd ) && ( interval == 1000U ) )
+					{
+						Audio_BADD_Format( transaction_capacity, &channels, &bytes );
+
+						pcm = 1;
+						bits = bytes * 8;
+						format = data;
+					}
 				}
 			}
 		}
-		else if ( ( ! uac2 ) && ( active ) && ( endpoint ) && ( descriptor_endpoint == endpoint ) &&
+		else if ( ( active ) && ( ! badd ) && ( endpoint ) && ( descriptor_endpoint == endpoint ) &&
 			( data[1] == 0x25 ) && ( length >= 4 ) && ( data[2] == 0x01 ) )
 		{
-			frequency = data[3] & 1;
+			frequency = ( ! clocked ) && ( data[3] & 1 );
+
+			if ( ( uac3 ) && ( length >= 10 ) )
+			{
+				lock_units = data[7];
+				lock_delay = data[8] | ( (U16) data[9] << 8 );
+			}
+			else if ( ( ! uac3 ) && ( ! uac4 ) && ( length >= ( uac2 ? 8U : 7U ) ) )
+			{
+				lock_units = data[uac2 ? 5 : 4];
+				lock_delay = (U16) data[uac2 ? 6 : 5] | ( (U16) data[uac2 ? 7 : 6] << 8 );
+			}
 		}
 
 		data += length;
@@ -682,10 +851,14 @@ U8 asynchronous;
 
 	unit->AltNr = alt;
 	unit->EndPoint = endpoint;
-	unit->FeedbackEndpoint = asynchronous ? feedback : 0;
-	unit->FeedbackBytes = asynchronous ? feedback_bytes : 0;
-	unit->PacketBytes = packet;
+	unit->FeedbackEndpoint = ( ( needs_feedback ) && ( explicit_feedback ) ) ? feedback : 0;
+	unit->FeedbackBytes = ( ( needs_feedback ) && ( explicit_feedback ) ) ? feedback_bytes : 0;
+	unit->ImplicitAddress = implicit_address;
+	unit->ImplicitSource = implicit_source;
+	unit->PacketBytes = stride;
 	unit->IntervalUS = interval;
+	unit->LockDelayUnits = lock_units;
+	unit->LockDelay = lock_delay;
 	// Give EHCI a full preview write of lead when linking a playback continuation.
 	unit->PacketCount = MAX( 1U, MIN( ( hcd == HCDTYPE_XHCI ) ? AUDIO_XHCI_PACKET_COUNT : AUDIO_PACKET_COUNT,
 		( ( ( endpoint & EPADR_Dir_Mask ) || ( ( ehci ) && ( speed == USBSPEED_Full ) ) ) ?
@@ -698,21 +871,24 @@ U8 asynchronous;
 	unit->MuteWritable = FALSE;
 	unit->ChannelControlInterface = 0;
 	unit->AutomaticGainWritable = 0;
-	unit->AutomaticGainEntity[0] = 0;
-	unit->AutomaticGainEntity[1] = 0;
-	unit->AutomaticGainEntity[2] = 0;
+
 	unit->InputGainWritable = 0;
-	unit->InputGainEntity[0] = 0;
-	unit->InputGainEntity[1] = 0;
-	unit->InputGainEntity[2] = 0;
+
 	unit->ChannelMuteWritable = 0;
 	unit->ChannelGainWritable = 0;
-	unit->ChannelMuteEntity[0] = 0;
-	unit->ChannelMuteEntity[1] = 0;
-	unit->ChannelGainEntity[0] = 0;
-	unit->ChannelGainEntity[1] = 0;
+	unit->AutomaticGainEntity[0] = 0;
+	unit->InputGainEntity[0] = 0;
+
+	for( transactions = 0; transactions < AUDIO_UAC2_PCM_CHANNELS; transactions++ )
+	{
+		unit->ChannelMuteEntity[transactions] = 0;
+		unit->ChannelGainEntity[transactions] = 0;
+		unit->AutomaticGainEntity[transactions + 1] = 0;
+		unit->InputGainEntity[transactions + 1] = 0;
+	}
+
 	unit->FrequencyControl = frequency;
-	unit->RateDescriptor = uac2 ? NULL : format;
+	unit->RateDescriptor = ( clocked || badd ) ? NULL : format;
 	unit->Format.Encoding = encoding;
 	unit->Format.SampleRate = rate;
 	unit->Format.Channels = channels;
@@ -722,10 +898,18 @@ U8 asynchronous;
 	unit->Format.DeviceID = unit->StartMsg->DeviceID;
 
 	unit->TerminalLink = terminal;
+	unit->StreamFormats = formats;
+	unit->StreamControls = controls;
+	unit->Layout.Channels = channels;
+	unit->Layout.PositionMask = positions;
+	unit->Layout.NamesStringIndex = channel_names;
 
-	Audio_FindGain( unit, config_size );
+	if ( ( ! badd ) && ( ! uac4 ) )
+	{
+		Audio_FindGain( unit, config_size );
+	}
 
-	if ( ( ! preferred ) && ( ! uac2 ) && ( ! ( endpoint & EPADR_Dir_Mask ) ) && ( ehci ) && ( speed == USBSPEED_Full ) && ( frequency ) &&
+	if ( ( ! preferred ) && ( ! clocked ) && ( ! badd ) && ( ! ( endpoint & EPADR_Dir_Mask ) ) && ( ehci ) && ( speed == USBSPEED_Full ) && ( frequency ) &&
 		( (U64) rate * interval > (U64) ( AUDIO_SPLIT_PAYLOAD / ( channels * bytes ) ) * 1000000U ) )
 	{
 		// A single start-split avoids needing a second microframe to deliver the packet.

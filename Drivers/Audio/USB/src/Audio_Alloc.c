@@ -20,10 +20,13 @@ struct USB2_EPResource *control;
 struct USB2UnitIdentity identity;
 struct USB2UnitSearch search;
 struct AudioSlot *slot;
+struct USB2_Config_Desc *config;
 
 U32 index;
 U32 limit;
 U32 selected;
+U32 match;
+S32 ambiguous;
 
 	base = ctx->Device;
 	unit = AllocVecTags( sizeof( struct AudioUnit ), AVT_ClearWithValue, 0, TAG_END );
@@ -88,6 +91,15 @@ U32 selected;
 
 	unit->Endpoint.Flags = Audio_ProbeEncodings( unit );
 
+	if ( ! Audio_IdleAlternate( unit ) )
+	{
+		goto bailout;
+	}
+
+	Audio_ProbeImplicit( unit );
+
+	config = (PTR) msg->ConfigDescriptors;
+
 	USB2_ReadUnitIdentity( &identity, msg, !! ( unit->EndPoint & EPADR_Dir_Mask ) );
 
 	ObtainSemaphore( & base->Semaphore );
@@ -103,6 +115,26 @@ U32 selected;
 		limit = ( unit->EndPoint & EPADR_Dir_Mask ) ? AUDIO_NATIVE_OUTPUT_BASE : AUDIO_NATIVE_MAX_UNITS;
 	}
 
+	ambiguous = FALSE;
+
+	for ( selected = 0; selected < AUDIO_NATIVE_MAX_UNITS; selected++ )
+	{
+		slot = &base->Slots[selected];
+
+		match = USB2_MatchUnitIdentity( &slot->Identity, &identity );
+
+		if ( ( slot->SerialAmbiguous ) && ( match ) )
+		{
+			ambiguous = TRUE;
+		}
+
+		if ( ( match == 1 ) && ( slot->Unit ) && ( ! slot->Unit->Detached ) )
+		{
+			slot->SerialAmbiguous = TRUE;
+			ambiguous = TRUE;
+		}
+	}
+
 	USB2_InitUnitSearch( &search, AUDIO_NATIVE_MAX_UNITS );
 
 	for ( ; index < limit; index++ )
@@ -111,6 +143,19 @@ U32 selected;
 
 		if ( ! slot->Unit )
 		{
+			match = USB2_MatchUnitIdentity( &slot->Identity, &identity );
+
+			if ( ( match ) && ( ( slot->Configuration != config->ConfigurationValue ) ||
+				( ( match == 1 ) && ( ( ambiguous ) || ( slot->PortReserved ) ) ) ) )
+			{
+				if ( ( ! slot->Open ) && ( search.Reusable == search.Limit ) )
+				{
+					search.Reusable = index;
+				}
+
+				continue;
+			}
+
 			USB2_ConsiderUnit( &search, &slot->Identity, &identity, index, slot->Open );
 		}
 	}
@@ -123,6 +168,8 @@ U32 selected;
 
 		CopyMem( &identity, &slot->Identity, sizeof( identity ) );
 
+		slot->SerialAmbiguous = ambiguous;
+		slot->Configuration = config->ConfigurationValue;
 		slot->Unit = unit;
 		unit->UnitNr = selected;
 		unit->Endpoint.LegacyUnit = selected;

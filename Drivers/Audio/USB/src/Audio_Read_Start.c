@@ -11,6 +11,26 @@
 
 // --
 
+SEC_CODE S32
+Audio_Read_Prepare( struct AudioUnit *unit )
+{
+	if ( ( ! unit->ReadCount ) && ( ! Audio_ClockStreamReady( unit ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( unit->RatePending ) && ( ! Audio_Frequency( unit, unit->Format.SampleRate ) ) )
+	{
+		return ( FALSE );
+	}
+
+	unit->RatePending = FALSE;
+
+	return ( TRUE );
+}
+
+// --
+
 SEC_CODE void
 Audio_Read_Start( struct AudioUnit *unit )
 {
@@ -20,10 +40,28 @@ Audio_Read_Start( struct AudioUnit *unit )
 	U32 slot;
 	U32 index;
 
+	// A feedback producer needs a free slot even when the app has stopped reading.
+	if ( ( unit->ImplicitRunning ) && ( ! unit->ReadActive ) && ( unit->ReadCount == unit->ReadSlots ) &&
+		( ! unit->Reads[unit->ReadHead].Pending ) )
+	{
+		unit->ReadHead = ( unit->ReadHead + 1 ) % unit->ReadSlots;
+		unit->ReadCount--;
+
+		if ( unit->ReadCount )
+		{
+			unit->Reads[unit->ReadHead].GapBefore = TRUE;
+		}
+		else
+		{
+			unit->ReadStarved = TRUE;
+		}
+	}
+
 	// Keep an established pipeline fed while the app handles the last reply.
 	// Completed batches occupy their slots until the app takes the samples.
 	while( ( ! unit->Detached ) && ( ! unit->ResetStream ) && ( unit->ReadCount < unit->ReadSlots ) &&
-		( unit->ReadActive ? ( ! ( unit->ReadActive->io_Flags & AUDIO_IO_ABORT ) ) : ( unit->ReadCount != 0 ) ) )
+		( ( unit->ImplicitRunning ) ||
+		  ( unit->ReadActive ? ( ! ( unit->ReadActive->io_Flags & AUDIO_IO_ABORT ) ) : ( unit->ReadCount != 0 ) ) ) )
 	{
 		slot = ( unit->ReadHead + unit->ReadCount ) % unit->ReadSlots;
 		batch = & unit->Reads[slot];
@@ -42,8 +80,12 @@ Audio_Read_Start( struct AudioUnit *unit )
 			batch->PacketLengths[index] = USB2_ISO_PACKET_ERROR;
 		}
 
+		batch->GapBefore = unit->ReadStarved;
+		unit->ReadStarved = FALSE;
 		batch->Pending = TRUE;
 		unit->ReadCount++;
+
+		Audio_Feedback_Start( unit );
 
 		SendIO( (PTR) ioreq );
 	}

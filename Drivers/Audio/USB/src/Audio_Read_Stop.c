@@ -20,6 +20,11 @@ Audio_Read_Stop( struct AudioUnit *unit )
 	U32 slot;
 	U32 index;
 
+	if ( unit->EndPoint & EPADR_Dir_Mask )
+	{
+		Audio_Feedback_Stop( unit );
+	}
+
 	for( index = unit->ReadCount; index; index-- )
 	{
 		slot = ( unit->ReadHead + index - 1 ) % unit->ReadSlots;
@@ -49,6 +54,7 @@ Audio_Read_Stop( struct AudioUnit *unit )
 
 	unit->ReadHead = 0;
 	unit->ReadCount = 0;
+	unit->ReadStarved = FALSE;
 	unit->EmptyBatches = 0;
 	unit->EmptyFailedPackets = 0;
 }

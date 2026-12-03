@@ -22,11 +22,16 @@ Audio_Write_Stop( struct AudioUnit *unit, S8 error )
 
 	Audio_Feedback_Stop( unit );
 
+	if ( unit->ImplicitAddress )
+	{
+		Audio_ImplicitDisconnect( unit );
+	}
+
 	for( index = AUDIO_USB_REQUESTS; index; index-- )
 	{
 		slot = ( unit->WriteSlot + index - 1 ) % AUDIO_USB_REQUESTS;
 
-		if ( unit->WriteOwners[slot] )
+		if ( unit->WriteBatches[slot].Owners )
 		{
 			ioreq = unit->Stream->IORequests[slot];
 
@@ -39,7 +44,7 @@ Audio_Write_Stop( struct AudioUnit *unit, S8 error )
 
 	for( slot = 0; slot < AUDIO_USB_REQUESTS; slot++ )
 	{
-		if ( unit->WriteOwners[slot] )
+		if ( unit->WriteBatches[slot].Owners )
 		{
 			WaitIO( (PTR) unit->Stream->IORequests[slot] );
 

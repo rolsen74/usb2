@@ -17,12 +17,15 @@ Audio_Read_Buffered( struct AudioUnit *unit )
 	struct IOStdReq *read;
 	struct AudioReadBatch *batch;
 
+	U32 packet;
+	U32 offset;
 	U32 length;
+	U32 missed;
 
 	while( ( unit->ReadActive ) && ( unit->ReadCount ) )
 	{
 		read = unit->ReadActive;
-		batch = & unit->Reads[unit->ReadHead];
+		batch = &unit->Reads[unit->ReadHead];
 
 		if ( batch->Pending )
 		{
@@ -38,69 +41,110 @@ Audio_Read_Buffered( struct AudioUnit *unit )
 			return;
 		}
 
-		if ( batch->Missed )
+		missed = 0;
+
+		if ( ( batch->Packet == 0 ) && ( ! batch->Offset ) && ( ! batch->GapBefore ) && ( ! unit->LockIntervals ) )
 		{
-			unit->ReadDiscontinuity = TRUE;
-		}
-
-		if ( batch->Bytes )
-		{
-			batch->Missed = 0;
-			unit->EmptyBatches = 0;
-			unit->EmptyFailedPackets = 0;
-			length = MIN( batch->Bytes, read->io_Length - unit->DataUsed );
-
-			CopyMem( (U8 *) unit->Stream->Buffers[unit->ReadHead] + batch->Offset,
-				(U8 *) read->io_Data + unit->DataUsed, length );
-
-			unit->DataUsed += length;
-			batch->Offset += length;
-			batch->Bytes -= length;
-
-			// Return the available PCM after a gap instead of pulling samples from the next batch.
-			if ( ( unit->DataUsed == read->io_Length ) || ( ( ! batch->Bytes ) && ( unit->ReadDiscontinuity ) ) )
+			if ( batch->Bytes )
 			{
-				if ( Audio_Read_Reply( unit, 0 ) == IOERR_ABORTED )
+				unit->EmptyBatches = 0;
+				unit->EmptyFailedPackets = 0;
+			}
+			else
+			{
+				unit->EmptyBatches++;
+				unit->EmptyFailedPackets += batch->Missed;
+
+				if ( unit->EmptyBatches >= AUDIO_EMPTY_BATCH_LIMIT )
 				{
+					Audio_Read_Reply( unit, ( unit->EmptyFailedPackets == unit->EmptyBatches * unit->PacketCount ) ?
+						AUDIO_ERR_NO_PACKETS : AUDIO_ERR_NO_SAMPLES );
+
 					Audio_Read_Stop( unit );
 
 					return;
 				}
 			}
 		}
+
+		if ( batch->GapBefore )
+		{
+			batch->GapBefore = FALSE;
+			unit->ReadDiscontinuity = TRUE;
+		}
 		else
 		{
-			unit->EmptyBatches++;
-			unit->EmptyFailedPackets += batch->Missed;
-
-			if ( unit->EmptyBatches >= AUDIO_EMPTY_BATCH_LIMIT )
+			while( ( batch->Packet < unit->PacketCount ) && ( unit->DataUsed < read->io_Length ) )
 			{
-				AUDIO_TRACE( "unit %lu endpoint $%02lx no PCM after %lu reads, %lu of %lu USB intervals failed\n",
-					unit->UnitNr, (U32) unit->EndPoint, unit->EmptyBatches,
-					unit->EmptyFailedPackets, unit->EmptyBatches * unit->PacketCount );
+				if ( unit->LockIntervals )
+				{
+					unit->LockIntervals--;
+					batch->Packet++;
 
-				Audio_Read_Reply( unit, ( unit->EmptyFailedPackets == unit->EmptyBatches * unit->PacketCount ) ?
-					AUDIO_ERR_NO_PACKETS : AUDIO_ERR_NO_SAMPLES );
+					continue;
+				}
 
-				Audio_Read_Stop( unit );
+				packet = batch->PacketLengths[batch->Packet];
 
-				return;
+				if ( packet == USB2_ISO_PACKET_ERROR )
+				{
+					do
+					{
+						batch->Packet++;
+						missed++;
+					}
+					while( ( batch->Packet < unit->PacketCount ) &&
+						( batch->PacketLengths[batch->Packet] == USB2_ISO_PACKET_ERROR ) );
+
+					unit->ReadDiscontinuity = TRUE;
+
+					break;
+				}
+
+				length = MIN( packet - batch->Offset, read->io_Length - unit->DataUsed );
+
+				if ( length )
+				{
+					offset = batch->Packet * unit->PacketBytes + batch->Offset;
+
+					CopyMem( (U8 *) unit->Stream->Buffers[unit->ReadHead] + offset,
+						(U8 *) read->io_Data + unit->DataUsed, length );
+
+					unit->DataUsed += length;
+					batch->Offset += length;
+				}
+
+				if ( batch->Offset == packet )
+				{
+					batch->Packet++;
+					batch->Offset = 0;
+				}
 			}
 		}
 
-		if ( ! batch->Bytes )
+		if ( batch->Packet == unit->PacketCount )
 		{
 			unit->ReadHead = ( unit->ReadHead + 1 ) % unit->ReadSlots;
 			unit->ReadCount--;
+		}
 
-			if ( ( unit->ReadActive ) && ( read->io_Command == AUDIO_CMD_READ_TIMED ) && ( batch->Missed ) )
+		if ( ( unit->DataUsed == read->io_Length ) || ( unit->ReadDiscontinuity ) )
+		{
+			if ( read->io_Command == AUDIO_CMD_READ_TIMED )
 			{
-				read->io_Offset = unit->PacketCount * unit->IntervalUS;
+				read->io_Offset = missed * unit->IntervalUS;
+			}
 
-				if ( Audio_Read_Reply( unit, 0 ) == IOERR_ABORTED )
-				{
-					Audio_Read_Stop( unit );
-				}
+			if ( ( ! unit->ReadCount ) && ( ! unit->ImplicitRunning ) )
+			{
+				unit->ReadStarved = TRUE;
+
+				Audio_Feedback_Stop( unit );
+			}
+
+			if ( Audio_Read_Reply( unit, 0 ) == IOERR_ABORTED )
+			{
+				Audio_Read_Stop( unit );
 
 				return;
 			}
@@ -116,13 +160,11 @@ Audio_Read_Complete( struct AudioUnit *unit, struct USB2_IORequest *ioreq, struc
 	U32 framesize;
 	U32 index;
 	U32 packet;
-	U32 offset;
-	U32 byte;
-	U8 *buffer;
 
 	batch->Pending = FALSE;
 	batch->Error = ioreq->io_Error;
 	batch->Bytes = 0;
+	batch->Packet = 0;
 	batch->Offset = 0;
 	batch->Missed = 0;
 
@@ -142,7 +184,6 @@ Audio_Read_Complete( struct AudioUnit *unit, struct USB2_IORequest *ioreq, struc
 	}
 
 	framesize = AudioPCM_FrameBytes( & unit->Format );
-	buffer = ioreq->io_Data;
 
 	for( index = 0; index < unit->PacketCount; index++ )
 	{
@@ -155,36 +196,23 @@ Audio_Read_Complete( struct AudioUnit *unit, struct USB2_IORequest *ioreq, struc
 			continue;
 		}
 
-		if ( ( packet > unit->PacketBytes ) || ( packet % framesize ) )
+		if ( ( packet > unit->Format.PacketBytes ) || ( packet % framesize ) )
 		{
 			batch->Error = IOERR_BADLENGTH;
 
 			return;
 		}
 
-		if ( packet )
-		{
-			offset = index * unit->PacketBytes;
-
-			if ( offset >= batch->Bytes + packet )
-			{
-				CopyMem( buffer + offset, buffer + batch->Bytes, packet );
-			}
-			else if ( offset != batch->Bytes )
-			{
-				for( byte = 0; byte < packet; byte++ )
-				{
-					buffer[batch->Bytes + byte] = buffer[offset + byte];
-				}
-			}
-
-			batch->Bytes += packet;
-		}
+		batch->Bytes += packet;
 	}
 
 	if ( batch->Bytes != ioreq->io_Actual )
 	{
 		batch->Error = IOERR_BADLENGTH;
+	}
+	else if ( ( unit->ImplicitRunning ) && ( ! batch->Missed ) && ( batch->Bytes ) )
+	{
+		Audio_ImplicitPublish( unit, batch->Bytes );
 	}
 }
 
@@ -196,6 +224,7 @@ Audio_Read_Done( struct AudioUnit *unit )
 	struct USB2_IORequest *ioreq;
 
 	U32 slot;
+	U32 index;
 
 	while(( ioreq = (PTR) GetMsg( unit->Stream->MsgPort ) ))
 	{
@@ -213,6 +242,21 @@ Audio_Read_Done( struct AudioUnit *unit )
 	Audio_Read_Buffered( unit );
 
 	Audio_Read_Start( unit );
+
+	if ( ( ! unit->ReadActive ) && ( unit->ReadCount == unit->ReadSlots ) )
+	{
+		for( index = 0; index < unit->ReadSlots; index++ )
+		{
+			if ( unit->Reads[index].Pending )
+			{
+				return;
+			}
+		}
+
+		unit->ReadStarved = TRUE;
+
+		Audio_Feedback_Stop( unit );
+	}
 }
 
 // --

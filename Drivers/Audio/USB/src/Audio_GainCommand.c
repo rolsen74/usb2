@@ -40,7 +40,7 @@ GainControl( struct AudioUnit *unit, U8 code, S32 *value )
 		data[1] = (U16) *value >> 8;
 	}
 
-	if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
+	if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC2 ) || ( unit->Protocol == AUDIO_PROTOCOL_UAC3 ) )
 	{
 		code = 1;
 	}
@@ -63,7 +63,7 @@ GainRange( struct AudioUnit *unit, struct AudioGain *gain )
 {
 	U8 range[8];
 
-	if ( unit->Protocol != AUDIO_PROTOCOL_UAC2 )
+	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) && ( unit->Protocol != AUDIO_PROTOCOL_UAC3 ) )
 	{
 		return ( ( GainControl( unit, 0x82, & gain->Minimum ) ) &&
 			( GainControl( unit, 0x83, & gain->Maximum ) ) &&
@@ -97,7 +97,7 @@ Audio_GainCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 	S32 value;
 	U32 size;
 
-	if ( ! unit->GainEntity )
+	if ( ( ! unit->GainEntity ) || ( ( ioreq->io_Command == AUDIO_CMD_SET_GAIN ) && ( ! unit->GainWritable ) ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
 
@@ -124,7 +124,8 @@ Audio_GainCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 
 	if ( ! unit->GainValid )
 	{
-		if ( ( ! GainRange( unit, gain ) ) || ( gain->Minimum >= gain->Maximum ) || ( gain->Step <= 0 ) )
+		if ( ( ! GainRange( unit, gain ) ) || ( gain->Minimum > gain->Maximum ) ||
+			( ( gain->Minimum != gain->Maximum ) && ( gain->Step <= 0 ) ) )
 		{
 			ioreq->io_Error = IOERR_NOCMD;
 
@@ -150,7 +151,7 @@ Audio_GainCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		CopyMem( ioreq->io_Data, & value, size );
 
 		if ( ( value < gain->Minimum ) || ( value > gain->Maximum ) ||
-			( ( value - gain->Minimum ) % gain->Step ) )
+			( ( gain->Step > 0 ) && ( ( value - gain->Minimum ) % gain->Step ) ) )
 		{
 			ioreq->io_Error = IOERR_BADADDRESS;
 

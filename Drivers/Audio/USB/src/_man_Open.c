@@ -93,6 +93,8 @@ U32 index;
 		base->Library.lib_OpenCnt++;
 		base->Slots[unit->UnitNr].Open = TRUE;
 		base->Slots[unit->UnitNr].NoReconnect = !! ( flags & ( AUDIO_OPEN_NO_RECONNECT | AUDIO_OPEN_NATIVE_PCM ) );
+		base->Slots[unit->UnitNr].PortReserved = ( unitnr == AUDIO_UNIT_ENDPOINT ) &&
+			( Audio_SameEndpointID( ( (struct AudioEndpointRequest *) ioreq )->ID, unit->PortID ) );
 		base->Slots[unit->UnitNr].NativePCM = !! ( flags & AUDIO_OPEN_NATIVE_PCM );
 		base->Slots[unit->UnitNr].Channels = unit->Endpoint.DefaultFormat.Channels;
 		ioreq->io_Unit = (PTR) &base->Slots[unit->UnitNr];

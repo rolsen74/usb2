@@ -17,20 +17,52 @@ Audio_Feedback_Start( struct AudioUnit *unit )
 {
 	struct USB2_IORequest *ioreq;
 
-	if ( ( ! unit->Feedback ) || ( unit->FeedbackPending ) || ( ! unit->WriteCount ) || ( unit->Detached ) )
+	U8 *data;
+	U64 rate;
+	U32 index;
+	S32 capture;
+
+	capture = !! ( unit->EndPoint & EPADR_Dir_Mask );
+
+	if ( ( ! unit->Feedback ) || ( unit->FeedbackPending ) || ( unit->Detached ) ||
+		( capture ? ( ! unit->ReadCount ) : ( ! unit->WriteCount ) ) )
 	{
 		return;
 	}
 
 	ioreq = unit->Feedback->IORequests[0];
-	unit->FeedbackPacketLength = USB2_ISO_PACKET_ERROR;
-	ioreq->io_Command = CMD_READ;
+	unit->FeedbackPacketLength = capture ? unit->FeedbackBytes : USB2_ISO_PACKET_ERROR;
+	ioreq->io_Command = capture ? CMD_WRITE : CMD_READ;
 	ioreq->io_Data = unit->Feedback->Buffers[0];
 	ioreq->io_Length = unit->FeedbackBytes;
 	ioreq->io_IsoPacketLengths = & unit->FeedbackPacketLength;
 	ioreq->io_IsoPacketCount = 1;
 	ioreq->io_TimeOut = AUDIO_READ_TIMEOUT;
 	unit->FeedbackPending = TRUE;
+
+	if ( capture )
+	{
+		// Full speed uses a frame. High speed and SuperSpeed use a 125 us bus interval.
+		if ( unit->FeedbackBytes == 8 )
+		{
+			rate = ( ( (U64) unit->Format.SampleRate << 32 ) + 4000 ) / 8000;
+		}
+		else if ( unit->FeedbackBytes == 4 )
+		{
+			rate = ( ( (U64) unit->Format.SampleRate << 16 ) + 4000 ) / 8000;
+		}
+		else
+		{
+			rate = ( ( (U64) unit->Format.SampleRate << 14 ) + 500 ) / 1000;
+		}
+
+		data = ioreq->io_Data;
+
+		for( index = 0; index < unit->FeedbackBytes; index++ )
+		{
+			data[index] = rate >> ( index * 8 );
+		}
+	}
 
 	SendIO( (PTR) ioreq );
 }
@@ -43,7 +75,8 @@ Audio_Feedback_Done( struct AudioUnit *unit )
 	struct USB2_IORequest *ioreq;
 
 	const U8 *data;
-	U32 rate;
+	U64 rate;
+	U32 index;
 	U32 nominal;
 	U32 tolerance;
 
@@ -56,20 +89,25 @@ Audio_Feedback_Done( struct AudioUnit *unit )
 
 	unit->FeedbackPending = FALSE;
 
-	if ( ( ! ioreq->io_Error ) && ( ioreq->io_Actual == unit->FeedbackBytes ) &&
+	if ( ( ioreq->io_Command == CMD_READ ) && ( ! ioreq->io_Error ) && ( ioreq->io_Actual == unit->FeedbackBytes ) &&
 		( unit->FeedbackPacketLength == unit->FeedbackBytes ) )
 	{
 		data = ioreq->io_Data;
-		rate = (U32) data[0] | ( (U32) data[1] << 8 ) | ( (U32) data[2] << 16 );
+		rate = 0;
 
-		// Normalize full-speed 10.14 and high-speed 16.16 to Q16 samples per millisecond.
-		if ( unit->FeedbackBytes == 4 )
+		for( index = 0; index < unit->FeedbackBytes; index++ )
 		{
-			rate = data[3] ? 0 : rate << 3;
+			rate |= (U64) data[index] << ( index * 8 );
+		}
+
+		// Normalize 32.32, 16.16 and 10.14 to Q16 samples per millisecond.
+		if ( unit->FeedbackBytes == 8 )
+		{
+			rate = ( rate >> 13 ) + ( ( rate >> 12 ) & 1 );
 		}
 		else
 		{
-			rate <<= 2;
+			rate <<= ( unit->FeedbackBytes == 4 ) ? 3 : 2;
 		}
 
 		nominal = ( (U64) unit->Format.SampleRate << 16 ) / 1000U;
@@ -137,7 +175,7 @@ Audio_Feedback_Packet( struct AudioUnit *unit, const U8 *source, U8 *dest, U32 f
 	{
 		phase = (U64) unit->FeedbackRate * ( unit->IntervalUS / 125U ) + unit->FeedbackPhase;
 		unit->FeedbackPhase = phase & 0x7ffffU;
-		wire = MAX( 1U, MIN( phase >> 19, unit->PacketBytes / framesize ) );
+		wire = MAX( 1U, MIN( phase >> 19, unit->Format.PacketBytes / framesize ) );
 
 		if ( frames < nominal )
 		{

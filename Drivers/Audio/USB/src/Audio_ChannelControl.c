@@ -55,7 +55,7 @@ Audio_ChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Aud
 	U32 width;
 	U16 selector;
 	U8 feature;
-	U8 writable;
+	U32 writable;
 	U8 interface;
 	U8 data[2];
 
@@ -111,7 +111,7 @@ Audio_ChannelControl( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Aud
 		writable = ( gain ? unit->ChannelGainWritable : unit->ChannelMuteWritable ) & ( 1U << ( channel - 1 ) );
 	}
 
-	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! feature ) ||
+	if ( ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) && ( unit->Protocol != AUDIO_PROTOCOL_UAC3 ) ) || ( ! feature ) ||
 		( ( capture_control ) && ( ! ( unit->EndPoint & EPADR_Dir_Mask ) ) ) || ( ( write ) && ( ! writable ) ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;

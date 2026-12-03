@@ -18,7 +18,7 @@ Audio_ApplyRate( struct AudioUnit *unit, U32 rate )
 
 	previous = unit->Format.SampleRate;
 
-	if ( ( rate == previous ) && ( unit->RateValid ) )
+	if ( ( rate == previous ) && ( unit->RateValid ) && ( Audio_ClockStreamReady( unit ) ) )
 	{
 		return ( TRUE );
 	}
@@ -29,7 +29,7 @@ Audio_ApplyRate( struct AudioUnit *unit, U32 rate )
 
 	if ( ! Audio_Frequency( unit, rate ) )
 	{
-		if ( unit->Protocol == AUDIO_PROTOCOL_UAC2 )
+		if ( AUDIO_CLOCK_ENTITIES( unit ) )
 		{
 			unit->RateValid = ( unit->ActiveAlt ) && ( Audio_ClockRate( unit ) == previous );
 		}
@@ -43,6 +43,9 @@ Audio_ApplyRate( struct AudioUnit *unit, U32 rate )
 
 	unit->Format.SampleRate = rate;
 	unit->RatePending = FALSE;
+
+	Audio_PrimeStream( unit );
+
 	unit->RateValid = TRUE;
 
 	return ( TRUE );
@@ -55,7 +58,7 @@ Audio_RateCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 {
 	U32 rate;
 
-	if ( ( ioreq->io_Command == AUDIO_CMD_SET_RATE ) && ( ( unit->ReadActive ) || ( unit->WriteCount ) ) )
+	if ( ( ioreq->io_Command == AUDIO_CMD_SET_RATE ) && ( ( unit->ReadActive ) || ( unit->WriteCount ) || ( unit->ImplicitRunning ) ) )
 	{
 		ioreq->io_Error = IOERR_UNITBUSY;
 
@@ -135,35 +138,37 @@ Audio_Begin( struct AudioUnit *unit )
 	struct IOStdReq *ioreq;
 	struct AudioWrite *write;
 	struct AudioGainRanges channel_data;
+	struct AudioMute mute;
+	struct AudioClockSelector selector;
 
 	S32 reset;
+	S32 service;
+	S32 detached;
 	S32 channel_control;
 	S32 channel_read;
+	S32 mute_command;
+	S32 mute_read;
+	S32 selector_command;
+	S32 selector_read;
 	S32 native;
 	U32 index;
 	U32 restore;
 
-	ObtainSemaphore( &unit->Base->Semaphore );
+	service = TRUE;
 
-	restore = unit->ReconnectRate;
-	unit->ReconnectRate = 0;
-
-	ReleaseSemaphore( &unit->Base->Semaphore );
-
-	if ( ( restore ) && ( Audio_Rate_Valid( unit, restore ) ) )
+	for( ;; )
 	{
-		Audio_ApplyRate( unit, restore );
-	}
+		ObtainSemaphore( &unit->Base->Semaphore );
 
-	while(( ioreq = (PTR) GetMsg( unit->BeginPort ) ))
-	{
-		ObtainSemaphore( & unit->Base->Semaphore );
+		ioreq = (PTR) GetMsg( unit->BeginPort );
 
 		reset = unit->ResetStream;
 		unit->ResetStream = FALSE;
+		restore = unit->ReconnectRate;
 		native = unit->Base->Slots[unit->UnitNr].NativePCM;
+		detached = ( ! unit->Base->Slots[unit->UnitNr].Open ) || ( unit->Base->Slots[unit->UnitNr].OpenDetached );
 
-		ReleaseSemaphore( & unit->Base->Semaphore );
+		ReleaseSemaphore( &unit->Base->Semaphore );
 
 		if ( reset )
 		{
@@ -173,18 +178,73 @@ Audio_Begin( struct AudioUnit *unit )
 
 			Audio_Write_Stop( unit, IOERR_ABORTED );
 
-			unit->IOStarted = FALSE;
+			Audio_IdleAlternate( unit );
 
-			if ( ( ! unit->Stream ) || ( ! unit->RateValid ) || ( unit->AltNr != unit->DefaultAlt ) )
+			unit->ImplicitRunning = FALSE;
+			unit->IOStarted = FALSE;
+		}
+
+		if ( ( service ) || ( reset ) )
+		{
+			service = FALSE;
+
+			Audio_ImplicitService( unit );
+
+			if ( unit->ImplicitRunning )
 			{
-				if ( ! Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, unit->DefaultAlt,
-					unit->Endpoint.DefaultFormat.SampleRate ) )
+				Audio_Read_Start( unit );
+			}
+		}
+
+		if ( ! ioreq )
+		{
+			break;
+		}
+
+		if ( ( ! detached ) && ( ! unit->Stream ) && ( ! ( ioreq->io_Flags & AUDIO_IO_ABORT ) ) )
+		{
+			if ( restore )
+			{
+				ObtainSemaphore( &unit->Base->Semaphore );
+
+				unit->ReconnectRate = 0;
+
+				ReleaseSemaphore( &unit->Base->Semaphore );
+
+				if ( ! Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, 0, restore ) )
 				{
-					Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, unit->DefaultAlt, 0 );
+					ObtainSemaphore( &unit->Base->Semaphore );
+
+					unit->Base->Slots[unit->UnitNr].OpenDetached = TRUE;
+
+					ReleaseSemaphore( &unit->Base->Semaphore );
+
+					detached = TRUE;
+				}
+
+				restore = 0;
+			}
+			else
+			{
+				if ( AUDIO_CLOCK_ENTITIES( unit ) )
+				{
+					if ( ! Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, unit->DefaultAlt, 0 ) )
+					{
+						Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, 0, 0 );
+					}
+				}
+				else
+				{
+					Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, unit->DefaultAlt,
+						unit->Endpoint.DefaultFormat.SampleRate );
 				}
 			}
 		}
 
+		selector_read = ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_SELECTOR );
+		selector_command = ( selector_read ) || ( ioreq->io_Command == AUDIO_CMD_SET_CLOCK_SELECTOR );
+		mute_read = ( ioreq->io_Command == AUDIO_CMD_GET_MUTE );
+		mute_command = ( mute_read ) || ( ioreq->io_Command == AUDIO_CMD_SET_MUTE );
 		channel_read = ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN ) ||
 			( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN_RANGES ) || ( ioreq->io_Command == AUDIO_CMD_GET_AUTOMATIC_GAIN ) ||
 			( ioreq->io_Command == AUDIO_CMD_GET_INPUT_GAIN ) || ( ioreq->io_Command == AUDIO_CMD_GET_INPUT_GAIN_RANGES );
@@ -196,9 +256,17 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			ioreq->io_Error = IOERR_ABORTED;
 		}
+		else if ( detached )
+		{
+			ioreq->io_Error = USB2Err_Device_Detached;
+		}
 		else if ( ioreq->io_Command == AUDIO_CMD_SET_ENCODING )
 		{
-			if ( native )
+			if ( unit->ImplicitRunning )
+			{
+				ioreq->io_Error = IOERR_UNITBUSY;
+			}
+			else if ( native )
 			{
 				Audio_SetEncoding( unit, ioreq );
 			}
@@ -235,6 +303,19 @@ Audio_Begin( struct AudioUnit *unit )
 				ioreq->io_Actual = sizeof( struct AudioFormat );
 			}
 		}
+		else if ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_LAYOUT )
+		{
+			if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < sizeof( unit->Layout ) ) )
+			{
+				ioreq->io_Error = IOERR_BADLENGTH;
+			}
+			else
+			{
+				CopyMem( &unit->Layout, ioreq->io_Data, sizeof( unit->Layout ) );
+
+				ioreq->io_Actual = sizeof( unit->Layout );
+			}
+		}
 		else if ( ioreq->io_Command == AUDIO_CMD_GET_PLAYBACK_INFO )
 		{
 			Audio_PlaybackInfo( unit, ioreq );
@@ -255,6 +336,8 @@ Audio_Begin( struct AudioUnit *unit )
 
 				Audio_CopyEndpoint( unit, ioreq->io_Data );
 
+				Audio_EndpointRates( unit, ioreq->io_Data );
+
 				ReleaseSemaphore( &unit->Base->Semaphore );
 
 				ioreq->io_Actual = sizeof( unit->Endpoint );
@@ -272,9 +355,13 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			Audio_ChannelControl( unit, ioreq, &channel_data );
 		}
-		else if ( ( ioreq->io_Command == AUDIO_CMD_GET_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_SET_MUTE ) )
+		else if ( selector_command )
 		{
-			Audio_MuteCommand( unit, ioreq );
+			Audio_ClockSelector( unit, ioreq, &selector );
+		}
+		else if ( mute_command )
+		{
+			Audio_MuteCommand( unit, ioreq, &mute );
 		}
 		else if ( ( unit->EndPoint & EPADR_Dir_Mask ) &&
 			( ( ioreq->io_Command == CMD_READ ) || ( ioreq->io_Command == AUDIO_CMD_READ_TIMED ) ) )
@@ -288,8 +375,7 @@ Audio_Begin( struct AudioUnit *unit )
 			{
 				ioreq->io_Error = IOERR_BADLENGTH;
 			}
-			else if ( ( unit->RatePending ) &&
-				( ! Audio_Frequency( unit, unit->Format.SampleRate ) ) )
+			else if ( ! Audio_Read_Prepare( unit ) )
 			{
 				ioreq->io_Error = AUDIO_ERR_RATE_SETUP;
 			}
@@ -299,7 +385,6 @@ Audio_Begin( struct AudioUnit *unit )
 				unit->IOStarted = TRUE;
 				unit->DataUsed = 0;
 				unit->ReadDiscontinuity = FALSE;
-				unit->RatePending = FALSE;
 
 				if ( ioreq->io_Command == AUDIO_CMD_READ_TIMED )
 				{
@@ -320,7 +405,7 @@ Audio_Begin( struct AudioUnit *unit )
 		}
 		else if ( ioreq->io_Command == CMD_RESET )
 		{
-			if ( ( unit->WriteCount ) || ( unit->ReadActive ) )
+			if ( ( unit->WriteCount ) || ( unit->ReadActive ) || ( unit->ImplicitRunning ) )
 			{
 				ioreq->io_Error = IOERR_UNITBUSY;
 			}
@@ -346,6 +431,10 @@ Audio_Begin( struct AudioUnit *unit )
 			{
 				ioreq->io_Error = IOERR_BADLENGTH;
 			}
+			else if ( ( ! unit->WriteCount ) && ( ! Audio_ClockStreamReady( unit ) ) )
+			{
+				ioreq->io_Error = AUDIO_ERR_RATE_SETUP;
+			}
 			else
 			{
 				index = ( unit->WriteHead + unit->WriteCount ) % AUDIO_WRITE_REQUESTS;
@@ -358,7 +447,6 @@ Audio_Begin( struct AudioUnit *unit )
 				unit->IOStarted = TRUE;
 				unit->WriteCount++;
 
-				Audio_Write_Start( unit );
 
 				continue;
 			}
@@ -375,10 +463,18 @@ Audio_Begin( struct AudioUnit *unit )
 			ioreq->io_Error = IOERR_ABORTED;
 
 			if ( ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES ) || ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_RATE ) ||
-				( channel_control ) )
+				( channel_control ) || ( mute_command ) || ( selector_command ) )
 			{
 				ioreq->io_Actual = 0;
 			}
+		}
+		else if ( ( selector_read ) && ( ! ioreq->io_Error ) )
+		{
+			CopyMem( &selector, ioreq->io_Data, sizeof( selector ) );
+		}
+		else if ( ( mute_read ) && ( ! ioreq->io_Error ) )
+		{
+			CopyMem( &mute, ioreq->io_Data, sizeof( mute ) );
 		}
 		else if ( ( channel_read ) && ( ! ioreq->io_Error ) && ( ioreq->io_Actual ) )
 		{
@@ -389,6 +485,9 @@ Audio_Begin( struct AudioUnit *unit )
 
 		ReleaseSemaphore( & unit->Base->Semaphore );
 	}
+
+
+	Audio_Write_Start( unit );
 }
 
 // --

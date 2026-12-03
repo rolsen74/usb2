@@ -117,6 +117,8 @@ struct AudioBase *base;
 	base->Context = ctx;
 	InitSemaphore( & base->Semaphore );
 
+	InitSemaphore( & base->ControlSemaphore );
+
 	if ( ! PublishMediaDevice( & base->Library ) )
 	{
 		DeleteLibrary( (PTR) base );

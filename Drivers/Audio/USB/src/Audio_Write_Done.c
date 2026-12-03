@@ -25,7 +25,7 @@ Audio_Write_Done( struct AudioUnit *unit )
 		slot = ioreq->io_UserValue;
 
 		if ( ( slot >= AUDIO_USB_REQUESTS ) || ( ioreq != unit->Stream->IORequests[slot] ) ||
-			( ! unit->WriteOwners[slot] ) )
+			( ! unit->WriteBatches[slot].Owners ) )
 		{
 			continue;
 		}
@@ -63,6 +63,8 @@ Audio_Write_Done( struct AudioUnit *unit )
 	if ( ! unit->WriteCount )
 	{
 		Audio_Feedback_Stop( unit );
+
+		Audio_ImplicitDisconnect( unit );
 	}
 	else
 	{

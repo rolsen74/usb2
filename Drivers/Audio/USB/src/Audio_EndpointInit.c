@@ -83,7 +83,7 @@ Audio_EndpointInit( struct AudioUnit *unit )
 	endpoint->Direction = ( unit->EndPoint & EPADR_Dir_Mask ) ? AUDIO_ENDPOINT_INPUT : AUDIO_ENDPOINT_OUTPUT;
 	endpoint->Transport = AUDIO_TRANSPORT_USB;
 
-	Audio_EndpointRates( unit );
+	Audio_EndpointRates( unit, &unit->Endpoint );
 
 	length = ReadString( id, USB2Tag_Attr_ProductStr, string, sizeof( string ) );
 

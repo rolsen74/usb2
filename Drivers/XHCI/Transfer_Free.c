@@ -28,7 +28,7 @@ XHCI_Transfer_Free ( struct USB2_HCDNode * hn, struct RealRequest * req )
 	index = 0;
 	offset = 0;
 	aggregate_loss = ( ! req->req_Public.io_Error ) && ( req->req_EndPoint->ep_Type == EPATT_Type_Isochronous ) &&
-		( ( req->req_Public.io_Command != CMD_READ ) || ( ! req->req_Public.io_IsoPacketLengths ) );
+		( ! req->req_Public.io_IsoPacketLengths );
 	lost = req->req_HCD.XHCI.Iso_Lost;
 
 	for ( buffer = req->req_HCD.XHCI.Buffers; buffer; buffer = next )
@@ -40,14 +40,18 @@ XHCI_Transfer_Free ( struct USB2_HCDNode * hn, struct RealRequest * req )
 			lost = TRUE;
 		}
 
+		if ( ( req->req_EndPoint->ep_Type == EPATT_Type_Isochronous ) && ( req->req_Public.io_IsoPacketLengths ) )
+		{
+			req->req_Public.io_IsoPacketLengths[index] =
+				( ( ! buffer->Done ) || ( buffer->Failed ) ) ? USB2_ISO_PACKET_ERROR : buffer->Actual;
+		}
+
 		if ( ( req->req_Public.io_Command == CMD_READ ) && ( ! req->req_Public.io_Error ) )
 		{
 			if ( req->req_EndPoint->ep_Type == EPATT_Type_Isochronous )
 			{
 				if ( req->req_Public.io_IsoPacketLengths )
 				{
-					req->req_Public.io_IsoPacketLengths[index] =
-						( ( ! buffer->Done ) || ( buffer->Failed ) ) ? USB2_ISO_PACKET_ERROR : buffer->Actual;
 					offset = buffer->Offset;
 				}
 

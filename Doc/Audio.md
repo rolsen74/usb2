@@ -3,10 +3,11 @@
 The stack registers `usb2audio.device` at startup. The Audio class driver
 adds stream units when compatible USB hardware attaches. Applications can
 open `USB2_MEDIA_QUERY_UNIT` and issue `NSCMD_DEVICEQUERY` without a stream
-attached. The driver supports USB Audio Class 1.0 and 2.0 mono and stereo
-integer PCM, plus the PlayStation Eye's four-channel 16 kHz microphone. Capture retains
-all four channels in an extensible PCM WAV. `USB2VideoTest` mixes the microphone
-channels for monitoring.
+attached. Direct device access supports integer PCM on compatible UAC1, UAC2,
+UAC3 and UAC4 interfaces. The UAC3 BADD path supports fixed 48 kHz mono and
+stereo PCM16 and packed PCM24. AHI retains its stereo playback and capture
+interface. On xHCI, UAC streaming can use SuperSpeed endpoints with one packet
+per service interval.
 Legacy PCM16 capture units start at 0 and playback units start at 16.
 Native-only interfaces use slots starting at 32 for capture and 48 for
 playback. Use `AUDIO_CMD_QUERY` to get the selected format. `CMD_READ`
@@ -17,13 +18,12 @@ queue and returns the completed PCM byte count for each request.
 Playback and EHCI/OHCI capture use up to three USB transfers. The third can
 wait in the host controller's queue while two are scheduled. Capture can
 refill a free slot between application reads while space remains in the ring.
-`AUDIO_ERR_SHORT_READ` reports lost USB intervals. The driver can return
-early after a batch with missing packets. `io_Actual` counts valid PCM in the
-buffer, which may contain a discontinuity.
-Use `AUDIO_CMD_READ_TIMED` to detect a wholly lost batch. On
-`AUDIO_ERR_SHORT_READ`, a nonzero `io_Offset` gives the duration of that gap
-in microseconds after the valid PCM, if any. A zero `io_Offset` provides no
-whole-batch gap duration.
+`AUDIO_ERR_SHORT_READ` reports lost intervals or a capture overrun. A read
+returns the valid PCM up to the gap. A timed read returns the duration of
+lost intervals in microseconds via `io_Offset`. A zero duration indicates
+that the duration is unknown, for example when all capture buffers filled
+before the application requested more data. Closing a stream drains its
+transfers and releases the active alternate.
 The driver selects the first usable alternate setting and checks the rate
 against its USB service interval and packet capacity. With no read or write
 active, `AUDIO_CMD_SET_RATE` takes a native `U32` rate in Hz supported by
@@ -32,18 +32,18 @@ same rate without changing it. For streams with a supported USB Feature Unit,
 `AUDIO_CMD_GET_GAIN` reports the gain range and current value, and
 `AUDIO_CMD_SET_GAIN` takes a native `S32` value in units of 1/256 dB.
 The command supports master volume or a mono channel control on a simple
-UAC1 or UAC2 signal path. AHI keeps its software playback and capture gain
+UAC1, UAC2 or non-BADD UAC3 signal path. AHI keeps its software playback and capture gain
 controls available on every compatible stream.
 
 Run `USB2AudioTest GAINRANGES INPUT ID` or `USB2AudioTest GAINRANGES OUTPUT ID` for
-a UAC2 endpoint with a hardware volume feature selected by the driver.
+a UAC2 or non-BADD UAC3 endpoint with a hardware volume feature selected by the driver.
 The diagnostic reports the current value and up to 32 ordered subranges
 in 1/256 dB. A zero step denotes a fixed value, and the USB silence code
 is reported separately. The endpoint must have no active client read or
 write. Applications can use `AUDIO_CMD_GET_GAIN_RANGES`. If the caller
 supplies at least the result header, a too-small buffer returns
 `IOERR_BADLENGTH` with the required size in `io_Actual` and copies no data.
-The query returns `IOERR_NOCMD` for a non-UAC2 unit or an unselected
+The query returns `IOERR_NOCMD` for an unsupported unit or an unselected
 Feature Unit, and `AUDIO_ERR_GAIN_QUERY` for failed transfers or invalid
 replies, including more than 32 subranges. The legacy gain commands use
 one range with a uniform step.
@@ -53,7 +53,7 @@ USB service interval, intervals per write batch, and queue depth from the
 active Audio backend. Use the command result to detect support when the stack
 and class driver come from different builds.
 
-On an open UAC2 stream, `AUDIO_CMD_GET_CLOCK_VALIDITY` reports the
+On an open UAC2, non-BADD UAC3 or UAC4 stream, `AUDIO_CMD_GET_CLOCK_VALIDITY` reports the
 validity of the selected Clock Source as a native `U32` value of 0 or 1.
 Set `io_Data` to a buffer of at least `sizeof(U32)` bytes and
 `io_Length` to its size. A successful reply sets `io_Actual` to
@@ -65,19 +65,21 @@ Use `USB2AudioTest LIST` to find an endpoint ID and run
 The diagnostic reads the clock without starting PCM transfers.
 
 `USB2AudioTest CLOCKRATE INPUT ID` and `USB2AudioTest CLOCKRATE OUTPUT ID`
-read the live sampling frequency at the UAC2 stream terminal. This is the
+read the live sampling frequency at the USB stream terminal when a Clock Source is available. This is the
 selected Clock Source frequency adjusted by any Clock Multipliers on the path.
 `AUDIO_CMD_GET_CLOCK_RATE` takes an `IOStdReq` and a buffer of at least
 four bytes. An idle stream returns a native `U32` frequency in Hz and
 sets `io_Actual` to four bytes. Fixed and writable Clock Sources use
 the same read-only request. The unit must have no active USB audio
 transfers, including the input queue that can remain active between reads.
-`CMD_RESET` drains that queue. The command returns `IOERR_UNITBUSY` for
-an active stream, `IOERR_NOCMD` when no UAC2 Clock Source is selected,
+`CMD_RESET` drains that queue. It returns `IOERR_UNITBUSY` while the capture
+endpoint supplies implicit feedback. Stop playback on the paired output first.
+The clock query returns `IOERR_UNITBUSY` for
+an active stream, `IOERR_NOCMD` when no supported Clock Source is selected,
 and `AUDIO_ERR_CLOCK_QUERY` when the request fails or the live rate cannot
 be represented as a whole number of Hz.
 
-On a UAC1 or UAC2 endpoint with a single identifiable master mute,
+On a UAC1, UAC2 or non-BADD UAC3 endpoint with a single identifiable master mute,
 `AUDIO_CMD_GET_MUTE` returns `struct AudioMute` with byte values for
 muted and writable. `AUDIO_CMD_SET_MUTE` takes one byte, 0 to unmute or
 1 to mute. Pass a buffer of at least two bytes for GET or one byte for
@@ -146,9 +148,12 @@ Asynchronous outputs with a dedicated explicit feedback endpoint use the
 reported DAC clock to pace USB packets. The driver adapts the PCM packet
 length while preserving the application's nominal rate and frame counts.
 Playback starts at the nominal rate and reports `AUDIO_ERR_FEEDBACK` if it
-schedules one second of audio without valid feedback. Implicit feedback
-requires a separate implementation. Explicit feedback needs physical DAC
-testing.
+schedules one second of audio without valid feedback. Playback also supports
+implicit feedback when it can identify a matching PCM input in the same
+device. UAC1 uses the playback endpoint's explicit input address. UAC2 uses
+an implicit-feedback data endpoint on the same clock path. Adaptive capture
+can send nominal feedback to a dedicated OUT endpoint. These feedback paths
+still need physical testing.
 
 For full-speed playback through EHCI, the driver prefers a supported rate
 that fits within one 188-byte start-split when the initial rate needs
@@ -160,6 +165,29 @@ samples. The USB AHI player continues with the next buffer after a short
 write. The stack can schedule two audio transfers on the same endpoint on
 EHCI and OHCI. High-speed xHCI capture uses at most 254 intervals per request.
 
+## UAC3 and UAC4 streaming
+
+Non-BADD UAC3 streams use the AudioStreaming header and High Capability
+Cluster Descriptor. UAC4 streams use the advertised interface's Extended
+Descriptors. UAC4 playback takes its cluster from the input terminal's
+alternate-setting list. Capture follows the signal upstream through input
+terminals, feature and effect units, selectors, and sample-rate converters.
+
+Both paths resolve the stream clock, respect alternate-setting frequency
+limits, and wake power domains that contain the selected terminal. UAC4 also
+wakes domains containing clock entities on the resolved path. The existing
+clock commands expose the live rate, validity, and clock selector where the
+function provides them. Clock writes remain limited to single-stream Audio
+Functions. UAC4 clock writes use the CUR attribute when it is writable.
+
+UAC4 support is limited to already exposed AudioStreaming interfaces and
+integer Type I PCM. Higher Revision Level function switching, UAC4 mixer
+and processing-unit cluster resolution, commit groups, and UAC4 hardware
+gain and mute remain pending. Both versions still need physical testing.
+Encoded formats, auxiliary protocols, and SuperSpeed bursts remain pending.
+
+[USB-IF UAC3 specification](https://git.nefarius.at/nefarius/USB-Bluetooth-Specs/media/branch/master/Audio30.pdf) · [USB-IF UAC4 specification](https://www.usb.org/document-library/usb-audio-devices-release-40-and-adopters-agreement)
+
 ## Select an input or output
 
 `USB2AudioTest LIST` shows the attached streams, their IDs, channels, rates,
@@ -169,9 +197,9 @@ See [AHI playback](AHI.md) to set a default output.
 
 ### Native PCM formats
 
-`cls_Audio.Driver` 1.13 supports signed 8-bit, unsigned PCM8, signed
+`cls_Audio.Driver` supports signed 8-bit, unsigned PCM8, signed
 little-endian PCM16, packed PCM24, 24 valid bits left-aligned in a four-byte
-sample, and integer PCM32 on compatible mono and stereo USB interfaces.
+sample, and integer PCM32 on compatible mono, stereo and multichannel USB interfaces.
 Legacy opens use PCM16. With several alternatives, the driver tries the
 existing PCM16 layout first for legacy access.
 
@@ -222,12 +250,17 @@ Selector, and chains of readable Clock Multipliers. It combines the fixed
 multiplier ratios and uses the resulting terminal frequency for endpoint
 selection, packet capacity checks and the clock-rate diagnostic.
 
-On a device with a single UAC2 streaming interface and a writable source,
-the driver can change rates within the advertised source ranges. For a
-multiplier path it advertises only whole-Hz stream rates that map exactly
-to a supported source rate, and programs that source rate. Devices with
-multiple streaming interfaces use their current clock rate. Changing
-selector pins and streaming floating-point or encoded audio remain open.
+A UAC2 Audio Function with one streaming interface and a writable source can
+change rates within the advertised source ranges. Separate Audio Functions
+on a composite device are counted independently. Functions with several
+streaming interfaces use their current clock rate. The driver checks the live
+clock at stream start and can try another listed rate when a writable source
+makes the initial alternate invalid. On an idle stream,
+`AUDIO_CMD_GET_CLOCK_SELECTOR` returns the first selector's input count,
+active pin and writability. `AUDIO_CMD_SET_CLOCK_SELECTOR` accepts a native
+`U32` one-based pin for a writable selector in a single-stream function.
+Continuous clock-change notification and recovery, floating-point PCM,
+and encoded formats remain pending.
 [USB-IF UAC2 Clock Multipliers, §§3.13.11.3 and 5.2.5.3](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=99)
 
 Install both the updated `cls_Audio.Class` and `cls_Audio.Driver` and reboot.

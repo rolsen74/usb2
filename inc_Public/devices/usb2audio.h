@@ -39,8 +39,8 @@
 // byte count. A short buffer returns IOERR_BADLENGTH without copying records.
 #define AUDIO_CMD_ENUM_ENDPOINTS 0x8006
 // Like CMD_READ. On AUDIO_ERR_SHORT_READ, io_Offset is the duration in
-// microseconds of a lost batch following the valid PCM, or zero when no
-// whole batch was lost. io_Actual may be zero when io_Offset is nonzero.
+// microseconds of known lost intervals following the valid PCM. A zero
+// offset reports an unknown gap duration. io_Actual may be zero.
 #define AUDIO_CMD_READ_TIMED 0x8007
 #define AUDIO_TIMED_READ_REVISION 9
 // On an open output, io_Data points to AudioPlaybackInfo.
@@ -92,6 +92,12 @@
 #define AUDIO_CMD_GET_INPUT_GAIN_RANGES 0x8019
 #define AUDIO_GAIN_MAX_RANGES 32U
 #define AUDIO_GAIN_SILENCE (-32768)
+// On an open stream, io_Data points to the active alternate's AudioChannelLayout.
+#define AUDIO_CMD_GET_CHANNEL_LAYOUT 0x801a
+// GET returns AudioClockSelector. SET takes one native U32 with a one-based pin.
+#define AUDIO_CMD_GET_CLOCK_SELECTOR 0x801b
+#define AUDIO_CMD_SET_CLOCK_SELECTOR 0x801c
+
 #define AUDIO_ENDPOINT_VERSION 1
 // Enumeration version 2 includes native-only interfaces. Record size is unchanged.
 #define AUDIO_ENDPOINT_NATIVE_VERSION 2
@@ -148,6 +154,20 @@ struct AudioFormat
 	U32 PacketBytes;
 	U32 VendorID;
 	U32 DeviceID;
+};
+
+struct AudioClockSelector
+{
+	U32 Pins;
+	U32 Pin;
+	U32 Writable;
+};
+
+struct AudioChannelLayout
+{
+	U32 Channels;
+	U32 PositionMask; // USB Audio spatial positions. Zero means no positions declared.
+	U32 NamesStringIndex;
 };
 
 struct AudioPlaybackInfo

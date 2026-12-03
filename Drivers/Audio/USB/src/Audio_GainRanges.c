@@ -97,7 +97,7 @@ Audio_GainRanges( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	if ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) || ( ! unit->GainEntity ) )
+	if ( ( ( unit->Protocol != AUDIO_PROTOCOL_UAC2 ) && ( unit->Protocol != AUDIO_PROTOCOL_UAC3 ) ) || ( ! unit->GainEntity ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
 

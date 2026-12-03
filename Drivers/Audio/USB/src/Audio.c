@@ -24,7 +24,9 @@ S32 priority;
 		( msg->InterfaceDescriptor->InterfaceClass != USBCLASS_Audio ) ||
 		( msg->InterfaceDescriptor->InterfaceSubClass != 0x02 ) ||
 		( ( msg->InterfaceDescriptor->InterfaceProtocol != 0 ) &&
-		  ( msg->InterfaceDescriptor->InterfaceProtocol != AUDIO_PROTOCOL_UAC2 ) ) )
+		  ( msg->InterfaceDescriptor->InterfaceProtocol != AUDIO_PROTOCOL_UAC2 ) &&
+		  ( msg->InterfaceDescriptor->InterfaceProtocol != AUDIO_PROTOCOL_UAC3 ) &&
+		  ( msg->InterfaceDescriptor->InterfaceProtocol != AUDIO_PROTOCOL_UAC4 ) ) )
 	{
 		return ( FALSE );
 	}

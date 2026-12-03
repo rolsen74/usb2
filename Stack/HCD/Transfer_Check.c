@@ -29,6 +29,7 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 	U32 expected;
 	U32 gap;
 	S32						   remove;
+	S32 keep_active;
 
 	TASK_NAME_ENTER ( "HCD : __HCD_Transfer_Check : 1 :" );
 	USBDEBUG ( "__HCD_Transfer_Check     : IOReq %p : Force %ld", ioreq, Force );
@@ -112,8 +113,13 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 
 		TASK_NAME_SET ( "HCD : __HCD_Transfer_Check : 4" );
 
-		// Remove node from Active TransferList
-		NODE_REMNODE ( &hn->hn_Active_Transfer_List, ioreq );
+		// xHCI Stop Endpoint polls pending isochronous packet events.
+		keep_active = ( hn->hn_HCDType == HCDTYPE_XHCI ) && ( ep->ep_Type == EPATT_Type_Isochronous );
+
+		if ( ! keep_active )
+		{
+			NODE_REMNODE ( &hn->hn_Active_Transfer_List, ioreq );
+		}
 
 		TASK_NAME_SET ( "HCD : __HCD_Transfer_Check : 5" );
 
@@ -121,13 +127,21 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 
 		if ( ioreq->req_PublicStat == IORS_HCD_Active )
 		{
-			NODE_ADDHEAD ( &hn->hn_Active_Transfer_List, ioreq );
+			if ( ! keep_active )
+			{
+				NODE_ADDHEAD ( &hn->hn_Active_Transfer_List, ioreq );
+			}
 
 			ENDPOINT_UNLOCK ( ep );
 
 			TASK_NAME_LEAVE ();
 
 			return ( FALSE );
+		}
+
+		if ( keep_active )
+		{
+			NODE_REMNODE ( &hn->hn_Active_Transfer_List, ioreq );
 		}
 
 		if ( ( ioreq->req_AltHeader ) && ( ioreq->req_Public.io_Error == USB2Err_NoError ) )

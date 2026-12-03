@@ -29,13 +29,16 @@ struct AudioSlot *slot;
 		slot->Open = FALSE;
 		slot->NoReconnect = FALSE;
 		slot->NativePCM = FALSE;
+		slot->PortReserved = FALSE;
 		slot->Rate = 0;
 		ioreq->io_Unit = NULL;
 
-		if ( ( slot->Unit ) && ( ! slot->OpenDetached ) )
+		if ( ( slot->Unit ) && ( ! slot->Unit->Detached ) )
 		{
 			slot->Unit->ResetStream = TRUE;
 			slot->Unit->ReconnectRate = 0;
+
+			Signal( slot->Unit->BeginPort->mp_SigTask, 1UL << slot->Unit->BeginPort->mp_SigBit );
 		}
 
 		slot->OpenDetached = FALSE;

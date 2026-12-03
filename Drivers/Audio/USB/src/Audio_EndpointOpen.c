@@ -12,8 +12,8 @@
 
 // --
 
-SEC_CODE static S32
-SameID( const char *left, const char *right )
+SEC_CODE S32
+Audio_SameEndpointID( const char *left, const char *right )
 {
 	U32 index;
 
@@ -59,7 +59,8 @@ Audio_EndpointFind( struct AudioBase *base, const char *id, struct AudioUnit **s
 			continue;
 		}
 
-		if ( ( SameID( unit->Endpoint.ID, id ) ) || ( SameID( unit->PortID, id ) ) )
+		if ( ( ( ! base->Slots[index].SerialAmbiguous ) && ( Audio_SameEndpointID( unit->Endpoint.ID, id ) ) ) ||
+			( Audio_SameEndpointID( unit->PortID, id ) ) )
 		{
 			if ( *selected )
 			{

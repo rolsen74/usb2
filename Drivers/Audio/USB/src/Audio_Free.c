@@ -30,6 +30,8 @@ S32 error;
 	unit->Detached = TRUE;
 	ReleaseSemaphore( & base->Semaphore );
 
+	Audio_ImplicitDisconnect( unit );
+
 	Audio_Read_Stop( unit );
 
 	Audio_Write_Stop( unit, error );
@@ -79,6 +81,8 @@ S32 error;
 	}
 
 	ReleaseSemaphore( & base->Semaphore );
+
+	FreeVec( unit->ImplicitSources );
 
 	FreeVec( unit );
 }

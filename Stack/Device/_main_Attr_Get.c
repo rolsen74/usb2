@@ -398,6 +398,21 @@ PTR mem;
 			break;
 		}
 
+		case USB2Tag_Attr_HCDController:
+		{
+			fn = Find_Function( usbbase, id );
+
+			if ( ( fn ) && ( fn->fkt_HCD ) )
+			{
+				value = fn->fkt_HCD->hn_IsEHCI ? HCDTYPE_EHCI :
+					fn->fkt_HCD->hn_IsOHCI ? HCDTYPE_OHCI : fn->fkt_HCD->hn_HCDType;
+				len = sizeof( value );
+				mem = &value;
+			}
+
+			break;
+		}
+
 		case USB2Tag_Attr_PortPath:
 		{
 			path = (struct USB2_PortPath) { 0 };
