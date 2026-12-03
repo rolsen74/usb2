@@ -93,7 +93,7 @@ build_sdr_test: | build_dir_tree
 	mkdir -p $(BINDIR)/usb2/SDK/lib $(addprefix $(BINDIR)/usb2/SDK/include/,devices interfaces inline4 proto)
 	cp Drivers/SDR/bin/libusb2sdr.a $(BINDIR)/usb2/SDK/lib
 	cp inc_Public/devices/usb2.h inc_Public/devices/usb2sdr.h $(BINDIR)/usb2/SDK/include/devices
-	cp inc_Public/devices/usb2deviceprefs.h inc_Public/devices/usb2printer.h $(BINDIR)/usb2/SDK/include/devices
+	cp inc_Public/devices/usb2deviceprefs.h inc_Public/devices/usb2printer.h inc_Public/devices/usb2serial.h $(BINDIR)/usb2/SDK/include/devices
 	cp inc_Public/interfaces/usb2.h $(BINDIR)/usb2/SDK/include/interfaces
 	cp inc_Public/interfaces/usb2unitidentity.h $(BINDIR)/usb2/SDK/include/interfaces
 	cp inc_Public/interfaces/usb2port.h inc_Public/interfaces/usb2units.h $(BINDIR)/usb2/SDK/include/interfaces

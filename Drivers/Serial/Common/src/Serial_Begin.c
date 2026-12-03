@@ -45,6 +45,16 @@ struct IOExtSer *ioreq;
 			case SDCMD_BREAK:        Serial_Cmd_Break( ctx, unit, ioreq ); break;
 			case NSCMD_DEVICEQUERY:  Serial_Cmd_DeviceQuery( ctx, unit, (PTR) ioreq ); break;
 
+			case USB2SERIAL_CMD_GET_COMM_FEATURE:
+			case USB2SERIAL_CMD_SET_COMM_FEATURE:
+			case USB2SERIAL_CMD_CLEAR_COMM_FEATURE:
+			{
+				Serial_Cmd_CommFeature( ctx, unit, ioreq );
+				break;
+			}
+
+			case USB2SERIAL_CMD_GET_ACM_STATUS: Serial_Cmd_ACMStatus( ctx, unit, ioreq ); break;
+
 			default:
 			{
 				ioreq->IOSer.io_Error = IOERR_NOCMD;

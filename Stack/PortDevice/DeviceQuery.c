@@ -10,6 +10,7 @@
 
 #include "PortDevice.h"
 #include <devices/usb2printer.h>
+#include <devices/usb2serial.h>
 
 // --
 
@@ -27,6 +28,10 @@ SEC_RODATA static const U16 SerialCommands[] =
 	SDCMD_QUERY,
 	SDCMD_BREAK,
 	SDCMD_SETPARAMS,
+	USB2SERIAL_CMD_GET_COMM_FEATURE,
+	USB2SERIAL_CMD_SET_COMM_FEATURE,
+	USB2SERIAL_CMD_CLEAR_COMM_FEATURE,
+	USB2SERIAL_CMD_GET_ACM_STATUS,
 	0
 };
 

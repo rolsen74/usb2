@@ -56,6 +56,7 @@ MBIM_Prepare( struct devUnit *unit )
 	unit->unit_MBIMAPN[length] = 0;
 	unit->unit_MBIMControlSize = MIN( unit->unit_MBIMControlSize, MBIM_CONTROL_MAX );
 	unit->unit_MBIMMTU = MIN( unit->unit_MBIMMTU, ETHERNET_PAYLOAD_MTU );
+	unit->unit_MBIMMaxMTU = unit->unit_MBIMMTU;
 
 	return ( TRUE );
 }
@@ -134,6 +135,37 @@ Connect( struct devUnit *unit, S32 activate )
 // --
 
 S32
+MBIM_ActivateIPv4( struct devUnit *unit )
+{
+	if ( unit->unit_MBIMActivationSent )
+	{
+		// A previous activation may have succeeded before its response was lost.
+		if ( Connect( unit, FALSE ) )
+		{
+			unit->unit_MBIMActivationSent = FALSE;
+		}
+	}
+
+	if ( ( ! Attach( unit ) ) || ( ! Connect( unit, TRUE ) ) || ( ! MBIM_ReadIPv4( unit ) ) )
+	{
+		if ( ( unit->unit_MBIMActivationSent ) && ( Connect( unit, FALSE ) ) )
+		{
+			unit->unit_MBIMActivationSent = FALSE;
+		}
+
+		IExec->DebugPrintF( "USB2 MBIM: could not activate the IPv4 session and obtain its configuration\n" );
+
+		return ( FALSE );
+	}
+
+	unit->unit_ECMLink = TRUE;
+
+	return ( TRUE );
+}
+
+// --
+
+S32
 MBIM_Setup( struct devUnit *unit )
 {
 	U8 request[16];
@@ -159,16 +191,7 @@ MBIM_Setup( struct devUnit *unit )
 
 	unit->unit_MBIMOpened = TRUE;
 
-	if ( ( ! Attach( unit ) ) || ( ! Connect( unit, TRUE ) ) || ( ! MBIM_ReadIPv4( unit ) ) )
-	{
-		IExec->DebugPrintF( "USB2 MBIM: could not activate the IPv4 session and obtain its configuration\n" );
-
-		return ( FALSE );
-	}
-
-	unit->unit_ECMLink = TRUE;
-
-	return ( Wired_LocalMAC( unit ) );
+	return ( ( MBIM_ActivateIPv4( unit ) ) && ( Wired_LocalMAC( unit ) ) );
 }
 
 // --

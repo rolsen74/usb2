@@ -34,6 +34,7 @@
 
 U32 MBIM_Exchange( struct devUnit *unit, U32 type, U8 *request, U16 size, U32 timeout );
 U32 MBIM_BasicCommand( struct devUnit *unit, U32 cid, S32 set, const U8 *data, U16 size, U32 timeout );
+S32 MBIM_ActivateIPv4( struct devUnit *unit );
 S32 MBIM_ReadIPv4( struct devUnit *unit );
 
 #endif

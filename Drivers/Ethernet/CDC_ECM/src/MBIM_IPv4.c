@@ -80,6 +80,8 @@ MBIM_ReadIPv4( struct devUnit *unit )
 		}
 	}
 
+	memset( unit->unit_MBIMDNS, 0, sizeof( unit->unit_MBIMDNS ) );
+
 	offset = CDC_Get32( data + 40 );
 	count = MIN( CDC_Get32( data + 36 ), 2 );
 
@@ -89,6 +91,7 @@ MBIM_ReadIPv4( struct devUnit *unit )
 	}
 
 	mtu = CDC_Get32( data + 52 );
+	unit->unit_MBIMMTU = unit->unit_MBIMMaxMTU;
 
 	if ( ( flags & 8 ) && ( mtu >= 68 ) && ( mtu < unit->unit_MBIMMTU ) )
 	{

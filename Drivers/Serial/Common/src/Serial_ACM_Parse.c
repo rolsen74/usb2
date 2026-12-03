@@ -16,6 +16,7 @@
 #define ACM_CS_INTERFACE	 0x24
 #define ACM_CALL_MANAGEMENT	 0x01
 #define ACM_ABSTRACT_CONTROL 0x02
+#define ACM_COUNTRY_SELECTION 0x07
 #define ACM_UNION			 0x06
 
 static U32
@@ -113,6 +114,14 @@ Serial_ACM_Parse ( struct SerialUnit * unit, U32 * interface, U32 * alt )
 			{
 				case ACM_ABSTRACT_CONTROL:
 					unit->ACMCapabilities = desc[3];
+					break;
+
+				case ACM_COUNTRY_SELECTION:
+					if ( ( desc[0] >= 6 ) && ( ! ( desc[0] & 1 ) ) )
+					{
+						unit->ACMCountry = desc;
+					}
+
 					break;
 
 				case ACM_UNION:

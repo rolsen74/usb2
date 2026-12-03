@@ -38,7 +38,6 @@
 #define MBIM_UUID_TEXT_SIZE 37U
 #define MBIM_DEVICE_CAPS_INFO_SIZE 64U
 #define MBIM_SIGNAL_UNKNOWN 99U
-#define MBIM_PIN_INFO_SIZE 12U
 #define MBIM_PIN_ATTEMPTS_UNKNOWN 0xffffffffU
 #define MBIM_PIN_LENGTH_UNKNOWN 0xffffffffU
 #define MBIM_ARRAY_HEADER 4U
@@ -92,6 +91,7 @@ ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid,
 	U32 transaction;
 	U32 length;
 	U16 size;
+	BOOL sent;
 
 	if ( info_size > sizeof( request ) - MBIM_COMMAND_HEADER )
 	{
@@ -118,7 +118,22 @@ ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid,
 		memcpy( request + MBIM_COMMAND_HEADER, info, info_size );
 	}
 
-	if ( ! MBIM_Exchange( session, request, 3, size, transaction ) )
+	sent = MBIM_Exchange( session, request, 3, size, transaction );
+
+	if ( ( service == BasicConnect ) && ( cid == MBIM_CID_PIN ) && ( type ) )
+	{
+		volatile U8 *secret;
+
+		secret = request + MBIM_COMMAND_HEADER;
+
+		while ( info_size )
+		{
+			*secret++ = 0;
+			info_size--;
+		}
+	}
+
+	if ( ! sent )
 	{
 		return ( 0 );
 	}
@@ -144,6 +159,14 @@ ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid,
 	}
 
 	return ( length );
+}
+
+// --
+
+U32
+MBIM_PinCommand( struct Session *session, U8 *buffer, const U8 *info, U16 size, U32 *status )
+{
+	return ( ServiceCommand( session, buffer, BasicConnect, MBIM_CID_PIN, ( info ) ? 1 : 0, info, size, status ) );
 }
 
 // --
@@ -1638,8 +1661,11 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode, U32 ses
 
 			return ( ShowSubscriberReady( session, buffer, length ) );
 
+		case MBIM_PROBE_UNLOCK_PIN:
+			return ( MBIM_UnlockPIN( session, buffer ) );
+
 		case MBIM_PROBE_PIN:
-			length = BasicQuery( session, buffer, MBIM_CID_PIN );
+			length = MBIM_PinCommand( session, buffer, NULL, 0, NULL );
 
 			return ( ShowPinState( session, buffer, length ) );
 

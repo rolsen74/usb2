@@ -15,6 +15,7 @@
 #define DEVICES_SERIAL_H_OBSOLETE
 #include <devices/serial.h>
 #include <devices/timer.h>
+#include <devices/usb2serial.h>
 #include <interfaces/usb2port.h>
 
 #if defined( SERIAL_BUILD_FTDI )
@@ -26,8 +27,8 @@
 #else
 #define SERIAL_DRIVER_NAME	   "ser_PL2303.Driver"
 #define SERIAL_DRIVER_VERSION  1
-#define SERIAL_DRIVER_REVISION 8
-#define SERIAL_DRIVER_ID	   SERIAL_DRIVER_NAME " 1.8 (27.11.2026)\r\n"
+#define SERIAL_DRIVER_REVISION 9
+#define SERIAL_DRIVER_ID	   SERIAL_DRIVER_NAME " 1.9 (3.12.2026)\r\n"
 
 #define SERIAL_IS_FTDI           FALSE
 #endif
@@ -38,6 +39,7 @@
 #define SERIAL_PL2303_VENDOR   0x067b
 #define SERIAL_PL2303_PRODUCT  0x2303
 #define SERIAL_ACM_SUBCLASS	   0x02
+#define SERIAL_ACM_COMM_FEATURE 0x01
 #define SERIAL_ACM_LINE		   0x02
 #define SERIAL_ACM_BREAK	   0x04
 
@@ -101,6 +103,8 @@ struct SerialUnit
 	struct USB2PortUnit *  PortUnit;
 
 	struct USB2_Interface * DataInterface;
+	const U8 *ACMCountry;
+	struct USB2SerialACMStatus ACMStatus;
 	U32						ACMNotificationUsed;
 	U32						ACMNotificationSize;
 	U8						ACMNotification[10];
@@ -162,6 +166,8 @@ SEC_CODE struct SerialUnit * Serial_Alloc ( struct SerialContext * ctx, struct U
 SEC_CODE void				 Serial_Free ( struct SerialContext * ctx, struct SerialUnit * unit );
 SEC_CODE void				 Serial_Main ( struct SerialContext * ctx, struct SerialUnit * unit );
 SEC_CODE S32				 Serial_Startup ( struct SerialContext * ctx, struct SerialUnit * unit );
+SEC_CODE void Serial_Cmd_ACMStatus( struct SerialContext *ctx, struct SerialUnit *unit, struct IOExtSer *ioreq );
+SEC_CODE void Serial_Cmd_CommFeature( struct SerialContext *ctx, struct SerialUnit *unit, struct IOExtSer *ioreq );
 SEC_CODE S32				 Serial_ACM_Parse ( struct SerialUnit * unit, U32 * interface, U32 * alt );
 SEC_CODE S32 Serial_FTDI_Reset( struct SerialContext *ctx, struct SerialUnit *unit );
 SEC_CODE S32 Serial_FTDI_Line( struct SerialContext *ctx, struct SerialUnit *unit, const U8 *line );

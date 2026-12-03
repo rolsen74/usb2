@@ -63,6 +63,8 @@ Serial_Reset( struct SerialContext *ctx, struct SerialUnit *unit )
 	unit->ReadBreaks = 0;
 	unit->ACMNotificationUsed = 0;
 	unit->ACMNotificationSize = 0;
+	unit->ACMStatus.Network = USB2SERIAL_ACM_NETWORK_UNKNOWN;
+	unit->ACMStatus.ResponseNotifications = 0;
 
 	if ( ( ( SERIAL_IS_FTDI ) && ( ! Serial_FTDI_Reset( ctx, unit ) ) ) ||
 		( ! Serial_DefaultLine( ctx, unit ) ) )

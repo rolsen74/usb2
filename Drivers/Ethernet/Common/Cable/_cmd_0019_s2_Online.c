@@ -46,6 +46,16 @@ s2_Online( struct devUnit *unit, struct IOSana2Req *ioreq )
 		goto bailout;
 	}
 
+#ifdef WIRED_PREPARE_ONLINE
+	if ( ! WIRED_PREPARE_ONLINE( unit ) )
+	{
+		ioreq->ios2_Req.io_Error = S2ERR_OUTOFSERVICE;
+		ioreq->ios2_WireError = S2WERR_GENERIC_ERROR;
+
+		goto bailout;
+	}
+#endif
+
 	unit->unit_Online = TRUE;
 	unit->unit_PacketsReceived = 0;
 	unit->unit_PacketsSent = 0;

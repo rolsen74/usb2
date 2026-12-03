@@ -28,6 +28,9 @@
 #define MBIM_DEVICE_SERVICES_HEADER 8U
 #define MBIM_DEVICE_SERVICE_REF_SIZE 8U
 #define MBIM_DEVICE_SERVICE_SIZE 28U
+#define MBIM_PIN_INFO_SIZE 12U
+#define MBIM_PIN_MAX_DIGITS 8U
+#define MBIM_PIN_SET_HEADER 24U
 #define MBIM_PIN_DESC_SIZE 16U
 #define MBIM_PIN_DESC_COUNT 10U
 #define MBIM_PIN_LIST_INFO_SIZE ( MBIM_PIN_DESC_SIZE * MBIM_PIN_DESC_COUNT )
@@ -41,6 +44,7 @@ enum MBIMProbeMode
 	MBIM_PROBE_PACKET_STATISTICS,
 	MBIM_PROBE_SUBSCRIBER_READY,
 	MBIM_PROBE_PIN,
+	MBIM_PROBE_UNLOCK_PIN,
 	MBIM_PROBE_REGISTER,
 	MBIM_PROBE_PIN_LIST,
 	MBIM_PROBE_HOME_PROVIDER,
@@ -72,6 +76,9 @@ U16 MBIM_ControlSize( struct USB2_Interface *ifc, BOOL native_only );
 U32 MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction, BOOL scan );
 BOOL MBIM_Exchange( struct Session *session, U8 *buffer, U32 type, U16 size, U32 transaction );
 S32 MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode, U32 session_id );
+
+BOOL MBIM_UnlockPIN( struct Session *session, U8 *buffer );
+U32 MBIM_PinCommand( struct Session *session, U8 *buffer, const U8 *info, U16 size, U32 *status );
 
 // --
 

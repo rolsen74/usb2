@@ -39,6 +39,7 @@
 	U8 *unit_MBIMReply; \
 	U16 unit_MBIMControlSize; \
 	U16 unit_MBIMMTU; \
+	U16 unit_MBIMMaxMTU; \
 	U32 unit_MBIMTransaction; \
 	U8 unit_MBIMCapabilities; \
 	U8 unit_MBIMControlAlternate; \
@@ -67,6 +68,7 @@
 #define WIRED_FREE_USB ECM_Free
 #define WIRED_LOCAL_TX ECM_LocalTX
 #define WIRED_UNIT_REGISTERED MBIM_Publish
+#define WIRED_PREPARE_ONLINE MBIM_Reconnect
 #define WIRED_UNIT_UNREGISTERING MBIM_Unpublish
 #define WIRED_PAYLOAD_MTU(unit) ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_MBIM ? \
 	( unit )->unit_MBIMMTU : ETHERNET_PAYLOAD_MTU )
@@ -117,6 +119,7 @@ S32 NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 S32 MBIM_Prepare( struct devUnit *unit );
 S32 MBIM_Setup( struct devUnit *unit );
+S32 MBIM_Reconnect( struct devUnit *unit );
 void MBIM_Close( struct devUnit *unit );
 void MBIM_Status( struct devUnit *unit );
 void MBIM_Publish( struct devUnit *unit );

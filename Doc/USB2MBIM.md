@@ -35,12 +35,25 @@ Add an on-link host route to the reported gateway when it lies outside
 the reported prefix, including a `/32` prefix. A modem that supplies no
 gateway gets a local gateway address from the driver. The driver answers
 IPv4 ARP locally and exchanges IP datagrams with the modem using NTB16.
-Unplug and reconnect after changing the APN or if the modem deactivates
-the session.
+Replug the modem after changing the APN. If the modem deactivates the
+session, take the SANA-II unit offline and online in your TCP/IP stack to
+retry with the configured APN. Check the republished address, gateway,
+DNS servers, and MTU before resuming traffic.
 
 This implementation covers a single IPv4 session with an APN and no
-carrier username or password. IPv6 and SIM PIN entry remain outside
-this implementation. Physical modem and carrier testing are pending.
+carrier username or password. IPv6 data remains outside this implementation.
+Physical modem and carrier testing are pending.
+
+## Unlocking PIN1
+
+Run `Tools/USB2MBIM unlock-pin` from an interactive Shell with the native
+MBIM interface unclaimed. The tool queries the modem and prompts for four
+to eight digits without echo if PIN1 is required. It submits one attempt
+and reports the resulting lock state when available. Press Escape or
+Ctrl-C before submitting to cancel. Verify the modem and PIN before
+submitting because an incorrect entry can consume a modem attempt.
+Use `pin-state` to check the remaining attempts. The command handles PIN1
+entry. PUK entry and PIN changes require separate tools.
 
 ## Modem capability probe
 

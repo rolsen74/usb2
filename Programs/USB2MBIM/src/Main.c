@@ -15,7 +15,7 @@
 
 struct USB2IFace *IUSB2;
 
-static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.3 (2.12.2026)";
+static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.4 (3.12.2026)";
 
 // --
 
@@ -43,6 +43,10 @@ FindModem( struct USB2_Interface *ifc, enum MBIMProbeMode mode )
 	else if ( mode == MBIM_PROBE_REGISTER )
 	{
 		minimum = MBIM_COMMAND_HEADER + MBIM_REGISTER_INFO_SIZE;
+	}
+	else if ( mode == MBIM_PROBE_UNLOCK_PIN )
+	{
+		minimum = MBIM_COMMAND_HEADER + MBIM_PIN_SET_HEADER + 2 * MBIM_PIN_MAX_DIGITS;
 	}
 	else if ( mode == MBIM_PROBE_PIN_LIST )
 	{
@@ -117,6 +121,10 @@ main( int argc, char **argv )
 	{
 		mode = MBIM_PROBE_PIN;
 	}
+	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "unlock-pin" ) ) )
+	{
+		mode = MBIM_PROBE_UNLOCK_PIN;
+	}
 	else if ( ( argc == 2 ) && ( ! strcmp( argv[1], "register-state" ) ) )
 	{
 		mode = MBIM_PROBE_REGISTER;
@@ -179,7 +187,7 @@ main( int argc, char **argv )
 	}
 	else if ( argc > 1 )
 	{
-		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | register-state | pin-list | home-provider | device-services | preferred-providers | visible-providers | provisioned-contexts | packet-filters [SESSION] | sms-configuration | ipv4-configuration | ipv6-configuration]\n" );
+		FPrintf( ErrorOutput(), "Usage: USB2MBIM [radio-state | set-radio on|off | signal-state | packet-service | packet-statistics | subscriber-ready | pin-state | unlock-pin | register-state | pin-list | home-provider | device-services | preferred-providers | visible-providers | provisioned-contexts | packet-filters [SESSION] | sms-configuration | ipv4-configuration | ipv6-configuration]\n" );
 
 		return ( RETURN_FAIL );
 	}
