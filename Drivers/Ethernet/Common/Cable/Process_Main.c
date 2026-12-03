@@ -73,6 +73,13 @@ U32 link_signal;
 		{
 			Handle_BeginIOMessages( unit );
 			Handle_AbortIOMessages( unit );
+
+#ifdef WIRED_TX_BATCH
+			if ( WIRED_TX_BATCH_ENABLED( unit ) )
+			{
+				Schedule_TxIOReq( unit );
+			}
+#endif
 		}
 
 		/* Handle Incomming BulkIn Packets */

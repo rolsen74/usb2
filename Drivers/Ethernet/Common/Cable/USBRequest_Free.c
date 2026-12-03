@@ -15,6 +15,10 @@
 void
 FreeIONode( struct devUnit *unit, struct IONode *node )
 {
+	struct IOSana2Req *request;
+
+	U32 index;
+
 	if ( node->Active )
 	{
 		IExec->AbortIO( (PTR) node->USBRequest );
@@ -22,12 +26,13 @@ FreeIONode( struct devUnit *unit, struct IONode *node )
 		IExec->WaitIO( (PTR) node->USBRequest );
 	}
 
-	if ( node->Sana2IOReq )
+	for( index = 0; index < node->TxCount; index++ )
 	{
-		node->Sana2IOReq->ios2_Req.io_Error = IOERR_ABORTED;
-		node->Sana2IOReq->ios2_WireError = S2WERR_GENERIC_ERROR;
+		request = node->TxFrames[index].Request;
+		request->ios2_Req.io_Error = IOERR_ABORTED;
+		request->ios2_WireError = S2WERR_GENERIC_ERROR;
 
-		ReplySanaRequest( unit, (PTR) node->Sana2IOReq );
+		ReplySanaRequest( unit, request );
 	}
 
 	IExec->FreeVec( node );

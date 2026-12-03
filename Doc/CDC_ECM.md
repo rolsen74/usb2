@@ -32,7 +32,13 @@ Each class registers an Ethernet unit on `usb2ethernet.device`.
   attempts Extended Mode with basic NTBX traffic and link-state notifications
   in either standard or unified form. Extended NTBs use the February 2026
   metadata layout. If setup fails, it falls back to NCM 1.0 when the
-  function can be returned to legacy mode. Transmit uses one Ethernet frame per USB transfer.
+  function can be returned to legacy mode. Native NCM batches up to eight
+  queued Ethernet writes in an NTB16, NTB32, or Extended NTB, subject to
+  the adapter's transfer size, alignment, and datagram limits. A lone
+  write is submitted within the same worker turn. Each write gets its own
+  SANA-II reply. Once a frame enters the batch, canceling its write request
+  leaves the other writes in the USB transfer. The canceled frame may still
+  be transmitted. A short USB write fails the whole block.
   Wake filters, presence offload, checksum and segmentation offload, VLAN
   offload and receive-side scaling remain open. The driver requires an
   Ethernet functional descriptor, a valid MAC address string and the

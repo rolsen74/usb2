@@ -163,6 +163,7 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	U16 interface;
 	U16 formats;
 	U16 format;
+	U16 datagrams;
 	U8 capabilities;
 	S32 error;
 	S32 mbim;
@@ -197,6 +198,8 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	rx = CDC_Get32( parameters + 4 );
 
 	tx = CDC_Get32( parameters + 16 );
+
+	datagrams = CDC_Get16( parameters + 26 );
 
 	in.Divisor = CDC_Get16( parameters + 8 );
 
@@ -302,6 +305,12 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 
 	unit->unit_CDCReceiveSize = rx;
 	unit->unit_CDCSendSize = MAX( ETHERNET_MTU, tx_size );
+	unit->unit_NCMTxDatagrams = datagrams ? MIN( datagrams, WIRED_MAX_TX_FRAMES ) : WIRED_MAX_TX_FRAMES;
+
+	if ( WIRED_TX_BATCH_ENABLED( unit ) )
+	{
+		unit->unit_CDCSendSize = MIN( tx, NCM_SEND_MAX );
+	}
 	unit->unit_NCMOutMax = tx;
 	unit->unit_NCMFormat32 = format == NCM_FORMAT_32;
 	unit->unit_NCMExtended = extended;
@@ -309,6 +318,8 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	unit->unit_NCMNDP = out.NDP;
 	unit->unit_NCMFrame = out.Frame;
 	unit->unit_NCMTxAlignment = out.Alignment;
+	unit->unit_NCMTxDivisor = out.Divisor;
+	unit->unit_NCMTxRemainder = out.Remainder;
 	unit->unit_NCMRxAlignment = in.Alignment;
 
 	return ( TRUE );

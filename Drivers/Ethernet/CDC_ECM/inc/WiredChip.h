@@ -28,6 +28,9 @@
 	U16 unit_NCMNDP; \
 	U16 unit_NCMFrame; \
 	U16 unit_NCMTxAlignment; \
+	U16 unit_NCMTxDivisor; \
+	U16 unit_NCMTxRemainder; \
+	U16 unit_NCMTxDatagrams; \
 	U16 unit_NCMRxAlignment; \
 	U32 unit_NCMLinkBPS; \
 	U32 unit_NCMOutMax; \
@@ -60,6 +63,9 @@
 #define WIRED_RX_BUFFER_SIZE ( unit->unit_CDCReceiveSize )
 #define WIRED_TX_HEADER_SIZE 0
 #define WIRED_TX_BUFFER_SIZE ( unit->unit_CDCSendSize )
+#define WIRED_MAX_TX_FRAMES 8U
+#define WIRED_TX_BATCH_ENABLED(unit) ( ( (unit)->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && ( (unit)->unit_NCMTxDatagrams > 1 ) )
+#define WIRED_TX_BATCH NCM_SendBatch
 #define WIRED_TX_ZLP
 // A full-size NTB does not need a USB transfer terminator.
 #define WIRED_TX_ALLOW_ZLP(unit, length) ( ( length ) != ( unit )->unit_NCMOutMax )
@@ -116,6 +122,8 @@ S32 NCM_ReserveRX( U32 *used, U32 offset, U32 length );
 S32 NCM_DecodeExtendedRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length );
 S32 NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
+struct IONode;
+S32 NCM_SendBatch( struct devUnit *unit, struct IONode *node );
 U32 NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 S32 MBIM_Prepare( struct devUnit *unit );
 S32 MBIM_Setup( struct devUnit *unit );

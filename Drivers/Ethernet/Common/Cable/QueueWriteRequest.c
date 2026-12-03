@@ -29,6 +29,13 @@ QueueWriteRequest( struct devUnit *unit, struct IOSana2Req *ioreq )
 	// Add to unit Tx list
 	IExec->AddTail( & unit->unit_TxList, (APTR) ioreq );
 
+#ifdef WIRED_TX_BATCH
+	if ( WIRED_TX_BATCH_ENABLED( unit ) )
+	{
+		return;
+	}
+#endif
+
 	Schedule_TxIOReq( unit );
 
 }

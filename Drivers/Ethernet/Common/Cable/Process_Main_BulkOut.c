@@ -18,7 +18,11 @@ Handle_BulkOutMessages( struct devUnit *unit )
 	struct USB2IFace *IUSB2;
 	struct USB2_IORequest *usbio;
 	struct IONode *node;
-	struct IOSana2Req *request;
+	struct TxFrame *entry;
+
+	U32 index;
+	U32 wire;
+	S32 error;
 
 	IUSB2 = unit->unit_IUSB2;
 
@@ -28,9 +32,9 @@ Handle_BulkOutMessages( struct devUnit *unit )
 
 		IExec->Remove( & node->Node );
 
-		request = node->Sana2IOReq;
-		node->Sana2IOReq = NULL;
 		node->Active = FALSE;
+		error = 0;
+		wire = S2WERR_GENERIC_ERROR;
 
 #ifdef WIRED_TRACE_BULK
 		if ( ! node->AbortError )
@@ -46,31 +50,19 @@ Handle_BulkOutMessages( struct devUnit *unit )
 
 		if ( node->AbortError )
 		{
-			request->ios2_Req.io_Error = node->AbortError;
-			request->ios2_WireError = node->AbortWire ? node->AbortWire : S2WERR_GENERIC_ERROR;
-			node->AbortError = 0;
-			node->AbortWire = 0;
+			error = node->AbortError;
+			wire = node->AbortWire ? node->AbortWire : S2WERR_GENERIC_ERROR;
 		}
 		else if ( ! unit->unit_LinkUp )
 		{
-			request->ios2_Req.io_Error = S2ERR_OUTOFSERVICE;
-			request->ios2_WireError = S2WERR_UNIT_DISCONNECTED;
+			error = S2ERR_OUTOFSERVICE;
+			wire = S2WERR_UNIT_DISCONNECTED;
 		}
-		else if ( ( usbio->io_Error == USB2Err_NoError ) && ( usbio->io_Actual == usbio->io_Length ) )
+		else if ( ( usbio->io_Error != USB2Err_NoError ) || ( usbio->io_Actual != usbio->io_Length ) )
 		{
-			unit->unit_PacketsSent++;
+			error = S2ERR_TX_FAILURE;
 
-			Sana2_AccountType( & unit->unit_TrackedTypes, node->FrameType,
-				node->FrameLength - 14, FALSE, FALSE );
-
-			UpdateThroughput( unit, node->FrameLength, 0 );
-		}
-		else
-		{
 			SignalSanaEvent( unit, S2EVENT_ERROR | S2EVENT_TX | S2EVENT_HARDWARE );
-
-			request->ios2_Req.io_Error = S2ERR_TX_FAILURE;
-			request->ios2_WireError = S2WERR_GENERIC_ERROR;
 
 			if ( ( usbio->io_Error == USB2Err_Host_Stall ) && ( ! unit->unit_TxHalted ) )
 			{
@@ -84,7 +76,33 @@ Handle_BulkOutMessages( struct devUnit *unit )
 			}
 		}
 
-		ReplySanaRequest( unit, (PTR) request );
+		for( index = 0; index < node->TxCount; index++ )
+		{
+			entry = &node->TxFrames[index];
+
+			if ( error )
+			{
+				entry->Request->ios2_Req.io_Error = error;
+				entry->Request->ios2_WireError = wire;
+			}
+			else
+			{
+				unit->unit_PacketsSent++;
+
+				Sana2_AccountType( & unit->unit_TrackedTypes, entry->Type,
+					entry->Length - 14, FALSE, FALSE );
+
+				UpdateThroughput( unit, entry->Length, 0 );
+			}
+
+			ReplySanaRequest( unit, entry->Request );
+
+			entry->Request = NULL;
+		}
+
+		node->TxCount = 0;
+		node->AbortError = 0;
+		node->AbortWire = 0;
 
 		IExec->AddTail( & unit->unit_USBBulkOutFreeList, & node->Node );
 	}

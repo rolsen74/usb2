@@ -55,7 +55,7 @@ Handle_AbortIOMessages( struct devUnit *unit )
 
 		while( node )
 		{
-			if ( ( node->Sana2IOReq == ioreq ) && ( ! node->AbortError ) )
+			if ( ( node->TxCount == 1 ) && ( node->TxFrames[0].Request == ioreq ) && ( ! node->AbortError ) )
 			{
 				node->AbortError = IOERR_ABORTED;
 

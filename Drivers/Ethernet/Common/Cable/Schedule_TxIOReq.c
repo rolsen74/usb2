@@ -25,23 +25,36 @@ struct IONode *node;
 
 	while(( IExec->GetHead( & unit->unit_TxList )) && ( IExec->GetHead( & unit->unit_USBBulkOutFreeList )))
 	{
+		node = (APTR) IExec->RemHead( & unit->unit_USBBulkOutFreeList );
+
+		SHOWMSG( "Starting TxNode = %p", node );
+
+#ifdef WIRED_TX_BATCH
+		if ( ( WIRED_TX_BATCH_ENABLED( unit ) ) && ( WIRED_TX_BATCH( unit, node ) ) )
+		{
+			IExec->AddTail( & unit->unit_USBBulkOutActiveList, & node->Node );
+
+			continue;
+		}
+
+		if ( ! IExec->GetHead( & unit->unit_TxList ) )
+		{
+			IExec->AddTail( & unit->unit_USBBulkOutFreeList, & node->Node );
+
+			break;
+		}
+#endif
+
 		ioreq = (APTR) IExec->RemHead( & unit->unit_TxList );
 
 		SHOWMSG( "TxList Node = %p", ioreq );
 
-		node = (APTR) IExec->RemHead( & unit->unit_USBBulkOutFreeList );
-		node->Sana2IOReq = ioreq;
-
-		SHOWMSG( "Starting TxNode = %p", node );
-
-		if ( SendPacket( unit, node ) )
+		if ( SendPacket( unit, node, ioreq ) )
 		{
 			IExec->AddTail( & unit->unit_USBBulkOutActiveList, & node->Node );
 		}
 		else
 		{
-			node->Sana2IOReq = NULL;
-
 			ReplySanaRequest( unit, (PTR) ioreq );
 
 			IExec->AddTail( & unit->unit_USBBulkOutFreeList, & node->Node );

@@ -11,6 +11,17 @@
 
 /**************************************************************************/
 
+#ifndef WIRED_MAX_TX_FRAMES
+#define WIRED_MAX_TX_FRAMES 1U
+#endif
+
+struct TxFrame
+{
+	struct IOSana2Req *Request;
+	U16 Length;
+	U16 Type;
+};
+
 struct IONode
 {
 	struct Node 		Node;
@@ -18,11 +29,9 @@ struct IONode
 	U32			    BufferSize;
 	int				Active;
 	int				AbortError;
-	U32 FrameLength;
-	U32 FrameType;
 	U32 AbortWire;
-
-	struct IOSana2Req * Sana2IOReq;
+	U32 TxCount;
+	struct TxFrame TxFrames[WIRED_MAX_TX_FRAMES];
 
 	struct USB2_IORequest *   USBRequest;
 };
@@ -141,7 +150,10 @@ void Schedule_TxIOReq( struct devUnit *unit );
 S32 AbortReqOnList( struct devUnit *unit, struct List *list, struct IOSana2Req *abort_ioreq, U32 wire_error );
 void ReadPacket( struct devUnit *unit, U8 *data, U32 length );
 int Copy_To_Buffer( struct devUnit *unit, struct IOSana2Req *ioreq, APTR buffer );
-int SendPacket( struct devUnit *unit, struct IONode *node );
+U32 TXFrameSize( const struct IOSana2Req *request );
+S32 PrepareTXFrame( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, struct TxFrame *entry );
+void SubmitTX( struct devUnit *unit, struct IONode *node, U32 length );
+int SendPacket( struct devUnit *unit, struct IONode *node, struct IOSana2Req *request );
 int Copy_From_Buffer( struct devUnit *unit, struct IOSana2Req *ioreq, APTR buffer );
 
 #endif

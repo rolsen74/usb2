@@ -48,6 +48,15 @@ U32 count;
 
 	for( count = 0; ( count < 16 ) && ( ( ioreq = (APTR) IExec->GetMsg( unit->unit_BeginIOMsgPort ) ) ); count++ )
 	{
+#ifdef WIRED_TX_BATCH
+		// Dispatch earlier writes before processing a non-transmit command.
+		if ( ( WIRED_TX_BATCH_ENABLED( unit ) ) && ( ioreq->ios2_Req.io_Command != CMD_WRITE ) &&
+			( ioreq->ios2_Req.io_Command != S2_MULTICAST ) && ( ioreq->ios2_Req.io_Command != S2_BROADCAST ) )
+		{
+			Schedule_TxIOReq( unit );
+		}
+#endif
+
 		if ( ! StartSanaRequest( unit, ioreq ) )
 		{
 			ReplySanaRequest( unit, ioreq );

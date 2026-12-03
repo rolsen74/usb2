@@ -12,31 +12,56 @@
 
 // --
 
-int
-SendPacket( struct devUnit *unit, struct IONode *node )
+U32
+TXFrameSize( const struct IOSana2Req *request )
 {
-	struct IOSana2Req *request;
-	struct USB2_IORequest *usbio;
+	U32 length;
 
-	U8 *frame;
+	length = request->ios2_DataLength;
+
+	if ( request->ios2_Req.io_Flags & SANA2IOF_RAW )
+	{
+		return ( ( ( length >= 14 ) && ( length <= ETHERNET_MTU ) ) ? length : 0 );
+	}
+
+	return ( length <= ETHERNET_PAYLOAD_MTU ? length + 14 : 0 );
+}
+
+// --
+
+S32
+PrepareTXFrame( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, struct TxFrame *entry )
+{
+	struct SanaRequest *submission;
+
 	U32 length;
 	U32 header;
 	U32 type;
+	S32 cancelled;
 
-	request = node->Sana2IOReq;
+	// Take the cancellation snapshot before invoking the caller's copy hook.
+	IExec->ObtainSemaphore( &unit->unit_DispatchLock );
+
+	submission = FindSanaRequest( unit, request );
+	cancelled = ( ! submission ) || ( submission->Cancelled );
+
+	IExec->ReleaseSemaphore( &unit->unit_DispatchLock );
+
+	if ( cancelled )
+	{
+		return ( FALSE );
+	}
+
+	length = TXFrameSize( request );
 	header = ( request->ios2_Req.io_Flags & SANA2IOF_RAW ) ? 0 : 14;
 
-	if ( ( header && request->ios2_DataLength > ETHERNET_PAYLOAD_MTU ) ||
-		( ! header && ( request->ios2_DataLength < 14 || request->ios2_DataLength > ETHERNET_MTU ) ) )
+	if ( ! length )
 	{
 		request->ios2_Req.io_Error = S2ERR_MTU_EXCEEDED;
 		request->ios2_WireError = S2WERR_GENERIC_ERROR;
 
 		return ( FALSE );
 	}
-
-	frame = node->Buffer + WIRED_TX_HEADER_SIZE;
-	length = request->ios2_DataLength + header;
 
 	if ( ! Copy_From_Buffer( unit, request, frame + header ) )
 	{
@@ -59,9 +84,6 @@ SendPacket( struct devUnit *unit, struct IONode *node )
 		frame[13] = type;
 	}
 
-	node->FrameLength = length;
-	node->FrameType = ( (U32) frame[12] << 8 ) | frame[13];
-
 #ifdef WIRED_LOCAL_TX
 	if ( WIRED_LOCAL_TX( unit, request, frame, length ) )
 	{
@@ -70,18 +92,53 @@ SendPacket( struct devUnit *unit, struct IONode *node )
 #endif
 
 	request->ios2_WireError = 0;
+	entry->Request = request;
+	entry->Length = length;
+	entry->Type = ( (U32) frame[12] << 8 ) | frame[13];
+
+	return ( TRUE );
+}
+
+// --
+
+void
+SubmitTX( struct devUnit *unit, struct IONode *node, U32 length )
+{
+	struct USB2_IORequest *usbio;
+
+#ifndef WIRED_TX_ALLOW_ZLP
+	(void) unit;
+#endif
 	usbio = node->USBRequest;
 	usbio->io_Command = CMD_WRITE;
 	usbio->io_Data = node->Buffer;
-
-	usbio->io_Length = Wired_FrameTX( unit, node->Buffer, length );
+	usbio->io_Length = length;
 
 #ifdef WIRED_TX_ALLOW_ZLP
-	usbio->io_AddZeroPackets = WIRED_TX_ALLOW_ZLP( unit, usbio->io_Length );
+	usbio->io_AddZeroPackets = WIRED_TX_ALLOW_ZLP( unit, length );
 #endif
 	node->Active = TRUE;
 
 	IExec->SendIO( (PTR) usbio );
+}
+
+// --
+
+int
+SendPacket( struct devUnit *unit, struct IONode *node, struct IOSana2Req *request )
+{
+	U32 length;
+
+	if ( ! PrepareTXFrame( unit, request, node->Buffer + WIRED_TX_HEADER_SIZE, &node->TxFrames[0] ) )
+	{
+		return ( FALSE );
+	}
+
+	node->TxCount = 1;
+
+	length = Wired_FrameTX( unit, node->Buffer, node->TxFrames[0].Length );
+
+	SubmitTX( unit, node, length );
 
 	return ( TRUE );
 }
