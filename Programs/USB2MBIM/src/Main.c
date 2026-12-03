@@ -21,7 +21,7 @@
 
 struct USB2IFace *IUSB2;
 
-static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.5 (3.12.2026)";
+static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.6 (3.12.2026)";
 
 // --
 
@@ -124,6 +124,11 @@ main( int argc, char **argv )
 	S32 result;
 	U16 size;
 	U8 alternate;
+
+	if ( ( argc > 1 ) && ( ! strcmp( argv[1], "stream" ) ) )
+	{
+		return ( MBIM_StreamTool( argc, argv ) );
+	}
 
 	mode = MBIM_PROBE_CAPABILITIES;
 	session_id = 0;

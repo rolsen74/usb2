@@ -205,6 +205,13 @@ S32 retval;
 			return ( FALSE );
 		}
 
+		if ( ioreq->req_Public.io_Error == USB2Err_Host_IsoDiscontinuity )
+		{
+			TASK_NAME_LEAVE();
+
+			return ( TRUE );
+		}
+
 		itd = ioreq->req_HCD.EHCI.IsoHead;
 
 		while ( ( itd ) && ( itd->Next ) )

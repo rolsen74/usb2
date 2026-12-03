@@ -73,6 +73,45 @@ Sana2_MulticastMatch( struct List *list, const uint8 *address )
 
 // --
 
+int
+Sana2_MulticastAddresses( struct List *list, uint8 *addresses, uint32 capacity )
+{
+	struct MulticastRange *entry;
+
+	uint64 value;
+	uint32 count;
+	uint32 index;
+
+	count = 0;
+
+	for( entry = (APTR) IExec->GetHead( list ); entry; entry = (APTR) IExec->GetSucc( & entry->mr_Node ) )
+	{
+		if ( ( entry->mr_First != entry->mr_Last ) || ( count == capacity ) )
+		{
+			return ( -1 );
+		}
+
+		if ( addresses )
+		{
+			value = entry->mr_First;
+
+			for( index = 6; index; index-- )
+			{
+				addresses[index - 1] = value;
+				value >>= 8;
+			}
+
+			addresses += 6;
+		}
+
+		count++;
+	}
+
+	return ( count );
+}
+
+// --
+
 static void
 SetMulticast( struct List *list, struct IOSana2Req *ioreq, uint32 full_error )
 {

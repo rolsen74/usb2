@@ -343,11 +343,13 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	struct CDCISDNEndpoints isdn;
 	const struct CDCISDNEndpoints *isdn_endpoints;
 	const struct CDCISDNEndpoint *endpoint;
+	struct USB2_ISOContinuation continuation;
 
 	U8 type;
 	S32 iso;
 	S32 iso_info;
 	S32 duplex;
+	S32 stream;
 	S32 read;
 	S32 atm;
 	S32 error;
@@ -358,7 +360,8 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	endpoint = NULL;
 	iso = ( command->Operation == USB2_CDC_ISO_RECEIVE ) || ( command->Operation == USB2_CDC_ISO_SEND );
 	iso_info = command->Operation == USB2_CDC_ISO_INFO;
-	duplex = command->Operation == USB2_CDC_ISO_DUPLEX;
+	stream = command->Operation == USB2_CDC_ISO_STREAM;
+	duplex = ( command->Operation == USB2_CDC_ISO_DUPLEX ) || ( stream );
 	read = ( command->Operation == USB2_CDC_RECEIVE ) || ( command->Operation == USB2_CDC_ISO_RECEIVE );
 
 	if ( ( ( iso ) || ( iso_info ) || ( duplex ) ) && ( cdc->Info.SubClass != 0x04 ) )
@@ -437,7 +440,28 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 				return ( USB2_CDC_UNSUPPORTED );
 			}
 
-			if ( ! CDC_ISODuplexValid( request, &isdn ) )
+			if ( stream )
+			{
+				if ( ! CDC_ISOValid( NULL, command->Value, &isdn.In, TRUE ) )
+				{
+					return ( USB2_CDC_BAD_ARGUMENT );
+				}
+
+				if ( ( cdc->USB->USB2_Attr_Get( cdc->Info.FunctionID, USB2Tag_Attr_ISOContinuation,
+					&continuation, sizeof( continuation ) ) != sizeof( continuation ) ) ||
+					( isdn.In.Capacity > continuation.MaxInCapacity ) ||
+					( isdn.Out.Capacity > continuation.MaxOutCapacity ) ||
+					( isdn.In.Period > continuation.MaxPairUsecs / 2 ) )
+				{
+					return ( USB2_CDC_UNSUPPORTED );
+				}
+
+				if ( command->Value > continuation.MaxPairUsecs / 2 / isdn.In.Period )
+				{
+					return ( USB2_CDC_BAD_ARGUMENT );
+				}
+			}
+			else if ( ! CDC_ISODuplexValid( request, &isdn ) )
 			{
 				return ( USB2_CDC_BAD_ARGUMENT );
 			}
@@ -532,6 +556,11 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	if ( command->Operation == USB2_CDC_ACTIVATE )
 	{
 		return ( USB2_CDC_OK );
+	}
+
+	if ( stream )
+	{
+		return ( CDC_ISOStream( cdc, channel, request, &isdn ) );
 	}
 
 	if ( duplex )

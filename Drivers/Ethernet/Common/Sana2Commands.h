@@ -24,6 +24,7 @@ int Sana2_ValidMulticastAddress( const uint8 *address );
 void Sana2_MulticastAddress( struct List *list, struct IOSana2Req *ioreq, uint32 full_error );
 void Sana2_MulticastRange( struct List *list, struct IOSana2Req *ioreq );
 int Sana2_MulticastMatch( struct List *list, const uint8 *address );
+int Sana2_MulticastAddresses( struct List *list, uint8 *addresses, uint32 capacity );
 
 void Sana2_GetSpecialStats( struct IOSana2Req *ioreq, const struct Sana2SpecialStatRecord *record );
 void Sana2_GetGlobalStats( struct IOSana2Req *ioreq, const struct Sana2DeviceStats *sample );

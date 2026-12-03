@@ -91,6 +91,13 @@ PrepareTXFrame( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, str
 	}
 #endif
 
+#ifdef WIRED_VALIDATE_TX
+	if ( ! WIRED_VALIDATE_TX( unit, request, frame, length ) )
+	{
+		return ( FALSE );
+	}
+#endif
+
 	request->ios2_WireError = 0;
 	entry->Request = request;
 	entry->Length = length;
@@ -136,7 +143,11 @@ SendPacket( struct devUnit *unit, struct IONode *node, struct IOSana2Req *reques
 
 	node->TxCount = 1;
 
+#ifdef WIRED_FRAME_TX_REQUEST
+	length = WIRED_FRAME_TX_REQUEST( unit, request, node->Buffer, node->TxFrames[0].Length );
+#else
 	length = Wired_FrameTX( unit, node->Buffer, node->TxFrames[0].Length );
+#endif
 
 	SubmitTX( unit, node, length );
 

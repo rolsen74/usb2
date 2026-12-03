@@ -17,8 +17,10 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 	const struct USB2_CDCCommand *command, U8 *data, U32 length, U32 *actual )
 {
 	static const struct CDCRequest empty;
+	static const struct CDCISOStream empty_stream;
 
 	struct CDCRequest request;
+	struct CDCISOStream stream;
 
 	U32 limit;
 	S32 result;
@@ -59,6 +61,27 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 	request.Command = *command;
 	request.Data = data;
 	request.Length = length;
+
+	if ( command->Operation == USB2_CDC_ISO_STREAM )
+	{
+		if ( ( length != sizeof( stream.Callbacks ) ) || ( command->Request ) )
+		{
+			return ( USB2_CDC_BAD_ARGUMENT );
+		}
+
+		IExec->CopyMem( &empty_stream, &stream, sizeof( stream ) );
+
+		IExec->CopyMem( data, &stream.Callbacks, length );
+
+		if ( ( ! stream.Callbacks.Produce ) || ( ! stream.Callbacks.Consume ) )
+		{
+			return ( USB2_CDC_BAD_ARGUMENT );
+		}
+
+		IExec->InitSemaphore( &stream.Lock );
+
+		request.Stream = &stream;
+	}
 
 	result = CDC_Submit( Self, target, &request );
 

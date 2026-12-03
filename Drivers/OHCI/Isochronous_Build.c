@@ -145,15 +145,22 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	ed->ed_headp = LE_SWAP32( req->req_HCD.OHCI.IsoHead->Physical );
 
 	frame = PCI_READLONG( OHCI_FM_NUMBER ) & 0xffff;
-	distance = 4;
+	distance = OHCI_ISO_LEAD;
 
 	if ( active )
 	{
 		distance = ( active->req_HCD.OHCI.IsoNextFrame - frame ) & 0xffff;
 
-		if ( distance < 4 )
+		if ( distance < OHCI_ISO_LEAD )
 		{
-			distance += ( ( 4 - distance + step - 1 ) / step ) * step;
+			if ( ( req->req_Public.io_IsoPacketLengths ) && ( req->req_Public.io_IsoFlags & USB2_ISO_CONTINUE ) )
+			{
+				req->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
+
+				return ( TRUE );
+			}
+
+			distance += ( ( OHCI_ISO_LEAD - distance + step - 1 ) / step ) * step;
 		}
 	}
 

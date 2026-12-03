@@ -9,6 +9,7 @@
 // --
 
 #include "All.h"
+#include "MBIM.h"
 
 // --
 
@@ -106,9 +107,20 @@ NCM_DatagramsRX( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *used
 			{
 				ReadPacket( unit, buffer + frame, bytes - fcs );
 			}
-			else if ( ! memcmp( buffer + ndp, format32 ? "ips\0" : "IPS\0", 4 ) )
+			else if ( ! memcmp( buffer + ndp, format32 ? "ips" : "IPS", 3 ) )
 			{
-				MBIM_Receive( unit, buffer + frame, bytes );
+				if ( buffer[ndp + 3] )
+				{
+					MBIM_StreamReceive( unit, USB2_MBIM_IP, buffer[ndp + 3], buffer + frame, bytes );
+				}
+				else
+				{
+					MBIM_Receive( unit, buffer + frame, bytes );
+				}
+			}
+			else if ( ! memcmp( buffer + ndp, format32 ? "dss" : "DSS", 3 ) )
+			{
+				MBIM_StreamReceive( unit, USB2_MBIM_DSS, buffer[ndp + 3], buffer + frame, bytes );
 			}
 		}
 

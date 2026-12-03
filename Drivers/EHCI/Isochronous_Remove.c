@@ -28,7 +28,7 @@ EHCI_Isochronous_Remove ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	paused = FALSE;
 	cancel = req->req_Public.io_Error != USB2Err_NoError;
 
-	if ( ! req->req_HCD.EHCI.IsoHead )
+	if ( ! req->req_HCD.EHCI.IsoPublished )
 	{
 		return;
 	}

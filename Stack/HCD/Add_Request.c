@@ -47,6 +47,16 @@ myAdd_Request ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struct RealR
 		return ( TRUE );
 	}
 
+	if ( ( ep->ep_Type == EPATT_Type_Isochronous ) && ( ioreq->req_Public.io_IsoPacketLengths ) &&
+		( ioreq->req_Public.io_IsoFlags & USB2_ISO_CONTINUE ) &&
+		( ( ! ep->ep_Request_Active ) || ( ( ! hn->hn_IsEHCI ) && ( ! hn->hn_IsOHCI ) &&
+			( hn->hn_HCDType != HCDTYPE_UHCI ) ) ) )
+	{
+		ioreq->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
+
+		return ( TRUE );
+	}
+
 	// --
 	// Endpoint Stall Info:
 	// - Control (Setup Stage)	--> Never stalls
@@ -493,13 +503,21 @@ __HCD_Add_Request ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struct R
 
 		if ( ( handled ) && ( ep->ep_Request_Active ) && ( ioreq->req_Public.io_Error == USB2Err_Host_NoBandWidth ) )
 		{
-			// The future slots are busy. Let the request try again when the active batch ends.
-			ioreq->req_Public.io_Error = USB2Err_NoError;
-			ioreq->req_PublicStat	   = IORS_HCD_Queued;
+			if ( ( ep->ep_Type == EPATT_Type_Isochronous ) && ( ioreq->req_Public.io_IsoPacketLengths ) &&
+				( ioreq->req_Public.io_IsoFlags & USB2_ISO_CONTINUE ) )
+			{
+				ioreq->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
+			}
+			else
+			{
+				// The future slots are busy. Let the request try again when the active batch ends.
+				ioreq->req_Public.io_Error = USB2Err_NoError;
+				ioreq->req_PublicStat	   = IORS_HCD_Queued;
 
-			NODE_ADDHEAD ( &ep->ep_Request_Queue, ioreq );
+				NODE_ADDHEAD ( &ep->ep_Request_Queue, ioreq );
 
-			handled = FALSE;
+				handled = FALSE;
+			}
 		}
 	}
 

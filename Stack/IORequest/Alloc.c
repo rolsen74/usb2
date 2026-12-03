@@ -113,7 +113,8 @@ __IORequest_AllocList ( struct USBBase * usbbase, struct TagItem * taglist )
 	ioreq->req_Public.io_AllowShortPackets = ( shortp ) ? TRUE : FALSE;
 	ioreq->req_Public.io_AddZeroPackets	   = addzp;
 	ioreq->req_Public.io_TimeOut		   = to;
-	//	ioreq->req_Public.io_Pad[2];
+	//	ioreq->req_Public.io_IsoFlags		= 0;
+	//	ioreq->req_Public.io_IsoReserved	= 0;
 	ioreq->req_PublicStat = IORS_User;
 
 	/* Internal */

@@ -126,12 +126,21 @@ DrainPending( struct devUnit *unit, U64 start, U32 timeout )
 		}
 
 		remaining = MBIM_RecoveryReadBudget( unit, remaining );
+		remaining = MBIM_StreamReadBudget( unit, remaining );
 
 		error = ReadFragment( unit, fragment, remaining, &length );
 
 		ReadIndication( unit, fragment, length );
 
 		MBIM_RecoveryResponse( unit, fragment, length );
+
+		MBIM_StreamResponse( unit, fragment, length );
+
+		// Commit stream state before dispatching a later modem indication.
+		if ( ( unit->unit_MBIMStreamControl ) && ( unit->unit_MBIMStreamExchange.ReplyLength ) )
+		{
+			return ( TRUE );
+		}
 
 		if ( ( error ) && ( error != USB2Err_Host_Stall ) )
 		{

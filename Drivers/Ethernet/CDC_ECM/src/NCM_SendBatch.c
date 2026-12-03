@@ -12,18 +12,6 @@
 
 // --
 
-static U32
-AlignFrame( const struct devUnit *unit, U32 offset )
-{
-	U32 divisor;
-
-	divisor = unit->unit_NCMTxDivisor;
-
-	return ( offset + ( unit->unit_NCMTxRemainder + divisor - ( offset + 14 ) % divisor ) % divisor );
-}
-
-// --
-
 static void
 WriteTable( const struct devUnit *unit, const struct IONode *node, const U16 *offsets, U8 *ndp, U32 size )
 {
@@ -81,6 +69,9 @@ NCM_SendBatch( struct devUnit *unit, struct IONode *node )
 	U32 length;
 	U32 wire;
 	U32 index;
+	U32 header;
+	U32 start;
+	U16 command;
 	S32 extended;
 
 	request = (PTR) IExec->GetHead( &unit->unit_TxList );
@@ -100,7 +91,6 @@ NCM_SendBatch( struct devUnit *unit, struct IONode *node )
 	first = 0;
 	previous = 0;
 	used = nth;
-	end = nth;
 
 	for( index = 0; ( index < WIRED_MAX_TX_FRAMES ) && ( node->TxCount < unit->unit_NCMTxDatagrams ); index++ )
 	{
@@ -112,6 +102,8 @@ NCM_SendBatch( struct devUnit *unit, struct IONode *node )
 		}
 
 		length = TXFrameSize( request );
+
+		command = request->ios2_Req.io_Command;
 		table = 0;
 		wire = length;
 		size = base + entry * ( node->TxCount + 2 );
@@ -120,17 +112,18 @@ NCM_SendBatch( struct devUnit *unit, struct IONode *node )
 		{
 			table = ( used + alignment ) & ~alignment;
 
-			frame = AlignFrame( unit, table + NCM_NDPX_SIZE + 1 );
-
-			wire = MAX( length, 60 ) + 4;
-			end = frame + wire;
+			start = table + NCM_NDPX_SIZE + 1;
+			wire = MAX( length, 60 ) + ( ( unit->unit_NCMTxFCS || NCM_TX_CHECKSUM_COMMAND( command ) ) ? 0 : 4 );
 		}
 		else
 		{
-			frame = AlignFrame( unit, used );
-
-			end = ( ( frame + wire + alignment ) & ~alignment ) + size;
+			start = used;
 		}
+
+		// The raw header is only available after the caller's copy hook.
+		frame = NCM_WorstFrameOffset( unit->unit_NCMTxDivisor, unit->unit_NCMTxRemainder, start, NCM_MAX_ETH_HEADER );
+
+		end = extended ? frame + wire : ( ( frame + wire + alignment ) & ~alignment ) + size;
 
 		if ( ( length ) && ( end > limit ) )
 		{
@@ -139,26 +132,29 @@ NCM_SendBatch( struct devUnit *unit, struct IONode *node )
 
 		request = (PTR) IExec->RemHead( &unit->unit_TxList );
 
-		if ( ! PrepareTXFrame( unit, request, length ? buffer + frame : NULL, &node->TxFrames[node->TxCount] ) )
+		if ( ! PrepareTXFrame( unit, request, length ? buffer + start : NULL, &node->TxFrames[node->TxCount] ) )
 		{
 			ReplySanaRequest( unit, request );
 
 			continue;
 		}
 
+		header = NCM_TxEthernetHeader( buffer + start, length );
+
+		if ( ( extended ) && ( NCM_InsertTxVLAN( unit, buffer + start, command ) ) )
+		{
+			header -= NCM_VLAN_SIZE;
+		}
+
+		frame = NCM_FrameOffset( unit->unit_NCMTxDivisor, unit->unit_NCMTxRemainder, start, header );
+
+		memmove( buffer + frame, buffer + start, length );
+
 		memset( buffer + used, 0, frame - used );
 
 		if ( extended )
 		{
-			memset( buffer + frame + length, 0, wire - 4 - length );
-
-			CDC_Put32( buffer + frame + wire - 4, CDC_EthernetCRC( buffer + frame, wire - 4 ) );
-
-			memcpy( buffer + table, "ncxt", 4 );
-
-			CDC_Put32( buffer + table + 8, frame - table );
-
-			CDC_Put32( buffer + table + 12, wire );
+			wire = NCM_WriteExtendedDatagram( unit, buffer + table, buffer + frame, length, command );
 
 			if ( previous )
 			{

@@ -14,32 +14,15 @@
 // --
 
 U32
-NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
+NCM_FrameDatagram( struct devUnit *unit, U8 *buffer, U32 frame, U32 length, const U8 *signature )
 {
 	U8 *ndp;
-	U32 frame;
-	U32 header;
 	U32 ndp_offset;
 	U32 block;
 	U32 align_mask;
 
-	if ( unit->unit_NCMExtended )
-	{
-		return ( NCM_FrameExtendedTX( unit, buffer, length ) );
-	}
-
-	frame = unit->unit_NCMFrame;
-	header = ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ? 14 : 0;
 	ndp_offset = unit->unit_NCMNDP;
 	align_mask = unit->unit_NCMTxAlignment - 1;
-	length -= header;
-
-	if ( header )
-	{
-		length = MBIM_IPLength( buffer + header, length );
-	}
-
-	memmove( buffer + frame, buffer + header, length );
 
 	memset( buffer, 0, frame );
 
@@ -67,7 +50,7 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 
 		CDC_Put32( buffer + 12, ndp_offset );
 
-		memcpy( ndp, header ? "ips\0" : "ncm0", 4 );
+		memcpy( ndp, signature, 4 );
 
 		CDC_Put16( ndp + 4, NCM_NDP32_SIZE );
 
@@ -85,7 +68,7 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 
 		CDC_Put16( buffer + 10, ndp_offset );
 
-		memcpy( ndp, header ? "IPS\0" : "NCM0", 4 );
+		memcpy( ndp, signature, 4 );
 
 		CDC_Put16( ndp + 4, NCM_NDP16_SIZE );
 
@@ -95,6 +78,53 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 	}
 
 	return ( block );
+}
+
+// --
+
+U32
+NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
+{
+	const U8 *signature;
+	U32 header;
+	U32 frame;
+	U32 start;
+	U32 ndp_size;
+	U32 ethernet;
+
+	if ( unit->unit_NCMExtended )
+	{
+		return ( NCM_FrameExtendedTX( unit, buffer, length, 0 ) );
+	}
+
+	frame = unit->unit_NCMFrame;
+	header = ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ? 14 : 0;
+	length -= header;
+
+	if ( header )
+	{
+		length = MBIM_IPLength( buffer + header, length );
+		signature = (const U8 *) ( unit->unit_NCMFormat32 ? "ips\0" : "IPS\0" );
+	}
+	else
+	{
+		ndp_size = unit->unit_NCMFormat32 ? NCM_NDP32_SIZE : NCM_NDP16_SIZE;
+		start = unit->unit_NCMFormat32 ? NCM_NTH32_SIZE : NCM_NTH16_SIZE;
+
+		if ( unit->unit_NCMNDP )
+		{
+			start = unit->unit_NCMNDP + ndp_size;
+		}
+
+		ethernet = NCM_TxEthernetHeader( buffer, length );
+
+		frame = NCM_FrameOffset( unit->unit_NCMTxDivisor, unit->unit_NCMTxRemainder, start, ethernet );
+		signature = (const U8 *) ( unit->unit_NCMFormat32 ? "ncm0" : "NCM0" );
+	}
+
+	memmove( buffer + frame, buffer + header, length );
+
+	return ( NCM_FrameDatagram( unit, buffer, frame, length, signature ) );
 }
 
 // --

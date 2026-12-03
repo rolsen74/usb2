@@ -32,6 +32,10 @@ ReplySanaRequest( APTR adapter, struct IOSana2Req *request )
 			request->ios2_WireError = S2WERR_GENERIC_ERROR;
 		}
 
+#ifdef WIRED_CLASS_COMPLETE
+		WIRED_CLASS_COMPLETE( unit, request );
+#endif
+
 		IExec->Remove( & submission->Node );
 	}
 

@@ -28,6 +28,10 @@ s2_Offline( struct devUnit *unit, struct IOSana2Req *ioreq )
 
 	AbortPacketIO( unit, S2WERR_UNIT_OFFLINE );
 
+#ifdef WIRED_STOP_STATS
+	WIRED_STOP_STATS( unit );
+#endif
+
 #ifdef WIRED_STOP_TRAFFIC
 	unit->unit_LinkUp = FALSE;
 

@@ -20,6 +20,33 @@ notifications through SANA-II. With no notification endpoint, the driver
 assumes that the link is available. Use the adapter's own MAC address when configuring
 the interface. Physical validation is pending.
 
+ECM programs the adapter's multicast list for SANA-II subscriptions that fit
+the advertised filter count. Larger lists and address ranges use the adapter's
+all-multicast mode. The driver checks subscriptions in software in either mode.
+If the adapter rejects the filter change and the immediate fallback request
+fails, the worker retries all-multicast mode on the link timer.
+An exclusive SANA-II open with `SANA2OPF_MINE | SANA2OPF_PROM` requests
+promiscuous receive mode. Closing that open restores ordinary receive filtering.
+The host checks destination addresses while the worker restores the adapter's filter.
+Adapters can restrict which traffic reaches the host even in promiscuous mode.
+
+The global and extended global SANA-II statistics use advertised ECM receive and
+transmit packet counts when available. They add adapter receive errors and drops
+to the corresponding host counters. If a device counter cannot be read, its
+reported total continues using host counts until the next online transition,
+which takes a fresh device baseline. Device counters are sampled relative to
+the online session.
+The extended statistics account for a 32-bit counter wrap between samples.
+
+`<interfaces/usb2ecm.h>` defines `USB2_ETH_CMD_ECM_CONTROL` for ECM devices.
+It reports the descriptor's filter counts and statistics bitmap, reads a raw
+device statistic, and queries, sets or clears a numbered power pattern filter.
+Raw statistics retain the adapter's own 32-bit count. Power filter writes report
+the adapter's active status after the operation. Set patterns remain until
+cleared or reset. This command programs device patterns. Host suspend and USB
+remote wake signalling require separate system support.
+[USB-IF CDC ECM 1.2, §§5.4 and 6.2](https://www.usb.org/document-library/class-definitions-communication-devices-12)
+
 ## CDC NCM, EEM, and RNDIS
 
 Install the matching class files beside the same `eth_CDC_ECM.Driver`.
@@ -43,9 +70,7 @@ Each class registers an Ethernet unit on `usb2ethernet.device`.
   SANA-II reply. Once a frame enters the batch, canceling its write request
   leaves the other writes in the USB transfer. The canceled frame may still
   be transmitted. A short USB write fails the whole block.
-  Wake filters, presence offload, checksum and segmentation offload, VLAN
-  offload and receive-side scaling remain open. The driver requires an
-  Ethernet functional descriptor, a valid MAC address string and the
+  The driver requires an Ethernet functional descriptor, a valid MAC address string and the
   associated CDC Data interface, located through the Union descriptor or
   the NCM Interface Association Descriptor.
 - `eth_CDC_EEM.Class` uses EEM packet framing on the interface's bulk pipes.
@@ -62,6 +87,39 @@ assigned MAC in SANA-II. Host fixtures cover packet framing for NCM, EEM,
 and RNDIS. AmigaOS 4.1 in QEMU initialized an RNDIS adapter and registered
 its SANA-II unit. An end-to-end packet exchange in the guest and physical
 adapter testing are pending.
+
+### NCM 1.1 optional features
+
+Set `ENV:USB2/USB2-NCM-Offloads` to `1` before connecting the adapter to
+request device-generated Ethernet FCS and the VLAN and receive-checksum
+offloads it advertises. The driver preserves 802.1Q tags in frames passed
+to SANA-II, rebuilding tags stripped by the adapter. It counts and drops
+individual frames on a reported IP, TCP or UDP checksum error.
+
+An application can pass a complete Ethernet frame as a raw SANA-II write
+using either checksum command in `<interfaces/usb2ncm.h>`.
+
+- `USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM` asks the adapter to insert the IPv4
+  header checksum and the Ethernet FCS. Supply any transport checksum.
+- `USB2_ETH_CMD_NCM_TX_TRANSPORT_CHECKSUM` asks the adapter to insert the TCP
+  or UDP checksum and the Ethernet FCS. Supply the IPv4 header checksum for
+  IPv4 frames. The command accepts unfragmented IPv4 without options and
+  IPv6 with TCP or UDP immediately after the base header.
+
+Both commands require the adapter to advertise the requested checksum
+offload. The commands work independently of the environment setting. Native
+NCM aligns its transmit payload after up to two VLAN tags retained in the
+NTB. With the 1,514-byte frame limit, a single VLAN tag leaves 1,496 bytes
+for the Ethernet payload.
+
+`USB2_ETH_CMD_NCM_FEATURES` uses `struct USB2NCMFeatures` from the same
+header on the active SANA-II NCM unit. It reports advertised media-connect,
+media-disconnect and magic-packet filters and allows an application to
+query or explicitly enable or disable those filters on the adapter.
+The host stack still needs suspend/resume and USB remote-wake integration
+to wake the system. Presence offloads need a source of local address and
+service state. Transmit segmentation, receive coalescing and receive-side
+scaling remain open.
 
 SANA-II device queries report negotiated ECM and native NCM Ethernet rates
 when supplied by a standard or unified notification. With different

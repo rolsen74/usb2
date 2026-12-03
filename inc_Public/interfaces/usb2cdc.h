@@ -50,7 +50,11 @@ enum USB2_CDCOperation
 	// Each uses the single-direction layout above and its own endpoint stride.
 	// Actual is the full combined size on success and zero on failure.
 	// On failure, IN records may be partly updated and OUT may already have sent.
-	USB2_CDC_ISO_DUPLEX
+	USB2_CDC_ISO_DUPLEX,
+	// ISDN only. Request is zero and Value is the intervals per batch.
+	// Data points to a USB2_CDCISOStream and Length is its size.
+	// Actual counts incoming batches accepted by Consume, saturating at U32_MAX.
+	USB2_CDC_ISO_STREAM
 };
 
 enum USB2_CDCResult
@@ -61,7 +65,29 @@ enum USB2_CDCResult
 	USB2_CDC_NO_MEMORY,
 	USB2_CDC_IO_ERROR,
 	USB2_CDC_UNSUPPORTED,
-	USB2_CDC_SHORT_BUFFER
+	USB2_CDC_SHORT_BUFFER,
+	USB2_CDC_CANCELLED,
+	USB2_CDC_BUSY,
+	USB2_CDC_STREAM_GAP
+};
+
+enum USB2_CDCStreamOutput
+{
+	USB2_CDC_STREAM_BATCH,
+	USB2_CDC_STREAM_END,
+	USB2_CDC_STREAM_ERROR
+};
+
+struct USB2_CDCISOStream
+{
+	PTR UserData;
+	// Callbacks run in the calling task. Each record uses the ISO_SEND or
+	// ISO_RECEIVE layout. The record pointer is valid during the callback.
+	// Produce returns a USB2_CDCStreamOutput. Consume returns TRUE on success.
+	// Ctrl-C is processed between callbacks. Detach can stop USB requests
+	// while a callback runs. Control waits for the callback to return.
+	S32 (*Produce)( PTR user, U8 *record, U32 size );
+	S32 (*Consume)( PTR user, const U8 *record, U32 size );
 };
 
 struct USB2_CDCInfo

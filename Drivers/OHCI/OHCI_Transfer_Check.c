@@ -70,6 +70,13 @@ S32 retval;
 
 	TASK_NAME_ENTER( "OHCI : OHCI_Transfer_Check" );
 
+	if ( ioreq->req_Public.io_Error == USB2Err_Host_IsoDiscontinuity )
+	{
+		TASK_NAME_LEAVE();
+
+		return ( TRUE );
+	}
+
 	ed = ioreq->req_HCD.OHCI.ED_Header;
 
 	if ( ed )

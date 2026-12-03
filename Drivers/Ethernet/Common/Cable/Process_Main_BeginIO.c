@@ -66,6 +66,20 @@ U32 count;
 
 		ioreq->ios2_Req.io_Error = 0;
 
+#ifdef WIRED_ENABLE_PROMISCUOUS
+		if ( ioreq == __atomic_load_n( & unit->unit_PromiscuousRequest, __ATOMIC_ACQUIRE ) )
+		{
+			if ( ! WIRED_ENABLE_PROMISCUOUS( unit ) )
+			{
+				ioreq->ios2_Req.io_Error = IOERR_OPENFAIL;
+			}
+
+			ReplySanaRequest( unit, ioreq );
+
+			continue;
+		}
+#endif
+
 		switch( ioreq->ios2_Req.io_Command )
 		{
 		    case /* 0000 */ CMD_INVALID:
@@ -170,7 +184,7 @@ U32 count;
 
 			case S2_ADDMULTICASTADDRESSES:
 			case S2_DELMULTICASTADDRESSES:
-				Sana2_MulticastRange( & unit->unit_MulticastRanges, ioreq );
+				Wired_SetMulticast( unit, ioreq, TRUE );
 
 				ReplySanaRequest( unit, (PTR) ioreq );
 
@@ -240,6 +254,12 @@ U32 count;
 
     		default:
             {
+#ifdef WIRED_CLASS_COMMAND
+				if ( WIRED_CLASS_COMMAND( unit, ioreq ) )
+				{
+					break;
+				}
+#endif
 				SHOWMSG( "Unknown Command (%04lx) -- This should really not chould happen", ioreq->ios2_Req.io_Command );
 				ioreq->ios2_Req.io_Error = IOERR_NOCMD;
 				ReplySanaRequest( unit, (PTR) ioreq );

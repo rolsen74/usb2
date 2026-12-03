@@ -21,6 +21,10 @@ int aborted;
 
 	aborted = FALSE;
 
+#ifdef WIRED_FLUSH_EXTRA_READS
+	WIRED_FLUSH_EXTRA_READS( unit, back_ptr, wire_error );
+#endif
+
 	num_aborted = AbortReqOnListBackPtr( unit, & unit->unit_RxList, back_ptr, wire_error );
 
 	if ( num_aborted > 0 )

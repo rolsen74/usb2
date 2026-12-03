@@ -111,17 +111,25 @@ Driver_Setup( struct devUnit *unit )
 
 	memcpy( unit->unit_CurrentAddress, unit->unit_DefaultAddress, 6 );
 
-	// Directed, broadcast and all multicast. SANA-II filters multicast in software.
-	if ( ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_ECM ) || ( unit->unit_NCMCapabilities & 1 ) ) &&
-		( Wired_ControlRequest( unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-		0x43, 0x000e, unit->unit_USBInterface->IFC_Num, NULL, 0 ) ) )
+	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_ECM )
+	{
+		unit->unit_ECMAllMulticast = FALSE;
+
+		if ( ! ECM_PrepareMulticast( unit ) )
+		{
+			return ( FALSE );
+		}
+
+		ECM_UpdateMulticast( unit );
+	}
+	else if ( ( unit->unit_NCMCapabilities & 1 ) && ( ! ECM_SetPacketFilter( unit, ECM_FILTER_ALL_MULTICAST ) ) )
 	{
 		return ( FALSE );
 	}
 
 	if ( unit->unit_NCMExtended )
 	{
-		NCM_ConfigureMedium( unit );
+		NCM_ConfigureFeatures( unit );
 	}
 
 	unit->unit_ControlNeedsSetup = FALSE;

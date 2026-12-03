@@ -18,6 +18,8 @@
 S32
 MBIM_OpenTransport( struct devUnit *unit )
 {
+	IExec->NewList( &unit->unit_MBIMStreams );
+
 	unit->unit_MBIMReply = IExec->AllocVecTags( MBIM_LOGICAL_BUFFER + unit->unit_MBIMControlSize, TAG_END );
 
 	if ( ! unit->unit_MBIMReply )

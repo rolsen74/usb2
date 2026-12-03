@@ -142,7 +142,7 @@ Attach( struct devUnit *unit, U32 timeout )
 // --
 
 U32
-MBIM_BuildConnect( struct devUnit *unit, S32 activate, U8 *request )
+MBIM_FormatConnect( U8 *request, U32 session, U32 ip_type, S32 activate, const char *apn )
 {
 	U32 length;
 	U32 bytes;
@@ -153,15 +153,17 @@ MBIM_BuildConnect( struct devUnit *unit, S32 activate, U8 *request )
 
 	memset( request, 0, MBIM_CONNECT_INFO_MAX );
 
+	CDC_Put32( request, session );
+
 	CDC_Put32( request + 4, activate );
 
-	CDC_Put32( request + 40, unit->unit_MBIMIPType );
+	CDC_Put32( request + 40, ip_type );
 
 	memcpy( request + 44, InternetContext, sizeof( InternetContext ) );
 
 	if ( activate )
 	{
-		length = strlen( unit->unit_MBIMAPN );
+		length = strlen( apn );
 
 		CDC_Put32( request + 8, bytes );
 
@@ -169,7 +171,7 @@ MBIM_BuildConnect( struct devUnit *unit, S32 activate, U8 *request )
 
 		for( index = 0; index < length; index++ )
 		{
-			request[bytes + index * 2] = unit->unit_MBIMAPN[index];
+			request[bytes + index * 2] = apn[index];
 		}
 
 		bytes += ( length * 2 + 3 ) & ~3U;
@@ -186,6 +188,14 @@ MBIM_BuildConnect( struct devUnit *unit, S32 activate, U8 *request )
 	}
 
 	return ( bytes );
+}
+
+// --
+
+U32
+MBIM_BuildConnect( struct devUnit *unit, S32 activate, U8 *request )
+{
+	return ( MBIM_FormatConnect( request, 0, unit->unit_MBIMIPType, activate, unit->unit_MBIMAPN ) );
 }
 
 // --
@@ -300,6 +310,8 @@ MBIM_Close( struct devUnit *unit )
 	U8 request[12];
 
 	MBIM_CancelRecovery( unit );
+
+	MBIM_FreeStreams( unit );
 
 	MBIM_Unpublish( unit );
 

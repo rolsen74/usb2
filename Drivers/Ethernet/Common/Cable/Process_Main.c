@@ -51,6 +51,13 @@ U32 notify_signal;
 
 		if ( ( ! unit->unit_Running ) || ( mask & SIGBREAKF_CTRL_C ) )
 		{
+#ifdef WIRED_SHUTDOWN_FILTER
+			if ( unit->unit_Running )
+			{
+				WIRED_SHUTDOWN_FILTER( unit );
+			}
+#endif
+
 #ifdef WIRED_STOP_TRAFFIC
 			if ( ( unit->unit_Running ) && ( ! WIRED_STOP_TRAFFIC( unit ) ) )
 			{
@@ -68,6 +75,10 @@ U32 notify_signal;
 			IExec->WaitIO( & unit->unit_LinkTimer->Request );
 
 			unit->unit_LinkTimerPending = FALSE;
+
+#ifdef WIRED_REFRESH_FILTER
+			WIRED_REFRESH_FILTER( unit );
+#endif
 
 			if ( unit->unit_Configured )
 			{

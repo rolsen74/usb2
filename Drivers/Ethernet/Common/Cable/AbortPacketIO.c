@@ -25,6 +25,10 @@ AbortPacketIO( struct devUnit *unit, U32 wire )
 
 	WIRED_RESET_RX( unit );
 
+#ifdef WIRED_FLUSH_EXTRA_READS
+	WIRED_FLUSH_EXTRA_READS( unit, NULL, wire );
+#endif
+
 	for( index = 0; index < 2; index++ )
 	{
 		node = (PTR) IExec->GetHead( lists[index] );

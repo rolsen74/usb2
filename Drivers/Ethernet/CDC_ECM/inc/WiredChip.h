@@ -11,8 +11,26 @@
 #ifndef CDC_ECM_WIRED_CHIP_H
 #define CDC_ECM_WIRED_CHIP_H
 
+#include <interfaces/usb2mbim.h>
+#include <interfaces/usb2ncm.h>
+#include <interfaces/usb2ecm.h>
+
 #define NCM_MEDIUM_NOTIFICATION_SIZE 18U
 #define EEM_PACKET_MAX ( 2U + 0x07ffU )
+#define ECM_FILTER_ALL_MULTICAST 0x000e
+#define ECM_FILTER_LIST_MULTICAST 0x001c
+#define ECM_FILTER_PROMISCUOUS 0x000f
+#define ECM_FILTER_RESTORE_TRIES 3
+
+struct ECMStatistic
+{
+	U64 Total;
+	U64 Software;
+	U32 Previous;
+	U8 Selector;
+};
+
+// --
 
 struct MBIMIPConfig
 {
@@ -58,10 +76,22 @@ struct MBIMRecovery
 	U8 unit_ECMLink; \
 	U8 unit_ECMPending; \
 	U8 unit_ECMMAC; \
+	U8 unit_ECMPowerFilters; \
+	U8 unit_ECMAllMulticast; \
+	U8 unit_ECMFilterRestoreTries; \
+	U8 unit_ECMRestoreMulticastList; \
+	U16 unit_ECMMulticastFilters; \
+	U32 unit_ECMStatistics; \
+	struct ECMStatistic unit_ECMPacketStats[4]; \
 	U8 unit_CDCSubclass; \
 	U8 unit_NCMCapabilities; \
 	U8 unit_NCMFormat32; \
 	U8 unit_NCMExtended; \
+	U8 unit_NCMTxFCS; \
+	U8 unit_NCMTxChecksum; \
+	U8 unit_NCMTxVLAN; \
+	U8 unit_NCMRxChecksum; \
+	U8 unit_NCMWake; \
 	U8 unit_NCMNotifyLength; \
 	U8 unit_NCMNotification[NCM_MEDIUM_NOTIFICATION_SIZE]; \
 	U8 unit_EEMDiscard; \
@@ -101,6 +131,9 @@ struct MBIMRecovery
 	U8 unit_MBIMControlAlternate; \
 	U8 unit_MBIMOpened; \
 	U8 unit_MBIMOpenSent; \
+	struct List unit_MBIMStreams; \
+	struct IOSana2Req *unit_MBIMStreamControl; \
+	struct MBIMRecovery unit_MBIMStreamExchange; \
 	U8 unit_MBIMActivationSent; \
 	U8 unit_MBIMPublished; \
 	U8 unit_MBIMConfigChanged; \
@@ -121,6 +154,8 @@ struct MBIMRecovery
 #define WIRED_MAX_TX_FRAMES 8U
 #define WIRED_TX_BATCH_ENABLED(unit) ( ( (unit)->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && ( (unit)->unit_NCMTxDatagrams > 1 ) )
 #define WIRED_TX_BATCH NCM_SendBatch
+#define WIRED_VALIDATE_TX NCM_ValidateTX
+#define WIRED_FRAME_TX_REQUEST NCM_FrameRequestTX
 #define WIRED_TX_ZLP
 // A full-size NTB does not need a USB transfer terminator.
 #define WIRED_TX_ALLOW_ZLP(unit, length) ( ( length ) != ( unit )->unit_NCMOutMax )
@@ -129,10 +164,26 @@ struct MBIMRecovery
 #define WIRED_PREPARE_USB ECM_Prepare
 #define WIRED_FREE_USB ECM_Free
 #define WIRED_LOCAL_TX ECM_LocalTX
+#define WIRED_PREPARE_MULTICAST ECM_PrepareMulticast
+#define WIRED_UPDATE_MULTICAST ECM_UpdateMulticast
+#define WIRED_CAN_PROMISCUOUS(unit) ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_ECM )
+#define WIRED_ENABLE_PROMISCUOUS ECM_EnablePromiscuous
+#define WIRED_REFRESH_FILTER ECM_RefreshFilter
+#define WIRED_SHUTDOWN_FILTER ECM_ShutdownFilter
+#define WIRED_FILTER_FOREIGN_UNICAST(unit) WIRED_CAN_PROMISCUOUS( unit )
+#define WIRED_START_STATS ECM_StartStats
+#define WIRED_STOP_STATS ECM_StopStats
+#define WIRED_SAMPLE_STATS ECM_SampleStats
 #define WIRED_UNIT_REGISTERED MBIM_Publish
 #define WIRED_PREPARE_ONLINE MBIM_Reconnect
 #define WIRED_UNIT_UNREGISTERING MBIM_Unpublish
-#define WIRED_LINK_NOTIFY_SIGNAL(unit) ( ( unit )->unit_MBIMRecovery.Step && ( unit )->unit_ECMNotify ? \
+#define WIRED_ABORT_EXTRA_READ(unit, request) MBIM_AbortStreamRead( unit, request )
+#define WIRED_FLUSH_EXTRA_READS(unit, owner, wire) MBIM_FlushStreamReads( unit, owner, wire )
+#define WIRED_CLASS_COMPLETE(unit, request) MBIM_StreamComplete( unit, request )
+#define WIRED_CLASS_COMMAND(unit, request) CDC_ClassCommand( unit, request )
+#define WIRED_CLASS_COMMANDS USB2_ETH_CMD_MBIM_STREAM, USB2_ETH_CMD_ECM_CONTROL, USB2_ETH_CMD_NCM_FEATURES, USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM, USB2_ETH_CMD_NCM_TX_TRANSPORT_CHECKSUM,
+#define WIRED_ACCOUNT_TX(entry) ( (entry)->Request->ios2_Req.io_Command != USB2_ETH_CMD_MBIM_STREAM )
+#define WIRED_LINK_NOTIFY_SIGNAL(unit) ( ( ( unit )->unit_MBIMRecovery.Step || ( unit )->unit_MBIMStreamControl ) && ( unit )->unit_ECMNotify ? \
 	( unit )->unit_ECMNotify->MsgPortBit : 0 )
 #define WIRED_PAYLOAD_MTU(unit) ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_MBIM ? \
 	( unit )->unit_MBIMMTU : ETHERNET_PAYLOAD_MTU )
@@ -157,12 +208,52 @@ struct MBIMRecovery
 #define NCM_NDP32_SIZE 32U
 #define NCM_NTHX_SIZE 16U
 #define NCM_NDPX_SIZE 44U
+#define NCM_ETH_HEADER 14U
+#define NCM_VLAN_SIZE 4U
+#define NCM_MAX_ETH_HEADER 22U
+#define NCM_ETHERTYPE_IPV4 0x0800
+#define NCM_ETHERTYPE_IPV6 0x86dd
+#define NCM_ETHERTYPE_VLAN 0x8100
+#define NCM_ETHERTYPE_SERVICE_VLAN 0x88a8
+#define NCM_IPPROTO_TCP 6
+#define NCM_IPPROTO_UDP 17
+#define NCM_TX_CHECKSUM_COMMAND(cmd) ( ( (cmd) == USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM ) || \
+	( (cmd) == USB2_ETH_CMD_NCM_TX_TRANSPORT_CHECKSUM ) )
 #define NCM_HAS_EXTENDED 0x80
+#define NCM_TX_CAP_IP4_BASIC 0x01
+#define NCM_TX_CAP_IP4_OPTIONS 0x02
+#define NCM_TX_CAP_TCP 0x04
+#define NCM_TX_CAP_UDP 0x08
+#define NCM_TX_CAP_IP4 ( NCM_TX_CAP_IP4_BASIC | NCM_TX_CAP_IP4_OPTIONS )
+#define NCM_TX_CAP_TRANSPORT ( NCM_TX_CAP_TCP | NCM_TX_CAP_UDP )
+#define NCM_GET_EXTENDED_CAPABILITIES 0x8d
+#define NCM_GET_EXTENDED_FEATURE 0x8e
+#define NCM_SET_EXTENDED_FEATURE 0x8f
 
 struct devUnit;
+struct WiredPacketStats;
+struct IOSana2Req;
+struct BufferManagement;
+
+S32 CDC_ClassCommand( struct devUnit *unit, struct IOSana2Req *request );
+S32 MBIM_AbortStreamRead( struct devUnit *unit, struct IOSana2Req *request );
+void MBIM_FlushStreamReads( struct devUnit *unit, struct BufferManagement *owner, U32 wire );
+void MBIM_StreamComplete( struct devUnit *unit, struct IOSana2Req *request );
+struct IOSana2Req;
 
 S32 ECM_Prepare( struct devUnit *unit, U32 *number );
 void ECM_Free( struct devUnit *unit );
+S32 ECM_PrepareMulticast( struct devUnit *unit );
+void ECM_UpdateMulticast( struct devUnit *unit );
+S32 ECM_SetPacketFilter( struct devUnit *unit, U16 filter );
+S32 ECM_EnablePromiscuous( struct devUnit *unit );
+void ECM_RefreshFilter( struct devUnit *unit );
+void ECM_ShutdownFilter( struct devUnit *unit );
+S32 ECM_ReadStatistic( struct devUnit *unit, U16 selector, U32 *value );
+void ECM_StartStats( struct devUnit *unit, S32 reset );
+void ECM_StopStats( struct devUnit *unit );
+void ECM_SampleStats( struct devUnit *unit, struct WiredPacketStats *stats );
+S32 ECM_ClassCommand( struct devUnit *unit, struct IOSana2Req *request );
 S32 RNDIS_Setup( struct devUnit *unit );
 S32 RNDIS_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 RNDIS_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
@@ -177,15 +268,26 @@ U32 EEM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 U32 CDC_EthernetCRC( const U8 *buffer, U32 length );
 S32 NCM_Configure( struct devUnit *unit, S32 extended );
 S32 NCM_RestoreLegacy( struct devUnit *unit );
-void NCM_ConfigureMedium( struct devUnit *unit );
+void NCM_ConfigureFeatures( struct devUnit *unit );
+void NCM_ConfigureMedium( struct devUnit *unit, U8 type );
+S32 NCM_ClassCommand( struct devUnit *unit, struct IOSana2Req *request );
+void NCM_QueueChecksum( struct devUnit *unit, struct IOSana2Req *request );
+S32 NCM_ValidateTX( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, U32 length );
+U32 NCM_FrameRequestTX( struct devUnit *unit, struct IOSana2Req *request, U8 *buffer, U32 length );
 void NCM_UpdateMedium( struct devUnit *unit, const U8 *medium );
 S32 NCM_ReserveRX( U32 *used, U32 offset, U32 length );
 S32 NCM_DecodeExtendedRX( struct devUnit *unit, U8 *buffer, U32 size );
-U32 NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length );
+U32 NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length, U16 command );
+U32 NCM_WriteExtendedDatagram( struct devUnit *unit, U8 *ndp, U8 *frame, U32 length, U16 command );
 S32 NCM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 struct IONode;
 S32 NCM_SendBatch( struct devUnit *unit, struct IONode *node );
 U32 NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
+U32 NCM_TxEthernetHeader( const U8 *frame, U32 length );
+S32 NCM_InsertTxVLAN( const struct devUnit *unit, const U8 *frame, U16 command );
+U32 NCM_FrameOffset( U32 divisor, U32 remainder, U32 start, U32 header );
+U32 NCM_WorstFrameOffset( U32 divisor, U32 remainder, U32 start, U32 max_header );
+U32 NCM_FrameDatagram( struct devUnit *unit, U8 *buffer, U32 frame, U32 length, const U8 *signature );
 S32 MBIM_Prepare( struct devUnit *unit );
 S32 MBIM_Setup( struct devUnit *unit );
 S32 MBIM_Reconnect( struct devUnit *unit );
@@ -197,7 +299,15 @@ void CDC_StopNotify( struct devUnit *unit );
 void MBIM_Publish( struct devUnit *unit );
 void MBIM_Unpublish( struct devUnit *unit );
 void MBIM_Receive( struct devUnit *unit, const U8 *data, U32 length );
-S32 ECM_LocalTX( struct devUnit *unit, struct IOSana2Req *request, const U8 *frame, U32 length );
+S32 ECM_LocalTX( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, U32 length );
+
+static inline U16
+NCM_GetNetwork16( const U8 *data )
+{
+	return ( ( (U16) data[0] << 8 ) | data[1] );
+}
+
+// --
 
 static inline U16
 CDC_Get16( const U8 *data )

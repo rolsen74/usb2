@@ -121,6 +121,10 @@ build_cdc_control: | build_dir_tree
 	cp Programs/USB2CDC/bin/USB2CDC $(BINDIR)/usb2/Tools
 	mkdir -p $(BINDIR)/usb2/SDK/include/interfaces
 	cp inc_Public/interfaces/usb2cdc.h $(BINDIR)/usb2/SDK/include/interfaces
+	cp inc_Public/interfaces/usb2ecm.h $(BINDIR)/usb2/SDK/include/interfaces
+	cp inc_Public/interfaces/usb2eth.h $(BINDIR)/usb2/SDK/include/interfaces
+	cp inc_Public/interfaces/usb2mbim.h $(BINDIR)/usb2/SDK/include/interfaces
+	cp inc_Public/interfaces/usb2ncm.h $(BINDIR)/usb2/SDK/include/interfaces
 
 build_legacy: | build_dir_tree
 	$(MAKE) -C Programs/USB2Legacy

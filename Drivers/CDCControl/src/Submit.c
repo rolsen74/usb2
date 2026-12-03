@@ -35,6 +35,12 @@ CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, struct
 	request->Result = USB2_CDC_NO_FUNCTION;
 	queued = FALSE;
 
+	if ( request->Stream )
+	{
+		request->Stream->Client = IExec->FindTask( NULL );
+		request->Stream->ClientBit = 1UL << reply->mp_SigBit;
+	}
+
 	IExec->ObtainSemaphore( &base->Lock );
 
 	for ( node = IExec->GetHead( &base->Devices ); node; node = IExec->GetSucc( node ) )
@@ -55,9 +61,16 @@ CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, struct
 
 	if ( queued )
 	{
-		IExec->WaitPort( reply );
+		if ( request->Stream )
+		{
+			CDC_ISOStreamClient( request );
+		}
+		else
+		{
+			IExec->WaitPort( reply );
 
-		IExec->GetMsg( reply );
+			IExec->GetMsg( reply );
+		}
 	}
 
 	IExec->FreeSysObject( ASOT_PORT, reply );

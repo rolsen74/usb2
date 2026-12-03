@@ -422,7 +422,15 @@ struct USB2_IORequest
 
 	U8 io_AddZeroPackets;
 	U8 io_AllowShortPackets;
-	U8 io_Pad[2];
+	union
+	{
+		U8 io_Pad[2];
+		struct
+		{
+			U8 io_IsoFlags;
+			U8 io_IsoReserved;
+		};
+	};
 
 	// Optional isochronous packet lengths. One entry per service interval.
 	// Slot stride is the maximum packet size times the transaction count.
@@ -443,6 +451,10 @@ struct USB2_IORequest
 };
 
 #define USB2_ISO_PACKET_ERROR 0xffffU
+// Set in io_IsoFlags with an io_IsoPacketLengths array. The batch must start
+// at the active batch's next service interval on this endpoint. The first
+// batch uses zero flags. Check USB2Tag_Attr_ISOContinuation before using this.
+#define USB2_ISO_CONTINUE 0x01U
 
 enum USB2Error
 {
@@ -465,6 +477,7 @@ enum USB2Error
 	USB2Err_Stack_InvalidStructure = -23,
 	USB2Err_Stack_FunctionNotFound = -24,
 	USB2Err_Stack_EndPointNotFound = -25,
+	USB2Err_Host_IsoDiscontinuity = -26,
 
 	USB2Err_Device_Detached		   = -30,
 	USB2Err_Device_OwnershipChange = -31, // Not an error
@@ -981,6 +994,16 @@ struct USB2_AHIPlaybackRoute
 #define USB2Tag_Attr_AHIUnitLevel ( USB2Tag_Dummy + 292 )
 // Function ID. USB2HCDType giving the controller implementation, independent of board model.
 #define USB2Tag_Attr_HCDController ( USB2Tag_Dummy + 293 )
+struct USB2_ISOContinuation
+{
+	U32 MaxPairUsecs; // Allowance for two batches, each using count * service interval.
+	U16 MaxInCapacity;
+	U16 MaxOutCapacity;
+};
+
+// Function ID. USB2_ISOContinuation limits for this device and its controller.
+// Returns zero bytes if the controller does not support continuity for this device.
+#define USB2Tag_Attr_ISOContinuation ( USB2Tag_Dummy + 294 )
 #define USB2_AHI_UNIT_COUNT 5
 // ID selects unit 0–4. Get returns a U32 percentage, Set takes USB2_AHIPlaybackControl.
 

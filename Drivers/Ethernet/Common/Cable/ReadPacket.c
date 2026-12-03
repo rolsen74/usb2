@@ -39,6 +39,13 @@ ReadPacket( struct devUnit *unit, U8 *data, U32 length )
 	U32 packet_type;
 	U32 result;
 	U8 flags;
+	U8 promiscuous;
+
+#ifdef WIRED_ENABLE_PROMISCUOUS
+	promiscuous = __atomic_load_n( & unit->unit_Promiscuous, __ATOMIC_RELAXED );
+#else
+	promiscuous = FALSE;
+#endif
 
 	packet_type = ( (U32) data[12] << 8 ) | data[13];
 	flags = 0;
@@ -52,7 +59,8 @@ ReadPacket( struct devUnit *unit, U8 *data, U32 length )
 	}
 	else if ( IS_MULTICAST( data ) )
 	{
-		if ( ( ! Sana2_MulticastMatch( & unit->unit_MultiCastList, data ) ) &&
+		if ( ( ! promiscuous ) &&
+			( ! Sana2_MulticastMatch( & unit->unit_MultiCastList, data ) ) &&
 			( ! Sana2_MulticastMatch( & unit->unit_MulticastRanges, data ) ) )
 		{
 			unit->unit_MultiCastRejects++;
@@ -62,6 +70,13 @@ ReadPacket( struct devUnit *unit, U8 *data, U32 length )
 
 		flags = SANA2IOF_MCAST;
 	}
+#ifdef WIRED_FILTER_FOREIGN_UNICAST
+	else if ( ( ! promiscuous ) && ( WIRED_FILTER_FOREIGN_UNICAST( unit ) ) &&
+		( memcmp( data, unit->unit_CurrentAddress, 6 ) != 0 ) )
+	{
+		return;
+	}
+#endif
 
 	result = Sana2_DeliverReads( & unit->unit_RxList, data, length, packet_type, flags,
 		TRUE, TRUE, FilterRead, CopyRead, ReplySanaRequest, unit );

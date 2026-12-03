@@ -150,7 +150,7 @@ ReplyARP( struct devUnit *unit, const U8 *frame, U32 length )
 // --
 
 S32
-ECM_LocalTX( struct devUnit *unit, struct IOSana2Req *request, const U8 *frame, U32 length )
+ECM_LocalTX( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, U32 length )
 {
 	U32 type;
 	U32 ip_length;

@@ -16,7 +16,7 @@
 void
 s2_DelMultiCastAddress( struct devUnit *unit, struct IOSana2Req *ioreq )
 {
-	Sana2_MulticastAddress( & unit->unit_MultiCastList, ioreq, S2WERR_GENERIC_ERROR );
+	Wired_SetMulticast( unit, ioreq, FALSE );
 
 	ReplySanaRequest( unit, (PTR) ioreq );
 }

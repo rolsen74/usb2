@@ -13,20 +13,6 @@
 
 // --
 
-struct CDCDuplexDirection
-{
-	struct CDCISOTransfer Slots[ CDC_ISO_QUEUE_DEPTH ];
-	struct USB2_EPResource *Resource;
-	const struct CDCISDNEndpoint *Endpoint;
-	U8 *Records;
-	U32 RecordSize;
-	U32 Next;
-	U32 Completed;
-	S32 Read;
-};
-
-// --
-
 S32
 CDC_ISODuplexValid( const struct CDCRequest *request, const struct CDCISDNEndpoints *endpoints )
 {
@@ -69,143 +55,21 @@ CDC_ISODuplexValid( const struct CDCRequest *request, const struct CDCISDNEndpoi
 
 // --
 
-static void
-InitDirection( struct CDCDuplexDirection *direction, struct USB2_EPResource *resource,
-	const struct CDCISDNEndpoint *endpoint, U8 *records, U32 count, S32 read )
-{
-	U32 index;
-
-	direction->Resource = resource;
-	direction->Endpoint = endpoint;
-	direction->Records = records;
-	direction->RecordSize = count * ( 2 + endpoint->Stride );
-	direction->Next = 0;
-	direction->Completed = 0;
-	direction->Read = read;
-
-	for ( index = 0; index < CDC_ISO_QUEUE_DEPTH; index++ )
-	{
-		direction->Slots[index].IO = NULL;
-	}
-}
-
-// --
-
-static void
-QueueBatch( struct CDCDuplexDirection *direction, U32 count )
-{
-	struct CDCISOTransfer *transfer;
-
-	U32 index;
-
-	index = direction->Next % CDC_ISO_QUEUE_DEPTH;
-	transfer = &direction->Slots[index];
-
-	CDC_ISOPrepare( transfer, direction->Resource->IORequests[index],
-		direction->Records + direction->Next * direction->RecordSize, count, direction->Endpoint, direction->Read );
-
-	if ( direction->Next != direction->Completed )
-	{
-		// The controller can activate the next request while its predecessor is still on the bus.
-		transfer->IO->io_TimeOut += count * direction->Endpoint->Period;
-	}
-
-	direction->Next++;
-
-	IExec->SendIO( (PTR) transfer->IO );
-}
-
-// --
-
-static S32
-CompleteDirection( struct CDCDuplexDirection *direction )
-{
-	struct CDCISOTransfer *transfer;
-
-	U32 index;
-	S32 error;
-
-	for ( index = 0; index < CDC_ISO_QUEUE_DEPTH; index++ )
-	{
-		transfer = &direction->Slots[index];
-
-		if ( ( ! transfer->IO ) || ( ! IExec->CheckIO( (PTR) transfer->IO ) ) )
-		{
-			continue;
-		}
-
-		error = IExec->WaitIO( (PTR) transfer->IO );
-
-		if ( CDC_ISOComplete( transfer, direction->Endpoint, error ) )
-		{
-			return ( FALSE );
-		}
-
-		direction->Completed++;
-	}
-
-	return ( TRUE );
-}
-
-// --
-
-static void
-AbortDirection( struct CDCDuplexDirection *direction )
-{
-	struct USB2_IORequest *io;
-
-	U32 index;
-
-	// Cancel queued work before aborting the request that currently owns the endpoint.
-	for ( index = 0; ( index < direction->Next ) && ( index < CDC_ISO_QUEUE_DEPTH ); index++ )
-	{
-		io = direction->Slots[( direction->Next - 1 - index ) % CDC_ISO_QUEUE_DEPTH].IO;
-
-		if ( ( io ) && ( ! IExec->CheckIO( (PTR) io ) ) )
-		{
-			IExec->AbortIO( (PTR) io );
-		}
-	}
-}
-
-// --
-
-static void
-DrainDirection( struct CDCDuplexDirection *direction )
-{
-	struct CDCISOTransfer *transfer;
-	struct USB2_IORequest *io;
-
-	U32 index;
-
-	for ( index = 0; index < CDC_ISO_QUEUE_DEPTH; index++ )
-	{
-		transfer = &direction->Slots[index];
-		io = transfer->IO;
-
-		if ( io )
-		{
-			IExec->WaitIO( (PTR) io );
-
-			CDC_ISOComplete( transfer, direction->Endpoint, IOERR_ABORTED );
-		}
-	}
-}
-
-// --
-
 S32
 CDC_ISODuplex( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request,
 	const struct CDCISDNEndpoints *endpoints )
 {
-	struct CDCDuplexDirection in;
-	struct CDCDuplexDirection out;
+	struct CDCISOQueue in;
+	struct CDCISOQueue out;
 
 	U32 index;
 	U32 count;
 	U32 batches;
 	U32 signals;
-	U32 completed;
+	U64 completed;
+	U32 in_size;
+	U32 out_size;
+	U8 *in_records;
 
 	if ( CDC_CheckStop( cdc ) )
 	{
@@ -217,15 +81,19 @@ CDC_ISODuplex( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCR
 	signals = channel->In->MsgPortBit | channel->Out->MsgPortBit |
 		cdc->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C;
 
-	InitDirection( &out, channel->Out, &endpoints->Out, request->Data, count, FALSE );
+	out_size = count * ( 2 + endpoints->Out.Stride );
+	in_size = count * ( 2 + endpoints->In.Stride );
+	in_records = request->Data + out_size * batches;
 
-	InitDirection( &in, channel->In, &endpoints->In, request->Data + out.RecordSize * batches, count, TRUE );
+	CDC_ISOQueueInit( &out, channel->Out, &endpoints->Out, FALSE );
+
+	CDC_ISOQueueInit( &in, channel->In, &endpoints->In, TRUE );
 
 	for ( index = 0; ( index < batches ) && ( index < CDC_ISO_QUEUE_DEPTH ); index++ )
 	{
-		QueueBatch( &in, count );
+		CDC_ISOQueueSubmit( &in, in_records + in.Next * in_size, count, FALSE );
 
-		QueueBatch( &out, count );
+		CDC_ISOQueueSubmit( &out, request->Data + out.Next * out_size, count, FALSE );
 	}
 
 	while ( ! CDC_CheckStop( cdc ) )
@@ -239,7 +107,7 @@ CDC_ISODuplex( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCR
 
 		completed = in.Completed + out.Completed;
 
-		if ( ( ! CompleteDirection( &in ) ) || ( ! CompleteDirection( &out ) ) || ( CDC_CheckStop( cdc ) ) )
+		if ( ( CDC_ISOQueueComplete( &in ) ) || ( CDC_ISOQueueComplete( &out ) ) || ( CDC_CheckStop( cdc ) ) )
 		{
 			break;
 		}
@@ -257,24 +125,24 @@ CDC_ISODuplex( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCR
 			{
 				if ( ( in.Next < batches ) && ( ! in.Slots[in.Next % CDC_ISO_QUEUE_DEPTH].IO ) )
 				{
-					QueueBatch( &in, count );
+					CDC_ISOQueueSubmit( &in, in_records + in.Next * in_size, count, FALSE );
 				}
 
 				if ( ( out.Next < batches ) && ( ! out.Slots[out.Next % CDC_ISO_QUEUE_DEPTH].IO ) )
 				{
-					QueueBatch( &out, count );
+					CDC_ISOQueueSubmit( &out, request->Data + out.Next * out_size, count, FALSE );
 				}
 			}
 		}
 	}
 
-	AbortDirection( &out );
+	CDC_ISOQueueAbort( &out );
 
-	AbortDirection( &in );
+	CDC_ISOQueueAbort( &in );
 
-	DrainDirection( &in );
+	CDC_ISOQueueDrain( &in );
 
-	DrainDirection( &out );
+	CDC_ISOQueueDrain( &out );
 
 	return ( CDC_CheckStop( cdc ) ? USB2_CDC_NO_FUNCTION : USB2_CDC_IO_ERROR );
 }

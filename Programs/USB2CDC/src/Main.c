@@ -25,6 +25,8 @@
 
 void ShowISDNDescriptor( const U8 *desc );
 void ShowISDNEndpoint( const U8 *desc );
+S32 StreamISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, U8 interface, U8 alternate, U16 count,
+	const char *out_path, const char *in_path );
 
 static const char *const ResultNames[] =
 {
@@ -34,7 +36,10 @@ static const char *const ResultNames[] =
 	"out of memory",
 	"USB transfer failed",
 	"operation is unsupported for this subclass or request layout",
-	"output buffer is too small"
+	"output buffer is too small",
+	"stream cancelled",
+	"interface is streaming",
+	"the controller could not keep the isochronous schedule continuous"
 };
 
 // --
@@ -103,6 +108,7 @@ Usage( void )
 		"USB2CDC receive-iso DEVICE INTERFACE ALTERNATE PACKETS FILE\n"
 		"USB2CDC send-iso DEVICE INTERFACE ALTERNATE PACKETS FILE\n"
 		"USB2CDC duplex-iso DEVICE INTERFACE ALTERNATE PACKETS BATCHES SEND_FILE RECEIVE_FILE\n"
+		"USB2CDC stream-iso DEVICE INTERFACE ALTERNATE PACKETS SEND_FILE RECEIVE_FILE\n"
 		"USB2CDC activate DEVICE INTERFACE ALTERNATE\n"
 		"USB2CDC idle DEVICE\n"
 		"DEVICE is the FUNCTION:INTERFACE selector from USB2CDC list." );
@@ -927,6 +933,21 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		result = TransferDuplex( cdc, &target, argc, argv );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
+	}
+
+	if ( ! strcmp( argv[1], "stream-iso" ) )
+	{
+		if ( ( argc != 8 ) || ( ! Number( argv[3], 255, &request ) ) || ( ! Number( argv[4], 255, &value ) ) ||
+			( ! Number( argv[5], USB2_CDC_MAX_ISO_PACKETS, &length ) ) || ( ! length ) )
+		{
+			Usage();
+
+			return ( RETURN_FAIL );
+		}
+
+		result = StreamISO( cdc, &target, request, value, length, argv[6], argv[7] );
+
+		return ( Report( result ) ? RETURN_FAIL : RETURN_OK );
 	}
 
 	read = ! strcmp( argv[1], "receive" );

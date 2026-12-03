@@ -152,6 +152,7 @@
 
 #define OHCI_HCCA_ALIGN 	256
 #define OHCI_NO_INTRS		32
+#define OHCI_ISO_LEAD		4U
 #define OHCI_NO_EDS			( 2 * OHCI_NO_INTRS - 1 )
 
 struct OHCI_HCCA

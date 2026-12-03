@@ -74,6 +74,11 @@ UHCI_Isochronous_Add( struct USB2_HCDNode *hn, struct RealRequest *req )
 		{
 			td->ptd_missed = TRUE;
 
+			if ( ( req->req_Public.io_IsoPacketLengths ) && ( req->req_Public.io_IsoFlags & USB2_ISO_CONTINUE ) )
+			{
+				req->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
+			}
+
 			continue;
 		}
 

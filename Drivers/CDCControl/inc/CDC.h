@@ -17,6 +17,7 @@
 #define CDC_TIMEOUT 2000000U
 #define CDC_ISO_MAX_WAIT 30000000U
 #define CDC_ISO_QUEUE_DEPTH 2
+#define CDC_ISO_STREAM_DEPTH 4
 #define CDC_OBEX_HEADER_SIZE 3
 #define CDC_CAPI_PREFIX_SIZE 18
 #define CDC_DIRECT_LINE_PULSE 0x01
@@ -45,6 +46,34 @@ struct CDCISOTransfer
 	U8 *Record;
 	U32 Payload;
 	U16 Lengths[ USB2_CDC_MAX_ISO_PACKETS ];
+};
+
+struct CDCISOQueue
+{
+	struct CDCISOTransfer Slots[ CDC_ISO_QUEUE_DEPTH ];
+	struct USB2_EPResource *Resource;
+	const struct CDCISDNEndpoint *Endpoint;
+	U64 Next;
+	U64 Completed;
+	S32 Read;
+};
+
+struct CDCISOStream
+{
+	struct SignalSemaphore Lock;
+	struct Task *Client;
+	struct Task *Worker;
+	struct USB2_CDCISOStream Callbacks;
+
+	U8 *Records;
+	U64 Produced;
+	U64 Completed;
+	U32 InSize;
+	U32 OutSize;
+	U32 ClientBit;
+	U32 WorkerBit;
+	S32 End;
+	S32 Error;
 };
 
 struct CDCDriver
@@ -117,6 +146,7 @@ struct CDCRequest
 {
 	struct Message Message;
 	struct USB2_CDCCommand Command;
+	struct CDCISOStream *Stream;
 	U8 *Data;
 	U32 Length;
 	U32 Actual;
@@ -156,6 +186,15 @@ S32 CDC_ISOData( struct USB2_EPResource *resource, struct CDCRequest *request, c
 S32 CDC_ISODuplexValid( const struct CDCRequest *request, const struct CDCISDNEndpoints *endpoints );
 S32 CDC_ISODuplex( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request,
 	const struct CDCISDNEndpoints *endpoints );
+void CDC_ISOQueueInit( struct CDCISOQueue *queue, struct USB2_EPResource *resource,
+	const struct CDCISDNEndpoint *endpoint, S32 read );
+void CDC_ISOQueueSubmit( struct CDCISOQueue *queue, U8 *record, U32 count, S32 continuous );
+S32 CDC_ISOQueueComplete( struct CDCISOQueue *queue );
+void CDC_ISOQueueAbort( struct CDCISOQueue *queue );
+void CDC_ISOQueueDrain( struct CDCISOQueue *queue );
+S32 CDC_ISOStream( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request,
+	const struct CDCISDNEndpoints *endpoints );
+void CDC_ISOStreamClient( struct CDCRequest *request );
 S32 CDC_ISDNRequest( const struct CDCInterface *cdc, const struct CDCRequest *request );
 S32 CDC_CAPIMember( const struct CDCInterface *cdc, U8 number, U8 alternate );
 S32 CDC_CAPIConfig( const struct CDCInterface *cdc );

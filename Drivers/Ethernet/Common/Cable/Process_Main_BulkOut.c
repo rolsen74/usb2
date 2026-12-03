@@ -85,7 +85,11 @@ Handle_BulkOutMessages( struct devUnit *unit )
 				entry->Request->ios2_Req.io_Error = error;
 				entry->Request->ios2_WireError = wire;
 			}
+#ifdef WIRED_ACCOUNT_TX
+			else if ( WIRED_ACCOUNT_TX( entry ) )
+#else
 			else
+#endif
 			{
 				unit->unit_PacketsSent++;
 

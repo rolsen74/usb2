@@ -17,13 +17,21 @@ void
 s2_GetGlobalStats( struct devUnit *unit, struct IOSana2Req *ioreq )
 {
 	struct Sana2DeviceStats stats;
+	struct WiredPacketStats packets;
 
 	ioreq->ios2_WireError = 0;
 	stats = (struct Sana2DeviceStats) { 0 };
-	stats.PacketsReceived		= unit->unit_PacketsReceived;
-	stats.PacketsSent			= unit->unit_PacketsSent;
-	stats.BadData				= unit->unit_BadData;
-	stats.Overruns				= unit->unit_Overruns;
+
+	if ( ioreq->ios2_StatData )
+	{
+		Wired_GetPacketStats( unit, & packets );
+
+		stats.PacketsReceived = packets.Received;
+		stats.PacketsSent = packets.Sent;
+		stats.BadData = packets.Bad;
+		stats.Overruns = packets.Overruns;
+	}
+
 	stats.UnknownTypesReceived	= unit->unit_UnknownTypesReceived;
 	stats.Reconfigurations		= unit->unit_Reconfigurations;
 	stats.LastStart			= unit->unit_LastStart;

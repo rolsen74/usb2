@@ -166,6 +166,55 @@ is the entire buffer size. Applications supply the ISDN link protocol and
 the protocol wrapper when the USB terminal advertises one. Physical device
 testing is pending.
 
+### Continuous isochronous streaming
+
+```text
+USB2CDC stream-iso DEVICE INTERFACE ALTERNATE PACKETS SEND_FILE RECEIVE_FILE
+```
+
+`stream-iso` reads and writes one record at a time using the same record
+format as `duplex-iso`. The send file can contain any number of complete
+records. The driver starts after buffering four records or reaching EOF.
+It schedules up to two batches per direction and reuses the four record
+pairs as the application supplies OUT data and consumes IN data. EOF at a
+record boundary drains the submitted batches. The Shell opens the
+receive file when the first record arrives or the empty stream succeeds.
+Ctrl-C cancels outstanding USB requests between callbacks. A blocking
+Shell read or write can delay cancellation until that call returns.
+Already written records stay in the receive file, and OUT records already
+on the bus can reach the device.
+
+The streaming alternate must have isochronous IN and OUT endpoints with
+the same service interval. Continuous scheduling currently requires the
+stack's EHCI, OHCI or UHCI controller. Each direction chains batches at
+its own service interval. The controller picks the starting phase of
+each endpoint. Controller limits depend on device speed, endpoint capacity
+and the service interval span of two batches. For example, an EHCI
+full-speed IN endpoint must fit within four 188-byte splits. The driver
+checks these fixed limits before calling the application. A missed
+continuation ends the stream with a scheduling error. If the controller
+cannot schedule two batches or the application
+cannot keep up, adjust `PACKETS` to fit the controller and application
+latency. Individual IN interval failures still appear as `0xFFFF` length
+entries in the incoming records.
+
+SDK callers pass a `struct USB2_CDCISOStream` to `Control` using
+`USB2_CDC_ISO_STREAM`, with `Request` zero and the interval count in
+`Value`. `Produce` fills an OUT record and returns
+`USB2_CDC_STREAM_BATCH`, `USB2_CDC_STREAM_END` or `USB2_CDC_STREAM_ERROR`.
+`Consume` receives the next completed IN record and returns true to accept
+it. Both callbacks execute in the caller's task and get the appropriate
+record size. Keep each callback prompt so the four record pairs can be
+reused in time. Record pointers are valid only during the callback.
+`Control` handles Ctrl-C after the active callback returns. Detach can stop
+the USB transfers while a callback is running, and `Control` waits for
+that callback to return.
+`actual` counts IN records accepted by `Consume`, including on a failed
+stream. The count saturates at the largest `U32`. Other commands for that
+control interface return busy while it streams. Use `idle` afterward to
+release the channel. Hardware timing and disconnect behavior remain to
+be verified on a physical ISDN device.
+
 ## CAPI Control (02 05)
 
 `USB2CDC read DEVICE 0x3A 0 64 FILE` reads the 64-byte CAPI 2.0

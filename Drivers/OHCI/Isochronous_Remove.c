@@ -18,6 +18,12 @@ OHCI_Isochronous_Remove ( struct USB2_HCDNode *hn, struct RealRequest *req )
 {
 	struct OHCI_ED *previous;
 	struct OHCI_ED *ed;
+
+	if ( ! req->req_HCD.OHCI.IsoPublished )
+	{
+		return;
+	}
+
 	previous = hn->hn_HCD.OHCI.Isoc_Head;
 	ed = req->req_HCD.OHCI.ED_Header;
 

@@ -44,6 +44,10 @@ struct devUnit
 	int					unit_Running;
 	U8 unit_AcceptIO;
 	U8 unit_Exclusive;
+#ifdef WIRED_ENABLE_PROMISCUOUS
+	U8 unit_Promiscuous;
+	struct IOSana2Req *unit_PromiscuousRequest;
+#endif
 	struct List unit_Requests;
 	struct SignalSemaphore unit_DispatchLock;
 
@@ -113,6 +117,17 @@ void Wired_UpdateLink( struct devUnit *unit );
 
 S32 Wired_ControlRequest( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length );
 S32 Wired_SetMacAddress( struct devUnit *unit, const U8 *address );
+void Wired_SetMulticast( struct devUnit *unit, struct IOSana2Req *ioreq, S32 range );
+
+struct WiredPacketStats
+{
+	U64 Received;
+	U64 Sent;
+	U64 Bad;
+	U64 Overruns;
+};
+
+void Wired_GetPacketStats( struct devUnit *unit, struct WiredPacketStats *stats );
 #define WIRED_DEFAULT_BPS(unit) ( ( unit )->unit_Support_GMII ? 1000000000U : 100000000U )
 
 #ifndef WIRED_LINK_BPS

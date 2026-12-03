@@ -69,6 +69,10 @@ s2_Online( struct devUnit *unit, struct IOSana2Req *ioreq )
 
 	ITimer->GetSysTime( &unit->unit_LastStart );
 
+#ifdef WIRED_START_STATS
+	WIRED_START_STATS( unit, TRUE );
+#endif
+
 	unit->unit_RxRecovery = 0;
 	unit->unit_TxRecovery = 0;
 

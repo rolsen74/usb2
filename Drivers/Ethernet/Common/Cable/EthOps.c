@@ -15,6 +15,67 @@
 
 extern const UWORD EthClass_Commands[];
 
+#ifdef WIRED_ENABLE_PROMISCUOUS
+static void Begin_Adapter( APTR adapter, struct IOSana2Req *request );
+
+// --
+
+static S32
+EnablePromiscuous( struct devUnit *unit )
+{
+	struct IOSana2Req request;
+	struct MsgPort *port;
+	struct Task *worker;
+
+	S32 error;
+
+	IExec->ObtainSemaphore( & unit->unit_DispatchLock );
+
+	worker = unit->unit_AcceptIO ? unit->unit_BeginIOMsgPort->mp_SigTask : NULL;
+
+	IExec->ReleaseSemaphore( & unit->unit_DispatchLock );
+
+	if ( ! worker )
+	{
+		return ( FALSE );
+	}
+
+	if ( IExec->FindTask( NULL ) == worker )
+	{
+		return ( WIRED_ENABLE_PROMISCUOUS( unit ) );
+	}
+
+	port = IExec->AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! port )
+	{
+		return ( FALSE );
+	}
+
+	memset( & request, 0, sizeof( request ) );
+
+	request.ios2_Req.io_Message.mn_ReplyPort = port;
+	request.ios2_Req.io_Message.mn_Length = sizeof( request );
+
+	// Serialize the mode switch with ordinary worker I/O and let shutdown drain it.
+	__atomic_store_n( & unit->unit_PromiscuousRequest, & request, __ATOMIC_RELEASE );
+
+	Begin_Adapter( unit, & request );
+
+	IExec->WaitPort( port );
+
+	IExec->GetMsg( port );
+
+	error = request.ios2_Req.io_Error;
+
+	__atomic_store_n( & unit->unit_PromiscuousRequest, NULL, __ATOMIC_RELEASE );
+
+	IExec->FreeSysObject( ASOT_PORT, port );
+
+	return ( ! error );
+}
+#endif
+
 // --
 
 static LONG
@@ -24,14 +85,26 @@ Open_Adapter( APTR adapter, struct IOSana2Req *request, ULONG flags )
 	struct BufferManagement *opener;
 	struct TagItem *tags;
 
+	S32 promiscuous;
+	S32 mode_allowed;
+
 	unit = adapter;
 	tags = request->ios2_BufferManagement;
+	promiscuous = ( flags & SANA2OPF_PROM ) != 0;
+	mode_allowed = ! promiscuous;
+
+#ifdef WIRED_ENABLE_PROMISCUOUS
+	if ( ( promiscuous ) && ( flags & SANA2OPF_MINE ) && ( WIRED_CAN_PROMISCUOUS( unit ) ) )
+	{
+		mode_allowed = TRUE;
+	}
+#endif
 
 	IExec->ObtainSemaphore( & unit->unit_DispatchLock );
 
 	opener = NULL;
 
-	if ( ( unit->unit_AcceptIO ) && ( ! unit->unit_Exclusive ) && ( ! ( flags & SANA2OPF_PROM ) ) &&
+	if ( ( unit->unit_AcceptIO ) && ( ! unit->unit_Exclusive ) && ( mode_allowed ) &&
 		( ( ! unit->unit_Base.unit_OpenCnt ) || ( ! ( flags & SANA2OPF_MINE ) ) ) )
 	{
 		opener = IExec->AllocVecTags( sizeof( *opener ), AVT_Clear, 0, TAG_END );
@@ -49,6 +122,22 @@ Open_Adapter( APTR adapter, struct IOSana2Req *request, ULONG flags )
 	{
 		return ( IOERR_OPENFAIL );
 	}
+
+#ifdef WIRED_ENABLE_PROMISCUOUS
+	if ( ( promiscuous ) && ( ! EnablePromiscuous( unit ) ) )
+	{
+		IExec->ObtainSemaphore( & unit->unit_DispatchLock );
+
+		unit->unit_Base.unit_OpenCnt--;
+		unit->unit_Exclusive = FALSE;
+
+		IExec->ReleaseSemaphore( & unit->unit_DispatchLock );
+
+		IExec->FreeVec( opener );
+
+		return ( IOERR_OPENFAIL );
+	}
+#endif
 
 	if ( tags )
 	{
@@ -78,6 +167,10 @@ Close_Adapter( APTR adapter, struct IOSana2Req *request )
 	if ( ! --unit->unit_Base.unit_OpenCnt )
 	{
 		unit->unit_Exclusive = FALSE;
+
+#ifdef WIRED_ENABLE_PROMISCUOUS
+		__atomic_store_n( & unit->unit_Promiscuous, FALSE, __ATOMIC_RELAXED );
+#endif
 	}
 
 	IExec->ReleaseSemaphore( & unit->unit_DispatchLock );

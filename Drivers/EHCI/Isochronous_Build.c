@@ -18,7 +18,6 @@ _Static_assert ( offsetof ( struct EHCI_ITD, Split.Status ) == 0x0c, "siTD statu
 _Static_assert ( offsetof ( struct EHCI_ITD, Split.BackLink ) == 0x18, "siTD back link offset" );
 _Static_assert ( sizeof ( struct EHCI_ITD ) <= EHCI_ITD_DATA, "isochronous descriptor overlaps DMA payload" );
 
-#define EHCI_ISO_MIN_LEAD 9U
 #define EHCI_ISO_LEAD	  16U
 
 // --

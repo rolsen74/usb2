@@ -24,6 +24,7 @@ struct __ohci
 	U32				  IsoNextFrame;
 	U32				  IsoLastFrame;
 	U32				  IsoFirstFrame;
+	U32				  IsoPublished;
 	U32				  PeriodicMask;
 	U32				  PeriodicCost;
 };
@@ -37,6 +38,7 @@ struct __ehci
 {
 	struct EHCI_QH *  QH_Header;
 	struct EHCI_ITD * IsoHead;
+	struct EHCI_ITD * IsoPublished;
 	struct EHCI_QH *  Start_Header;
 	U32				  Start_Slot;
 	U32				  IsoRetire;

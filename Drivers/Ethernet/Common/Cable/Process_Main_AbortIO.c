@@ -43,6 +43,13 @@ Handle_AbortIOMessages( struct devUnit *unit )
 			break;
 		}
 
+#ifdef WIRED_ABORT_EXTRA_READ
+		if ( WIRED_ABORT_EXTRA_READ( unit, ioreq ) )
+		{
+			continue;
+		}
+#endif
+
 		if ( ( AbortReqOnList( unit, & unit->unit_RxList, ioreq, 0 ) ) ||
 			( AbortReqOnList( unit, & unit->unit_TxList, ioreq, 0 ) ) ||
 			( AbortReqOnList( unit, & unit->unit_EventsList, ioreq, 0 ) ) ||

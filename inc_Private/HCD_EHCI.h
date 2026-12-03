@@ -335,6 +335,7 @@ struct EHCI_ITD
 // USB 2.0 sections 5.6.4 and 5.7.4 allow 80% of a 125 us microframe.
 #define EHCI_PERIODIC_USECS	100U
 #define EHCI_ISO_MAX_PACKETS	256U
+#define EHCI_ISO_MIN_LEAD	9U
 #define EHCI_ISO_RETRY_LEAD	32U
 #define EHCI_ISO_COMPLETE_GRACE	16U
 #define EHCI_ITD_ACTIVE		0x80000000U

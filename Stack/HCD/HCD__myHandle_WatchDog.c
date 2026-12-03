@@ -78,7 +78,10 @@ __myHandle_WatchDog ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 		}
 
 		USBERROR ( "1345 timeout : timeout val %lu", ioreq->req_Public.io_TimeOut );
-		ioreq->req_Public.io_Error = USB2Err_Host_Timeout;
+		if ( ioreq->req_Public.io_Error != USB2Err_Host_IsoDiscontinuity )
+		{
+			ioreq->req_Public.io_Error = USB2Err_Host_Timeout;
+		}
 
 		HCD_TRANSFER_CHECK ( hn, ioreq, TRUE );
 

@@ -46,6 +46,10 @@ s2_ConfigInterface( struct devUnit *unit, struct IOSana2Req *ioreq )
 
 	ITimer->GetSysTime( & unit->unit_LastStart );
 
+#ifdef WIRED_START_STATS
+	WIRED_START_STATS( unit, FALSE );
+#endif
+
 	ioreq->ios2_WireError = 0;
 	unit->unit_Configured = TRUE;
 	unit->unit_Online = TRUE;

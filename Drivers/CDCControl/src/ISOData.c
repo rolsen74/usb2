@@ -80,6 +80,7 @@ CDC_ISOPrepare( struct CDCISOTransfer *transfer, struct USB2_IORequest *io, U8 *
 	io->io_Offset = 0;
 	io->io_TimeOut = CDC_TIMEOUT + ( count - 1 ) * endpoint->Period;
 	io->io_AllowShortPackets = read;
+	io->io_IsoFlags = 0;
 	io->io_IsoPacketLengths = transfer->Lengths;
 	io->io_IsoPacketCount = count;
 }
@@ -111,6 +112,12 @@ CDC_ISOComplete( struct CDCISOTransfer *transfer, const struct CDCISDNEndpoint *
 	io->io_Data = NULL;
 	io->io_IsoPacketLengths = NULL;
 	io->io_IsoPacketCount = 0;
+	io->io_IsoFlags = 0;
+
+	if ( error == USB2Err_Host_IsoDiscontinuity )
+	{
+		return ( USB2_CDC_STREAM_GAP );
+	}
 
 	if ( ( error ) || ( ( ! read ) && ( io->io_Actual != payload ) ) )
 	{

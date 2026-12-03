@@ -13,20 +13,41 @@
 // --
 
 #define NCM_RX_FCS_STRIPPED 0x0001
+#define NCM_RX_L3_CHECKED 0x0002
+#define NCM_RX_L4_CHECKED 0x0004
 #define NCM_RX_VLAN_STRIPPED 0x0008
 #define NCM_RX_COALESCED 0x0010
 #define NCM_RX_FCS_ERROR 0x0001
+#define NCM_RX_CHECKSUM_STATUS ( NCM_RX_L3_CHECKED | NCM_RX_L4_CHECKED )
+
+// --
+
+static void
+NCM_CopyVLAN( U8 *tagged, const U8 *frame, U32 length, U16 tci )
+{
+	memcpy( tagged, frame, 12 );
+
+	tagged[12] = 0x81;
+	tagged[13] = 0;
+	tagged[14] = tci >> 8;
+	tagged[15] = tci;
+
+	memcpy( tagged + 16, frame + 12, length - 12 );
+}
 
 // --
 
 static S32
 NCM_ExtendedPackets( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *used )
 {
+	U8 tagged[ETHERNET_MTU];
+	U8 *packet;
 	U32 next;
 	U32 offset;
 	U32 frame;
 	U32 length;
 	U32 fcs;
+	U32 vlan;
 	U16 status;
 	U16 errors;
 
@@ -48,28 +69,49 @@ NCM_ExtendedPackets( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *
 		errors = CDC_Get16( buffer + ndp + 18 );
 
 		fcs = ( status & NCM_RX_FCS_STRIPPED ) ? 0 : 4;
+		vlan = ( status & NCM_RX_VLAN_STRIPPED ) ? 4 : 0;
 		frame = ndp + offset;
 
 		if ( used )
 		{
 			if ( ( offset <= NCM_NDPX_SIZE ) || ( offset > block - ndp ) || ( length > block - frame ) ||
 				( ( next ) && ( ( offset > next ) || ( length > next - offset ) ) ) ||
-				( length < ( fcs ? 64U : 14U ) ) || ( length > ETHERNET_MTU + fcs ) ||
-				( status & ( NCM_RX_VLAN_STRIPPED | NCM_RX_COALESCED ) ) ||
+				( length < 14 + fcs ) || ( ( fcs ) && ( length + vlan < 64 ) ) ||
+				( length + vlan > ETHERNET_MTU + fcs ) || ( status & NCM_RX_COALESCED ) ||
 				( ! NCM_ReserveRX( used, frame, length ) ) )
 			{
 				return ( FALSE );
 			}
-
-			if ( ( ! ( errors & NCM_RX_FCS_ERROR ) ) && ( fcs ) &&
-				( CDC_Get32( buffer + frame + length - fcs ) != CDC_EthernetCRC( buffer + frame, length - fcs ) ) )
-			{
-				return ( FALSE );
-			}
 		}
-		else if ( ! ( errors & NCM_RX_FCS_ERROR ) )
+
+		if ( ! ( errors & NCM_RX_FCS_ERROR ) )
 		{
-			ReadPacket( unit, buffer + frame, length - fcs );
+			packet = buffer + frame;
+
+			// A retained FCS covers the original tagged frame.
+			if ( ( vlan ) && ( ( ! used ) || ( fcs ) ) )
+			{
+				NCM_CopyVLAN( tagged, packet, length - fcs, CDC_Get16( buffer + ndp + 20 ) );
+
+				packet = tagged;
+			}
+
+			if ( used )
+			{
+				if ( ( fcs ) && ( CDC_Get32( buffer + frame + length - fcs ) !=
+					CDC_EthernetCRC( packet, length + vlan - fcs ) ) )
+				{
+					return ( FALSE );
+				}
+			}
+			else if ( ( unit->unit_NCMRxChecksum ) && ( status & errors & NCM_RX_CHECKSUM_STATUS ) )
+			{
+				unit->unit_BadData++;
+			}
+			else
+			{
+				ReadPacket( unit, packet, length + vlan - fcs );
+			}
 		}
 
 		ndp = next ? ndp + next : 0;

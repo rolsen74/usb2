@@ -16,6 +16,7 @@
 SEC_CODE void
 EHCI_Isochronous_Add ( struct USB2_HCDNode *hn, struct RealRequest *req )
 {
+	struct USBBase *usbbase;
 	struct EHCI_ITD *itd;
 	struct EHCI_ITD **link;
 
@@ -24,12 +25,21 @@ EHCI_Isochronous_Add ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	U32 ioc;
 	U32 split;
 	U32 type;
+	U32 slot;
+	U32 step;
+	U32 distance;
+	S32 continuous;
 
+	usbbase = hn->hn_USBBase;
 	split = req->req_Function->fkt_Speed == USBSPEED_Full;
 	type = split ? EHCI_LINK_SITD : 0;
+	slot = req->req_HCD.EHCI.IsoFirstFrame;
+	step = ( split ? 8U : 1U ) << ( req->req_EndPoint->ep_Interval - 1 );
+	continuous = ( req->req_Public.io_IsoPacketLengths ) && ( req->req_Public.io_IsoFlags & USB2_ISO_CONTINUE );
+	req->req_HCD.EHCI.IsoPublished = NULL;
 
 	// Link prepared descriptors into future frame slots without modifying the interrupt QHs.
-	for ( itd = req->req_HCD.EHCI.IsoHead; itd; itd = itd->Next )
+	for ( itd = req->req_HCD.EHCI.IsoHead; itd; itd = itd->Next, slot += step )
 	{
 		frame = itd->Frame;
 		link = & hn->hn_HCD.EHCI.IsoFrames[frame];
@@ -55,12 +65,36 @@ EHCI_Isochronous_Add ( struct USB2_HCDNode *hn, struct RealRequest *req )
 
 		itd->Link = *hardware;
 		itd->FrameNext = *link;
+
+		if ( continuous )
+		{
+			usbbase->usb_IExec->Disable();
+
+			distance = ( slot - PCI_READLONG( hn->hn_HCD.EHCI.CapLength + EHCI_FRINDEX ) ) & EHCI_FRINDEX_MASK;
+
+			if ( ( distance < EHCI_ISO_MIN_LEAD ) || ( distance >= hn->hn_HCD.EHCI.FrameList_Size * 8 ) )
+			{
+				// Removal retires any descriptors published before the missed interval.
+				req->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
+
+				usbbase->usb_IExec->Enable();
+
+				return;
+			}
+		}
+
 		*link = itd;
 
 		__asm__ volatile ( "sync" ::: "memory" );
 
 		*hardware = LE_SWAP32( itd->Physical | type );
 		hn->hn_HCD.EHCI.IsoScheduled++;
+		req->req_HCD.EHCI.IsoPublished = itd;
+
+		if ( continuous )
+		{
+			usbbase->usb_IExec->Enable();
+		}
 	}
 }
 

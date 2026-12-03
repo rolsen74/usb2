@@ -113,6 +113,14 @@ ReserveIsochronous( struct USB2_HCDNode *hn, struct RealRequest *req, struct UHC
 		previous = active->req_HCD.UHCI.QH_Header;
 		after = ( previous->pqh_last_frame + step - now ) & UHCI_FRAME_MASK;
 
+		if ( ( req->req_Public.io_IsoPacketLengths ) && ( req->req_Public.io_IsoFlags & USB2_ISO_CONTINUE ) &&
+			( ( after < UHCI_ISO_LEAD ) || ( after > UHCI_ISO_MAX_SPAN ) ) )
+		{
+			req->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
+
+			return ( FALSE );
+		}
+
 		if ( after <= UHCI_FRAMELIST_MASK )
 		{
 			offset = MAX( offset, after );

@@ -82,7 +82,10 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 			else if ( ( active ) && ( config[2] == 0x0f ) && ( length >= 13 ) )
 			{
 				unit->unit_ECMMAC = config[3];
+				unit->unit_ECMStatistics = CDC_Get32( config + 4 ) & 0x1fffffff;
 				segment = CDC_Get16( config + 8 );
+				unit->unit_ECMMulticastFilters = CDC_Get16( config + 10 );
+				unit->unit_ECMPowerFilters = config[12];
 			}
 			else if ( ( active ) && ( config[2] == 0x1a ) && ( length >= 6 ) )
 			{

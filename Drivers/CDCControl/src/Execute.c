@@ -61,7 +61,8 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 	if ( ( command->Operation == USB2_CDC_RECEIVE ) || ( command->Operation == USB2_CDC_SEND ) ||
 		( command->Operation == USB2_CDC_IDLE ) || ( command->Operation == USB2_CDC_ACTIVATE ) ||
 		( command->Operation == USB2_CDC_ISO_RECEIVE ) || ( command->Operation == USB2_CDC_ISO_SEND ) ||
-		( command->Operation == USB2_CDC_ISO_INFO ) || ( command->Operation == USB2_CDC_ISO_DUPLEX ) )
+		( command->Operation == USB2_CDC_ISO_INFO ) || ( command->Operation == USB2_CDC_ISO_DUPLEX ) ||
+		( command->Operation == USB2_CDC_ISO_STREAM ) )
 	{
 		return ( CDC_Data( cdc, request ) );
 	}

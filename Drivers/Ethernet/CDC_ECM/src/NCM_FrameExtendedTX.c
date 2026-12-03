@@ -12,29 +12,170 @@
 
 // --
 
-U32
-NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length )
+#define NCM_TX_APPEND_FCS 0x0001
+#define NCM_TX_IP4_CHECKSUM 0x0002
+#define NCM_TX_TRANSPORT_CHECKSUM 0x0004
+#define NCM_TX_INSERT_VLAN 0x0008
+#define NCM_TX_FLAG_TCP 0x02
+#define NCM_TX_FLAG_UDP 0x03
+#define NCM_TX_FLAG_IP4 0x08
+#define NCM_TX_FLAG_IP6 0x0c
+
+// --
+
+static U32
+WriteChecksum( U8 *ndp, U8 *ip, U32 l2, U32 length, U16 command )
 {
-	U8 *ndp;
-	U32 frame;
+	U8 *transport;
+	U32 l3;
+	U8 protocol;
+	U8 flags;
+	U8 l4;
+
+	// The copied frame has passed NCM_ValidateTX.
+	if ( ( ip[0] >> 4 ) == 4 )
+	{
+		l3 = ( ip[0] & 15 ) * 4;
+		flags = NCM_TX_FLAG_IP4;
+		protocol = ip[9];
+
+		if ( command == USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM )
+		{
+			ip[10] = 0;
+			ip[11] = 0;
+		}
+		else
+		{
+			length = l2 + NCM_GetNetwork16( ip + 2 );
+		}
+	}
+	else
+	{
+		l3 = 40;
+		flags = NCM_TX_FLAG_IP6;
+		protocol = ip[6];
+		length = l2 + l3 + NCM_GetNetwork16( ip + 4 );
+	}
+
+	if ( command == USB2_ETH_CMD_NCM_TX_TRANSPORT_CHECKSUM )
+	{
+		transport = ip + l3;
+
+		if ( protocol == NCM_IPPROTO_TCP )
+		{
+			l4 = ( transport[12] >> 4 ) * 4;
+			flags |= NCM_TX_FLAG_TCP;
+		}
+		else
+		{
+			l4 = 8;
+			flags |= NCM_TX_FLAG_UDP;
+		}
+
+		ndp[24] = l4;
+	}
+
+	ndp[15] = flags;
+	ndp[22] = l3;
+	ndp[25] = l2;
+
+	return ( length );
+}
+
+// --
+
+U32
+NCM_WriteExtendedDatagram( struct devUnit *unit, U8 *ndp, U8 *frame, U32 length, U16 command )
+{
 	U32 padded;
 	U32 crc;
+	U32 l2;
+	U16 tag;
+	U16 requests;
+
+	requests = 0;
+
+	if ( ( unit->unit_NCMTxFCS ) || ( NCM_TX_CHECKSUM_COMMAND( command ) ) )
+	{
+		requests = NCM_TX_APPEND_FCS;
+	}
+
+	if ( NCM_InsertTxVLAN( unit, frame, command ) )
+	{
+		tag = NCM_GetNetwork16( frame + 14 );
+
+		requests |= NCM_TX_INSERT_VLAN;
+
+		CDC_Put16( ndp + 20, tag );
+
+		memmove( frame + 12, frame + 16, length - 16 );
+
+		length -= NCM_VLAN_SIZE;
+	}
+
+	if ( NCM_TX_CHECKSUM_COMMAND( command ) )
+	{
+		l2 = NCM_TxEthernetHeader( frame, length );
+
+		length = WriteChecksum( ndp, frame + l2, l2, length, command );
+
+		requests |= ( command == USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM ) ?
+			NCM_TX_IP4_CHECKSUM : NCM_TX_TRANSPORT_CHECKSUM;
+	}
+
+	padded = MAX( length, ( requests & NCM_TX_INSERT_VLAN ) ? 60 - NCM_VLAN_SIZE : 60 );
+
+	memset( frame + length, 0, padded - length );
+
+	if ( ! requests )
+	{
+		crc = CDC_EthernetCRC( frame, padded );
+
+		CDC_Put32( frame + padded, crc );
+
+		padded += 4;
+	}
+
+	memcpy( ndp, "ncxt", 4 );
+
+	CDC_Put32( ndp + 8, frame - ndp );
+
+	CDC_Put32( ndp + 12, padded | ( (U32) ndp[15] << 24 ) );
+
+	CDC_Put16( ndp + 16, requests );
+
+	return ( padded );
+}
+
+// --
+
+U32
+NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length, U16 command )
+{
+	U32 start;
+	U32 header;
+	U32 frame;
+	U32 padded;
 	U32 block;
 
-	frame = unit->unit_NCMFrame;
-	padded = MAX( length, 60 );
-	block = frame + padded + 4;
+	start = unit->unit_NCMNDP + NCM_NDPX_SIZE + 1;
+
+	header = NCM_TxEthernetHeader( buffer, length );
+
+	if ( NCM_InsertTxVLAN( unit, buffer, command ) )
+	{
+		header -= NCM_VLAN_SIZE;
+	}
+
+	frame = NCM_FrameOffset( unit->unit_NCMTxDivisor, unit->unit_NCMTxRemainder, start, header );
 
 	memmove( buffer + frame, buffer, length );
 
 	memset( buffer, 0, frame );
 
-	memset( buffer + frame + length, 0, padded - length );
+	padded = NCM_WriteExtendedDatagram( unit, buffer + unit->unit_NCMNDP, buffer + frame, length, command );
 
-	// Include a software FCS and leave TxRequest clear.
-	crc = CDC_EthernetCRC( buffer + frame, padded );
-
-	CDC_Put32( buffer + frame + padded, crc );
+	block = frame + padded;
 
 	memcpy( buffer, "ncmx", 4 );
 
@@ -46,15 +187,20 @@ NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length )
 
 	CDC_Put32( buffer + 12, unit->unit_NCMNDP );
 
-	ndp = buffer + unit->unit_NCMNDP;
-
-	memcpy( ndp, "ncxt", 4 );
-
-	CDC_Put32( ndp + 8, frame - unit->unit_NCMNDP );
-
-	CDC_Put32( ndp + 12, padded + 4 );
-
 	return ( block );
+}
+
+// --
+
+U32
+NCM_FrameRequestTX( struct devUnit *unit, struct IOSana2Req *request, U8 *buffer, U32 length )
+{
+	if ( NCM_TX_CHECKSUM_COMMAND( request->ios2_Req.io_Command ) )
+	{
+		return ( NCM_FrameExtendedTX( unit, buffer, length, request->ios2_Req.io_Command ) );
+	}
+
+	return ( Wired_FrameTX( unit, buffer, length ) );
 }
 
 // --

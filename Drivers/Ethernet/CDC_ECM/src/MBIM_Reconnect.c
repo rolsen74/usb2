@@ -26,6 +26,8 @@ MBIM_Reconnect( struct devUnit *unit )
 		return ( FALSE );
 	}
 
+	MBIM_CancelStreamControl( unit, S2WERR_UNIT_OFFLINE );
+
 	MBIM_CancelRecovery( unit );
 
 	CDC_StopNotify( unit );
@@ -110,13 +112,9 @@ MBIM_RecoveryReadBudget( struct devUnit *unit, U32 limit )
 // --
 
 void
-MBIM_RecoveryResponse( struct devUnit *unit, const U8 *fragment, U32 length )
+MBIM_CollectReply( struct devUnit *unit, struct MBIMRecovery *recovery, const U8 *fragment, U32 length, U32 remaining )
 {
-	struct MBIMRecovery *recovery;
-
 	S32 result;
-
-	recovery = &unit->unit_MBIMRecovery;
 
 	if ( ( ! recovery->ID ) || ( recovery->Error ) || ( recovery->ReplyLength ) ||
 		( length < 12 ) || ( CDC_Get32( fragment + 8 ) != recovery->ID ) )
@@ -144,7 +142,7 @@ MBIM_RecoveryResponse( struct devUnit *unit, const U8 *fragment, U32 length )
 		return;
 	}
 
-	if ( ! RecoveryRemaining( recovery ) )
+	if ( ! remaining )
 	{
 		recovery->Error = recovery->Assembly.Next ? MBIM_ERROR_TIMEOUT_FRAGMENT : MBIM_ERROR_CANCEL;
 
@@ -163,6 +161,21 @@ MBIM_RecoveryResponse( struct devUnit *unit, const U8 *fragment, U32 length )
 		recovery->ReplyLength = result;
 
 		recovery->LastFragment = MBIM_Now();
+	}
+}
+
+// --
+
+void
+MBIM_RecoveryResponse( struct devUnit *unit, const U8 *fragment, U32 length )
+{
+	struct MBIMRecovery *recovery;
+
+	recovery = &unit->unit_MBIMRecovery;
+
+	if ( recovery->ID )
+	{
+		MBIM_CollectReply( unit, recovery, fragment, length, RecoveryRemaining( recovery ) );
 	}
 }
 
@@ -417,7 +430,10 @@ MBIM_UpdateLink( struct devUnit *unit )
 		return;
 	}
 
-	if ( ( unit->unit_Online ) && ( ! unit->unit_ECMLink ) && ( ! unit->unit_LinkUp ) )
+	MBIM_StreamPoll( unit );
+
+	if ( ( ! unit->unit_MBIMStreamControl ) && ( unit->unit_Online ) &&
+		( ! unit->unit_ECMLink ) && ( ! unit->unit_LinkUp ) )
 	{
 		RecoveryPoll( unit );
 	}

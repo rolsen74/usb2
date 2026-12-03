@@ -76,6 +76,7 @@ struct Session
 };
 
 BOOL MBIM_GetAlternate( struct Session *session, U8 *alternate );
+S32 MBIM_StreamTool( int argc, char **argv );
 U32 MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction, BOOL scan );
 BOOL MBIM_Exchange( struct Session *session, U8 *buffer, U32 type, U16 size, U32 transaction );
 S32 MBIM_Probe( struct USB2_Interface *ifc, U16 size, U8 alternate, enum MBIMProbeMode mode, U32 session_id );

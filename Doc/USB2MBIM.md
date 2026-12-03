@@ -68,9 +68,48 @@ IP settings change. Apply the republished static settings in your TCP/IP
 stack if it needs to be reconfigured. If the environment write fails, the
 driver logs the settings and retries the write.
 
-The driver supports one active data session per modem. Concurrent sessions
-and Device Service Streams (DSS) remain unavailable. Physical modem and
-carrier testing are pending.
+Physical modem and carrier testing are pending.
+
+## Additional IP sessions and Device Service Streams
+
+Use the SANA-II unit number from the modem's environment record while
+session 0 is online. The modem and carrier decide how many IP sessions can
+be active. Use IP session IDs 1 through 255. DSS IDs 0 through 255 form a
+separate namespace. Supply a DSS service UUID from the modem's service
+inventory and use the packet format defined by that service.
+
+```text
+USB2MBIM stream 0 ip 1 open second.apn IPv4
+USB2MBIM stream 0 ip 1 config RAM:mbim-ip-1.bin
+USB2MBIM stream 0 ip 1 write RAM:outgoing-ip-packet.bin
+USB2MBIM stream 0 ip 1 read RAM:incoming-ip-packet.bin
+USB2MBIM stream 0 ip 1 close
+```
+
+For DSS, use `stream UNIT dss SESSION open UUID`, followed by the same
+`read`, `write` and `close` operations. The tool transfers one raw
+datagram per file. Ctrl-C cancels a waiting read. A stream stays open
+across Shell commands until you close it or unplug the modem.
+
+Applications use `USB2_ETH_CMD_MBIM_STREAM` with
+[`USB2MBIMStreamIO`](../inc_Public/interfaces/usb2mbim.h) on an open
+`usb2ethernet.device` unit. Queue read buffers before traffic arrives.
+Writes report the requested datagram length after USB completion.
+A read with insufficient capacity reports the required length and discards
+that datagram. The Ethernet backend keeps the session-zero IP path
+independent from these raw queues and routes by the MBIM session byte.
+
+The configuration command returns the validated
+`MBIM_IP_CONFIGURATION_INFO` payload in USB byte order. Applications
+configure addressing and routes for additional IP sessions. When the driver
+receives updated configuration for an active IP session, it updates the
+stream MTU and signals `S2EVENT_CONFIGCHANGED` on the unit. Site or carrier
+authentication uses the same volatile ENV credentials as session 0.
+
+If activation times out or is canceled after transmission, the driver
+reserves that stream ID until an explicit close reconciles modem state.
+The driver fails pending stream reads if the primary unit goes offline.
+Session 0 resumes through the normal automatic recovery path.
 
 ## Control transfers
 

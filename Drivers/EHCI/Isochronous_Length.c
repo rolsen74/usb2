@@ -34,6 +34,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	U32 firstSchedule;
 	U32 firstCount;
 	U32 firstEndpoint;
+	S32 published;
 
 	usbbase = hn->hn_USBBase;
 	offset = 0;
@@ -47,12 +48,17 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	firstSchedule = 0;
 	firstCount = 0;
 	firstEndpoint = 0;
+	published = req->req_HCD.EHCI.IsoPublished != NULL;
 
 	for ( itd = req->req_HCD.EHCI.IsoHead; itd; itd = itd->Next )
 	{
 		actual = 0;
 
-		if ( split )
+		if ( ! published )
+		{
+			failed = TRUE;
+		}
+		else if ( split )
 		{
 			word = LE_SWAP32( itd->Split.Status );
 			residual = ( word >> 16 ) & 0x3ff;
@@ -110,6 +116,11 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 
 		total += actual;
 		index++;
+
+		if ( itd == req->req_HCD.EHCI.IsoPublished )
+		{
+			published = FALSE;
+		}
 	}
 
 	if ( shortCount )

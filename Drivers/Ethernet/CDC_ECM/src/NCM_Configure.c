@@ -41,7 +41,7 @@ struct NCMLayout
 // --
 
 static U32
-NCM_FitLayout( struct NCMLayout *layout, U16 format, U32 header, U32 mtu, U32 limit )
+NCM_FitLayout( struct NCMLayout *layout, U16 format, U32 max_header, U32 mtu, U32 limit )
 {
 	U32 nth_size;
 	U32 ndp_size;
@@ -56,8 +56,7 @@ NCM_FitLayout( struct NCMLayout *layout, U16 format, U32 header, U32 mtu, U32 li
 	ndp = ( nth_size + align_mask ) & ~align_mask;
 	// Extended datagram offsets point forward from their own NDPX.
 	frame = ndp + ndp_size + ( format == NCM_FORMAT_EXTENDED );
-	frame += ( layout->Remainder + layout->Divisor - ( ( frame + header ) % layout->Divisor ) ) %
-		layout->Divisor;
+	frame = NCM_WorstFrameOffset( layout->Divisor, layout->Remainder, frame, max_header );
 	block = frame + mtu;
 
 	if ( block > limit )
@@ -70,8 +69,7 @@ NCM_FitLayout( struct NCMLayout *layout, U16 format, U32 header, U32 mtu, U32 li
 		// Put the table after the datagram if the first layout does not fit.
 		ndp = 0;
 		frame = nth_size;
-		frame += ( layout->Remainder + layout->Divisor - ( ( frame + header ) % layout->Divisor ) ) %
-			layout->Divisor;
+		frame = NCM_WorstFrameOffset( layout->Divisor, layout->Remainder, frame, max_header );
 		block = ( ( frame + mtu + align_mask ) & ~align_mask ) + ndp_size;
 
 		if ( block > limit )
@@ -173,7 +171,7 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	interface = unit->unit_USBInterface->IFC_Num;
 	mbim = unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM;
 	capabilities = mbim ? unit->unit_MBIMCapabilities : unit->unit_NCMCapabilities;
-	header = mbim ? 0 : 14;
+	header = mbim ? 0 : NCM_ETH_HEADER;
 	mtu = header ? ETHERNET_MTU : unit->unit_MBIMMTU;
 	wire_size = mtu + ( extended ? 4 : 0 );
 
@@ -241,7 +239,7 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	{
 		format = NCM_FORMAT_EXTENDED;
 
-		tx_size = NCM_FitLayout( &out, format, header, wire_size, MIN( tx, NCM_SEND_MAX ) );
+		tx_size = NCM_FitLayout( &out, format, NCM_MAX_ETH_HEADER, wire_size, MIN( tx, NCM_SEND_MAX ) );
 
 		// In the default receive configuration the device strips the FCS.
 		if ( ( ! tx_size ) || ( ! NCM_FitLayout( &in, format, header, mtu, rx ) ) )
@@ -255,7 +253,7 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 
 		for( ;; )
 		{
-			tx_size = NCM_FitLayout( & out, format, header, mtu, MIN( tx, NCM_SEND_MAX ) );
+			tx_size = NCM_FitLayout( & out, format, header ? NCM_MAX_ETH_HEADER : 0, mtu, MIN( tx, NCM_SEND_MAX ) );
 
 			if ( ( tx_size ) && ( NCM_FitLayout( & in, format, header, mtu, rx ) ) )
 			{

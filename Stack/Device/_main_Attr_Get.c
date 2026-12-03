@@ -9,6 +9,9 @@
 // --
 
 #include "usb2_all.h"
+#ifdef DRV_EHCI
+#include "Drivers/EHCI/EHCI.h"
+#endif
 
 // --
 
@@ -103,12 +106,78 @@ PortPath( struct RealFunctionNode *fn, struct USB2_PortPath *path )
 
 // --
 
+SEC_CODE static S32
+ISOContinuation( struct RealFunctionNode *fn, struct USB2_ISOContinuation *limits )
+{
+	struct USB2_HCDNode *hn;
+
+#ifdef DRV_EHCI
+	U32 hub;
+	U32 port;
+#endif
+
+	hn = fn->fkt_HCD;
+
+	if ( ! hn )
+	{
+		return ( FALSE );
+	}
+
+#ifdef DRV_EHCI
+	if ( ( hn->hn_IsEHCI ) && ( hn->hn_HCD.EHCI.FrameList_Size > 5 ) )
+	{
+		limits->MaxPairUsecs = ( hn->hn_HCD.EHCI.FrameList_Size * 8 - EHCI_ISO_RETRY_LEAD - 8 ) * 125;
+
+		if ( fn->fkt_Speed == USBSPEED_High )
+		{
+			limits->MaxInCapacity = 3 * 1024;
+			limits->MaxOutCapacity = 3 * 1024;
+
+			return ( TRUE );
+		}
+
+		if ( ( fn->fkt_Speed == USBSPEED_Full ) && ( EHCI_Get_TT( fn, &hub, &port ) ) )
+		{
+			limits->MaxInCapacity = 4 * EHCI_SITD_PAYLOAD;
+			limits->MaxOutCapacity = 1023;
+
+			return ( TRUE );
+		}
+	}
+#endif
+
+	if ( fn->fkt_Speed == USBSPEED_Full )
+	{
+		limits->MaxInCapacity = 1023;
+		limits->MaxOutCapacity = 1023;
+
+		if ( hn->hn_IsOHCI )
+		{
+			limits->MaxPairUsecs = 0x8000 * 1000;
+
+			return ( TRUE );
+		}
+
+		if ( hn->hn_HCDType == HCDTYPE_UHCI )
+		{
+			limits->MaxPairUsecs = ( UHCI_ISO_MAX_SPAN - UHCI_ISO_LEAD ) * 1000;
+
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 SEC_CODE static U32 _main_Attr_Get( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buffersize )
 {
 struct RealFunctionNode *fn;
 struct USB2_PortPath path;
 struct USB2_StackInfo stack;
 struct USB2_MemoryUsage memory;
+struct USB2_ISOContinuation iso_continuation;
 struct USBBase *usbbase;
 U32 value;
 U32 len;
@@ -408,6 +477,19 @@ PTR mem;
 					fn->fkt_HCD->hn_IsOHCI ? HCDTYPE_OHCI : fn->fkt_HCD->hn_HCDType;
 				len = sizeof( value );
 				mem = &value;
+			}
+
+			break;
+		}
+
+		case USB2Tag_Attr_ISOContinuation:
+		{
+			fn = Find_Function( usbbase, id );
+
+			if ( ( fn ) && ( ISOContinuation( fn, &iso_continuation ) ) )
+			{
+				len = sizeof( iso_continuation );
+				mem = &iso_continuation;
 			}
 
 			break;
