@@ -73,6 +73,50 @@ static const struct ClassDescriptor PHDCQoS =
 	DESC_FIELDS( DESC_BYTE(bQoSEncodingVersion), DESC_BITS(bmLatencyReliability, 1) ), NULL
 };
 
+static const struct ClassDescriptor PHDCUnknownQoS =
+{
+	"Personal Healthcare quality of service",
+	DESC_FIELDS( DESC_BYTE(bQoSEncodingVersion) ), NULL
+};
+
+static const struct DescriptorField PHDCNoFields[] = { { NULL, 0, DESC_HEX } };
+
+static const struct ClassDescriptor PHDCMetadata =
+{
+	"Personal Healthcare endpoint metadata", PHDCNoFields, NULL
+};
+
+static U32
+PHDC_Specializations( struct DescriptorOutput *out, const U8 *data, U32 length, U32 offset )
+{
+	return ( Descriptor_List( out, data, length, offset,
+		DESC_FIELDS( DESC_BITS(wDevSpecialization, 2) ), data[3] ) );
+}
+
+static const struct ClassDescriptor PHDCExtension =
+{
+	"Personal Healthcare IEEE 11073 function extension",
+	DESC_FIELDS( DESC_BYTE(bReserved), DESC_BYTE(bNumDevSpecs) ), PHDC_Specializations
+};
+
+// --
+
+const struct ClassDescriptor *
+PHDC_Descriptor( const U8 *data, U32 length, S32 ieee_extension )
+{
+	switch ( data[1] )
+	{
+		case 0x20: return ( &PHDCFunction );
+		case 0x21: return ( ( ( length >= 3 ) && ( data[2] == 1 ) ) ? &PHDCQoS : &PHDCUnknownQoS );
+		case 0x22: return ( &PHDCMetadata );
+		case 0x30: return ( ieee_extension ? &PHDCExtension : NULL );
+	}
+
+	return ( NULL );
+}
+
+// --
+
 static const struct ClassDescriptor DFUDescriptor =
 {
 	"DFU functional descriptor",
@@ -271,21 +315,6 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] == 0 ) )
 			{
 				return ( & CCIDDescriptor );
-			}
-			break;
-
-		case USBCLASS_Personal_Healthcase:
-			if ( ( ! interface[6] ) && ( ! interface[7] ) )
-			{
-				if ( data[1] == 0x20 )
-				{
-					return ( &PHDCFunction );
-				}
-
-				if ( data[1] == 0x21 )
-				{
-					return ( &PHDCQoS );
-				}
 			}
 			break;
 

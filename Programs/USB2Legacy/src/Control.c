@@ -12,8 +12,8 @@
 
 // --
 
-S32
-Legacy_ControlTimeout( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index,
+struct USB2_IORequest *
+Legacy_PrepareControl( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index,
 	U8 *bytes, U16 length, U32 timeout )
 {
 	struct USB2_EPResource *resource;
@@ -21,13 +21,12 @@ Legacy_ControlTimeout( struct USB2_Register *reg, U8 type, U8 code, U16 value, U
 	struct USB2_SetupData *setup;
 
 	S32 read;
-	S32 error;
 
 	resource = reg->Res_Control;
 
 	if ( ( ! resource ) || ( ! resource->SetupData ) || ( ! resource->IORequests ) || ( ! resource->IORequests[0] ) )
 	{
-		return ( -1 );
+		return ( NULL );
 	}
 
 	io = resource->IORequests[0];
@@ -46,13 +45,36 @@ Legacy_ControlTimeout( struct USB2_Register *reg, U8 type, U8 code, U16 value, U
 	io->io_AllowShortPackets = read;
 	io->io_TimeOut = timeout;
 
+	return ( io );
+}
+
+// --
+
+S32
+Legacy_ControlTimeout( struct USB2_Register *reg, U8 type, U8 code, U16 value, U16 index,
+	U8 *bytes, U16 length, U32 timeout )
+{
+	struct USB2_IORequest *io;
+
+	S32 read;
+	S32 error;
+
+	io = Legacy_PrepareControl( reg, type, code, value, index, bytes, length, timeout );
+
+	if ( ! io )
+	{
+		return ( -1 );
+	}
+
+	read = ( type & REQTYPE_Read ) != 0;
+
 	error = DoIO( (PTR) io );
 
 	io->io_Data = NULL;
 
 	if ( error == USB2Err_Host_Stall )
 	{
-		USB2_EPRes_Destall( resource );
+		USB2_EPRes_Destall( reg->Res_Control );
 	}
 
 	if ( ( error ) || ( io->io_Actual > length ) || ( ( ! read ) && ( io->io_Actual != length ) ) )

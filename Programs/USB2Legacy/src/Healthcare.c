@@ -16,8 +16,8 @@
 
 // --
 
-static S32
-DataStatus( struct USB2_Register *reg, U16 number )
+S32
+PHDC_DataStatus( struct USB2_Register *reg, U16 number )
 {
 	U8 status[2];
 
@@ -32,32 +32,20 @@ DataStatus( struct USB2_Register *reg, U16 number )
 
 // --
 
-static S32
-MetadataMode( struct USB2_Register *reg, const struct LegacyTarget *target,
-	const struct PHDCInterface *interface, const char *mode )
+S32
+PHDC_MetadataMode( struct USB2_Register *reg, U16 number, S32 enable )
 {
-	U16 number;
 	U16 value;
 	S32 status;
-	S32 enable;
 
-	enable = ! strcmp( mode, "on" );
-
-	if ( ( ! enable ) && ( strcmp( mode, "off" ) ) )
-	{
-		return ( FALSE );
-	}
-
-	number = target->Interface.IFC_Num;
-
-	status = DataStatus( reg, number );
+	status = PHDC_DataStatus( reg, number );
 
 	if ( status < 0 )
 	{
 		return ( FALSE );
 	}
 
-	if ( status & interface->StatusMask )
+	if ( status & 0xfffe )
 	{
 		fputs( "PHDC: endpoint data pending. Drain it using the current mode before changing metadata mode.\n", stderr );
 
@@ -72,28 +60,76 @@ MetadataMode( struct USB2_Register *reg, const struct LegacyTarget *target,
 
 // --
 
-S32
-Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
+static S32
+Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, struct PHDCInterface *interface,
+	int argc, char **argv )
 {
-	struct PHDCInterface interface;
 	const struct PHDCEndpoint *pipe;
 
 	U32 address;
 	U32 index;
+	U32 byte;
+	U16 number;
 	U32 limit;
 	U8 alternate;
 	S32 status;
 
-	if ( ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface, REQCODE_Get_Interface,
-		0, target->Interface.IFC_Num, &alternate, sizeof( alternate ) ) != sizeof( alternate ) ) ||
-		( ! PHDC_LoadDescriptors( target, alternate, &interface ) ) )
+	number = target->Interface.IFC_Num;
+
+	if ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface, REQCODE_Get_Interface,
+		0, number, &alternate, sizeof( alternate ) ) != sizeof( alternate ) )
 	{
 		return ( FALSE );
 	}
 
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "alternates" ) ) )
+	{
+		return ( PHDC_ListAlternates( target, alternate, interface ) );
+	}
+
+	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "alternate" ) ) )
+	{
+		if ( ( ! Legacy_Number( argv[1], 255, &address ) ) ||
+			( ! PHDC_LoadDescriptors( target, address, interface ) ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( address == alternate )
+		{
+			return ( TRUE );
+		}
+
+		if ( ! PHDC_AlternateEmpty( target, alternate ) )
+		{
+			status = PHDC_DataStatus( reg, number );
+
+			if ( ( status < 0 ) || ( status & 0xfffe ) )
+			{
+				fputs( "PHDC: could not establish that the current alternate is idle.\n", stderr );
+
+				return ( FALSE );
+			}
+		}
+
+		return ( USB2_Ifc_SetAlt( reg, &target->Interface, address | USB2_IFC_ALT_FORCE ) );
+	}
+
+	if ( ! PHDC_LoadDescriptors( target, alternate, interface ) )
+	{
+		fputs( "PHDC: active alternate is unusable. Use alternates to list the available settings.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "session" ) ) )
+	{
+		return ( PHDC_Session( reg, target, interface, argv[1] ) );
+	}
+
 	if ( ! argc )
 	{
-		status = DataStatus( reg, target->Interface.IFC_Num );
+		status = PHDC_DataStatus( reg, number );
 
 		if ( status < 0 )
 		{
@@ -101,11 +137,21 @@ Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int a
 		}
 
 		printf( "PHDC alternate %u, data format %02X, capabilities %02X, pending endpoint bits %04X\n",
-			(unsigned) alternate, (unsigned) interface.Format, (unsigned) interface.Capabilities, (unsigned) status );
+			(unsigned) alternate, (unsigned) interface->Format, (unsigned) interface->Capabilities, (unsigned) status );
 
-		for ( index = 0; index < interface.Count; index++ )
+		if ( ( interface->Format == 2 ) && ( ! interface->HasSpecializations ) )
 		{
-			pipe = &interface.Endpoints[index];
+			puts( "PHDC: IEEE 11073 function extension missing." );
+		}
+
+		for ( index = 0; index < interface->SpecializationCount; index++ )
+		{
+			printf( "IEEE 11073 specialization 0x%04X\n", (unsigned) interface->Specializations[index] );
+		}
+
+		for ( index = 0; index < interface->Count; index++ )
+		{
+			pipe = &interface->Endpoints[index];
 
 			printf( "Endpoint 0x%02X  %s %s  QoS version %02X",
 				(unsigned) pipe->Address, pipe->Type == EPATT_Type_Bulk ? "Bulk" : "Interrupt",
@@ -116,29 +162,20 @@ Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int a
 				printf( "  bins 0x%02X", (unsigned) pipe->QoS );
 			}
 
+			if ( pipe->HasStaticMetadata )
+			{
+				printf( "  static metadata (%u bytes)", (unsigned) pipe->StaticMetadataLength );
+
+				for ( byte = 0; byte < pipe->StaticMetadataLength; byte++ )
+				{
+					printf( " %02X", (unsigned) pipe->StaticMetadata[byte] );
+				}
+			}
+
 			putchar( '\n' );
 		}
 
 		return ( TRUE );
-	}
-
-	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "alternate" ) ) )
-	{
-		if ( ! Legacy_Number( argv[1], 255, &address ) )
-		{
-			return ( FALSE );
-		}
-
-		if ( address == alternate )
-		{
-			return ( TRUE );
-		}
-
-		status = DataStatus( reg, target->Interface.IFC_Num );
-
-		return ( ( status >= 0 ) && ( ! ( status & interface.StatusMask ) ) &&
-			( PHDC_LoadDescriptors( target, address, &interface ) ) &&
-			( USB2_Ifc_SetAlt( reg, &target->Interface, address ) ) );
 	}
 
 	if ( ! strcmp( argv[0], "exchange" ) )
@@ -147,9 +184,9 @@ Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int a
 		target->InputCount = 0;
 		target->OutputCount = 0;
 
-		for ( index = 0; index < interface.Count; index++ )
+		for ( index = 0; index < interface->Count; index++ )
 		{
-			pipe = &interface.Endpoints[index];
+			pipe = &interface->Endpoints[index];
 
 			if ( pipe->Type == EPATT_Type_Bulk )
 			{
@@ -167,9 +204,19 @@ Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int a
 		return ( Legacy_ExchangeFiles( reg, target, argc - 1, argv + 1, 0 ) );
 	}
 
-	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "metadata" ) ) && ( interface.Capabilities & PHDC_METADATA_CAPABILITY ) )
+	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "metadata" ) ) && ( interface->Capabilities & PHDC_METADATA_CAPABILITY ) )
 	{
-		return ( MetadataMode( reg, target, &interface, argv[1] ) );
+		if ( ( interface->MetadataUsable ) && ( ! strcmp( argv[1], "on" ) ) )
+		{
+			return ( PHDC_MetadataMode( reg, number, TRUE ) );
+		}
+
+		if ( ! strcmp( argv[1], "off" ) )
+		{
+			return ( PHDC_MetadataMode( reg, number, FALSE ) );
+		}
+
+		return ( FALSE );
 	}
 
 	if ( ( argc < 3 ) || ( ! Legacy_Number( argv[1], 0x8f, &address ) ) )
@@ -177,9 +224,9 @@ Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int a
 		return ( FALSE );
 	}
 
-	for ( index = 0; index < interface.Count; index++ )
+	for ( index = 0; index < interface->Count; index++ )
 	{
-		pipe = &interface.Endpoints[index];
+		pipe = &interface->Endpoints[index];
 
 		if ( pipe->Address != address )
 		{
@@ -208,7 +255,7 @@ Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int a
 				( PHDC_RawBulk( reg, target, pipe, limit, argv[3], TRUE ) ) );
 		}
 
-		if ( ! ( interface.Capabilities & PHDC_METADATA_CAPABILITY ) )
+		if ( ! interface->MetadataUsable )
 		{
 			return ( FALSE );
 		}
@@ -228,6 +275,29 @@ Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int a
 	}
 
 	return ( FALSE );
+}
+
+// --
+
+S32
+Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
+{
+	struct PHDCInterface *interface;
+
+	S32 result;
+
+	interface = malloc( sizeof( *interface ) );
+
+	if ( ! interface )
+	{
+		return ( FALSE );
+	}
+
+	result = Healthcare( reg, target, interface, argc, argv );
+
+	free( interface );
+
+	return ( result );
 }
 
 // --

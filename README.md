@@ -82,7 +82,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x0C` | `--` | `--` |  | Unassigned USB class |
 | `0x0D` | `0x00` | `0x00` | Partial (Untested) | USB Content Security. Checks cached descriptors and supports channel settings, notification watch, and raw DTCP requests. DTCP and HDCP protected sessions are pending. [USB2Legacy](Doc/USB2Legacy.md#usb-content-security-0d-00-00) |
 | `0x0E` | `--` | `--` | Partial | USB Video Class (UVC). MJPEG and YUY2 preview, raw NV12 and frame-based H.264 capture, frame timing, live synchronous controls, status events, and same-mode still capture. MJPEG was tested on X5000/20. Recent transport and control changes await hardware validation. [Video](Doc/Video.md) · [USB2Legacy](Doc/USB2Legacy.md#uvc-processing-unit-controls) |
-| `0x0F` | `--` | `--` | Supported (Untested) | Personal Healthcare Device Class transport. Endpoint status and QoS, raw and metadata-grouped bulk transfers, and Interrupt IN capture. [USB2Legacy](Doc/USB2Legacy.md#personal-healthcare-0f-00-00) |
+| `0x0F` | `--` | `--` | Supported (Untested) | Personal Healthcare Device Class transport via USB2Legacy. Bidirectional bulk sessions, metadata and QoS, and Interrupt IN capture. [USB2Legacy](Doc/USB2Legacy.md#personal-healthcare-0f-00-00) |
 | `0x10` | `0x01` | `0x00` |  | AVControl (undefined protocol). |
 | `0x10` | `0x01` | `0x10` | Partial (Untested) | AVControl 1.0. Reads AV descriptions and supports addressed current and staged property reads and writes, plus immediate and event-synchronized commits of staged values from Shell. [USB2AV](Doc/USB2AV.md) |
 | `0x10` | `0x02` | `0x00` |  | AVData video streaming (undefined protocol). |

@@ -104,23 +104,28 @@ validation is pending.
 USB2Legacy phdc
 USB2Legacy phdc INDEX
 USB2Legacy phdc INDEX exchange INPUT OUTPUT LIMIT [PAIR]
+USB2Legacy phdc INDEX alternates
 USB2Legacy phdc INDEX alternate NUMBER
+USB2Legacy phdc INDEX session raw|metadata|resume-raw|resume-metadata
 USB2Legacy phdc INDEX raw-send ENDPOINT INPUT
 USB2Legacy phdc INDEX raw-receive ENDPOINT LIMIT OUTPUT
 USB2Legacy phdc INDEX metadata on|off
 USB2Legacy phdc INDEX send ENDPOINT QOS METADATA INPUT [INPUT ...]
-USB2Legacy phdc INDEX receive ENDPOINT LIMIT PREFIX [LENGTH ...]
+USB2Legacy phdc INDEX receive ENDPOINT LIMIT PREFIX [[zlp] LENGTH ...]
 USB2Legacy phdc INDEX interrupt ENDPOINT LIMIT OUTPUT
 ```
 
 List interfaces first, then select one to show its active alternate
 setting, message format, capabilities, pending-endpoint bitmap, and
-advertised version 1 QoS bins. Capability bit `0x01` indicates metadata
-support. `exchange` moves one raw
-request and response over bulk pipes. Use `-` for INPUT to skip writing
-or `0` for LIMIT to skip reading. PAIR starts at zero and defaults to
-the first bulk pair. Use `raw-send` or `raw-receive` to address one bulk
-endpoint directly. Use these commands with metadata off, the default.
+advertised version 1 QoS bins, static endpoint metadata, and IEEE 11073
+specialization IDs. Use `alternates` to see which advertised settings have
+usable PHDC descriptors. Reselect the index if connected devices change
+between Shell invocations. Capability bit `0x01` indicates metadata
+support. `exchange` moves one raw request and response over bulk pipes.
+Use `-` for INPUT to skip writing or `0` for LIMIT to skip reading.
+PAIR defaults to zero and selects the corresponding ordinal in each direction,
+using descriptor order. Use `raw-send` or `raw-receive` to address one bulk
+endpoint directly. Use these commands with metadata off, the initial device state.
 
 On a device that advertises metadata support, use `metadata on` before
 `send` or `receive`. The mode stays set on the interface across commands.
@@ -139,14 +144,71 @@ to `PREFIX.metadata` and transfers to `PREFIX.001`, `PREFIX.002`, and so on.
 `LIMIT` sets the largest accepted data transfer in bytes, from 1 to
 65,535. By default, the tool reads each transfer through its short or
 zero-length packet. For a peer that sends known lengths without those
-terminators, supply one `LENGTH` per transfer in the group. Each USB read
-can wait up to two seconds. Use a fresh output prefix for each receive.
+terminators, supply one `LENGTH` per transfer in the group. Prefix those
+lengths with `zlp` if the peer terminates packet-aligned transfers with a
+zero-length packet. Each USB read can wait up to two seconds. Use a fresh
+output prefix for each receive.
 A failed group can leave files already written.
 `interrupt` reads one packet from the selected Interrupt IN endpoint in
 either mode and saves it to `OUTPUT`.
 
-The application supplies the healthcare message format, such as IEEE
-11073-20601. Physical device testing is pending.
+### Bidirectional session
+
+The session claims the selected interface until it exits. Use `raw` or
+`metadata` to establish the mode on a device with no pending transfers.
+Every session must start at a clean group boundary in both directions.
+If a previous client abandoned a group and its recovery is uncertain,
+reconnect or reset the device before starting. Get Data Status reports
+device-held data and cannot detect a device waiting for the remainder of
+an OUT group. Use `resume-raw` or `resume-metadata` when you know the
+device's current mode and want to leave it set, including when it already
+has data queued. A device without the metadata feature can start directly
+in `raw`. The device's mode stays set when the session exits.
+
+The tool reads one command per line from standard input and flushes each
+reply to standard output. Endpoint and QoS values accept decimal or
+`0x`-prefixed hexadecimal. Paths are the remainder of the line after
+the required arguments, so they can contain spaces.
+
+| Command | Behavior |
+| --- | --- |
+| `next OUTPUT` | Poll every IN endpoint with Get Data Status and save one event. The tool rotates among pending endpoints. |
+| `frame IN short LIMIT` | Read Bulk IN payloads through a short or zero-length packet and reject transfers larger than LIMIT. This is the default with LIMIT 65535. |
+| `frame IN exact LENGTH` | Read exactly LENGTH bytes from a peer that omits an extra zero-length packet. |
+| `frame IN zlp LENGTH` | Read exactly LENGTH bytes, including the terminating zero-length packet when LENGTH is packet-aligned. |
+| `begin OUT COUNT QOS METADATA` | In metadata mode, send a preamble for 1 to 255 subsequent writes. Use `-` for no opaque metadata. |
+| `write OUT INPUT` | Send one payload, with a zero-length packet for packet-aligned writes. |
+| `write-exact OUT INPUT` | Send one payload with the exact file length and omit the extra zero-length packet. |
+| `quit` | End the session. End of input also closes it. |
+
+The initial reply is `ready`. Each `next` returns
+`metadata EP COUNT QOS SIZE`, `data EP SIZE`, or `idle` if polling finds
+no pending event within approximately two seconds. Sizes and counts are
+decimal. Endpoint and QoS values are prefixed with `0x`. A metadata event writes its opaque bytes to
+OUTPUT. Expect COUNT later data events for that endpoint. You can send a
+reply between any two `next` commands, including between payloads in the
+same receive group. A frame setting applies to Bulk IN payloads from one
+endpoint and can change between payloads. Preambles and interrupt data
+are read one packet at a time. Use a fresh output path to preserve an
+earlier capture.
+
+`frame`, `begin`, and the write commands reply `ok` on success. In
+metadata mode, write to the same endpoint used by `begin`. Write files
+must contain 1 to 65,535 bytes. Short framing can also receive an empty
+payload as a standalone zero-length packet.
+
+A rejected command replies `error command` and leaves the session open.
+An incomplete or oversized command line replies `error command-line`
+and ends it. An I/O or framing failure replies `error transport` and
+ends it. Ctrl-C interrupts polling and in-flight endpoint transfers.
+An interactive console also handles Ctrl-C and detach while waiting for
+commands. With redirected input, close the input stream to release a
+session waiting for a command. The tool attempts to reset incomplete
+metadata groups on exit. Reconnect or reset the device if recovery fails.
+
+The session treats healthcare payloads as opaque bytes. Applications that
+use IEEE 11073-20601 still need to handle association, configuration, and
+measurement messages. Physical device testing is pending.
 [USB-IF Personal Healthcare 1.0 and errata](https://www.usb.org/document-library/personal-healthcare-rev-10)
 
 ## USB Type-C Bridge (12 00 00)

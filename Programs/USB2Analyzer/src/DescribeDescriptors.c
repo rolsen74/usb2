@@ -847,7 +847,7 @@ Bulk_Display_Map( struct DescriptorOutput *out, const U8 *data, U32 length, U32 
 // --
 
 static void
-Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 speed, S32 interface_only )
+Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 speed, S32 interface_only, S32 phdc_device )
 {
 	const struct ClassDescriptor * layout;
 
@@ -865,9 +865,12 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 	U32	 total;
 	U32	 scope_end;
 	U32	 decoded;
+	U32	 previous;
+	U8	 phdc_format;
 	S32	 endpoint;
 	S32	 endpoint_seen;
 	S32	 hid;
+	S32	 phdc;
 	char title[96];
 	char description[64];
 
@@ -879,6 +882,9 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 	interface		= NULL;
 	endpoint		= FALSE;
 	endpoint_seen	= FALSE;
+	phdc = FALSE;
+	phdc_format = 0;
+	previous = 0;
 
 	while ( offset < size )
 	{
@@ -907,9 +913,33 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 		hid = ( type == 0x21 ) && ( interface ) && ( interface[5] == USBCLASS_HID );
 
-		layout = Class_Descriptor ( interface, descriptor, length );
+		if ( ( phdc_device ) && ( interface ) && ( previous == DSCTYPE_Interface ) &&
+			( ( ! interface[5] ) || ( interface[5] == USBCLASS_Vendor_Specific ) ) &&
+			( ! interface[6] ) && ( ! interface[7] ) && ( type == 0x20 ) && ( length == 4 ) )
+		{
+			phdc = TRUE;
+		}
+
+		if ( ( phdc ) && ( previous == DSCTYPE_Interface ) && ( type == 0x20 ) && ( length == 4 ) )
+		{
+			phdc_format = descriptor[2];
+		}
+
+		layout = phdc ? PHDC_Descriptor ( descriptor, length,
+			( phdc_format == 2 ) && ( ! endpoint_seen ) && ( previous == 0x20 ) ) :
+			Class_Descriptor ( interface, descriptor, length );
 
 		name  = hid ? "HID descriptor" : Descriptor_Name ( type );
+
+		if ( phdc && layout )
+		{
+			name = layout->Name;
+		}
+		else if ( ( phdc ) && ( type == 0x30 ) && ( ( speed < USBSPEED_Super ) || ( ! endpoint_seen ) ) )
+		{
+			name = "Descriptor";
+		}
+
 		level = child_level;
 
 		snprintf ( title, sizeof ( title ), "%s [0x%02X]", layout ? layout->Name : name, (unsigned)type );
@@ -924,6 +954,8 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 				interface	   = NULL;
 				endpoint	   = FALSE;
 				endpoint_seen  = FALSE;
+				phdc = FALSE;
+				phdc_format = 0;
 
 				if ( length >= 9 )
 				{
@@ -938,6 +970,8 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 				interface	   = NULL;
 				endpoint	   = FALSE;
 				endpoint_seen  = FALSE;
+				phdc = FALSE;
+				phdc_format = 0;
 
 				if ( length >= 8 )
 				{
@@ -950,6 +984,9 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 				interface = ( length >= 9 ) ? descriptor : NULL;
 				endpoint  = FALSE;
 				endpoint_seen = FALSE;
+				phdc_format = 0;
+				phdc = ( interface ) && ( interface[5] == USBCLASS_Personal_Healthcase ) &&
+					( ! interface[6] ) && ( ! interface[7] );
 				level	  = interface_only ? 0 : 1;
 
 				if ( length >= 9 )
@@ -977,10 +1014,24 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 				}
 				break;
 
+			case 0x21:
+			case 0x22:
+				if ( ( phdc ) && ( endpoint ) &&
+					( ( ( type == 0x21 ) && ( previous == DSCTYPE_EndPoint ) ) ||
+					  ( ( type == 0x22 ) && ( previous == 0x21 ) ) ) )
+				{
+					level++;
+				}
+				else if ( phdc )
+				{
+					endpoint = FALSE;
+				}
+				break;
+
 			case DESC_CLASS_ENDPOINT:
 			case 0x30:
 			case 0x31:
-				if ( endpoint )
+				if ( ( endpoint ) && ( ! ( phdc && layout ) ) )
 				{
 					level++;
 				}
@@ -1060,7 +1111,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 					( total < scope_end ) ? scope_end - total : 0 );
 			}
 		}
-		else if ( type == 0x30 )
+		else if ( ( type == 0x30 ) && ( ( ! phdc ) || ( ( speed >= USBSPEED_Super ) && ( endpoint_seen ) ) ) )
 		{
 			decoded = Descriptor_Fields (
 				out, descriptor, length, 2,
@@ -1074,6 +1125,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 		Raw_Bytes ( out, descriptor, decoded, length );
 
+		previous = type;
 		offset += length;
 	}
 }
@@ -1398,7 +1450,9 @@ Describe_Descriptors ( const struct USB2_FktNode * node, DescriptorRow emit, PTR
 
 			if ( ( node->CfgDesc ) && ( node->CfgSize > 0 ) )
 			{
-				Describe_Stream ( &out, (const U8 *)node->CfgDesc, node->CfgSize, node->Speed, FALSE );
+				Describe_Stream ( &out, (const U8 *)node->CfgDesc, node->CfgSize, node->Speed, FALSE,
+					( node->DevDsc.DeviceClass == USBCLASS_Personal_Healthcase ) &&
+					( ! node->DevDsc.DeviceSubClass ) && ( ! node->DevDsc.DeviceProtocol ) );
 			}
 			else
 			{
@@ -1411,7 +1465,9 @@ Describe_Descriptors ( const struct USB2_FktNode * node, DescriptorRow emit, PTR
 		case TYPE_INTERFACE:
 			if ( ( node->IfcDesc ) && ( node->IfcSize > 0 ) )
 			{
-				Describe_Stream ( &out, (const U8 *)node->IfcDesc, node->IfcSize, node->Speed, TRUE );
+				Describe_Stream ( &out, (const U8 *)node->IfcDesc, node->IfcSize, node->Speed, TRUE,
+					( node->DevDsc.DeviceClass == USBCLASS_Personal_Healthcase ) &&
+					( ! node->DevDsc.DeviceSubClass ) && ( ! node->DevDsc.DeviceProtocol ) );
 			}
 			break;
 	}

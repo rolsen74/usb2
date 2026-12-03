@@ -12,15 +12,12 @@
 
 // --
 
-#define PHDC_PREAMBLE_HEADER 20
-#define PHDC_MAX_GROUP 255
-
 static const U8 preamble_signature[16] = "PhdcQoSSignature";
 
 // --
 
-static S32
-ValidQoS( const struct PHDCEndpoint *pipe, U32 qos )
+S32
+PHDC_ValidQoS( const struct PHDCEndpoint *pipe, U32 qos )
 {
 	return ( ( qos ) && ( ! ( qos & ( qos - 1 ) ) ) && ( ! ( qos & ~PHDC_BULK_QOS ) ) &&
 		( ( pipe->QoSVersion != PHDC_QOS_VERSION ) || ( pipe->QoS & qos ) ) );
@@ -28,8 +25,8 @@ ValidQoS( const struct PHDCEndpoint *pipe, U32 qos )
 
 // --
 
-static S32
-LoadFile( const char *path, U8 *data, U32 limit )
+S32
+PHDC_LoadFile( const char *path, U8 *data, U32 limit )
 {
 	FILE *file;
 
@@ -54,8 +51,8 @@ LoadFile( const char *path, U8 *data, U32 limit )
 
 // --
 
-static S32
-SaveFile( const char *path, const U8 *data, U32 length )
+S32
+PHDC_SaveFile( const char *path, const U8 *data, U32 length )
 {
 	FILE *file;
 
@@ -75,19 +72,24 @@ SaveFile( const char *path, const U8 *data, U32 length )
 
 // --
 
-static void
+static S32
 ClearHalt( struct USB2_EPResource *resource )
 {
 	if ( ! USB2_EPRes_Destall( resource ) )
 	{
 		fputs( "PHDC: could not clear the bulk endpoint halt.\n", stderr );
+
+		return ( FALSE );
 	}
+
+	return ( TRUE );
 }
 
 // --
 
-static void
-ResetGroup( struct USB2_Register *reg, const struct PHDCEndpoint *pipe, struct USB2_EPResource *resource, U8 *data )
+S32
+PHDC_ResetGroup( struct USB2_Register *reg, const struct PHDCEndpoint *pipe,
+	struct USB2_EPResource *resource, U8 *data )
 {
 	struct USB2_IORequest *io;
 
@@ -99,7 +101,7 @@ ResetGroup( struct USB2_Register *reg, const struct PHDCEndpoint *pipe, struct U
 
 	if ( ( io->io_Error == USB2Err_Device_Detached ) || ( io->io_Error == USB2Err_Stack_EndPointNotFound ) )
 	{
-		return;
+		return ( FALSE );
 	}
 
 	if ( io->io_Error != USB2Err_Host_Stall )
@@ -110,23 +112,52 @@ ResetGroup( struct USB2_Register *reg, const struct PHDCEndpoint *pipe, struct U
 		if ( halted )
 		{
 			fputs( "PHDC: could not halt the bulk endpoint.\n", stderr );
+
+			return ( FALSE );
 		}
-		else
+
+		// Let xHCI observe the STALL before clearing the endpoint halt.
+		read = ( pipe->Address & EPADR_Dir_In ) != 0;
+		size = read ? resource->EndPointMax : 0;
+		io->io_AddZeroPackets = FALSE;
+
+		Legacy_BulkTransferIO( resource, read ? data : NULL, size, read, LEGACY_TIMEOUT );
+
+		if ( io->io_Error != USB2Err_Host_Stall )
 		{
-			// Let xHCI observe the STALL and reset its endpoint context before clearing it on the device.
-			read = ( pipe->Address & EPADR_Dir_In ) != 0;
-			size = read ? resource->EndPointMax : 0;
+			fputs( "PHDC: bulk endpoint did not report the expected stall.\n", stderr );
 
-			Legacy_BulkTransferIO( resource, read ? data : NULL, size, read, LEGACY_TIMEOUT );
+			ClearHalt( resource );
 
-			if ( io->io_Error != USB2Err_Host_Stall )
-			{
-				fputs( "PHDC: bulk endpoint did not report the expected stall.\n", stderr );
-			}
+			return ( FALSE );
 		}
 	}
 
-	ClearHalt( resource );
+	return ( ClearHalt( resource ) );
+}
+
+// --
+
+S32
+PHDC_ValidPreamble( const struct PHDCEndpoint *pipe, const U8 *data, S32 actual, U32 packet )
+{
+	return ( ( actual >= PHDC_PREAMBLE_HEADER ) && ( (U32) actual < packet ) &&
+		( ! memcmp( data, preamble_signature, sizeof( preamble_signature ) ) ) &&
+		( data[16] ) && ( data[17] == PHDC_QOS_VERSION ) && ( PHDC_ValidQoS( pipe, data[18] ) ) &&
+		( actual == PHDC_PREAMBLE_HEADER + data[19] ) );
+}
+
+// --
+
+void
+PHDC_BuildPreamble( U8 *data, U8 count, U8 qos, U8 opaque )
+{
+	memcpy( data, preamble_signature, sizeof( preamble_signature ) );
+
+	data[16] = count;
+	data[17] = PHDC_QOS_VERSION;
+	data[18] = qos;
+	data[19] = opaque;
 }
 
 // --
@@ -150,7 +181,7 @@ PHDC_SendGroup( struct USB2_Register *reg, const struct LegacyTarget *target,
 	count = argc - 2;
 
 	if ( ( ! count ) || ( count > PHDC_MAX_GROUP ) ||
-		( ! Legacy_Number( argv[0], PHDC_BULK_QOS, &qos ) ) || ( ! ValidQoS( pipe, qos ) ) )
+		( ! Legacy_Number( argv[0], PHDC_BULK_QOS, &qos ) ) || ( ! PHDC_ValidQoS( pipe, qos ) ) )
 	{
 		return ( FALSE );
 	}
@@ -181,7 +212,7 @@ PHDC_SendGroup( struct USB2_Register *reg, const struct LegacyTarget *target,
 	// Catch inaccessible or oversized input files before announcing a group.
 	for ( index = 0; index < count; index++ )
 	{
-		if ( LoadFile( argv[index + 2], data, LEGACY_LIMIT ) <= 0 )
+		if ( PHDC_LoadFile( argv[index + 2], data, LEGACY_LIMIT ) <= 0 )
 		{
 			goto bailout;
 		}
@@ -194,24 +225,20 @@ PHDC_SendGroup( struct USB2_Register *reg, const struct LegacyTarget *target,
 		opaque_limit = 255;
 	}
 
-	opaque = strcmp( argv[1], "-" ) ? LoadFile( argv[1], data + PHDC_PREAMBLE_HEADER, opaque_limit ) : 0;
+	opaque = strcmp( argv[1], "-" ) ? PHDC_LoadFile( argv[1], data + PHDC_PREAMBLE_HEADER, opaque_limit ) : 0;
 
 	if ( opaque < 0 )
 	{
 		goto bailout;
 	}
 
-	memcpy( data, preamble_signature, sizeof( preamble_signature ) );
+	PHDC_BuildPreamble( data, count, qos, opaque );
 
-	data[16] = count;
-	data[17] = PHDC_QOS_VERSION;
-	data[18] = qos;
-	data[19] = opaque;
 	size = PHDC_PREAMBLE_HEADER + opaque;
 
 	if ( Legacy_BulkTransferIO( resource, data, size, FALSE, LEGACY_TIMEOUT ) != size )
 	{
-		ResetGroup( reg, pipe, resource, data );
+		PHDC_ResetGroup( reg, pipe, resource, data );
 
 		goto bailout;
 	}
@@ -220,11 +247,11 @@ PHDC_SendGroup( struct USB2_Register *reg, const struct LegacyTarget *target,
 
 	for ( index = 0; index < count; index++ )
 	{
-		size = LoadFile( argv[index + 2], data, LEGACY_LIMIT );
+		size = PHDC_LoadFile( argv[index + 2], data, LEGACY_LIMIT );
 
 		if ( ( size <= 0 ) || ( Legacy_BulkTransferIO( resource, data, size, FALSE, LEGACY_TIMEOUT ) != size ) )
 		{
-			ResetGroup( reg, pipe, resource, data );
+			PHDC_ResetGroup( reg, pipe, resource, data );
 
 			goto bailout;
 		}
@@ -259,6 +286,20 @@ PHDC_ReceiveGroup( struct USB2_Register *reg, const struct LegacyTarget *target,
 	U32 index;
 	S32 actual;
 	S32 result;
+	S32 zlp;
+
+	zlp = ( argc > 0 ) && ( ! strcmp( argv[0], "zlp" ) );
+
+	if ( zlp )
+	{
+		argc--;
+		argv++;
+
+		if ( ! argc )
+		{
+			return ( FALSE );
+		}
+	}
 
 	if ( argc > PHDC_MAX_GROUP )
 	{
@@ -312,20 +353,17 @@ PHDC_ReceiveGroup( struct USB2_Register *reg, const struct LegacyTarget *target,
 	{
 		if ( ( io->io_Error != USB2Err_Host_Timeout ) || ( io->io_Actual ) )
 		{
-			ResetGroup( reg, pipe, resource, data );
+			PHDC_ResetGroup( reg, pipe, resource, data );
 		}
 
 		goto bailout;
 	}
 
-	if ( ( actual < PHDC_PREAMBLE_HEADER ) || ( (U32) actual >= packet ) ||
-		( memcmp( data, preamble_signature, sizeof( preamble_signature ) ) ) ||
-		( ! data[16] ) || ( data[17] != PHDC_QOS_VERSION ) || ( ! ValidQoS( pipe, data[18] ) ) ||
-		( actual != PHDC_PREAMBLE_HEADER + data[19] ) )
+	if ( ! PHDC_ValidPreamble( pipe, data, actual, packet ) )
 	{
 		fputs( "PHDC: invalid metadata preamble.\n", stderr );
 
-		ResetGroup( reg, pipe, resource, data );
+		PHDC_ResetGroup( reg, pipe, resource, data );
 
 		goto bailout;
 	}
@@ -336,7 +374,7 @@ PHDC_ReceiveGroup( struct USB2_Register *reg, const struct LegacyTarget *target,
 	{
 		fputs( "PHDC: preamble transfer count does not match the supplied lengths.\n", stderr );
 
-		ResetGroup( reg, pipe, resource, data );
+		PHDC_ResetGroup( reg, pipe, resource, data );
 
 		goto bailout;
 	}
@@ -345,33 +383,33 @@ PHDC_ReceiveGroup( struct USB2_Register *reg, const struct LegacyTarget *target,
 
 	snprintf( path, path_size, "%s.metadata", prefix );
 
-	if ( ! SaveFile( path, data + PHDC_PREAMBLE_HEADER, data[19] ) )
+	if ( ! PHDC_SaveFile( path, data + PHDC_PREAMBLE_HEADER, data[19] ) )
 	{
-		ResetGroup( reg, pipe, resource, data );
+		PHDC_ResetGroup( reg, pipe, resource, data );
 
 		goto bailout;
 	}
 
 	for ( index = 1; index <= count; index++ )
 	{
-		request_size = argc ? lengths[index - 1] : limit + packet;
+		request_size = argc ? lengths[index - 1] + ( zlp ? packet : 0 ) : limit + packet;
 
 		actual = Legacy_BulkTransferIO( resource, data, request_size, TRUE, LEGACY_TIMEOUT );
 
-		if ( ( actual < 0 ) || ( (U32) actual > limit ) || ( ( argc ) && ( (U32) actual != request_size ) ) )
+		if ( ( actual < 0 ) || ( (U32) actual > limit ) || ( ( argc ) && ( (U32) actual != lengths[index - 1] ) ) )
 		{
-			ResetGroup( reg, pipe, resource, data );
+			PHDC_ResetGroup( reg, pipe, resource, data );
 
 			goto bailout;
 		}
 
 		snprintf( path, path_size, "%s.%03u", prefix, (unsigned) index );
 
-		if ( ! SaveFile( path, data, actual ) )
+		if ( ! PHDC_SaveFile( path, data, actual ) )
 		{
 			if ( index < count )
 			{
-				ResetGroup( reg, pipe, resource, data );
+				PHDC_ResetGroup( reg, pipe, resource, data );
 			}
 
 			goto bailout;
@@ -423,12 +461,12 @@ PHDC_RawBulk( struct USB2_Register *reg, const struct LegacyTarget *target,
 
 			if ( ( actual >= 0 ) && ( (U32) actual <= limit ) )
 			{
-				result = SaveFile( path, data, actual );
+				result = PHDC_SaveFile( path, data, actual );
 			}
 		}
 		else
 		{
-			actual = LoadFile( path, data, limit );
+			actual = PHDC_LoadFile( path, data, limit );
 
 			if ( actual > 0 )
 			{
@@ -481,7 +519,7 @@ PHDC_ReadInterrupt( struct USB2_Register *reg, const struct LegacyTarget *target
 
 		if ( ( actual >= 0 ) && ( (U32) actual <= limit ) )
 		{
-			result = SaveFile( path, data, actual );
+			result = PHDC_SaveFile( path, data, actual );
 		}
 
 		free( data );

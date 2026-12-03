@@ -51,6 +51,7 @@ enum ClassDescriptorType
 
 const struct ClassDescriptor *Audio_Descriptor( const U8 *interface, const U8 *data, U32 length );
 const struct ClassDescriptor *Video_Descriptor( const U8 *interface, const U8 *data, U32 length );
+const struct ClassDescriptor *PHDC_Descriptor( const U8 *data, U32 length, S32 ieee_extension );
 const struct ClassDescriptor *Class_Descriptor( const U8 *interface, const U8 *data, U32 length );
 
 U32 Descriptor_Fields( struct DescriptorOutput *out, const U8 *data, U32 length, U32 offset,

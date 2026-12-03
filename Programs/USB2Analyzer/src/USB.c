@@ -717,6 +717,7 @@ Select_Interface_Descriptor( struct USB2_FktNode *node, struct USB2_FktNode *par
 	node->Config = msg->nm_Data.nm_Interface.nm_Config_Nr;
 	node->InterfaceNumber = msg->nm_Data.nm_Interface.nm_Interface_Nr;
 	node->Speed = parent->Speed;
+	node->DevDsc = parent->DevDsc;
 	node->FunctionID = parent->ID;
 
 	while ( ( dsc ) && ( length >= 2 ) )
