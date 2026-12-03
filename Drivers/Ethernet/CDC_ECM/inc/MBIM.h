@@ -11,6 +11,7 @@
 #define MBIM_OPEN 1U
 #define MBIM_CLOSE 2U
 #define MBIM_COMMAND 3U
+#define MBIM_HOST_ERROR 4U
 #define MBIM_DONE 0x80000000U
 #define MBIM_FUNCTION_ERROR 0x80000004U
 #define MBIM_INDICATE 0x80000007U
@@ -33,10 +34,31 @@
 #define MBIM_CONNECT_INFO_MAX 1284U
 #define MBIM_IP_INFO_SIZE 60U
 #define MBIM_CONTROL_MAX 4096U
-#define MBIM_CONTROL_MIN 512U
+#define MBIM_CONTROL_MIN 64U
+#define MBIM_LOGICAL_BUFFER 65536U
+#define MBIM_COMMAND_HEADER 48U
+#define MBIM_INDICATE_HEADER 44U
+#define MBIM_FRAGMENT_HEADER 20U
+#define MBIM_FRAGMENT_TIMEOUT 1250000U
+#define MBIM_ERROR_TIMEOUT_FRAGMENT 1
+#define MBIM_ERROR_FRAGMENT_SEQUENCE 2
+#define MBIM_ERROR_LENGTH 3
+#define MBIM_ERROR_CANCEL 7
 #define MBIM_TIMEOUT 2000000U
 #define MBIM_NETWORK_TIMEOUT 30000000U
 
+S32 MBIM_OpenTransport( struct devUnit *unit );
+void MBIM_CloseTransport( struct devUnit *unit );
+S32 MBIM_TimedIO( struct devUnit *unit, struct USB2_IORequest *io, U32 timeout );
+S32 MBIM_Control( struct devUnit *unit, U8 *message, U16 length, S32 read, U32 timeout );
+void MBIM_SendHostError( struct devUnit *unit, U32 transaction, U32 error );
+U64 MBIM_Now( void );
+U32 MBIM_Remaining( U64 start, U32 limit );
+S32 MBIM_SendControl( struct devUnit *unit, U8 *message, U16 length, U32 timeout );
+S32 MBIM_SendMessage( struct devUnit *unit, const U8 *message, U16 length, U64 start, U32 timeout );
+S32 MBIM_Assemble( struct MBIMFragmentState *state, U8 *buffer, U32 capacity,
+	const U8 *fragment, U32 length, U32 control_size, U32 header );
+void MBIM_HandleIndication( struct devUnit *unit, const U8 *reply, U32 length );
 U32 MBIM_Exchange( struct devUnit *unit, U32 type, U8 *request, U16 size, U32 timeout );
 U32 MBIM_BasicCommand( struct devUnit *unit, U32 cid, S32 set, const U8 *data, U16 size, U32 timeout );
 S32 MBIM_EncodeCredentials( U8 *request, U32 capacity, U32 *size );

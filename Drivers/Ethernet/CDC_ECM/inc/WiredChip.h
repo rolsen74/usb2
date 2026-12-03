@@ -28,6 +28,18 @@ struct MBIMIPConfig
 
 // --
 
+struct MBIMFragmentState
+{
+	U32 Total;
+	U32 Next;
+	U32 Length;
+	U32 Expected;
+};
+
+#define MBIM_INDICATION_CAPACITY 512U
+
+// --
+
 #define WIRED_CHIP_FIELDS \
 	struct USB2_EPResource *unit_ECMNotify; \
 	U8 unit_ECMLink; \
@@ -55,6 +67,12 @@ struct MBIMIPConfig
 	U64 unit_RNDISActivity; \
 	struct USB2_Interface *unit_CDCData; \
 	U8 *unit_MBIMReply; \
+	struct MsgPort *unit_MBIMWatchPort; \
+	struct TimeRequest *unit_MBIMWatch; \
+	U32 unit_MBIMPendingResponses; \
+	struct MBIMFragmentState unit_MBIMIndicationState; \
+	U64 unit_MBIMIndicationTime; \
+	U8 unit_MBIMIndication[MBIM_INDICATION_CAPACITY]; \
 	U16 unit_MBIMControlSize; \
 	U16 unit_MBIMMTU; \
 	U16 unit_MBIMMaxMTU; \
@@ -143,6 +161,7 @@ S32 MBIM_Setup( struct devUnit *unit );
 S32 MBIM_Reconnect( struct devUnit *unit );
 void MBIM_Close( struct devUnit *unit );
 void MBIM_Status( struct devUnit *unit );
+void MBIM_DrainPending( struct devUnit *unit );
 void MBIM_Publish( struct devUnit *unit );
 void MBIM_Unpublish( struct devUnit *unit );
 void MBIM_Receive( struct devUnit *unit, const U8 *data, U32 length );

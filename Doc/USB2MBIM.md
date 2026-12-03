@@ -67,15 +67,24 @@ read the new configuration from the serial debug output.
 The driver uses one APN per session. Physical modem and carrier testing
 are pending.
 
+## Control transfers
+
+The Ethernet driver accepts MBIM control-transfer limits from 64 bytes.
+It splits a command across numbered USB control transfers when needed and
+reassembles replies and connection indications before using them. The
+logical reply buffer is limited to 64 KiB. A malformed or incomplete
+reply fails the command. Connection status can still be processed while
+the driver waits for a command reply.
+
 ## Carrier authentication
 
 The default is `None`. If your carrier requires credentials, set
 `ENV:USB2/USB2-MBIM-Auth` to `PAP`, `CHAP`, or `MSCHAPv2`. Provide
 the username and password in `ENV:USB2/USB2-MBIM-User` and
 `ENV:USB2/USB2-MBIM-Password`. Both values must be nonempty,
-printable ASCII without a trailing newline. The combined request
-must fit the modem's advertised control-message size. The driver
-reads these values when it activates or reconnects the session.
+printable ASCII without a trailing newline, with at most 255 characters
+per value. The driver reads them when it activates or reconnects the
+session and fragments the Connect request as needed.
 
 Keep the credential variables in volatile ENV. Other tasks can read
 them while present. The MBIM request sends the credential strings to the

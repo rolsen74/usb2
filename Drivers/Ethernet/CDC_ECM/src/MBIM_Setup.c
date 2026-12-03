@@ -144,7 +144,6 @@ Connect( struct devUnit *unit, S32 activate )
 	U32 length;
 	U32 bytes;
 	U32 index;
-	U32 capacity;
 	S32 ok;
 
 	bytes = MBIM_CONNECT_HEADER;
@@ -172,15 +171,13 @@ Connect( struct devUnit *unit, S32 activate )
 		}
 
 		bytes += ( length * 2 + 3 ) & ~3U;
-		capacity = MIN( sizeof( request ), unit->unit_MBIMControlSize - 48U );
-
-		ok = MBIM_EncodeCredentials( request, capacity, &bytes );
+		ok = MBIM_EncodeCredentials( request, sizeof( request ), &bytes );
 
 		if ( ! ok )
 		{
 			MBIM_ClearSecret( request, sizeof( request ) );
 
-			IExec->DebugPrintF( "USB2 MBIM: invalid authentication settings or control message too small\n" );
+			IExec->DebugPrintF( "USB2 MBIM: invalid carrier authentication settings\n" );
 
 			return ( FALSE );
 		}
@@ -214,8 +211,12 @@ MBIM_ActivateSession( struct devUnit *unit )
 		}
 	}
 
-	if ( ( ! Attach( unit ) ) || ( ! Connect( unit, TRUE ) ) || ( ! MBIM_ReadIPConfig( unit ) ) )
+	unit->unit_ECMLink = ( Attach( unit ) ) && ( Connect( unit, TRUE ) );
+
+	if ( ( ! unit->unit_ECMLink ) || ( ! MBIM_ReadIPConfig( unit ) ) || ( ! unit->unit_ECMLink ) )
 	{
+		unit->unit_ECMLink = FALSE;
+
 		if ( ( unit->unit_MBIMActivationSent ) && ( Connect( unit, FALSE ) ) )
 		{
 			unit->unit_MBIMActivationSent = FALSE;
@@ -225,8 +226,6 @@ MBIM_ActivateSession( struct devUnit *unit )
 
 		return ( FALSE );
 	}
-
-	unit->unit_ECMLink = TRUE;
 
 	return ( TRUE );
 }
@@ -239,9 +238,7 @@ MBIM_Setup( struct devUnit *unit )
 	U8 request[16];
 	U32 length;
 
-	unit->unit_MBIMReply = IExec->AllocVecTags( unit->unit_MBIMControlSize, TAG_END );
-
-	if ( ! unit->unit_MBIMReply )
+	if ( ! MBIM_OpenTransport( unit ) )
 	{
 		return ( FALSE );
 	}
@@ -281,9 +278,8 @@ MBIM_Close( struct devUnit *unit )
 		MBIM_Exchange( unit, MBIM_CLOSE, request, sizeof( request ), MBIM_TIMEOUT );
 	}
 
-	IExec->FreeVec( unit->unit_MBIMReply );
+	MBIM_CloseTransport( unit );
 
-	unit->unit_MBIMReply = NULL;
 	unit->unit_MBIMOpened = FALSE;
 	unit->unit_MBIMActivationSent = FALSE;
 }

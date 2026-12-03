@@ -110,6 +110,9 @@ Wired_PHYLink( struct devUnit *unit )
 	struct USB2_IORequest *io;
 
 	const U8 *data;
+	S32 mbim_notified;
+
+	mbim_notified = FALSE;
 
 	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS )
 	{
@@ -129,6 +132,11 @@ Wired_PHYLink( struct devUnit *unit )
 	{
 		if ( ! IExec->CheckIO( (PTR) io ) )
 		{
+			if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
+			{
+				MBIM_DrainPending( unit );
+			}
+
 			return ( unit->unit_ECMLink );
 		}
 
@@ -162,7 +170,7 @@ Wired_PHYLink( struct devUnit *unit )
 				if ( ( CDC_Get32( data ) == 0x01a1 ) &&
 					( CDC_Get32( data + 4 ) == unit->unit_USBInterface->IFC_Num ) )
 				{
-					MBIM_Status( unit );
+					mbim_notified = TRUE;
 				}
 			}
 
@@ -172,6 +180,15 @@ Wired_PHYLink( struct devUnit *unit )
 				unit->unit_ECMLink = data[2];
 			}
 		}
+	}
+
+	if ( mbim_notified )
+	{
+		MBIM_Status( unit );
+	}
+	else if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
+	{
+		MBIM_DrainPending( unit );
 	}
 
 	io->io_Command = CMD_READ;
