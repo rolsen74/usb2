@@ -20,17 +20,40 @@ HID_Write_Output( struct USBBase *usbbase, struct HIDData *hd, struct MsgPort *w
 	struct USB2_IORequest *ioreq;
 	struct USB2_SetupData *sd;
 	struct MsgPort *reply;
+	const struct HID_ReportLayout *layout;
+	const struct HID_ReportLayout *other;
 
 	S32 error;
 	S32 stalled;
+	U32 number;
+	U32 packet;
+	U32 add_zero;
 
 	SEMAPHORE_OBTAIN( &hd->Semaphore );
 
 	sd = NULL;
+	packet = 0;
+	add_zero = FALSE;
 
 	if ( hd->Res_Output )
 	{
 		ioreq = hd->Res_Output->IORequests[0];
+		layout = hd->Driver_Mode == HID_DMode_Report ? hd->Layouts[id] : NULL;
+		packet = hd->Res_Output->EndPointMax;
+
+		// HID shorter reports terminate with a short packet when needed.
+		for ( number = 0; ( layout ) && ( packet ) && ( ! ( length % packet ) ) && ( number < 256 ); number++ )
+		{
+			other = hd->Layouts[number];
+
+			if ( ( other ) && ( ! other->PIDSampleDefinition ) &&
+				( other->Bits[HID_Report_Output] > (U32) length * 8 ) &&
+				( ( length > packet ) || ( other->Owner[HID_Report_Output] == layout->Owner[HID_Report_Output] ) ) )
+			{
+				add_zero = TRUE;
+				break;
+			}
+		}
 	}
 	else
 	{
@@ -55,6 +78,7 @@ HID_Write_Output( struct USBBase *usbbase, struct HIDData *hd, struct MsgPort *w
 	ioreq->io_SetupData = sd;
 	ioreq->io_SetupLength = sd ? sizeof( *sd ) : 0;
 	ioreq->io_TimeOut = 1000000;
+	ioreq->io_AddZeroPackets = add_zero;
 
 	IO_DO( ioreq );
 
@@ -63,7 +87,10 @@ HID_Write_Output( struct USBBase *usbbase, struct HIDData *hd, struct MsgPort *w
 		if ( ( ioreq->io_Error != USB2Err_Host_Stall ) || ( ! hd->Res_Output ) ||
 			( ENDPOINTRES_DESTALL( hd->Res_Output ) ) )
 		{
-			IO_DO( ioreq );
+			if ( ! add_zero )
+			{
+				IO_DO( ioreq );
+			}
 		}
 	}
 
@@ -72,6 +99,7 @@ HID_Write_Output( struct USBBase *usbbase, struct HIDData *hd, struct MsgPort *w
 	ioreq->io_Message.mn_ReplyPort = reply;
 	ioreq->io_Data = NULL;
 	ioreq->io_Length = 0;
+	ioreq->io_AddZeroPackets = FALSE;
 
 	if ( ioreq->io_Error )
 	{
@@ -82,8 +110,11 @@ HID_Write_Output( struct USBBase *usbbase, struct HIDData *hd, struct MsgPort *w
 	{
 		ENDPOINTRES_DESTALL( hd->Res_Output );
 
-		// A stalled OUT transfer did not accept the report. Other failures may have.
-		error = ! HID_PID_Control( usbbase, hd, id, USBHID_REPORTTYPE_OUTPUT, FALSE, report, length );
+		// A later packet can stall after the device accepted report data.
+		if ( ( ! add_zero ) && ( length <= packet ) )
+		{
+			error = ! HID_PID_Control( usbbase, hd, id, USBHID_REPORTTYPE_OUTPUT, FALSE, report, length );
+		}
 	}
 
 	SEMAPHORE_RELEASE( &hd->Semaphore );

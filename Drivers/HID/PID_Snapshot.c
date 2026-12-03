@@ -14,9 +14,11 @@
 // --
 
 SEC_CODE U32
-HID_PID_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity )
+HID_PID_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity, U32 extended )
 {
 	struct USB2_PIDReport report;
+	struct USB2_PIDReportInfo info;
+	const struct HID_ReportLayout *layout;
 	struct USB2_Node *node;
 	struct HIDData *hd;
 
@@ -25,9 +27,12 @@ HID_PID_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity 
 	U32 number;
 	U32 type;
 	U32 length;
+	U32 width;
+	U32 kind;
 
 	out = buffer;
 	size = 0;
+	width = extended ? sizeof( info ) : sizeof( report );
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
 
@@ -42,31 +47,59 @@ HID_PID_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity 
 
 		for ( number = 0; number < 256; number++ )
 		{
-			for ( type = USB2_PID_OUTPUT; type <= USB2_PID_FEATURE; type++ )
+			layout = hd->Layouts[number];
+
+			if ( ! layout )
 			{
-				length = HID_PID_Length( hd, number, type );
+				continue;
+			}
+
+			for ( type = extended ? USB2_HID_REPORT_INPUT : USB2_PID_OUTPUT; type <= USB2_PID_FEATURE; type++ )
+			{
+				if ( type == USB2_HID_REPORT_INPUT )
+				{
+					length = layout->HasPIDState ? HID_Raw_Length( hd, number, type, FALSE ) : 0;
+				}
+				else
+				{
+					length = HID_PID_Length( hd, number, type );
+				}
 
 				if ( ! length )
 				{
 					continue;
 				}
 
-				if ( ( out ) && ( capacity >= sizeof( report ) ) )
+				if ( ( out ) && ( capacity >= width ) )
 				{
-					MEM_SET( &report, 0, sizeof( report ) );
+					if ( extended )
+					{
+						kind = type - USB2_HID_REPORT_INPUT;
+						info.InterfaceID = hd->PID_Interface;
+						info.Usage = ( layout->PIDRoleAmbiguous & ( 1U << kind ) ) ? 0 : layout->PIDRole[kind];
+						info.Length = length;
+						info.ReportID = number;
+						info.ReportType = type;
 
-					report.InterfaceID = hd->PID_Interface;
-					report.Length = length;
-					report.ReportID = number;
-					report.ReportType = type;
+						MEM_COPY( &info, out, width );
+					}
+					else
+					{
+						MEM_SET( &report, 0, sizeof( report ) );
 
-					MEM_COPY( &report, out, sizeof( report ) );
+						report.InterfaceID = hd->PID_Interface;
+						report.Length = length;
+						report.ReportID = number;
+						report.ReportType = type;
 
-					out += sizeof( report );
-					capacity -= sizeof( report );
+						MEM_COPY( &report, out, width );
+					}
+
+					out += width;
+					capacity -= width;
 				}
 
-				size += sizeof( report );
+				size += width;
 			}
 		}
 	}
@@ -79,9 +112,10 @@ HID_PID_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity 
 // --
 
 SEC_CODE U32
-HID_PID_Pools( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity )
+HID_PID_Pools( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity, U32 extended )
 {
 	struct USB2_PIDPool pool;
+	struct USB2_PIDPoolInfo info;
 	struct HID_ReportLayout *layout;
 	struct USB2_Node *node;
 	struct HIDData *hd;
@@ -90,6 +124,10 @@ HID_PID_Pools( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity )
 	U32 size;
 	U32 number;
 	U32 length;
+	U32 width;
+	U32 count;
+	U32 index;
+	U32 valid;
 
 	if ( ! id )
 	{
@@ -98,6 +136,8 @@ HID_PID_Pools( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity )
 
 	out = buffer;
 	size = 0;
+	width = extended ? sizeof( info ) : sizeof( pool );
+	count = extended ? USB2_PID_POOL_INFO_FIELD_COUNT : USB2_PID_POOL_FIELD_COUNT;
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
 
@@ -110,49 +150,127 @@ HID_PID_Pools( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity )
 			continue;
 		}
 
-		if ( hd->Layouts[0] )
-		{
-			// A report descriptor that uses IDs must number every report.
-			for ( number = 1; ( number < 256 ) && ( ! hd->Layouts[number] ); number++ )
-			{
-			}
-
-			if ( number < 256 )
-			{
-				break;
-			}
-		}
-
 		for ( number = 0; number < 256; number++ )
 		{
 			length = HID_PID_Length( hd, number, USB2_PID_FEATURE );
 			layout = hd->Layouts[number];
 
-			if ( ( ! length ) || ( layout->PIDPoolAmbiguous ) ||
-				( ! ( layout->PIDPoolSize[0] | layout->PIDPoolSize[1] | layout->PIDPoolSize[2] | layout->PIDPoolSize[3] ) ) )
+			if ( ( ! length ) || ( layout->PIDPoolAmbiguous ) )
 			{
 				continue;
 			}
 
-			if ( ( out ) && ( capacity >= sizeof( pool ) ) )
+			MEM_SET( &info, 0, sizeof( info ) );
+
+			valid = FALSE;
+
+			for ( index = 0; index < count; index++ )
 			{
-				MEM_SET( &pool, 0, sizeof( pool ) );
-				MEM_COPY( layout->PIDPoolOffset, pool.BitOffset, sizeof( pool.BitOffset ) );
-				MEM_COPY( layout->PIDPoolSize, pool.BitSize, sizeof( pool.BitSize ) );
-
-				pool.ReportID = number;
-				pool.Length = length;
-
-				MEM_COPY( &pool, out, sizeof( pool ) );
-
-				out += sizeof( pool );
-				capacity -= sizeof( pool );
+				if ( ( layout->PIDPoolSize[index] ) && ( ! ( layout->PIDPoolAmbiguousFields & ( 1U << index ) ) ) )
+				{
+					info.BitOffset[index] = layout->PIDPoolOffset[index];
+					info.BitSize[index] = layout->PIDPoolSize[index];
+					valid = TRUE;
+				}
 			}
 
-			size += sizeof( pool );
+			if ( ! valid )
+			{
+				continue;
+			}
+
+			if ( ( out ) && ( capacity >= width ) )
+			{
+				if ( extended )
+				{
+					info.ReportID = number;
+					info.Length = length;
+
+					MEM_COPY( &info, out, width );
+				}
+				else
+				{
+					MEM_SET( &pool, 0, sizeof( pool ) );
+					MEM_COPY( info.BitOffset, pool.BitOffset, sizeof( pool.BitOffset ) );
+					MEM_COPY( info.BitSize, pool.BitSize, sizeof( pool.BitSize ) );
+
+					pool.ReportID = number;
+					pool.Length = length;
+
+					MEM_COPY( &pool, out, width );
+				}
+
+				out += width;
+				capacity -= width;
+			}
+
+			size += width;
 		}
 
 		break;
+	}
+
+	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+
+	return ( size );
+}
+
+// --
+
+SEC_CODE U32
+HID_PID_States( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity )
+{
+	struct USB2_PIDState state;
+	struct HID_ReportLayout *layout;
+	struct USB2_Node *node;
+	struct HIDData *hd;
+
+	U8 *out;
+	U32 size;
+	U32 number;
+
+	out = buffer;
+	size = 0;
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+	for ( node = Header_Head( &usbbase->usb_HID_PID ); node; node = Node_Next( node ) )
+	{
+		hd = node->un_Data;
+
+		if ( ( id ) && ( hd->PID_Interface != id ) )
+		{
+			continue;
+		}
+
+		for ( number = 0; number < 256; number++ )
+		{
+			layout = hd->Layouts[number];
+
+			if ( ( ! layout ) || ( ! layout->HasPIDState ) )
+			{
+				continue;
+			}
+
+			if ( ( out ) && ( capacity >= sizeof( state ) ) )
+			{
+				MEM_COPY( &layout->PIDState, &state, sizeof( state ) );
+				state.InterfaceID = hd->PID_Interface;
+				state.ReportID = number;
+
+				MEM_COPY( &state, out, sizeof( state ) );
+
+				out += sizeof( state );
+				capacity -= sizeof( state );
+			}
+
+			size += sizeof( state );
+		}
+
+		if ( id )
+		{
+			break;
+		}
 	}
 
 	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );

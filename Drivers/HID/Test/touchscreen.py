@@ -15,6 +15,7 @@ SOURCES = (
     "Report_Read_Axis", "Report_Bind_Drivers", "Touch_Data", "Touch_Calibration", "Touch_Publish", "Touch_Snapshot", "TouchPad_Frame", "Tablet_Data", "Gamepad_Data",
     "Node_Bit_Alloc", "Node_Bit_Free", "Node_Global_Alloc", "Node_Global_Free",
     "Node_Report_Alloc", "Node_Report_Free", "Node_Usage_Alloc", "Node_Usage_Free",
+    "Raw_Snapshot", "PID_Allocate",
 )
 
 STUBS = r"""
@@ -51,7 +52,7 @@ typedef U64 USB2_ID;
 
 struct USB2_Node { struct USB2_Node *next; PTR un_Data; };
 struct USB2_Header { struct USB2_Node *uh_Head; };
-struct USBBase { struct USB2_Header usb_HID_Touches; int usb_HID_Semaphore; };
+struct USBBase { struct USB2_Header usb_HID_Touches, usb_HID_PID; int usb_HID_Semaphore; };
 #define SEMAPHORE_OBTAIN(s) ((void)(s))
 #define SEMAPHORE_RELEASE(s) ((void)(s))
 
@@ -59,7 +60,7 @@ struct Task { struct { int ln_Pri; } tc_Node; };
 struct RealRequest { struct { U8 *io_Data; U32 io_Actual, io_Length; } req_Public; };
 #define DUMMY(name) struct name { int unused; }
 DUMMY(USB2_MsgPort); DUMMY(IOStdReq); DUMMY(InputEvent); DUMMY(TimeRequest);
-DUMMY(TimeVal); DUMMY(Preferences);
+DUMMY(TimeVal); DUMMY(Preferences); DUMMY(Message);
 DUMMY(USB2_Semaphore); DUMMY(USB2_ASync);
 /* Public gamepad declarations */
 #define Header_Head(head) ((PTR)(head)->uh_Head)
@@ -325,6 +326,8 @@ static void gamepad_samples(struct USBBase *base)
     SEND(1, 4);
     assert(node->Gamepad.Sequence == 2 && node->Gamepad.Buttons == 8);
     assert(hd.Layouts[3]->HasPIDState);
+    assert(hd.Layouts[3]->PIDStateSize[USB2_PID_STATE_ENABLED] == 8);
+    assert(hd.Layouts[3]->PIDStateOffset[USB2_PID_STATE_ENABLED] == 8);
     SEND(3, 1);
     assert(node->Gamepad.Sequence == 2);
     SEND(1, 0);
@@ -335,6 +338,112 @@ static void gamepad_samples(struct USBBase *base)
     SEND(2, 0, 0, 0, 0);
     assert(node->Gamepad.Hat == -1);
     cleanup(base, &hd);
+}
+
+static U32 pid_io_calls;
+static U32 pid_io_fail;
+
+U32 HID_PID_Length(const struct HIDData *hd, U8 id, U8 type)
+{
+    const struct HID_ReportLayout *layout = hd->Layouts[id];
+    U32 kind = type - USB2_HID_REPORT_INPUT;
+    return layout && (layout->PIDTypes & (1U << kind)) ? (layout->Bits[kind] + 7) / 8 : 0;
+}
+
+U32 HID_PID_Control(struct USBBase *base, struct HIDData *hd, U8 id, U8 type, U8 read, U8 *data, U32 length)
+{
+    pid_io_calls++;
+    assert(type == USB2_PID_FEATURE && length == 2);
+    assert(read ? id == 3 : id == 2 && data[0] == 2);
+    if (read)
+    {
+        data[0] = id;
+        data[1] = 9;
+    }
+    return pid_io_calls != pid_io_fail;
+}
+
+static void pid_allocate(struct USBBase *base, struct HIDData *hd)
+{
+    union
+    {
+        struct USB2_PIDAllocate header;
+        U8 bytes[sizeof(struct USB2_PIDAllocate) + 4];
+    } request;
+    struct HID_ReportNode unrelated = {0};
+    struct HID_ReportNode *owner = hd->Layouts[3]->Owner[HID_Report_Feature];
+
+    memset(&request, 0, sizeof(request));
+    request.header.CreateID = 2;
+    request.header.LoadID = 3;
+    request.header.CreateLength = 2;
+    request.header.LoadLength = 2;
+    request.header.Data[0] = 2;
+
+    hd->Layouts[3]->Owner[HID_Report_Feature] = &unrelated;
+    assert(!HID_PID_Allocate(base, hd, &request.header, sizeof(request.bytes)));
+    assert(pid_io_calls == 0);
+    hd->Layouts[3]->Owner[HID_Report_Feature] = owner;
+
+    pid_io_fail = 1;
+    assert(!HID_PID_Allocate(base, hd, &request.header, sizeof(request.bytes)));
+    assert(pid_io_calls == 1 && !request.header.Created);
+
+    pid_io_calls = 0;
+    pid_io_fail = 2;
+    assert(!HID_PID_Allocate(base, hd, &request.header, sizeof(request.bytes)));
+    assert(pid_io_calls == 2 && request.header.Created);
+
+    pid_io_calls = 0;
+    pid_io_fail = 0;
+    request.header.Created = 0;
+    assert(HID_PID_Allocate(base, hd, &request.header, sizeof(request.bytes)) == sizeof(request.bytes));
+    assert(pid_io_calls == 2 && request.header.Created);
+    assert(request.header.Data[2] == 3 && request.header.Data[3] == 9);
+}
+
+static void pid_descriptors(struct USBBase *base)
+{
+    U8 descriptor[] = {
+        0x05,0x01, 0x09,0x04, 0xa1,0x01, 0x05,0x0f,
+        0x85,0x01, 0x09,0x66, 0xa1,0x02, 0x05,0x01, 0x09,0x30, BYTE_FIELDS, 0x91,0x02, 0xc0,
+        0x85,0x02, 0x05,0x0f, 0x09,0xab, 0xa1,0x02, 0x09,0x26, BYTE_FIELDS, 0xb1,0x02, 0xc0,
+        0x85,0x03, 0x09,0x89, 0xa1,0x02, 0x09,0x22, BYTE_FIELDS, 0xb1,0x02, 0xc0,
+        0x85,0x04, 0x09,0x7d, 0xa1,0x02, 0x09,0x23, 0x09,0x7e,
+        0x15,0x00, 0x25,0x64, 0x75,0x08, 0x95,0x02, 0xb1,0x82, 0xc0,
+        0x85,0x05, 0x09,0x7d, 0xa1,0x02, 0x09,0x7e, BYTE_FIELDS, 0x91,0x02, 0xc0,
+        0x85,0x06, 0x09,0x7f, 0xa1,0x02, 0x09,0x81, BYTE_FIELDS, 0xb1,0x02,
+        0x09,0xa8, 0xa1,0x02, 0x09,0x73, BYTE_FIELDS, 0xb1,0x02, 0xc0, 0xc0,
+        0x85,0x07, 0x09,0xab, 0x09,0x7d, 0xa1,0x02, 0x09,0x26, 0xb1,0x02, 0xc0,
+        0x85,0x08, 0x09,0xab, 0xa1,0x02, 0x09,0x26, 0xb1,0x02, 0xc0,
+        0x09,0xab, 0xa1,0x02, 0x09,0x26, 0xb1,0x02, 0xc0, 0xc0
+    };
+    U8 dangling_id[] = {
+        0x05,0x01, 0x09,0x04, 0xa1,0x01, 0x09,0x30, BYTE_FIELDS, 0x81,0x02,
+        0x05,0x0f, 0x09,0x7d, 0xa1,0x02, 0x09,0x7e, 0xb1,0x02, 0xc0, 0x85,0x01, 0xc0
+    };
+    struct HIDData hd = { .ReportBuffer = descriptor, .ReportSize = sizeof(descriptor) };
+    struct HIDData mixed = { .ReportBuffer = dangling_id, .ReportSize = sizeof(dangling_id) };
+    struct HID_PIDGainField *gain;
+
+    assert(!Report_Parse(base, &hd));
+    assert(hd.Layouts[1]->PIDSampleDefinition && !hd.Layouts[1]->PIDTypes);
+    assert(hd.Layouts[2]->PIDRole[HID_Report_Feature] == USB2_PID_ROLE_CREATE_EFFECT);
+    assert(hd.Layouts[3]->PIDRole[HID_Report_Feature] == USB2_PID_ROLE_BLOCK_LOAD);
+    gain = &hd.Layouts[4]->PIDGain[HID_Report_Feature - HID_Report_Output];
+    assert(gain->Offset == 16 && gain->Size == 8 && !gain->Ambiguous && gain->DataFields == 2);
+    gain = &hd.Layouts[5]->PIDGain[HID_Report_Output - HID_Report_Output];
+    assert(gain->Offset == 8 && gain->Size == 8 && !gain->Ambiguous && gain->DataFields == 1);
+    assert(hd.Layouts[6]->PIDPoolOffset[USB2_PID_POOL_ROM_SIZE] == 8);
+    assert(hd.Layouts[6]->PIDPoolOffset[USB2_PID_POOL_CONSTANT_SIZE] == 16);
+    assert(!hd.Layouts[7]->PIDRole[HID_Report_Feature]);
+    assert(hd.Layouts[8]->PIDRoleAmbiguous & (1U << HID_Report_Feature));
+    assert(!HID_Raw_Length(&hd, 1, USB2_PID_OUTPUT, 1));
+    pid_allocate(base, &hd);
+    cleanup(base, &hd);
+
+    assert(Report_Parse(base, &mixed));
+    cleanup(base, &mixed);
 }
 
 static void ignored_collection(struct USBBase *base)
@@ -416,6 +525,7 @@ int main(void)
     touchpad(&base);
     pen_null_axis(&base);
     gamepad_samples(&base);
+    pid_descriptors(&base);
     ignored_collection(&base);
     return 0;
 }
@@ -424,12 +534,13 @@ int main(void)
 
 def main():
     public = (ROOT / "inc_Public/devices/usb2.h").read_text()
+    pid = public[public.index("#define USB2_HID_REPORT_INPUT"):public.index("#define USB2_MSD_QUIRK_PREFER_BOT")]
     gamepads = public[public.index("#define USB2_GAMEPAD_AXES"):public.index("enum USB2_StackState")]
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / "usb2_all.h").write_text("")
         harness = tmp / "touchscreen.c"
-        harness.write_text(STUBS.replace("/* Public gamepad declarations */", gamepads) + "\n" + "\n".join(
+        harness.write_text(STUBS.replace("/* Public gamepad declarations */", pid + gamepads) + "\n" + "\n".join(
             (HID / f"{name}.c").read_text() for name in SOURCES
         ) + "\n" + TESTS)
         binary = tmp / "touchscreen"

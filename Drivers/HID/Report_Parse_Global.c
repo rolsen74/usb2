@@ -134,6 +134,7 @@ S32 error;
 			}
 
 			cur->ReportID = pi->uval;
+			pi->used_report_id = TRUE;
 			break;
 		}
 

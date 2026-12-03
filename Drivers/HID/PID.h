@@ -20,10 +20,12 @@ struct HID_PIDCommand
 	U8 Read;
 	U32 Raw;
 	struct USB2_PIDGain *Gain;
+	struct USB2_PIDAllocate *Allocate;
 	U32 Size;
 	U32 Result;
 };
 
+SEC_CODE U32 HID_PID_Allocate( struct USBBase *usbbase, struct HIDData *hd, struct USB2_PIDAllocate *allocate, U32 size );
 SEC_CODE U32 HID_PID_Control( struct USBBase *usbbase, struct HIDData *hd, U8 id, U8 type, U8 read, U8 *data, U32 length );
 SEC_CODE U32 HID_PID_Gain( struct USBBase *usbbase, struct HIDData *hd, struct USB2_PIDGain *gain );
 

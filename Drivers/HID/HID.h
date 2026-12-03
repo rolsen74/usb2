@@ -106,7 +106,17 @@ enum HID_ReportType
 	HID_Report_TypeCount
 };
 
-#define HID_PID_POOL_FIELDS 4
+#define HID_PID_POOL_FIELDS USB2_PID_POOL_INFO_FIELD_COUNT
+
+struct HID_PIDGainField
+{
+	U32 Offset;
+	U32 Minimum;
+	U32 Maximum;
+	U8 Size;
+	U8 Ambiguous;
+	U8 DataFields;
+};
 
 struct HID_ReportLayout
 {
@@ -114,11 +124,13 @@ struct HID_ReportLayout
 
 	U32 Bits[HID_Report_TypeCount];
 	U8 *PIDStateSample;
+	struct USB2_PIDState PIDState;
+	U32 PIDStateOffset[USB2_PID_STATE_FIELD_COUNT];
+	U32 PIDStateAmbiguous;
+	U8 PIDStateSize[USB2_PID_STATE_FIELD_COUNT];
 	U32 PIDPoolOffset[HID_PID_POOL_FIELDS];
 	U32 PIDPoolCollection;
-	U32 PIDGainOffset;
-	U32 PIDGainMinimum;
-	U32 PIDGainMaximum;
+	struct HID_PIDGainField PIDGain[2];
 	U32 TouchModeOffset;
 	U32 TouchMaximumOffset;
 	U8 TouchModeSize;
@@ -126,15 +138,18 @@ struct HID_ReportLayout
 	U8 TouchFeatureAmbiguous;
 	U8 TouchModeStandalone;
 	U8 PIDPoolSize[HID_PID_POOL_FIELDS];
+	U32 PIDPoolAmbiguousFields;
 	U8 PIDPoolAmbiguous;
-	U8 PIDGainSize;
-	U8 PIDGainAmbiguous;
-	U8 PIDFeatureDataItems;
 	U8 Keys[32];
 	U16 Media;
 	U8 HasMedia;
+	U32 PIDRole[HID_Report_TypeCount];
+	U32 PIDRoleCollection[HID_Report_TypeCount];
+	U8 PIDRoleSeen;
+	U8 PIDRoleAmbiguous;
 	U8 PIDTypes;
 	U8 HasPIDState;
+	U8 PIDSampleDefinition;
 };
 
 struct HID_TouchContact
@@ -300,11 +315,16 @@ struct pintern
 	U32 level;
 	U32 finger_depth;
 	U32 ignored_depth;
+	U32 used_report_id;
 	U32 pid_depth;
+	U32 pid_role_depth;
+	U32 pid_role_collection;
+	U32 pid_role;
+	U32 pid_sample_depth;
 	U32 pid_state_depth;
 	U32 pool_depth;
 	U32 gain_depth;
-	U32 pool_nested;
+	U32 pool_sizes_depth;
 	U32 pool_collection;
 	U8 pool_delimiter;
 	U8 delimiter_open;

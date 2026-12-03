@@ -29,7 +29,8 @@ HID_PID_Length( const struct HIDData *hd, U8 id, U8 type )
 	layout = hd->Layouts[id];
 	kind = type - 1;
 
-	if ( ( ! layout ) || ( ! ( layout->PIDTypes & ( 1U << kind ) ) ) )
+	if ( ( ! layout ) || ( ! ( layout->PIDTypes & ( 1U << kind ) ) ) ||
+		( ( type == USB2_PID_OUTPUT ) && ( layout->PIDSampleDefinition ) ) )
 	{
 		return ( 0 );
 	}
@@ -79,7 +80,9 @@ HID_PID_Transfer( struct USBBase *usbbase, struct HIDData *hd, struct HID_PIDCom
 		HID_Raw_Length( hd, request->ReportID, request->ReportType, ! request->Read ) :
 		HID_PID_Length( hd, request->ReportID, request->ReportType );
 
-	if ( ( ! length ) || ( length != request->Size - sizeof( struct USB2_HIDReportTransfer ) ) ||
+	if ( ( ! length ) || ( ( ! request->Raw ) && ( ! request->Read ) &&
+		( ! HID_Raw_Length( hd, request->ReportID, request->ReportType, TRUE ) ) ) ||
+		( length != request->Size - sizeof( struct USB2_HIDReportTransfer ) ) ||
 		( ( ! request->Read ) && ( request->ReportID ) && ( request->Data[0] != request->ReportID ) ) )
 	{
 		return ( 0 );
@@ -87,7 +90,7 @@ HID_PID_Transfer( struct USBBase *usbbase, struct HIDData *hd, struct HID_PIDCom
 
 	if ( ( request->ReportType == USB2_HID_REPORT_INPUT ) && ( hd->Layouts[request->ReportID]->HasPIDState ) )
 	{
-		if ( ! hd->Layouts[request->ReportID]->PIDStateSample )
+		if ( ( ! hd->Layouts[request->ReportID]->PIDState.Valid ) || ( ! hd->Layouts[request->ReportID]->PIDStateSample ) )
 		{
 			return ( 0 );
 		}

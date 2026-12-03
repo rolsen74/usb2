@@ -77,7 +77,7 @@ HID_Touch_Setup( struct USBBase *usbbase, struct HIDData *hd )
 		}
 
 		if ( ( native_pad ) && ( layout->TouchModeSize ) &&
-			( ( ( layout->PIDFeatureDataItems == 1 ) && ( layout->TouchModeStandalone ) ) ||
+			( ( ( layout->PIDGain[HID_Report_Feature - HID_Report_Output].DataFields == 1 ) && ( layout->TouchModeStandalone ) ) ||
 			  ( HID_PID_Control( usbbase, hd, id, USBHID_REPORTTYPE_FEATURE, TRUE, data, length ) ) ) )
 		{
 			if ( id )

@@ -94,7 +94,8 @@ Use `USB2Tag_Attr_HIDReportTransfer` with the interface ID and a
 `USB2_HIDReportTransfer` header followed by exactly those report bytes.
 Set `Read` to 1 for Input, Output, or Feature reads supported by the device.
 `USB2_HID_REPORT_PID_STATE` records return the latest interrupt sample
-once one arrives. Other reads use control GET_REPORT. A write requires
+after one arrives. Interrupt recovery invalidates that sample until a
+fresh report arrives. Other reads use control GET_REPORT. A write requires
 `USB2_HID_REPORT_WRITABLE` and the report ID prefix when the descriptor
 uses report IDs. The caller owns the buffer until the synchronous return.
 Success returns the full buffer size. Zero indicates failure.
@@ -111,6 +112,9 @@ USB2Gamepads PID GET SELECTOR FILE
 USB2Gamepads PID SET SELECTOR FILE
 USB2Gamepads PID POOL SELECTOR
 USB2Gamepads PID GAIN SELECTOR [VALUE]
+USB2Gamepads PID INFO
+USB2Gamepads PID STATE [INTERFACE]
+USB2Gamepads PID DESCRIPTOR INTERFACE FILE
 ```
 
 The first command prints each report as
@@ -125,32 +129,70 @@ transfer them with `USB2Tag_Attr_PIDTransfer` on the interface ID.
 The transfer returns the full buffer size on success. A feature read
 fills the transfer's data buffer in place. PID Output uses interrupt OUT
 when available. EP0 SET_REPORT handles devices without interrupt OUT and
-writes that stall on interrupt OUT. Requests are serialized with the HID
-worker. Input dispatch continues between synchronous transfers.
+writes that stall before the report can have been accepted. A stall on a
+trailing zero-length packet can follow an accepted report, so that
+transfer returns an error after clearing the halt. Requests are
+serialized with the HID worker. Input dispatch continues between
+synchronous requests.
+
+`PID INFO` lists report IDs, lengths, and the PID usage for each recognized
+report role, including PID State Input. `PID DESCRIPTOR` saves the interface's
+raw report descriptor. `PID STATE` displays the latest state per report ID,
+including the fields present, sample sequence, and system uptime at
+receipt. Omit the interface to show all matching interfaces. Interface
+arguments take the 16 hexadecimal digits before the first colon.
+
+Use `USB2Tag_Attr_PIDReportInfo` for `struct USB2_PIDReportInfo` records
+and `USB2Tag_Attr_PIDStates` for `struct USB2_PIDState` records. Both take
+ID zero or an interface ID, return the required byte count, and copy
+whole records. A state record with `Valid` clear is waiting for a fresh
+sample. State is the latest sample for a report ID, so several effect
+transitions can share one record over time. `USB2Tag_Attr_HIDReportDescriptor`
+takes an interface ID and returns the descriptor length. Supply a buffer
+of at least that size to copy all bytes.
 
 Use `PID POOL SELECTOR` on a listed PID Pool Feature report to read the
 advertised RAM pool size, simultaneous effect count, and management
 and sharing flags. Fields are shown when the descriptor defines them.
 Native clients can query `USB2Tag_Attr_PIDPools` on the interface ID for
-the field locations, keyed by report ID.
+the field locations, keyed by report ID. The extended
+`USB2Tag_Attr_PIDPoolInfo` returns `struct USB2_PIDPoolInfo` records.
+These add ROM pool size, ROM effect count, pool alignment, and sizes of
+the recognized parameter block types when the device defines them.
 
 `PID GAIN SELECTOR` reads the device-wide force-feedback gain and its
 logical range from the selected Device Gain Feature report. Append a
 decimal value in that range to set the gain and read it back. A write
 requires a report whose sole data field is the gain. The stack preserves
 report padding and verifies the value before reporting success.
-Native clients call `USB2_Attr_Set` with `USB2Tag_Attr_PIDGain`, the
-interface ID, and a `struct USB2_PIDGain`. Set `ReportID` from the
-chosen Feature report and zero the reserved bytes. Set `Write` to 0
-to read, or to 1 with the requested `Value`. Success returns the
-structure size and fills `Value`, `Minimum`, and `Maximum`. A failed
-write verification can leave the new value active. Query the gain again
-to confirm its state.
+For controllers with an Output gain report, use `PID GAIN SELECTOR VALUE`
+with its Output selector. A standalone Output gain write confirms that
+the transport accepted the report.
 
-The calling application manages effect allocation, timing, and cleanup.
-AmigaInput force-feedback integration and hardware validation are pending.
-Persistent touch calibration, display assignment, and high-resolution
-wheel multiplier support are also pending.
+Native clients call `USB2_Attr_Set` with `USB2Tag_Attr_PIDGain`, the
+interface ID, and a `struct USB2_PIDGain`. Set `ReportID` from the chosen
+report and zero the reserved bytes. Use `USB2_PID_GAIN_READ_FEATURE`,
+`USB2_PID_GAIN_VERIFY_FEATURE`, or `USB2_PID_GAIN_WRITE_OUTPUT` in
+`Write`. Success returns the structure size and fills the logical
+range. A failed Feature write verification can leave the new value
+active. Query the Feature report again to confirm its state.
+
+For a device-managed pool, `USB2Tag_Attr_PIDAllocate` runs the Create New
+Effect and Block Load Feature requests as one operation within the
+selected HID interface. Set the report IDs and lengths using the
+Create Effect and Block Load roles. Supply `struct USB2_PIDAllocate`
+followed by the complete Create report bytes, including its report ID
+when numbered, then space for the complete Block Load reply. Zero
+`Reserved`. A full-size return means both transfers completed. Decode
+the device's Block Load status before using the handle. On failure,
+`Created` indicates that the Create transfer completed before the Load
+failed, so software should account for a possible device allocation
+before retrying.
+
+Applications manage Set Effect, parameters, playback, stop, and Block
+Free. Driver-managed pool allocation and movement, live custom-force
+streaming, and native AmigaInput force-feedback integration remain
+pending.
 
 [USB-IF Physical Interface Devices specification](https://www.usb.org/sites/default/files/pid1_02.pdf)
 

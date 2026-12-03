@@ -959,6 +959,17 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_HIDTouchHistory ( USB2Tag_Dummy + 301 )
 // [S.] struct USB2_HIDPointerButtons, by claimed interface ID, from the registration's task.
 #define USB2Tag_Attr_HIDPointerButtons ( USB2Tag_Dummy + 302 )
+// [G.] Raw HID report descriptor. ID is the interface. Size query or full copy.
+#define USB2Tag_Attr_HIDReportDescriptor ( USB2Tag_Dummy + 303 )
+// [G.] struct USB2_PIDState[], ID zero or interface ID. Copies whole records.
+#define USB2Tag_Attr_PIDStates ( USB2Tag_Dummy + 304 )
+// [G.] struct USB2_PIDReportInfo[], ID zero or interface ID.
+#define USB2Tag_Attr_PIDReportInfo ( USB2Tag_Dummy + 305 )
+// [S.] Paired Create New Effect and Block Load Feature transfers by interface ID.
+// Returns the full buffer size if both transfers succeed. Decode the Block Load status separately.
+#define USB2Tag_Attr_PIDAllocate ( USB2Tag_Dummy + 306 )
+// [G.] struct USB2_PIDPoolInfo[], filtered by interface ID. Copies whole records.
+#define USB2Tag_Attr_PIDPoolInfo ( USB2Tag_Dummy + 307 )
 
 struct USB2_HIDPointerButtons
 {
@@ -1123,6 +1134,32 @@ struct USB2_HIDReportTransfer
 	U8 Data[];
 };
 
+enum USB2PIDStateField
+{
+	USB2_PID_STATE_PLAYING,
+	USB2_PID_STATE_PAUSED,
+	USB2_PID_STATE_ENABLED,
+	USB2_PID_STATE_SAFETY,
+	USB2_PID_STATE_OVERRIDE,
+	USB2_PID_STATE_POWER,
+	USB2_PID_STATE_EFFECT,
+	USB2_PID_STATE_FIELD_COUNT
+};
+
+struct USB2_PIDState
+{
+	USB2_ID InterfaceID;
+	U32 Sequence; // Zero until the first sample.
+	U32 Seconds; // Timestamp in system uptime.
+	U32 Microseconds;
+	U32 Fields; // Bit per USB2PIDStateField decoded in this sample.
+	U32 Flags; // Boolean values, indexed by USB2PIDStateField.
+	U32 Effect; // Effect index or handle when its field bit is set.
+	U8 ReportID;
+	U8 Valid; // Cleared on interrupt recovery.
+	U8 Reserved[2];
+};
+
 #define USB2_PID_OUTPUT  2
 #define USB2_PID_FEATURE 3
 
@@ -1134,6 +1171,29 @@ struct USB2_PIDReport
 	U8 ReportType;
 };
 
+struct USB2_PIDReportInfo
+{
+	USB2_ID InterfaceID;
+	U32 Usage; // Full PID logical collection usage, or zero when unknown or ambiguous.
+	U16 Length;
+	U8 ReportID;
+	U8 ReportType;
+};
+
+#define USB2_PID_ROLE_BLOCK_LOAD 0x000f0089U
+#define USB2_PID_ROLE_CREATE_EFFECT 0x000f00abU
+
+struct USB2_PIDAllocate
+{
+	U16 CreateLength;
+	U16 LoadLength;
+	U8 CreateID;
+	U8 LoadID;
+	U8 Created; // Set on confirmed Create transfer, even if Load fails.
+	U8 Reserved;
+	U8 Data[]; // Complete Create Feature bytes followed by space for complete Block Load Feature.
+};
+
 struct USB2_PIDTransfer
 {
 	U8 ReportID;
@@ -1142,7 +1202,11 @@ struct USB2_PIDTransfer
 	U8 Reserved;
 	U8 Data[];
 };
-// Write is 0 for read, 1 for set and verify. Minimum and Maximum are outputs.
+#define USB2_PID_GAIN_READ_FEATURE 0
+#define USB2_PID_GAIN_VERIFY_FEATURE 1
+#define USB2_PID_GAIN_WRITE_OUTPUT 2
+
+// Output writes confirm transfer only. Minimum and Maximum are outputs.
 struct USB2_PIDGain
 {
 	U32 Value;
@@ -1167,6 +1231,30 @@ struct USB2_PIDPool
 	U32 BitOffset[USB2_PID_POOL_FIELD_COUNT]; // LSB-first from byte 0, including any report ID byte.
 	U8 BitSize[USB2_PID_POOL_FIELD_COUNT]; // Zero means the field is absent.
 	U16 Length; // Includes the report ID byte when ReportID is nonzero.
+	U8 ReportID;
+	U8 Reserved;
+};
+
+enum USB2PIDPoolInfoField
+{
+	USB2_PID_POOL_ROM_SIZE = USB2_PID_POOL_FIELD_COUNT,
+	USB2_PID_POOL_ROM_EFFECT_COUNT,
+	USB2_PID_POOL_ALIGNMENT,
+	USB2_PID_POOL_EFFECT_SIZE,
+	USB2_PID_POOL_ENVELOPE_SIZE,
+	USB2_PID_POOL_CONDITION_SIZE,
+	USB2_PID_POOL_CUSTOM_SIZE,
+	USB2_PID_POOL_PERIODIC_SIZE,
+	USB2_PID_POOL_CONSTANT_SIZE,
+	USB2_PID_POOL_RAMP_SIZE,
+	USB2_PID_POOL_INFO_FIELD_COUNT
+};
+
+struct USB2_PIDPoolInfo
+{
+	U32 BitOffset[USB2_PID_POOL_INFO_FIELD_COUNT];
+	U8 BitSize[USB2_PID_POOL_INFO_FIELD_COUNT];
+	U16 Length;
 	U8 ReportID;
 	U8 Reserved;
 };

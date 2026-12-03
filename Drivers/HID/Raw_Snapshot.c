@@ -29,7 +29,7 @@ HID_Raw_Length( struct HIDData *hd, U8 id, U8 type, U32 write )
 	kind = type - USB2_HID_REPORT_INPUT;
 	layout = hd->Layouts[id];
 
-	if ( ! layout )
+	if ( ( ! layout ) || ( ( type == USB2_HID_REPORT_OUTPUT ) && ( layout->PIDSampleDefinition ) ) )
 	{
 		return ( 0 );
 	}
@@ -121,6 +121,50 @@ HID_Raw_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity 
 
 		if ( id )
 		{
+			break;
+		}
+	}
+
+	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+
+	return ( size );
+}
+
+// --
+
+SEC_CODE U32
+HID_Raw_Descriptor( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity )
+{
+	struct USB2_Node *node;
+	struct HIDData *hd;
+
+	U32 size;
+
+	if ( ! id )
+	{
+		return ( 0 );
+	}
+
+	size = 0;
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+	for ( node = Header_Head( &usbbase->usb_HID_PID ); node; node = Node_Next( node ) )
+	{
+		hd = node->un_Data;
+
+		if ( hd->PID_Interface == id )
+		{
+			if ( hd->Driver_Mode == HID_DMode_Report )
+			{
+				size = hd->ReportSize;
+
+				if ( ( buffer ) && ( size ) && ( capacity >= size ) )
+				{
+					MEM_COPY( hd->ReportBuffer, buffer, size );
+				}
+			}
+
 			break;
 		}
 	}

@@ -355,14 +355,26 @@ PTR mem;
 			return ( HID_Raw_Snapshot( usbbase, id, buffer, buffersize ) );
 		}
 
-		case USB2Tag_Attr_PIDReports:
+		case USB2Tag_Attr_HIDReportDescriptor:
 		{
-			return ( HID_PID_Snapshot( usbbase, id, buffer, buffersize ) );
+			return ( HID_Raw_Descriptor( usbbase, id, buffer, buffersize ) );
 		}
 
+		case USB2Tag_Attr_PIDStates:
+		{
+			return ( HID_PID_States( usbbase, id, buffer, buffersize ) );
+		}
+
+		case USB2Tag_Attr_PIDReportInfo:
+		case USB2Tag_Attr_PIDReports:
+		{
+			return ( HID_PID_Snapshot( usbbase, id, buffer, buffersize, tag == USB2Tag_Attr_PIDReportInfo ) );
+		}
+
+		case USB2Tag_Attr_PIDPoolInfo:
 		case USB2Tag_Attr_PIDPools:
 		{
-			return ( HID_PID_Pools( usbbase, id, buffer, buffersize ) );
+			return ( HID_PID_Pools( usbbase, id, buffer, buffersize, tag == USB2Tag_Attr_PIDPoolInfo ) );
 		}
 
 		case USB2Tag_Attr_HIDTouchCalibration:

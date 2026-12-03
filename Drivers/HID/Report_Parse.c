@@ -21,6 +21,7 @@ struct HID_GlobalNode gstack;
 struct pintern pi;
 U32 max_bits;
 U32 id;
+U32 pid_reports;
 S32 error;
 U8 prefix;
 
@@ -153,20 +154,30 @@ HID_DEBUG(
 	}
 
 	max_bits = 0;
+	pid_reports = hd->GamepadPID != 0;
 
 	for ( id = 0; id < 256; id++ )
 	{
 		layout = hd->Layouts[id];
 
-		if ( ( layout ) && ( layout->Bits[HID_Report_Input] ) )
+		if ( ! layout )
+		{
+			continue;
+		}
+
+		pid_reports |= layout->HasPIDState || layout->PIDSampleDefinition;
+
+		if ( layout->Bits[HID_Report_Input] )
 		{
 			max_bits = MAX( max_bits, layout->Bits[HID_Report_Input] );
 			hd->NumberedInput |= ( id != 0 );
 		}
 	}
 
-	if ( ( ( ! max_bits ) && ( ! hd->GamepadPID ) ) || ( ( hd->NumberedInput ) && ( hd->Layouts[0] ) &&
-		( hd->Layouts[0]->Bits[HID_Report_Input] ) ) )
+	// Preserve legacy HID devices that number only their Output or Feature reports.
+	if ( ( ( ! max_bits ) && ( ! hd->GamepadPID ) ) ||
+		( ( hd->Layouts[0] ) && ( ( ( pi.used_report_id ) && ( pid_reports ) ) ||
+			( ( hd->NumberedInput ) && ( hd->Layouts[0]->Bits[HID_Report_Input] ) ) ) ) )
 	{
 		goto bailout;
 	}

@@ -50,55 +50,46 @@ WriteValue( U8 *data, U32 offset, U8 size, U32 value )
 SEC_CODE U32
 HID_PID_Gain( struct USBBase *usbbase, struct HIDData *hd, struct USB2_PIDGain *gain )
 {
-	const struct HID_ReportLayout *layout;
+	const struct HID_PIDGainField *field;
 
 	U8 *data;
 	U32 length;
 	U32 offset;
 	U32 value;
 	U32 result;
-	U32 number;
 	U8 width;
 	U8 id;
+	U8 type;
 
 	id = gain->ReportID;
+	type = gain->Write == USB2_PID_GAIN_WRITE_OUTPUT ? USB2_PID_OUTPUT : USB2_PID_FEATURE;
 
-	length = HID_PID_Length( hd, id, USB2_PID_FEATURE );
+	length = HID_PID_Length( hd, id, type );
 
 	if ( ! length )
 	{
 		return ( 0 );
 	}
 
-	layout = hd->Layouts[id];
-	offset = layout->PIDGainOffset;
-	width = layout->PIDGainSize;
+	field = &hd->Layouts[id]->PIDGain[type - USB2_PID_OUTPUT];
+	offset = field->Offset;
+	width = field->Size;
 
-	if ( ( ! width ) || ( width > 32 ) || ( layout->PIDGainAmbiguous ) ||
+	if ( ( ! width ) || ( width > 32 ) || ( field->Ambiguous ) ||
 		( offset < ( id ? 8U : 0U ) ) || ( offset > length * 8 ) || ( width > length * 8 - offset ) )
 	{
 		return ( 0 );
 	}
 
-	if ( hd->Layouts[0] )
-	{
-		for ( number = 1; number < 256; number++ )
-		{
-			if ( hd->Layouts[number] )
-			{
-				return ( 0 );
-			}
-		}
-	}
-
 	// Replaying a different data field in the same Feature report can have side effects.
-	if ( ( gain->Write ) && ( ( layout->PIDFeatureDataItems != 1 ) ||
-		( gain->Value < layout->PIDGainMinimum ) || ( gain->Value > layout->PIDGainMaximum ) ) )
+	if ( ( gain->Write ) && ( ( field->DataFields != 1 ) ||
+		( ! HID_Raw_Length( hd, id, type, TRUE ) ) ||
+		( gain->Value < field->Minimum ) || ( gain->Value > field->Maximum ) ) )
 	{
 		return ( 0 );
 	}
 
-	data = MEM_ALLOCVEC( length, FALSE );
+	data = MEM_ALLOCVEC( length, type == USB2_PID_OUTPUT );
 
 	if ( ! data )
 	{
@@ -106,6 +97,27 @@ HID_PID_Gain( struct USBBase *usbbase, struct HIDData *hd, struct USB2_PIDGain *
 	}
 
 	result = 0;
+
+	if ( type == USB2_PID_OUTPUT )
+	{
+		if ( id )
+		{
+			data[0] = id;
+		}
+
+		WriteValue( data, offset, width, gain->Value );
+
+		if ( HID_Write_Output( usbbase, hd, NULL, id, data, length ) )
+		{
+			gain->Minimum = field->Minimum;
+			gain->Maximum = field->Maximum;
+			result = sizeof( *gain );
+		}
+
+		MEM_FREEVEC( data );
+
+		return ( result );
+	}
 
 	SEMAPHORE_OBTAIN( &hd->Semaphore );
 
@@ -127,12 +139,12 @@ HID_PID_Gain( struct USBBase *usbbase, struct HIDData *hd, struct USB2_PIDGain *
 
 	value = ReadValue( data, offset, width );
 
-	if ( ( value >= layout->PIDGainMinimum ) && ( value <= layout->PIDGainMaximum ) &&
+	if ( ( value >= field->Minimum ) && ( value <= field->Maximum ) &&
 		( ( ! gain->Write ) || ( value == gain->Value ) ) )
 	{
 		gain->Value = value;
-		gain->Minimum = layout->PIDGainMinimum;
-		gain->Maximum = layout->PIDGainMaximum;
+		gain->Minimum = field->Minimum;
+		gain->Maximum = field->Maximum;
 		result = sizeof( *gain );
 	}
 

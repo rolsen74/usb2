@@ -69,8 +69,18 @@ HID_PID_Process( struct USBBase *usbbase, struct HIDData *hd )
 
 	if ( ( request = MSGPORT_GETMSG( &hd->PID_MsgPort ) ) )
 	{
-		request->Result = request->Gain ? HID_PID_Gain( usbbase, hd, request->Gain ) :
-			HID_PID_Transfer( usbbase, hd, request );
+		if ( request->Allocate )
+		{
+			request->Result = HID_PID_Allocate( usbbase, hd, request->Allocate, request->Size );
+		}
+		else if ( request->Gain )
+		{
+			request->Result = HID_PID_Gain( usbbase, hd, request->Gain );
+		}
+		else
+		{
+			request->Result = HID_PID_Transfer( usbbase, hd, request );
+		}
 
 		MSGPORT_REPLYMSG( request );
 
@@ -182,7 +192,7 @@ HID_PID_SubmitGain( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
 
 	gain = buffer;
 
-	if ( ( gain->Write > 1 ) || ( gain->Reserved[0] ) || ( gain->Reserved[1] ) )
+	if ( ( gain->Write > USB2_PID_GAIN_WRITE_OUTPUT ) || ( gain->Reserved[0] ) || ( gain->Reserved[1] ) )
 	{
 		return ( 0 );
 	}
@@ -190,6 +200,34 @@ HID_PID_SubmitGain( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
 	MEM_SET( &request, 0, sizeof( request ) );
 
 	request.Gain = gain;
+
+	return ( Submit( usbbase, id, &request ) );
+}
+
+// --
+
+
+SEC_CODE U32
+HID_PID_SubmitAllocate( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
+{
+	struct HID_PIDCommand request;
+
+	if ( ( ! buffer ) || ( size < sizeof( struct USB2_PIDAllocate ) ) )
+	{
+		return ( 0 );
+	}
+
+	((struct USB2_PIDAllocate *) buffer)->Created = FALSE;
+
+	if ( ( ! id ) || ( size == sizeof( struct USB2_PIDAllocate ) ) )
+	{
+		return ( 0 );
+	}
+
+	MEM_SET( &request, 0, sizeof( request ) );
+
+	request.Allocate = buffer;
+	request.Size = size;
 
 	return ( Submit( usbbase, id, &request ) );
 }

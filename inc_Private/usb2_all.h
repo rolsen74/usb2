@@ -200,11 +200,14 @@ SEC_CODE S32 USB2_SetDevicePrefs( struct USBBase *usbbase, const struct USB2_Dev
 SEC_CODE void USB2_GetDevicePolicy( struct USBBase *usbbase, const struct USB2UnitIdentity *identity,
 	struct USB2_DevicePolicy *policy, struct USB2_DeviceDefaults *defaults );
 #ifdef DRV_HID
-SEC_CODE U32 HID_PID_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
-SEC_CODE U32 HID_PID_Pools( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
+SEC_CODE U32 HID_PID_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity, U32 extended );
+SEC_CODE U32 HID_PID_Pools( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity, U32 extended );
 SEC_CODE U32 HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size, U32 raw );
 SEC_CODE U32 HID_Set_Registered_Buttons( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size );
 SEC_CODE void HID_Registered_Buttons( struct USBBase *usbbase, struct RealRegister *reg, U32 buttons );
+SEC_CODE U32 HID_Raw_Descriptor( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
+SEC_CODE U32 HID_PID_SubmitAllocate( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size );
+SEC_CODE U32 HID_PID_States( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
 SEC_CODE U32 HID_Raw_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
 SEC_CODE U32 HID_PID_SubmitGain( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size );
 SEC_CODE void HID_Set_NumLock( struct USBBase *usbbase, U32 mode, S32 live );

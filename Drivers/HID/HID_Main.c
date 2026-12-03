@@ -37,8 +37,107 @@ StackDetached( struct USBBase *usbbase, struct HIDData *hd )
 
 // --
 
+SEC_CODE static void
+UpdatePIDState( struct USBBase *usbbase, struct HID_ReportLayout *layout, U8 *data )
+{
+	struct USB2_PIDState state;
+	struct TimeVal time;
+
+	U32 index;
+	U32 offset;
+	U32 bit;
+	U32 value;
+	U32 length;
+
+	length = ( layout->Bits[HID_Report_Input] + 7 ) / 8;
+
+	if ( ! layout->PIDStateSample )
+	{
+		layout->PIDStateSample = MEM_ALLOCVEC( length, FALSE );
+	}
+
+	if ( layout->PIDStateSample )
+	{
+		MEM_COPY( data, layout->PIDStateSample, length );
+	}
+
+	MEM_SET( &state, 0, sizeof( state ) );
+
+	usbbase->usb_ITimer->GetUpTime( &time );
+
+	state.Seconds = time.Seconds;
+	state.Microseconds = time.Microseconds;
+	state.Valid = TRUE;
+
+	for ( index = 0; index < USB2_PID_STATE_FIELD_COUNT; index++ )
+	{
+		if ( ( ! layout->PIDStateSize[index] ) || ( layout->PIDStateAmbiguous & ( 1U << index ) ) )
+		{
+			continue;
+		}
+
+		offset = layout->PIDStateOffset[index];
+		value = 0;
+
+		for ( bit = 0; bit < layout->PIDStateSize[index]; bit++, offset++ )
+		{
+			value |= (U32) ( ( data[offset / 8] >> ( offset % 8 ) ) & 1 ) << bit;
+		}
+
+		state.Fields |= 1U << index;
+
+		if ( index == USB2_PID_STATE_EFFECT )
+		{
+			state.Effect = value;
+		}
+		else if ( value )
+		{
+			state.Flags |= 1U << index;
+		}
+	}
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+	state.Sequence = layout->PIDState.Sequence + 1;
+
+	if ( ! state.Sequence )
+	{
+		state.Sequence = 1;
+	}
+
+	MEM_COPY( &state, &layout->PIDState, sizeof( state ) );
+
+	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+}
+
+// --
+
+SEC_CODE static void
+InvalidatePIDState( struct USBBase *usbbase, struct HIDData *hd )
+{
+	struct HID_ReportLayout *layout;
+
+	U32 index;
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
+
+	for ( index = 0; index < 256; index++ )
+	{
+		layout = hd->Layouts[index];
+
+		if ( ( layout ) && ( layout->HasPIDState ) )
+		{
+			layout->PIDState.Valid = FALSE;
+		}
+	}
+
+	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+}
+
+// --
+
 SEC_CODE static struct HID_ReportNode *
-InputWorker( struct USBBase *usbbase, struct HIDData *hd, struct RealRequest *ioreq )
+InputWorker( struct USBBase *usbbase, struct HIDData *hd, struct RealRequest *ioreq, U32 recovering )
 {
 	struct HID_ReportLayout *layout;
 
@@ -67,19 +166,9 @@ InputWorker( struct USBBase *usbbase, struct HIDData *hd, struct RealRequest *io
 		return ( NULL );
 	}
 
-	if ( layout->HasPIDState )
+	if ( ( layout->HasPIDState ) && ( ! recovering ) )
 	{
-		length = ( layout->Bits[HID_Report_Input] + 7 ) / 8;
-
-		if ( ! layout->PIDStateSample )
-		{
-			layout->PIDStateSample = MEM_ALLOCVEC( length, FALSE );
-		}
-
-		if ( layout->PIDStateSample )
-		{
-			MEM_COPY( data, layout->PIDStateSample, length );
-		}
+		UpdatePIDState( usbbase, layout, data );
 	}
 
 	return ( layout->Owner[HID_Report_Input] );
@@ -239,6 +328,11 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 
 			if ( ioreq->req_Public.io_Error )
 			{
+				if ( ! transfer->Recovery )
+				{
+					InvalidatePIDState( usbbase, hd );
+				}
+
 				if ( ( ! transfer->Recovery ) || ( ioreq->req_Public.io_Error == USB2Err_Device_Detached ) ||
 					( ( transfer->Recovery != USB2Err_Device_Detached ) && ( ioreq->req_Public.io_Error == USB2Err_Host_Stall ) ) )
 				{
@@ -253,7 +347,7 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 				transfer->Errors = 0;
 			}
 
-			rn = InputWorker( usbbase, hd, ioreq );
+			rn = InputWorker( usbbase, hd, ioreq, transfer->Recovery );
 
 			if ( ( rn ) && ( rn->Running ) )
 			{
