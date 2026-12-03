@@ -1005,6 +1005,12 @@ STR name;
 			break;
 		}
 
+		case 0x0C:
+		{
+			name = "Unassigned USB class";
+			break;
+		}
+
 		case USBCLASS_Content_Security:
 		{
 			name = "Content Security";
