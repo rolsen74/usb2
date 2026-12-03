@@ -2,7 +2,8 @@
 
 The MSD driver exposes devices through `usb2disk.device`. Its standard
 transport is USB Bulk-Only Transport (BOT), which accepts SCSI transparent,
-ATAPI CD/DVD, UFI floppy, and SFF-8070i interfaces. BOT probes LUNs 0–15
+Reduced Block Commands (RBC), ATAPI CD/DVD, UFI floppy, and SFF-8070i
+interfaces. BOT probes LUNs 0–15
 up to the maximum reported by the device and uses LUN 0 if the query fails.
 
 - Block reads and writes support 32-bit and 64-bit byte offsets. The driver
@@ -11,13 +12,25 @@ up to the maximum reported by the device and uses LUN 0 if the query fails.
   transparent subclass.
 - `TD_SEEK`, `TD_FORMAT`, and their 64-bit counterparts are implemented.
   `TD_FORMAT` writes the supplied sector data without issuing SCSI FORMAT UNIT.
-- Removable media is checked every two seconds. The driver tracks media
-  presence and disk changes and signals registered `TD_ADDCHANGEINT` handlers.
-- On supported removable drives, `TD_EJECT` loads media when `io_Length` is
-  0 and ejects it when `io_Length` is 1. `TD_MOTOR` sends START STOP UNIT for
-  UFI and SFF floppy devices.
-- CD-ROM media is reported as write-protected. `CMD_UPDATE` synchronizes the
-  cache on supported writable devices.
+- The driver polls removable media every two seconds between request batches.
+  A reported medium change or capacity change invalidates cached geometry and
+  cancels queued writes, formats, and raw SCSI mutations for that unit.
+  `TD_ADDCHANGEINT` signals registered handlers.
+- `TD_EJECT` loads media with `io_Length` 0 and ejects it with `io_Length` 1
+  on supported removable drives. Eject checks the medium and completes any
+  required cache sync before sending START STOP UNIT. A failed sync aborts
+  eject. UFI drives use `TD_MOTOR` for motor control.
+- `CMD_UPDATE` synchronizes the cache on writable devices that support it.
+  When the SCSI caching mode page reports write caching disabled, the driver
+  can complete the update without a sync command. CD-ROM media is write-protected.
+- `ETD_READ`, `ETD_WRITE`, `ETD_UPDATE`, `ETD_CLEAR`, `ETD_MOTOR`,
+  `ETD_SEEK`, `ETD_FORMAT`, and the four NSD extended 64-bit variants use
+  `IOExtTD`. Pass the maximum acceptable disk-change count in `iotd_Count`
+  and leave `iotd_SecLabel` null. [AmigaOS trackdisk documentation](https://wiki.amigaos.net/wiki/Trackdisk_Device)
+- `CMD_STOP` holds pending requests for the selected unit after active
+  I/O finishes. `CMD_START` resumes the queue. `CMD_FLUSH` aborts queued
+  requests. Exec `AbortIO()` handles active USB transfers and held change
+  interrupts as well as queued requests.
 
 ## SCSI unit identification
 
@@ -44,7 +57,8 @@ Run `USB2Legacy scsi-block-limits UNIT` to read Block Limits VPD page
 maximum and optimal transfer lengths and optimal transfer granularity
 in logical blocks. A maximum of zero means the LUN reports no limit.
 A zero optimal length or granularity means the LUN supplies no value.
-This query does not change the driver's request sizing.
+The driver also reads this page during media discovery and uses a reported
+maximum to cap each ordinary block transfer.
 [T10 Block Limits VPD](https://www.t10.org/ftp/t10/document.03/03-028r2.pdf#page=3) · [Block Limits zero values](https://www.seagate.com/files/staticfiles/support/docs/manual/Interface%20manuals/100293068h.pdf#page=354)
 
 Run `USB2Legacy scsi-block-characteristics UNIT` to read VPD page 0xB1
@@ -56,7 +70,10 @@ form factor. Unreported and reserved values are shown separately.
 Run `USB2Legacy scsi-provisioning UNIT` to read VPD page 0xB2 from an
 advertising direct-access LUN. It reports the provisioning type and
 whether the LUN supports UNMAP or using WRITE SAME (10) or (16) to unmap
-blocks. This is a read-only query.
+blocks. Applications can explicitly request UNMAP through `HD_SCSICMD`
+when the LUN advertises it. The driver checks the descriptor list, media
+generation, write protection, current capacity, reported limits, and
+reported alignment. Filesystem discard integration is unavailable.
 [Seagate SCSI Commands Reference §4.4.11](https://www.seagate.com/files/staticfiles/support/docs/manual/Interface%20manuals/100293068h.pdf#page=369)
 
 Run `USB2Legacy scsi-caching UNIT` to report the current write-cache
@@ -75,6 +92,16 @@ A disk change or disconnect during the query returns `TDERR_DiskChanged`.
 
 [USB-IF UFI Flexible Disk Page](https://www.usb.org/sites/default/files/usbmass-ufi10.pdf#page=26)
 
+## UFI physical format
+
+Applications can send a single-track UFI FORMAT UNIT through `HD_SCSICMD`
+on BOT, CB, or CBI. The driver checks the requested track, side, and format
+parameters against the mounted medium's READ FORMAT CAPACITIES response.
+Supported geometries are 720 KiB, 1,232 blocks of 1,024 bytes, and 1,440 KiB.
+The command uses a 120-second completion timeout and checks capacity after
+success. A geometry change advances the media generation and fences queued
+mutations. [USB-IF UFI specification](https://www.usb.org/sites/default/files/usbmass-ufi10.pdf#page=16)
+
 ## UFI Control/Bulk/Interrupt
 
 USB2 binds full-speed single-LUN UFI floppy devices with protocol 0 and
@@ -83,8 +110,9 @@ the unit through the same media and block interfaces used by BOT. The
 driver issues 12-byte UFI command blocks over ADSC, moves data over bulk,
 and reads ASC and ASCQ from the command-completion interrupt.
 
-The supported commands cover inquiry, sense, capacity, media state,
-mode sense, and ordinary block reads and writes. ADSC and bulk stalls
+Supported commands cover inquiry, sense, capacity, media state, mode
+sense and select, block reads and writes, verify without comparison
+data, and single-track physical format. ADSC and bulk stalls
 have separate recovery paths. After an uncertain transfer the driver
 requires completion of the CBI command block reset and clears endpoint
 halts before the next command. It reports the failed transfer without
@@ -109,15 +137,12 @@ Physical Control/Bulk drive validation is pending.
 
 ## Limitations
 
-- Exec queue and device-control commands `CMD_START`, `CMD_STOP`, `CMD_FLUSH`,
-  and `CMD_RESET` are unsupported. Use `TD_MOTOR` for a supported floppy
-  motor and `CMD_UPDATE` to commit buffered writes.
-- `TD_REMOVE`, `TD_GETNUMTRACKS`, `TD_RAWREAD`, `TD_RAWWRITE`, and the ETD
-  commands are unsupported. `TD_GETGEOMETRY` returns the device's sector size
-  and a synthetic track layout, with the sector count capped at `0xffffffff`.
-  `NSCMD_TD_GETGEOMETRY64` returns the full count.
-- The recent CD/DVD, floppy, media-change, and 64-bit paths build successfully
-  but have not been verified with physical drives in this workspace.
+- `CMD_RESET`, `TD_REMOVE`, `TD_GETNUMTRACKS`, raw tracks, and sector
+  labels are unsupported. `TD_GETGEOMETRY` caps the sector count at
+  `0xffffffff`. `NSCMD_TD_GETGEOMETRY64` returns the full count.
+- QIC tape, lockable storage, and IEEE 1667 need separate command-set support.
+- Physical RBC, UFI format, active cancellation, discard, and cache-flush
+  behavior still need runtime validation.
 
 ## Build and install
 
@@ -146,11 +171,14 @@ USB2 selects a SCSI transparent UAS alternate setting with all four
 required bulk pipes, then issues SCSI REPORT LUNS before publishing units through
 `usb2disk.device`. Sparse peripheral-addressed LUNs on bus zero are
 supported. A device that returns an unsupported-command sense code
-uses LUN 0. UAS takes precedence over BOT on eligible high-speed
-interfaces. If a transport error leaves the command state uncertain,
-reconnect the device before retrying.
+uses LUN 0. LUNs are staged until discovery completes. When UAS discovery
+fails and the stack can safely select a valid BOT alternate, USB2 tries BOT.
+An uncertain runtime UAS failure schedules port recovery and re-enumeration.
+The old units detach and the driver reports the failed command.
 
-SuperSpeed UAS requires bulk streams. Use a device with a BOT alternate
+UAS serializes commands and has a fixed LUN inventory for each attachment.
+It supports single-level bus-zero peripheral addresses. SuperSpeed UAS
+requires bulk streams. Use a device with a BOT alternate
 setting for SuperSpeed storage on this stack. On emulated AmigaOS 4.1,
 QEMU's `usb-uas` on EHCI exposed sparse LUNs 0 and 3. Both passed
 independent 512-byte read, write, and readback checks. Both open UAS

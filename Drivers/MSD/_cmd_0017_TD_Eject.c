@@ -17,6 +17,8 @@ SEC_CODE S32 MSD_Cmd_0017_TD_Eject( struct USBBase *usbbase, struct MSDDevice *m
 struct DoBulkResult result;
 struct DoBulkStruct dbs;
 struct MSDDisk *msddisk;
+U32 generation;
+S32 ready;
 
 	TASK_NAME_ENTER( "MSD : TD_Eject" );
 
@@ -29,7 +31,7 @@ struct MSDDisk *msddisk;
 		goto bailout;
 	}
 
-	if ( ! msddisk->msddisk_Removable )
+	if ( ( ! msddisk->msddisk_Removable ) || ( msddev->msddev_SubClass == MSD_SubClass_UFI ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
 		goto bailout;
@@ -39,6 +41,26 @@ struct MSDDisk *msddisk;
 	{
 		ioreq->io_Error = IOERR_BADLENGTH;
 		goto bailout;
+	}
+
+	if ( ioreq->io_Length )
+	{
+		generation = msddisk->msddisk_DiskChangeCount;
+
+		ready = MSD_Disk_MediaCheck( usbbase, msddisk );
+
+		if ( ( ! ready ) || ( generation != msddisk->msddisk_DiskChangeCount ) )
+		{
+			ioreq->io_Error = TDERR_DiskChanged;
+			goto bailout;
+		}
+
+		ioreq->io_Error = MSD_Disk_Flush( usbbase, msddisk );
+
+		if ( ioreq->io_Error )
+		{
+			goto bailout;
+		}
 	}
 
 	MEM_SET( & dbs, 0, sizeof( dbs ) );
@@ -53,7 +75,15 @@ struct MSDDisk *msddisk;
 		goto bailout;
 	}
 
-	MSD_Disk_MediaCheck( usbbase, msddisk );
+	if ( ioreq->io_Length )
+	{
+		MSD_Disk_MediaLost( usbbase, msddisk );
+	}
+	else
+	{
+		MSD_Disk_MediaCheck( usbbase, msddisk );
+	}
+
 	ioreq->io_Error = 0;
 
 bailout:

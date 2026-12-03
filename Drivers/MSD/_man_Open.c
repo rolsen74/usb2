@@ -40,9 +40,21 @@ struct MSDDisk *msddisk;
 		msddisk = NULL;
 	}
 
-	if ( ( msddisk ) && ( msddisk->msddisk_MSDDev->msddev_Detached ) )
+	if ( msddisk )
 	{
-		msddisk = NULL;
+		struct MSDDevice *msddev;
+
+		msddev = msddisk->msddisk_MSDDev;
+
+		SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+		if ( ( msddev->msddev_Detached ) || ( msddev->msddev_Register->reg_Function->fkt_Detach ) ||
+			( msddev->msddev_Register->reg_Function->fkt_PortRecovery ) )
+		{
+			msddisk = NULL;
+		}
+
+		SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
 	}
 
 	ioreq->io_Unit = NULL;

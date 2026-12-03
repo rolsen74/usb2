@@ -23,6 +23,8 @@ MSD_Disk_TransferBlocks( struct USBBase *usbbase, struct MSDDevice *msddev,
 	U64 block;
 	U32 blocks;
 	U32 protected;
+	U32 generation;
+	S32 ready;
 	U32 actual;
 	S32 long_command;
 	S32 transferred;
@@ -36,11 +38,13 @@ MSD_Disk_TransferBlocks( struct USBBase *usbbase, struct MSDDevice *msddev,
 		return ( TRUE );
 	}
 
-	if ( ( msddisk->msddisk_Removable ) && ( ! msddisk->msddisk_MediaPresent ) )
-	{
-		MSD_Disk_MediaCheck( usbbase, msddisk );
+	generation = msddisk->msddisk_DiskChangeCount;
 
-		if ( write )
+	if ( ( ! msddisk->msddisk_MediaPresent ) || ( ( write ) && ( msddisk->msddisk_Removable ) ) )
+	{
+		ready = MSD_Disk_MediaCheck( usbbase, msddisk );
+
+		if ( ( ! ready ) || ( ( write ) && ( generation != msddisk->msddisk_DiskChangeCount ) ) )
 		{
 			ioreq->io_Error = TDERR_DiskChanged;
 

@@ -56,10 +56,11 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x07` | `0x01` | `0x03` | Partial (Untested) | IEEE 1284.4 (DOT4) printing and credited readback through `PRINT`. Port status and IEEE 1284 identification work independently of the channel. Other logical channels remain unavailable. [Printer](Doc/Printer.md) |
 | `0x07` | `0x01` | `0x04` | Partial (Untested) | IPP-over-USB Shell submission of printer-ready documents, printer and media capabilities, consumables, and job status and controls. Handles early HTTP replies and bounded response recovery. Native Amiga printing remains pending. [USB2Legacy](Doc/USB2Legacy.md#ipp-over-usb) |
 | `0x07` | `0x01` | `0xFF` | Device-specific | Vendor-specific printer protocol. [USB Printer Class specification](https://www.usb.org/sites/default/files/usbprint11a021811.pdf) |
-| `0x08` | `--` | `--` | Partial | Mass storage using Bulk-Only Transport, UFI CB and CBI, and experimental high-speed UAS with multi-LUN discovery. Optional per-LUN SCSI serial, designator, block limits, block device characteristics, logical block provisioning, and caching mode queries on transparent SCSI units. [Mass storage](Doc/MSD.md) |
-| `0x08` | `0x04` | `0x00` | Supported (Untested) | Full-speed single-LUN UFI floppy storage using Control/Bulk/Interrupt transport with media geometry. [Mass storage](Doc/MSD.md#ufi-controlbulkinterrupt) |
-| `0x08` | `0x04` | `0x01` | Supported (Untested) | Full-speed single-LUN UFI floppy storage using Control/Bulk transport with REQUEST SENSE completion and media geometry. [Mass storage](Doc/MSD.md#ufi-controlbulk) |
-| `0x08` | `0x04` | `0x50` | Supported (Untested) | UFI floppy storage using Bulk-Only Transport with media geometry. [Mass storage](Doc/MSD.md#ufi-floppy-geometry) |
+| `0x08` | `--` | `--` | Partial | Mass storage via BOT, UFI CB/CBI, and experimental high-speed UAS with BOT fallback. Includes media-change protection, extended trackdisk I/O, and SCSI block limits. [Mass storage](Doc/MSD.md) |
+| `0x08` | `0x01` | `0x50` | Supported (Untested) | Reduced Block Commands (RBC) disks using Bulk-Only Transport. [Mass storage](Doc/MSD.md) |
+| `0x08` | `0x04` | `0x00` | Supported (Untested) | Full-speed single-LUN UFI floppy storage using Control/Bulk/Interrupt transport. [Mass storage](Doc/MSD.md#ufi-controlbulkinterrupt) |
+| `0x08` | `0x04` | `0x01` | Supported (Untested) | Full-speed single-LUN UFI floppy storage using Control/Bulk transport with REQUEST SENSE completion. [Mass storage](Doc/MSD.md#ufi-controlbulk) |
+| `0x08` | `0x04` | `0x50` | Supported (Untested) | UFI floppy storage using Bulk-Only Transport. [Mass storage](Doc/MSD.md#ufi-floppy-geometry) |
 | `0x09` | `0x00` | `0x00` | Supported | Full-speed USB hub. [Hub driver](Doc/HUB.md) |
 | `0x09` | `0x00` | `0x01` | Supported | High-speed hub with one transaction translator. [Hub driver](Doc/HUB.md) |
 | `0x09` | `0x00` | `0x02` | Partial | High-speed hub with multiple transaction translators. USB2 uses its single-translator alternate setting. [Hub driver](Doc/HUB.md) |

@@ -13,103 +13,64 @@
 
 // --
 
-SEC_CODE S32 MSD_Disk_TestUnitReady( struct USBBase *usbbase, struct MSDDisk *msddisk )
+SEC_CODE S32
+MSD_Disk_TestUnitReady( struct USBBase *usbbase, struct MSDDisk *msddisk )
 {
-struct DoBulkResult dbr;
-S32 retval;
-U32 tries;
-U8 sense[18];
-U8 sense_key;
+	struct DoBulkResult result;
+	struct DoBulkResult sense_result;
+	struct MSDDevice *msddev;
+
+	U32 tries;
+	U8 sense[18];
+	U8 key;
+	U8 asc;
+	U8 ascq;
 
 	TASK_NAME_ENTER( "MSD_Disk_TestUnitReady" );
-	USBDEBUG( "MSD : MSD_Disk_TestUnitReady" );
 
-	retval = FALSE;
+	msddev = msddisk->msddisk_MSDDev;
 
-	// --
-
-	for( tries=0 ; tries<30 ; tries++ )
+	for ( tries = 0; tries < 30; tries++ )
 	{
-		USBERROR( "MSD_Mount : Calling MSD_SCSI_TestUnitReady : Try #%ld", tries );
-
-		if ( MSD_SCSI_TestUnitReady( usbbase, msddisk, & dbr ))
+		if ( ( msddev->msddev_Detached ) || ( msddev->msddev_Register->reg_Function->fkt_Detach ) ||
+			( ( msddev->msddev_Protocol == MSD_Protocol_UAS ) && ( msddev->msddev_RecoveryRequired ) ) )
 		{
-			USBERROR( "MSD_Mount : Test Unit Ready : Okay" );
 			break;
 		}
 
-		if ( dbr.csw_Valid )
+		if ( MSD_SCSI_TestUnitReady( usbbase, msddisk, &result ) )
 		{
-			/**/ if ( dbr.csw_Status == MSDCSW_Status_CmdFailed )
+			TASK_NAME_LEAVE();
+
+			return ( TRUE );
+		}
+
+		if ( ( result.csw_Valid ) && ( result.csw_Status == MSDCSW_Status_CmdFailed ) &&
+			( ( ! result.SCSIStatusValid ) || ( result.SCSIStatus == 0x02 ) ) &&
+			( MSD_SCSI_RequestSense( usbbase, msddisk, &sense_result, sense, sizeof( sense ) ) ) &&
+			( MSD_SCSI_DecodeSense( sense, sense_result.csw_DataActual, &key, &asc, &ascq ) ) )
+		{
+			if ( ( key == 0x02 ) && ( asc == 0x3a ) )
 			{
-				USBERROR( "MSD_Mount : TUR : CSW_Cmdfailed" );
-				USBERROR( "MSD_Mount : Calling MSD_SCSI_RequestSense" );
-
-				if ( ! MSD_SCSI_RequestSense( usbbase, msddisk, NULL, sense, sizeof( sense )))
-				{
-					USBERROR( "MSD_Mount : Error Request Sense Failed" );
-					MISC_MICRODELAY( 100 * 1000 );
-					continue;
-				}
-
-				sense_key = sense[2] & 0x0f;
-
-				/**/ if ( sense_key == 0x02 )
-				{
-					USBERROR( "MSD_Mount : TUR : Sense : Not Ready (2)" );
-					// No delay
-					continue;
-				}
-				else if ( sense_key == 0x06 )
-				{
-					USBERROR( "MSD_Mount : TUR : Sense : Unit Attention (6)" );
-					MISC_MICRODELAY( 100 * 1000 );
-					continue;
-				}
-				else
-				{
-					USBERROR( "MSD_Mount : TUR : Sense : Unknown (%ld)", sense_key );
-					MISC_MICRODELAY( 100 * 1000 );
-					continue;
-				}
+				break;
 			}
-			else if ( dbr.csw_Status == MSDCSW_Status_PhaseError )
+
+			if ( ( key == 0x02 ) && ( asc == 0x04 ) )
 			{
-				USBERROR( "MSD_Mount : TUR : CSW_PhaseError" );
-				MISC_MICRODELAY( 100 * 1000 );
-				continue;
-			}
-			else
-			{
-				USBERROR( "MSD_Mount : TUR : Unknown CSW Error" );
-				MISC_MICRODELAY( 100 * 1000 );
+				MISC_MICRODELAY( 250 * 1000 );
 				continue;
 			}
 		}
-		else
-		{
-			USBERROR( "MSD_Mount : TUR : Unknown Error" );
-			MISC_MICRODELAY( 100 * 1000 );
-			continue;
-		}
+
+		MISC_MICRODELAY( 100 * 1000 );
 	}
 
-	if ( tries >= 30 )
-	{
-		USBERROR( "MSD_Mount : Error Test Unit Failed" );
-		goto bailout;
-	}
-
-	// --
-
-	USBERROR( "MSD_Mount : MSD_Disk_TestUnitReady okay" );
-
-	retval = TRUE;
-
-bailout:
+	MSDDEBUG( "MSD: interface %lu LUN %lu did not become ready after %lu attempts\n",
+		msddev->msddev_InterfaceNr, msddisk->msddisk_Lun, tries );
 
 	TASK_NAME_LEAVE();
-	return( retval );
+
+	return ( FALSE );
 }
 
 // --

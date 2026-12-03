@@ -55,6 +55,12 @@ S32 retval;
 	max_blocks = ( 5 * 20 * 1024 ) / blk_size;
 	max_blocks = MAX( max_blocks, 1 );
 	max_blocks = MIN( max_blocks, 0xffff );
+
+	if ( msddisk->msddisk_MaxTransferBlocks )
+	{
+		max_blocks = MIN( max_blocks, msddisk->msddisk_MaxTransferBlocks );
+	}
+
 	remaining = blk_blocks;
 	start = blk_start;
 

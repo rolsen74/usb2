@@ -36,6 +36,7 @@
 #define MSDDEBUG( ... ) ( (void)0 )
 #endif
 
+#define MSD_SubClass_RBC              0x01 // Reduced Block Commands
 #define MSD_SubClass_ATAPI			  0x02 // CD/DVD ATAPI
 #define MSD_SubClass_QIC			  0x03 // Obsolete QIC-157
 #define MSD_SubClass_UFI			  0x04 // Floppy Disk
@@ -48,6 +49,7 @@
 #define MSD_Protocol_UAS			  0x62
 
 #define MSD_UFI_CDB_SIZE 12
+#define MSD_UFI_FORMAT_TIMEOUT 120000000U
 #define MSD_UFI_TIMEOUT 5000000
 #define MSD_UFI_SENSE_SIZE 18
 
@@ -165,6 +167,8 @@ struct DoBulkResult
 	U8	csw_TagOK;		 // optional
 	U8	CommandSent;
 	U8	MediaChanged;
+	U8	SCSIStatusValid;
+	U8	SCSIStatus;
 	U32 csw_DataResidue; // raw device residue in host order
 	U32 csw_DataActual;	 // relevant or processed bytes, bounded by the USB count
 };
@@ -179,6 +183,7 @@ struct DoBulkStruct
 	PTR dbs_Data;
 	U32 dbs_Data_Length;
 	U32 dbs_Data_Actual;
+	U32 dbs_Data_Timeout;
 	// -- On Error we can Fill Sense Buffer
 	PTR dbs_Sense;
 	U32 dbs_Sense_Length;
@@ -234,6 +239,10 @@ struct MSDDevice
 	U8 msddev_Detached;
 	U8 msddev_MountPolicy;
 	struct USB2_DeviceDefaults msddev_Defaults;
+	struct IOStdReq *msddev_ActiveRequest;
+	struct USB2_IORequest *msddev_ActiveTransfer;
+	S32 msddev_AbortActive;
+
 	U8 msddev_RecoveryRequired;
 	U8 msddev_CBINeedsSense;
 	U8 msddev_CBSenseValid;
@@ -278,6 +287,13 @@ struct MSDDisk
 	U32					 msddisk_Block_Mask;
 	U32					 msddisk_Block_Shift;
 	U64					 msddisk_TotalBlocks;
+	U32 msddisk_MaxTransferBlocks;
+	U32 msddisk_MaxUnmapBlocks;
+	U32 msddisk_MaxUnmapDescriptors;
+	U32 msddisk_UnmapGranularity;
+	U32 msddisk_UnmapAlignment;
+	U8 msddisk_CacheDisabled;
+	U8 msddisk_RawSensePending;
 	struct MSDCSW		 msddisk_CSW;
 	struct MSDCBW		 msddisk_CBW;
 	U32					 msddisk_Lun;
@@ -300,8 +316,10 @@ struct MSDDisk
 	U8 msddisk_MotorOn; // Last requested state; drive may stop automatically
 	U8 msddisk_InRecovery;
 	U8 msddisk_Announced;
+	U8 msddisk_AnnounceDelay;
 	U8 msddisk_Detached;
 	U8 msddisk_Released;
+	U8 msddisk_QueueStopped;
 #ifdef MSD_UAS
 	U8 msddisk_UASSense[MSD_UAS_SENSE_MAX];
 	U8 msddisk_UASSenseLength;
@@ -367,7 +385,8 @@ enum PhaseStat
 	PS_Unset,
 	PS_Okay,  // No Error
 	PS_Stall, // Data Stage error
-	PS_Error, // Transport error/timout/etc
+	PS_Error, // Transport error/timout/etc,
+	PS_NotSent
 };
 
 #ifndef MSDCBW_LEN
@@ -447,6 +466,10 @@ S32 MSD_SCSI_Write10 ( struct USBBase * usbbase, struct MSDDisk * msddisk, struc
 S32 MSD_SCSI_Write16 ( struct USBBase * usbbase, struct MSDDisk * msddisk, struct DoBulkResult * dbr, U64 blk_start,
 					   U32 blk_blocks, PTR mem, U32 * actual_ptr );
 S32 MSD_Disk_TestUnitReady ( struct USBBase * usbbase, struct MSDDisk * msddisk );
+SEC_CODE S32 MSD_UFI_CheckFormat( struct USBBase *usbbase, struct MSDDisk *msddisk, const struct SCSICmd *scsi );
+SEC_CODE void MSD_SCSI_GetBlockLimits( struct USBBase *usbbase, struct MSDDisk *msddisk );
+SEC_CODE void MSD_SCSI_GetCacheMode( struct USBBase *usbbase, struct MSDDisk *msddisk );
+SEC_CODE S32 MSD_SCSI_CheckUnmap( struct USBBase *usbbase, struct MSDDisk *msddisk, const struct SCSICmd *scsi );
 SEC_CODE U32 MSD_SCSI_UnformattedMedia( struct USBBase *usbbase, struct MSDDisk *msddisk );
 #ifdef MSD_UAS
 struct MSDUASResult
@@ -457,6 +480,7 @@ struct MSDUASResult
 	U8 Sense[MSD_UAS_SENSE_MAX];
 };
 
+SEC_CODE void MSD_UAS_Close( struct USBBase *usbbase, struct MSDDevice *msddev );
 SEC_CODE S32 MSD_UAS_Open( struct USBBase *usbbase, struct MSDDevice *msddev, struct USB2_DriverMessage *msg );
 SEC_CODE S32 MSD_UAS_Exchange( struct USBBase *usbbase, struct MSDDevice *msddev, U8 lun,
 	struct DoBulkStruct *dbs, struct MSDUASResult *result );
@@ -464,9 +488,15 @@ SEC_CODE S32 MSD_UAS_ReportLuns( struct USBBase *usbbase, struct MSDDevice *msdd
 SEC_CODE S32 MSD_UAS_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkStruct *dbs );
 #endif
 SEC_CODE S32 MSD_Disk_ApplySense( struct USBBase *usbbase, struct MSDDisk *msddisk, const U8 *sense, U32 length );
+SEC_CODE S32 MSD_SCSI_DecodeSense( const U8 *sense, U32 length, U8 *key, U8 *asc, U8 *ascq );
 SEC_CODE S32 MSD_Disk_CommandError( struct USBBase *usbbase, struct MSDDisk *msddisk, const struct DoBulkResult *result );
 SEC_CODE void MSD_Disk_MediaLost( struct USBBase *usbbase, struct MSDDisk *msddisk );
 SEC_CODE S32 MSD_Disk_TransferBlocks( struct USBBase *usbbase, struct MSDDevice *msddev, struct IOStdReq *ioreq, U64 offset, S32 write );
+S32 MSD_SCSI_MediaCommand( const struct IOStdReq *ioreq );
+SEC_CODE S32 MSD_Disk_ControlQueue( struct USBBase *usbbase, struct MSDDisk *msddisk, U16 command );
+SEC_CODE void MSD_Disk_AbortQueued( struct USBBase *usbbase, struct MSDDisk *msddisk );
+SEC_CODE S32 MSD_Disk_RemoveChangeInt( struct USBBase *usbbase, struct MSDDisk *msddisk, struct IOStdReq *ioreq );
+SEC_CODE S32 MSD_Disk_Flush( struct USBBase *usbbase, struct MSDDisk *msddisk );
 SEC_CODE void MSD_Disk_CancelWrites( struct USBBase *usbbase, struct MSDDisk *msddisk );
 S32 MSD_Disk_MediaCheck ( struct USBBase * usbbase, struct MSDDisk * msddisk );
 SEC_CODE U16 MSD_GetQuirks( struct USBBase *usbbase, U16 vendor, U16 product, U16 version );
@@ -476,6 +506,7 @@ void MSD_Disk_NotifyChange ( struct USBBase * usbbase, struct MSDDisk * msddisk 
 S32 MSD_Main ( struct USBBase * usbbase, struct MSDDevice * msddev );
 S32 MSD_Main_1_Normal ( struct USBBase * usbbase, struct MSDDevice * msddev );
 void MSD_Main_2_Stopping ( struct USBBase * usbbase, struct MSDDevice * msddev );
+SEC_CODE S32 MSD_TransferIO( struct USBBase *usbbase, struct MSDDevice *msddev, struct USB2_IORequest *ioreq );
 SEC_CODE struct IOStdReq *MSD_Queue_Remove( struct USBBase *usbbase, struct MSDDisk *msddisk, struct IOStdReq *wanted );
 void MSD_Main__myHandle_Begin ( struct USBBase * usbbase, struct MSDDevice * msddev );
 void MSD_Main__myHandle_Stack ( struct USBBase * usbbase UNUSED, struct MSDDevice * msddev UNUSED );
@@ -484,6 +515,7 @@ struct MSDDevice * MSD_Device_Alloc ( struct USBBase * usbbase, struct USB2_Driv
 void			   MSD_Device_Free ( struct USBBase * usbbase, struct MSDDevice * msddev );
 U32				   MSD_Device_GetMaxLun ( struct USBBase * usbbase, struct MSDDevice * msddev );
 
+SEC_CODE S32 MSD_Disk_Publish( struct USBBase *usbbase, struct MSDDisk *msddisk );
 struct MSDDisk *  MSD_Disk_Alloc ( struct USBBase * usbbase, struct MSDDevice * msddev, U32 lun );
 void			  MSD_Disk_NotifyStatCallbacks ( struct USBBase * usbbase, struct IOStdReq * ioreq );
 struct IOStdReq * MSD_Disk_RemoveStatCallback ( struct USBBase * usbbase, struct MSDDisk * msddisk, struct IOStdReq * ioreq,

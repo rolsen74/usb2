@@ -16,10 +16,12 @@
 SEC_CODE S32
 MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkStruct *dbs )
 {
+	struct DoBulkResult sense_result;
 	struct DoBulkResult *dbr;
 	struct MSDDevice *msddev;
 	enum PhaseStat stat;
 
+	U8 sense[18];
 	U32 residue;
 	U32 actual;
 	U32 status;
@@ -43,7 +45,8 @@ MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 
 	if ( ( ! dbs->dbs_Command_Length ) || ( dbs->dbs_Command_Length > sizeof( dbs->cmd ) ) ||
 		( ( msddev->msddev_SubClass != MSD_SubClass_SCSI ) && ( dbs->dbs_Command_Length > 12 ) ) ||
-		( ( dbs->dbs_Data_Length ) && ( ! dbs->dbs_Data ) ) || ( msddev->msddev_Detached ) )
+		( ( dbs->dbs_Data_Length ) && ( ! dbs->dbs_Data ) ) || ( msddev->msddev_Detached ) ||
+		( msddev->msddev_AbortActive ) )
 	{
 		goto bailout;
 	}
@@ -71,6 +74,43 @@ MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 		goto bailout;
 	}
 
+	if ( msddisk->msddisk_RawSensePending )
+	{
+		msddisk->msddisk_RawSensePending = FALSE;
+
+		// Let an explicit REQUEST SENSE consume the outstanding condition itself.
+		if ( dbs->cmd[0] != 0x03 )
+		{
+			U8 key;
+			U8 asc;
+			U8 ascq;
+			S32 valid;
+
+			valid = MSD_SCSI_RequestSense( usbbase, msddisk, &sense_result, sense, sizeof( sense ) );
+
+			if ( valid )
+			{
+				valid = MSD_SCSI_DecodeSense( sense, sense_result.csw_DataActual, &key, &asc, &ascq );
+			}
+
+			if ( ! valid )
+			{
+				MSD_Disk_MediaLost( usbbase, msddisk );
+			}
+
+			if ( ( ! valid ) ||
+				( MSD_Disk_ApplySense( usbbase, msddisk, sense, sense_result.csw_DataActual ) == TDERR_DiskChanged ) )
+			{
+				if ( dbr )
+				{
+					dbr->MediaChanged = TRUE;
+				}
+
+				goto bailout;
+			}
+		}
+	}
+
 	if ( ( msddev->msddev_RecoveryRequired ) && ( ! MSD_DoBulk_Recovery( usbbase, msddisk ) ) )
 	{
 		goto bailout;
@@ -82,7 +122,14 @@ MSD_Disk_DoBulk( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 		msddev->msddev_Bulk_TagID++;
 	}
 
-	if ( MSD_Bulk_Cmd_Phase( usbbase, msddisk, dbs ) != PS_Okay )
+	stat = MSD_Bulk_Cmd_Phase( usbbase, msddisk, dbs );
+
+	if ( stat == PS_NotSent )
+	{
+		goto bailout;
+	}
+
+	if ( stat != PS_Okay )
 	{
 		goto recover;
 	}

@@ -147,6 +147,7 @@ MSD_UAS_Open( struct USBBase *usbbase, struct MSDDevice *msddev, struct USB2_Dri
 	return ( 1 );
 }
 
+
 #endif
 
 // --

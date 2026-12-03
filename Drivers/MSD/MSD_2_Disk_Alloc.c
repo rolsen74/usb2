@@ -17,12 +17,8 @@ SEC_CODE struct MSDDisk *MSD_Disk_Alloc( struct USBBase *usbbase, struct MSDDevi
 {
 struct MSDBase *msdbase;
 struct MSDDisk *msddisk;
-struct USB2UnitIdentity identity;
-struct USB2UnitSearch search;
 U32 blk_size;
 U64 blk_secs;
-U32 unit_nr;
-U32 index;
 S32 error;
 S32 stat;
 U32 cnt;
@@ -86,6 +82,11 @@ U8 type;
 	// Check MSD Type
 
 	type = inquiry[0] & 0x1F;
+
+	if ( ( msddev->msddev_SubClass == MSD_SubClass_RBC ) && ( type == 0x0e ) )
+	{
+		type = DG_DIRECT_ACCESS;
+	}
 
 	/**/ if ( type == DG_DIRECT_ACCESS )
 	{
@@ -157,6 +158,9 @@ U8 type;
 			msddisk->msddisk_Block_Shift++;
 			blk_size >>= 1;
 		}
+
+		MSD_SCSI_GetBlockLimits( usbbase, msddisk );
+
 	}
 
 	USBERROR( "msddisk_Block_Size ... : %lu",  msddisk->msddisk_Block_Size );
@@ -168,52 +172,6 @@ U8 type;
 	// Mount
 
 	msddisk->msddisk_MsgPort_Begin = & msddev->msddev_MsgPort_Begin;
-
-	// --
-	// End Init with, find Unit slot and then Add/Mount
-
-	USB2_ReadUnitIdentity( &identity, msddev->msddev_StartMsg, lun );
-
-	USB2_InitUnitSearch( &search, MAX_MSD_UNITS );
-
-	SEMAPHORE_OBTAIN( & msdbase->msdbase_MSDDisk_Semaphore );
-
-	for ( index = 0; index < MAX_MSD_UNITS; index++ )
-	{
-		if ( ! msdbase->msdbase_MSDDisk_Units[index] )
-		{
-			USB2_ConsiderUnit( &search, &msdbase->msdbase_Identity[index], &identity, index,
-				msdbase->msdbase_Reserved[index] != 0 );
-		}
-	}
-
-	unit_nr = USB2_SelectUnit( &search );
-
-	if ( unit_nr < MAX_MSD_UNITS )
-	{
-		MEM_COPY( &identity, &msdbase->msdbase_Identity[unit_nr], sizeof( identity ) );
-
-		msddisk->msddisk_UnitNr = unit_nr;
-		msdbase->msdbase_MSDDisk_Units[unit_nr] = msddisk;
-	}
-
-	SEMAPHORE_RELEASE( & msdbase->msdbase_MSDDisk_Semaphore );
-
-	if ( unit_nr >= MAX_MSD_UNITS )
-	{
-		USBERROR( "MSD : MSD_Unit_Alloc : No free Unit slots" );
-		goto bailout;
-	}
-
-	// --
-
-	MSD_Disk_Announce( usbbase, msddisk );
-
-	MSDDEBUG( "MSD: unit %lu %04lX:%04lX LUN %lu, media %lu, announced %lu\n",
-		unit_nr, (U32) msddev->msddev_StartMsg->VendorID, (U32) msddev->msddev_StartMsg->DeviceID,
-		lun, (U32) msddisk->msddisk_MediaPresent, (U32) msddisk->msddisk_Announced );
-
-	// --
 
 	error = FALSE;
 

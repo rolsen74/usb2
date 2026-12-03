@@ -14,41 +14,55 @@
 // --
 
 SEC_CODE S32
-MSD_Disk_ApplySense( struct USBBase *usbbase, struct MSDDisk *msddisk, const U8 *sense, U32 length )
+MSD_SCSI_DecodeSense( const U8 *sense, U32 length, U8 *key, U8 *asc, U8 *ascq )
 {
 	U8 format;
-	U8 key;
-	U8 asc;
-#ifdef MSD_DEBUG
-	U8 ascq;
-#endif
 
 	if ( ( ! sense ) || ( length < 4 ) )
 	{
-		return ( TDERR_NotSpecified );
+		return ( FALSE );
 	}
 
 	format = sense[0] & 0x7f;
 
 	if ( ( format == 0x72 ) || ( format == 0x73 ) )
 	{
-		key = sense[1] & 0x0f;
-		asc = sense[2];
-#ifdef MSD_DEBUG
-		ascq = sense[3];
-#endif
+		*key = sense[1] & 0x0f;
+		*asc = sense[2];
+		*ascq = sense[3];
+
+		return ( TRUE );
 	}
-	else if ( ( ( format == 0x70 ) || ( format == 0x71 ) ) && ( length >= 14 ) )
+
+	if ( ( ( format == 0x70 ) || ( format == 0x71 ) ) && ( length >= 14 ) && ( sense[7] >= 6 ) )
 	{
-		key = sense[2] & 0x0f;
-		asc = sense[12];
-#ifdef MSD_DEBUG
-		ascq = sense[13];
-#endif
+		*key = sense[2] & 0x0f;
+		*asc = sense[12];
+		*ascq = sense[13];
+
+		return ( TRUE );
 	}
-	else
+
+	return ( FALSE );
+}
+
+// --
+
+SEC_CODE S32
+MSD_Disk_ApplySense( struct USBBase *usbbase, struct MSDDisk *msddisk, const U8 *sense, U32 length )
+{
+	U8 key;
+	U8 asc;
+	U8 ascq;
+#ifdef MSD_DEBUG
+	U8 format;
+#endif
+
+	if ( ! MSD_SCSI_DecodeSense( sense, length, &key, &asc, &ascq ) )
 	{
 #ifdef MSD_DEBUG
+		format = ( sense && length ) ? sense[0] & 0x7f : 0;
+
 		if ( ( MSD_TRACE_OPTICAL( msddisk ) ) &&
 			( MSD_TraceDue( &msddisk->msddisk_SenseTrace, 0x20000000U | ( (U32) format << 8 ) | length ) ) )
 		{
@@ -56,8 +70,13 @@ MSD_Disk_ApplySense( struct USBBase *usbbase, struct MSDDisk *msddisk, const U8 
 				msddisk->msddisk_MSDDev->msddev_InterfaceNr, msddisk->msddisk_Lun, (U32) format, length );
 		}
 #endif
+
 		return ( TDERR_NotSpecified );
 	}
+
+#ifdef MSD_DEBUG
+	format = sense[0] & 0x7f;
+#endif
 
 #ifdef MSD_DEBUG
 	if ( ( MSD_TRACE_OPTICAL( msddisk ) ) &&
@@ -71,7 +90,8 @@ MSD_Disk_ApplySense( struct USBBase *usbbase, struct MSDDisk *msddisk, const U8 
 	}
 #endif
 
-	if ( ( ( key == 0x02 ) && ( asc == 0x3a ) ) || ( ( key == 0x06 ) && ( asc == 0x28 ) ) )
+	if ( ( ( key == 0x02 ) && ( asc == 0x3a ) ) ||
+		( ( key == 0x06 ) && ( ( asc == 0x28 ) || ( ( asc == 0x2a ) && ( ascq == 0x09 ) ) ) ) )
 	{
 		MSD_Disk_MediaLost( usbbase, msddisk );
 
@@ -107,6 +127,7 @@ MSD_Disk_CommandError( struct USBBase *usbbase, struct MSDDisk *msddisk, const s
 	S32 error;
 
 	if ( ( result->csw_Valid ) && ( result->csw_Status == MSDCSW_Status_CmdFailed ) &&
+		( ( ! result->SCSIStatusValid ) || ( result->SCSIStatus == 0x02 ) ) &&
 		( ! msddisk->msddisk_MSDDev->msddev_Detached ) )
 	{
 		if ( MSD_SCSI_RequestSense( usbbase, msddisk, & sense_result, sense, sizeof( sense ) ) )

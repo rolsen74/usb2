@@ -30,6 +30,19 @@ MSD_Manager_AbortIO( struct DeviceManagerInterface *Self, struct IOStdReq *ioreq
 	usbbase = msdbase->msdbase_usbbase;
 	msddisk = (PTR) ioreq->io_Unit;
 
+	if ( ioreq->io_Command == TD_ADDCHANGEINT )
+	{
+		if ( MSD_Disk_RemoveChangeInt( usbbase, msddisk, ioreq ) )
+		{
+			ioreq->io_Error = IOERR_ABORTED;
+			ioreq->io_Actual = 0;
+
+			MSGPORT_REPLYMSG( ioreq );
+		}
+
+		return;
+	}
+
 	if ( ioreq->io_Command == NSCMD_TD_ADDSTATCALLBACK )
 	{
 		usbbase->usb_IExec->ObtainSemaphore( &msddisk->msddisk_StatSemaphore );

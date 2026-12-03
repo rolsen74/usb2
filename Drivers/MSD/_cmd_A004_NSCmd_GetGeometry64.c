@@ -42,7 +42,7 @@ U32 flags;
 
 	msddisk = (PTR) ioreq->io_Unit;
 
-	if ( msddisk->msddisk_Removable )
+	if ( ( msddisk->msddisk_Removable ) || ( ! msddisk->msddisk_MediaPresent ) )
 	{
 		MSD_Disk_MediaCheck( usbbase, msddisk );
 	}

@@ -29,7 +29,7 @@ ReadCompletion( struct USBBase *usbbase, struct MSDDisk *msddisk, U8 *status, U3
 	ioreq->io_AllowShortPackets = TRUE;
 	ioreq->io_TimeOut = timeout;
 
-	IO_DO( ioreq );
+	MSD_TransferIO( usbbase, msddisk->msddisk_MSDDev, ioreq );
 
 	ioreq->io_Data = NULL;
 	error = ioreq->io_Error;
@@ -161,7 +161,7 @@ TransferCommand( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 			}
 		}
 
-		if ( ReadCompletion( usbbase, msddisk, status, MSD_UFI_TIMEOUT ) )
+		if ( ReadCompletion( usbbase, msddisk, status, ( cdb[0] == 0x04 ) ? MSD_UFI_FORMAT_TIMEOUT : MSD_UFI_TIMEOUT ) )
 		{
 			goto recover;
 		}
@@ -171,8 +171,9 @@ TransferCommand( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 			( ( status[0] ) || ( status[1] ) ) && ( ( status[0] != 0x17 ) || ( status[1] != 1 ) ) &&
 			( ( status[0] != 0x18 ) || ( status[1] ) ) );
 
-		if ( ( cdb[0] != 0x03 ) && ( cdb[0] != 0x12 ) && ( ! status[1] ) &&
-			( ( status[0] == 0x28 ) || ( status[0] == 0x3a ) ) )
+		if ( ( cdb[0] != 0x03 ) && ( cdb[0] != 0x12 ) &&
+			( ( ( ! status[1] ) && ( ( status[0] == 0x28 ) || ( status[0] == 0x3a ) ) ) ||
+			  ( ( status[0] == 0x2a ) && ( status[1] == 9 ) ) ) )
 		{
 			MSD_Disk_MediaLost( usbbase, msddisk );
 
@@ -220,7 +221,12 @@ TransferCommand( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 		( ( read ) && ( dbs->dbs_Flags & DOBULKF_SHORT_OK ) ) ) );
 
 recover:
-	if ( ! msddev->msddev_Detached )
+	if ( msddev->msddev_AbortActive )
+	{
+		// The next command must recover before the cancellation gate permits ADSC.
+		msddev->msddev_RecoveryRequired = TRUE;
+	}
+	else if ( ! msddev->msddev_Detached )
 	{
 		MSDDEBUG( "MSD: UFI CBI recovery after SCSI $%02lx\n", (U32) cdb[0] );
 

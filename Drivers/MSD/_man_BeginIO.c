@@ -79,6 +79,17 @@ S32 queued;
 	// so just pass the message to msgport
 	switch( ioreq->io_Command )
 	{
+		case CMD_STOP:
+		case CMD_START:
+		case CMD_FLUSH:
+		{
+			ioreq->io_Actual = 0;
+			ioreq->io_Error = MSD_Disk_ControlQueue( usbbase, msddisk, ioreq->io_Command );
+
+			MSGPORT_REPLYMSG( ioreq );
+			break;
+		}
+
 		case TD_ADDCHANGEINT:
 		{
 			if ( MSD_Cmd_0014_TD_AddChangeInt( usbbase, ioreq ) )
@@ -107,9 +118,6 @@ S32 queued;
 		case /* 0003 */ CMD_WRITE:
 		case /* 0004 */ CMD_UPDATE:
 		case /* 0005 */ CMD_CLEAR:
-		// case /* 0006 */ CMD_STOP:
-		// case /* 0007 */ CMD_START:
-		// case /* 0008 */ CMD_FLUSH:
 		case /* 0009 */ TD_MOTOR:
 		case /* 000A */ TD_SEEK:
 		case /* 000B */ TD_FORMAT:
@@ -130,6 +138,17 @@ S32 queued;
 		case /* C001 */ NSCMD_TD_WRITE64:
 		case /* C002 */ NSCMD_TD_SEEK64:
 		case /* C003 */ NSCMD_TD_FORMAT64:
+		case ETD_READ:
+		case ETD_WRITE:
+		case ETD_UPDATE:
+		case ETD_CLEAR:
+		case ETD_MOTOR:
+		case ETD_SEEK:
+		case ETD_FORMAT:
+		case NSCMD_ETD_READ64:
+		case NSCMD_ETD_WRITE64:
+		case NSCMD_ETD_SEEK64:
+		case NSCMD_ETD_FORMAT64:
 		{
 			SEMAPHORE_OBTAIN( & MSDBase->msdbase_MSDDisk_Semaphore );
 

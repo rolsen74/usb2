@@ -42,9 +42,9 @@ U32 IsRead;
 	ioreq->io_Length		= dbs->dbs_Data_Length;
 	ioreq->io_SetupData		= NULL;
 	ioreq->io_SetupLength	= 0;
-	ioreq->io_TimeOut		= 5 * 1000000;		// 5 sec
+	ioreq->io_TimeOut		= dbs->dbs_Data_Timeout ? dbs->dbs_Data_Timeout : 5000000U;
 
-	IO_DO( ioreq );
+	MSD_TransferIO( usbbase, msddev, ioreq );
 	dbs->dbs_Data_Actual = ioreq->io_Actual;
 
 //	MSDDEBUG( "Data : io_Error = %ld : io_Actual %ld\n", ioreq->io_Error, ioreq->io_Actual );

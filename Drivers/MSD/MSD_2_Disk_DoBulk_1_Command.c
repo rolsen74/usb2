@@ -49,7 +49,8 @@ U32 IsRead;
 	msddisk->msddisk_CBW.cbw_Flags			= (( IsRead ) && ( dbs->dbs_Data ) && ( dbs->dbs_Data_Length )) ? MSDCBW_Flags_DataIn : 0 ;
 	msddisk->msddisk_CBW.cbw_LUN			= ( msddisk->msddisk_Lun & 0x0F );
 	// ATAPI, UFI, and SFF command blocks are 12 bytes, including zero padding.
-	msddisk->msddisk_CBW.cbw_CBLength		= ( msddev->msddev_SubClass == MSD_SubClass_SCSI ) ? dbs->dbs_Command_Length : 12;
+	msddisk->msddisk_CBW.cbw_CBLength		= ( ( msddev->msddev_SubClass == MSD_SubClass_SCSI ) ||
+		( msddev->msddev_SubClass == MSD_SubClass_RBC ) ) ? dbs->dbs_Command_Length : 12;
 
 	// The cmd my only be eg. 6 bytes, but sender
 	// have to send a 16 bytes zero padded buffer
@@ -116,7 +117,12 @@ U32 IsRead;
 	ioreq->io_SetupLength	= 0;
 	ioreq->io_TimeOut		= 500000;		// 0.5 sec
 
-	IO_DO( ioreq );
+	if ( ! MSD_TransferIO( usbbase, msddev, ioreq ) )
+	{
+		TASK_NAME_LEAVE();
+
+		return ( PS_NotSent );
+	}
 
 //	IExec->DebugPrintF( "CBW  : io_Error = %ld : io_Actual %ld\n", ioreq->io_Error, ioreq->io_Actual );
 

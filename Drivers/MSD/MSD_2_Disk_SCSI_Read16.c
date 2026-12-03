@@ -63,6 +63,12 @@ U64 len;
 	max_blocks	= max_bytes >> blk_shift;
 	max_blocks	= MIN( max_blocks, 0xffff );
 	max_blocks	= MAX( max_blocks, 0x0001 );
+
+	if ( msddisk->msddisk_MaxTransferBlocks )
+	{
+		max_blocks = MIN( max_blocks, msddisk->msddisk_MaxTransferBlocks );
+	}
+
 	remaining	= blk_blocks;
 	start		= blk_start;
 

@@ -41,13 +41,10 @@ ReadOnlySCSI( const struct MSDDisk *disk, const struct SCSICmd *scsi )
 		case 0x23: // READ FORMAT CAPACITIES
 		case 0x25: // READ CAPACITY(10)
 		case 0x28: // READ(10)
-		case 0x2f: // VERIFY(10)
 		case 0x5a: // MODE SENSE(10)
 		case 0x88: // READ(16)
-		case 0x8f: // VERIFY(16)
 		case 0xa0: // REPORT LUNS
 		case 0xa8: // READ(12)
-		case 0xaf: // VERIFY(12)
 			return ( TRUE );
 
 		case 0x42: // READ SUB-CHANNEL
@@ -67,6 +64,11 @@ ReadOnlySCSI( const struct MSDDisk *disk, const struct SCSICmd *scsi )
 		case 0xbe: // READ CD
 			return ( MSD_IsOptical( disk ) );
 
+		case 0x2f: // VERIFY(10)
+		case 0x8f: // VERIFY(16)
+		case 0xaf: // VERIFY(12)
+			return ( ( scsi->scsi_CmdLength >= 2 ) && ( ! ( scsi->scsi_Command[1] & 6 ) ) );
+
 		case 0x9e: // SERVICE ACTION IN(16), READ CAPACITY(16)
 			return ( ( scsi->scsi_CmdLength == 16 ) && ( scsi->scsi_Command[1] == 0x10 ) );
 	}
@@ -75,50 +77,92 @@ ReadOnlySCSI( const struct MSDDisk *disk, const struct SCSICmd *scsi )
 }
 
 // --
-// 0x25 : SCSI_DA_READ_CAPACITY
 
-SEC_CODE static void __HDSCSI_ReadCap10( struct USBBase *usbbase, struct IOStdReq *ioreq, struct __scsi_intern *si UNUSED )
+SEC_CODE S32
+MSD_SCSI_MediaCommand( const struct IOStdReq *ioreq )
 {
-struct MSDDisk *msddisk;
-struct SCSICmd *scsi;
-U32 data[2];
-U32 len;
+	const struct SCSICmd *scsi;
 
-	// This way we make sure we are working with same sizes
-	// ie BlockSize have been adjusted/validated
+	scsi = ioreq->io_Data;
 
-	scsi	= (PTR) ioreq->io_Data;
-	msddisk = (PTR) ioreq->io_Unit;
-
-
-	if ( msddisk->msddisk_TotalBlocks > 0xFFFFFFFFULL )
+	if ( ( ! scsi ) || ( ioreq->io_Length < sizeof( *scsi ) ) ||
+		( ! scsi->scsi_Command ) || ( ! scsi->scsi_CmdLength ) || ( scsi->scsi_CmdLength > 16 ) )
 	{
-		data[0]	= BE_SWAP32( (U32) ( 0xFFFFFFFFUL ));
-		data[1]	= BE_SWAP32( (U32) ( msddisk->msddisk_Block_Size ));
-	}
-	else
-	{
-		data[0]	= BE_SWAP32( (U32) ( msddisk->msddisk_TotalBlocks - 1 ));
-		data[1]	= BE_SWAP32( (U32) ( msddisk->msddisk_Block_Size ));
+		return ( TRUE );
 	}
 
-	len = MIN( scsi->scsi_Length, 8 );
-
-	if (( scsi->scsi_Data ) && ( len ))
+	if ( ! ReadOnlySCSI( (PTR) ioreq->io_Unit, scsi ) )
 	{
-		MEM_COPY( data, scsi->scsi_Data, len );
-	}
-	else
-	{
-		len = 0;
+		return ( TRUE );
 	}
 
-	scsi->scsi_SenseActual	= 0;
-	scsi->scsi_CmdActual	= scsi->scsi_CmdLength;		// What if Cmd is not 6 bytes??
-	scsi->scsi_Status		= SCSI_GOOD;
-	scsi->scsi_Actual		= len;
-	ioreq->io_Actual		= len;
-	ioreq->io_Error			= 0;
+	switch ( scsi->scsi_Command[0] )
+	{
+		case 0x1b: // START STOP UNIT
+		case 0x1e: // PREVENT ALLOW MEDIUM REMOVAL
+		case 0x45: // PLAY AUDIO(10)
+		case 0x47: // PLAY AUDIO MSF
+		case 0x4b: // PAUSE/RESUME
+		case 0x4e: // STOP PLAY/SCAN
+		case 0xa5: // PLAY AUDIO(12)
+			return ( TRUE );
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+SEC_CODE static void
+ObserveCapacity( struct USBBase *usbbase, struct MSDDisk *disk, const struct SCSICmd *scsi )
+{
+	const U8 *cdb;
+	const U8 *data;
+
+	U64 last;
+	U32 size;
+	U32 bytes;
+	U32 index;
+
+	cdb = scsi->scsi_Command;
+	data = (PTR) scsi->scsi_Data;
+	bytes = 0;
+
+	if ( ( cdb[0] == 0x25 ) && ( scsi->scsi_CmdLength == 10 ) && ( ! cdb[8] ) )
+	{
+		bytes = 4;
+	}
+	else if ( ( cdb[0] == 0x9e ) && ( scsi->scsi_CmdLength == 16 ) &&
+		( cdb[1] == 0x10 ) && ( ! cdb[14] ) )
+	{
+		bytes = 8;
+	}
+
+	if ( ( ! bytes ) || ( ! ( scsi->scsi_Flags & SCSIF_READ ) ) ||
+		( scsi->scsi_Actual < bytes + 4 ) || ( ! disk->msddisk_Block_Size ) )
+	{
+		return;
+	}
+
+	last = 0;
+
+	for ( index = 0; index < bytes; index++ )
+	{
+		last = ( last << 8 ) | data[index];
+	}
+
+	if ( ( last == ~(U64) 0 ) || ( ( bytes == 4 ) && ( last == 0xffffffffU ) ) )
+	{
+		return;
+	}
+
+	size = ( (U32) data[bytes] << 24 ) | ( (U32) data[bytes + 1] << 16 ) |
+		( (U32) data[bytes + 2] << 8 ) | data[bytes + 3];
+
+	if ( ( last + 1 != disk->msddisk_TotalBlocks ) || ( size != disk->msddisk_Block_Size ) )
+	{
+		MSD_Disk_MediaLost( usbbase, disk );
+	}
 }
 
 // --
@@ -132,6 +176,7 @@ struct MSDDisk *msddisk;
 struct SCSICmd *scsi;
 U32 flags;
 U32 want;
+S32 sense_pending;
 U8 sense[255];
 S32 stat;
 
@@ -173,11 +218,26 @@ S32 stat;
 	dbs.dbs_Data			= scsi->scsi_Data;
 	dbs.dbs_Data_Length		= scsi->scsi_Length;
 
+	sense_pending = msddisk->msddisk_RawSensePending;
+
 	stat = MSD_Disk_DoBulk( usbbase, msddisk, & dbs );
 
 //	stat = MSD_Disk_DoBulk( usbbase, msddisk, & dbr, si->cmd, scsi->scsi_CmdLength, scsi->scsi_Data, scsi->scsi_Length, flags );
 
 	scsi->scsi_CmdActual = dbr.CommandSent ? scsi->scsi_CmdLength : 0;
+
+	if ( ( sense_pending ) && ( dbs.cmd[0] == 0x03 ) )
+	{
+		U8 key;
+		U8 asc;
+		U8 ascq;
+
+		if ( ( ! stat ) || ( ! ( scsi->scsi_Flags & SCSIF_READ ) ) ||
+			( ! MSD_SCSI_DecodeSense( (PTR) scsi->scsi_Data, dbr.csw_DataActual, &key, &asc, &ascq ) ) )
+		{
+			MSD_Disk_MediaLost( usbbase, msddisk );
+		}
+	}
 
 	if ( ! dbr.csw_Valid )
 	{
@@ -192,9 +252,35 @@ S32 stat;
 
 	if ( stat )
 	{
+		if ( ( dbs.cmd[0] == SCSI_DA_READ_CAPACITY ) && ( scsi->scsi_CmdLength == 10 ) &&
+			( ! dbs.cmd[8] ) && ( scsi->scsi_Actual >= 8 ) && ( scsi->scsi_Flags & SCSIF_READ ) &&
+			( msddisk->msddisk_DeviceType == DG_DIRECT_ACCESS ) &&
+			( msddisk->msddisk_MSDDev->msddev_Quirks & MSD_QUIRK_FIX_CAPACITY ) )
+		{
+			U8 *data;
+			U32 blocks;
+
+			data = (PTR) scsi->scsi_Data;
+			blocks = ( (U32) data[0] << 24 ) | ( (U32) data[1] << 16 ) | ( (U32) data[2] << 8 ) | data[3];
+
+			// Some bridges report the block count. Preserve the READ CAPACITY(16) sentinel.
+			if ( ( blocks ) && ( blocks != 0xffffffffU ) )
+			{
+				blocks--;
+				data[0] = blocks >> 24;
+				data[1] = blocks >> 16;
+				data[2] = blocks >> 8;
+				data[3] = blocks;
+			}
+		}
+
 		if ( ( dbs.cmd[0] == 0x03 ) && ( scsi->scsi_Flags & SCSIF_READ ) )
 		{
 			MSD_Disk_ApplySense( usbbase, msddisk, (PTR) scsi->scsi_Data, scsi->scsi_Actual );
+		}
+		else
+		{
+			ObserveCapacity( usbbase, msddisk, scsi );
 		}
 
 		goto bailout;
@@ -202,22 +288,46 @@ S32 stat;
 
 	if ( dbr.csw_Status == MSDCSW_Status_CmdFailed )
 	{
-		scsi->scsi_Status = 0x02;
+		scsi->scsi_Status = dbr.SCSIStatusValid ? dbr.SCSIStatus : 0x02;
 		ioreq->io_Error = dbr.MediaChanged ? TDERR_DiskChanged : HFERR_BadStatus;
 
-		if ( ( scsi->scsi_Flags & SCSIF_AUTOSENSE ) && ( scsi->scsi_SenseData ) &&
-			( scsi->scsi_SenseLength >= 4 ) )
+		if ( ( scsi->scsi_Status == 0x02 ) && ( msddisk->msddisk_MSDDev->msddev_Protocol == MSD_Protocol_Bulk ) )
 		{
+			msddisk->msddisk_RawSensePending = TRUE;
+		}
+
+		if ( ( scsi->scsi_Status == 0x02 ) && ( scsi->scsi_Flags & SCSIF_AUTOSENSE ) &&
+			( scsi->scsi_SenseData ) && ( scsi->scsi_SenseLength >= 4 ) )
+		{
+			U8 key;
+			U8 asc;
+			U8 ascq;
+			S32 received;
+
 			want = ( ( scsi->scsi_Flags & SCSIF_OLDAUTOSENSE ) == SCSIF_OLDAUTOSENSE ) ?
 				4 : MIN( scsi->scsi_SenseLength, sizeof( sense ) );
+			sense_pending = msddisk->msddisk_RawSensePending;
 
-			if ( MSD_SCSI_RequestSense( usbbase, msddisk, &sbr, sense, MAX( want, 18 ) ) )
+			received = MSD_SCSI_RequestSense( usbbase, msddisk, &sbr, sense, MAX( want, 18 ) );
+
+			if ( received )
 			{
 				scsi->scsi_SenseActual = MIN( sbr.csw_DataActual, want );
 
 				MEM_COPY( sense, scsi->scsi_SenseData, scsi->scsi_SenseActual );
 
-				MSD_Disk_ApplySense( usbbase, msddisk, sense, sbr.csw_DataActual );
+				if ( MSD_Disk_ApplySense( usbbase, msddisk, sense, sbr.csw_DataActual ) == TDERR_DiskChanged )
+				{
+					ioreq->io_Error = TDERR_DiskChanged;
+				}
+			}
+
+			if ( ( sense_pending ) &&
+				( ( ! received ) || ( ! MSD_SCSI_DecodeSense( sense, sbr.csw_DataActual, &key, &asc, &ascq ) ) ) )
+			{
+				MSD_Disk_MediaLost( usbbase, msddisk );
+
+				ioreq->io_Error = TDERR_DiskChanged;
 			}
 		}
 	}
@@ -312,16 +422,102 @@ S32 reply;
 	USBERROR( "MSD : cmd[4] ........... : $%02lx", (U32) si.cmd[4] );
 	USBERROR( "MSD : cmd[5] ........... : $%02lx", (U32) si.cmd[5] );
 
-	// Optical drives must report the current disc's capacity or sense data.
-	if ( ( si.cmd[0] == SCSI_DA_READ_CAPACITY ) && ( scsi->scsi_CmdLength == 10 ) &&
-		( ! msddisk->msddisk_Removable ) && ( msddisk->msddisk_MediaPresent ) &&
-		( msddisk->msddisk_TotalBlocks ) && ( msddisk->msddisk_Block_Size ) )
+	if ( ( msddisk->msddisk_Removable ) && ( MSD_SCSI_MediaCommand( ioreq ) ) &&
+		( si.cmd[0] != 0x1b ) && ( si.cmd[0] != 0x1e ) )
 	{
-		__HDSCSI_ReadCap10( usbbase, ioreq, & si );
+		U32 generation;
+		S32 ready;
+
+		generation = msddisk->msddisk_DiskChangeCount;
+
+		ready = MSD_Disk_MediaCheck( usbbase, msddisk );
+
+		if ( ( ! ready ) || ( generation != msddisk->msddisk_DiskChangeCount ) )
+		{
+			ioreq->io_Error = TDERR_DiskChanged;
+			goto bailout;
+		}
 	}
-	else
+
+	if ( ( msddev->msddev_SubClass == MSD_SubClass_UFI ) && ( si.cmd[0] == 0x04 ) )
 	{
-		__HDSCSI_Default( usbbase, ioreq, & si );
+		ioreq->io_Error = MSD_UFI_CheckFormat( usbbase, msddisk, scsi );
+
+		if ( ioreq->io_Error )
+		{
+			goto bailout;
+		}
+	}
+
+	if ( ( si.cmd[0] == 0x42 ) && ( msddisk->msddisk_DeviceType == DG_DIRECT_ACCESS ) )
+	{
+		ioreq->io_Error = MSD_SCSI_CheckUnmap( usbbase, msddisk, scsi );
+
+		if ( ioreq->io_Error )
+		{
+			goto bailout;
+		}
+	}
+
+	if ( ( si.cmd[0] == 0x1b ) && ( ( si.cmd[4] & 3 ) == 2 ) )
+	{
+		U32 generation;
+		S32 ready;
+
+		generation = msddisk->msddisk_DiskChangeCount;
+
+		ready = MSD_Disk_MediaCheck( usbbase, msddisk );
+
+		if ( ( ! ready ) || ( generation != msddisk->msddisk_DiskChangeCount ) )
+		{
+			ioreq->io_Error = TDERR_DiskChanged;
+			goto bailout;
+		}
+
+		ioreq->io_Error = MSD_Disk_Flush( usbbase, msddisk );
+
+		if ( ioreq->io_Error )
+		{
+			goto bailout;
+		}
+	}
+
+	__HDSCSI_Default( usbbase, ioreq, & si );
+
+	if ( ( msddev->msddev_SubClass == MSD_SubClass_UFI ) && ( si.cmd[0] == 0x04 ) )
+	{
+		U64 blocks;
+		U32 size;
+
+		if ( ! ioreq->io_Error )
+		{
+			if ( MSD_SCSI_GetCapacity( usbbase, msddisk, &blocks, &size ) )
+			{
+				if ( ( blocks != msddisk->msddisk_TotalBlocks ) || ( size != msddisk->msddisk_Block_Size ) )
+				{
+					MSD_Disk_MediaLost( usbbase, msddisk );
+
+					MSD_Disk_MediaCheck( usbbase, msddisk );
+				}
+			}
+			else if ( msddisk->msddisk_Block_Size )
+			{
+				MSD_Disk_MediaLost( usbbase, msddisk );
+			}
+		}
+		else if ( ( ioreq->io_Error == HFERR_Phase ) || ( ioreq->io_Error == IOERR_ABORTED ) )
+		{
+			MSD_Disk_MediaLost( usbbase, msddisk );
+		}
+	}
+
+	else if ( ( ! ioreq->io_Error ) || ( ioreq->io_Error == HFERR_Phase ) )
+	{
+		if ( ( si.cmd[0] == 0x04 ) || ( si.cmd[0] == 0x15 ) || ( si.cmd[0] == 0x55 ) ||
+			( ( si.cmd[0] == 0x1b ) && ( si.cmd[4] & 2 ) ) )
+		{
+			MSD_Disk_MediaLost( usbbase, msddisk );
+		}
 	}
 
 #ifdef MSD_DEBUG

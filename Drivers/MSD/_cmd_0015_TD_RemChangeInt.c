@@ -14,14 +14,36 @@
 // --
 #if 1
 
+SEC_CODE S32
+MSD_Disk_RemoveChangeInt( struct USBBase *usbbase, struct MSDDisk *msddisk, struct IOStdReq *ioreq )
+{
+	struct IOStdReq *registered;
+
+	SEMAPHORE_OBTAIN( &msddisk->msddisk_MSDUnit_Semaphore );
+
+	for ( registered = Header_Head( &msddisk->msddisk_MSDUnit_ChangeList );
+		( registered ) && ( registered != ioreq ); registered = Node_Next( registered ) )
+	{
+	}
+
+	if ( registered )
+	{
+		NODE_REMNODE( &msddisk->msddisk_MSDUnit_ChangeList, registered );
+	}
+
+	SEMAPHORE_RELEASE( &msddisk->msddisk_MSDUnit_Semaphore );
+
+	return ( registered != NULL );
+}
+
+// --
+
 SEC_CODE void
 MSD_Cmd_0015_TD_RemChangeInt( struct USBBase *usbbase, struct IOStdReq *ioreq )
 {
 	struct MSDDisk *msddisk;
-	struct IOStdReq *registered;
 
 	TASK_NAME_ENTER( "MSD : _cmd_0015_TD_RemChangeInt" );
-	USBERROR( "MSD : _cmd_0015_TD_RemChangeInt" );
 
 	msddisk = (PTR) ioreq->io_Unit;
 	ioreq->io_Actual = 0;
@@ -29,33 +51,17 @@ MSD_Cmd_0015_TD_RemChangeInt( struct USBBase *usbbase, struct IOStdReq *ioreq )
 	if ( ! msddisk )
 	{
 		ioreq->io_Error = TDERR_BadUnitNum;
-
-		TASK_NAME_LEAVE();
-
-		return;
 	}
-
-	SEMAPHORE_OBTAIN( & msddisk->msddisk_MSDUnit_Semaphore );
-
-	for( registered = Header_Head( & msddisk->msddisk_MSDUnit_ChangeList );
-		( registered ) && ( registered != ioreq ); registered = Node_Next( registered ) )
+	else if ( MSD_Disk_RemoveChangeInt( usbbase, msddisk, ioreq ) )
 	{
-	}
-
-	if ( ! registered )
-	{
-		USBERROR( "MSD : Unknwon IOReq %p", ioreq );
-
-		ioreq->io_Error = TDERR_NotSpecified;
+		ioreq->io_Error = 0;
 	}
 	else
 	{
-		NODE_REMNODE( & msddisk->msddisk_MSDUnit_ChangeList, registered );
+		USBERROR( "MSD : Unknown change interrupt IOReq %p", ioreq );
 
-		ioreq->io_Error = 0;
+		ioreq->io_Error = TDERR_NotSpecified;
 	}
-
-	SEMAPHORE_RELEASE( & msddisk->msddisk_MSDUnit_Semaphore );
 
 	TASK_NAME_LEAVE();
 }

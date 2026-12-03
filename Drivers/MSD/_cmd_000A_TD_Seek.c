@@ -30,7 +30,7 @@ U32 offset;
 		goto bailout;
 	}
 
-	if ( ( msddisk->msddisk_Removable ) && ( ! msddisk->msddisk_MediaPresent ) )
+	if ( ! msddisk->msddisk_MediaPresent )
 	{
 		MSD_Disk_MediaCheck( usbbase, msddisk );
 	}

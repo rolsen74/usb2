@@ -38,6 +38,28 @@ U32 len;
 
 	len = MIN( reqlen, 255 );
 
+#ifdef MSD_UAS
+	if ( msddisk->msddisk_UASSenseLength )
+	{
+		len = MIN( len, msddisk->msddisk_UASSenseLength );
+
+		MEM_COPY( msddisk->msddisk_UASSense, mem, len );
+
+		msddisk->msddisk_UASSenseLength = 0;
+
+		if ( dbr )
+		{
+			MEM_SET( dbr, 0, sizeof( *dbr ) );
+
+			dbr->csw_Valid = TRUE;
+			dbr->csw_DataActual = len;
+		}
+
+		retval = len >= 4;
+		goto bailout;
+	}
+#endif
+
 	// --
 	MEM_SET( & dbs, 0, sizeof( dbs ));
 	dbs.dbs_Flags			= DOBULKF_DIR_IN | DOBULKF_SHORT_OK;

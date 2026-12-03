@@ -40,7 +40,7 @@ MSD_UFI_SendADSC( struct USBBase *usbbase, struct MSDDisk *msddisk, U8 *cdb )
 	ioreq->io_AllowShortPackets = FALSE;
 	ioreq->io_TimeOut = MSD_UFI_TIMEOUT;
 
-	IO_DO( ioreq );
+	MSD_TransferIO( usbbase, msddev, ioreq );
 
 	ioreq->io_Data = NULL;
 	error = ioreq->io_Error;
@@ -75,6 +75,7 @@ MSD_UFI_SupportedCommand( const struct MSDDisk *msddisk, const struct DoBulkStru
 
 	switch( cdb[0] )
 	{
+		case 0x01: // REZERO UNIT
 		case 0x00: // TEST UNIT READY
 		case 0x1b: // START STOP UNIT
 		case 0x1e: // PREVENT ALLOW MEDIUM REMOVAL
@@ -95,6 +96,25 @@ MSD_UFI_SupportedCommand( const struct MSDDisk *msddisk, const struct DoBulkStru
 			bytes = cdb[4];
 			break;
 
+		case 0x04: // FORMAT UNIT
+		case 0x55: // MODE SELECT(10)
+			length = 10;
+			direction = DOBULKF_DIR_OUT;
+			bytes = ( (U32) cdb[7] << 8 ) | cdb[8];
+			break;
+
+		case 0x2b: // SEEK(10)
+		case 0x2f: // VERIFY(10)
+			if ( ( cdb[0] == 0x2f ) && ( cdb[1] & 2 ) )
+			{
+				return ( FALSE );
+			}
+
+			length = 10;
+			direction = DOBULKF_DIR_OUT;
+			bytes = 0;
+			break;
+
 		case 0x23: // READ FORMAT CAPACITIES
 		case 0x5a: // MODE SENSE(10)
 			length = 10;
@@ -110,6 +130,7 @@ MSD_UFI_SupportedCommand( const struct MSDDisk *msddisk, const struct DoBulkStru
 
 		case 0x28: // READ(10)
 		case 0x2a: // WRITE(10)
+		case 0x2e: // WRITE AND VERIFY
 			length = 10;
 			direction = cdb[0] == 0x28 ? DOBULKF_DIR_IN : DOBULKF_DIR_OUT;
 			bytes = ( (U32) cdb[7] << 8 ) | cdb[8];

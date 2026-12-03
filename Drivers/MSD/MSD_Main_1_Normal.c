@@ -198,7 +198,7 @@ MSD_Main_1_Normal( struct USBBase *usbbase, struct MSDDevice *msddev )
 					{
 						MSD_Disk_Detach( usbbase, msddisk );
 					}
-					else if ( ( msddisk->msddisk_Removable ) && ( ! msddev->msddev_Detached ) )
+					else if ( ! msddev->msddev_Detached )
 					{
 #ifdef MSD_DEBUG
 						if ( ( MSD_TRACE_OPTICAL( msddisk ) ) && ( ! msddisk->msddisk_FirstTimedProbe ) )
@@ -210,9 +210,17 @@ MSD_Main_1_Normal( struct USBBase *usbbase, struct MSDDevice *msddev )
 								msddisk->msddisk_Lun, (S32) tick->Request.io_Error );
 						}
 #endif
-						MSD_Disk_MediaCheck( usbbase, msddisk );
+						if ( ( ! msddisk->msddisk_RawSensePending ) &&
+							( ( msddisk->msddisk_Removable ) || ( ! msddisk->msddisk_MediaPresent ) ) )
+						{
+							MSD_Disk_MediaCheck( usbbase, msddisk );
+						}
 
-						if ( msddisk->msddisk_MediaPresent )
+						if ( msddisk->msddisk_AnnounceDelay )
+						{
+							msddisk->msddisk_AnnounceDelay--;
+						}
+						else if ( msddisk->msddisk_MediaPresent )
 						{
 							MSD_Disk_Announce( usbbase, msddisk );
 						}

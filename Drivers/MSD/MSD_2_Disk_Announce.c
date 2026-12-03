@@ -22,7 +22,9 @@ MSD_Disk_Announce( struct USBBase *usbbase, struct MSDDisk *msddisk )
 	S32 announced;
 
 	if ( ( msddisk->msddisk_Announced ) || ( msddisk->msddisk_MSDDev->msddev_Detached ) ||
-		( msddisk->msddisk_MountPolicy == USB2_STORAGE_MANUAL ) )
+		( msddisk->msddisk_MountPolicy == USB2_STORAGE_MANUAL ) ||
+		( msddisk->msddisk_MSDDev->msddev_Register->reg_Function->fkt_Detach ) ||
+		( msddisk->msddisk_MSDDev->msddev_Register->reg_Function->fkt_PortRecovery ) )
 	{
 		return;
 	}
@@ -52,6 +54,7 @@ MSD_Disk_Announce( struct USBBase *usbbase, struct MSDDisk *msddisk )
 	}
 
 	mounter = usbbase->usb_IMounter;
+	msddisk->msddisk_AnnounceDelay = 5;
 
 	SEMAPHORE_RELEASE( &usbbase->usb_MSDSemaphore );
 

@@ -14,19 +14,56 @@
 // --
 #if 1
 
+SEC_CODE static struct IOStdReq *
+NextRequest( struct USBBase *usbbase, struct MSDDevice *msddev )
+{
+	struct ExecIFace *IExec;
+	struct IOStdReq *ioreq;
+	struct MSDDisk *disk;
+	struct Node *node;
+	struct List *queue;
+
+	IExec = usbbase->usb_IExec;
+	queue = &msddev->msddev_MsgPort_Begin.ump_MsgPort.mp_MsgList;
+
+	for ( node = IExec->GetHead( queue ); node; node = IExec->GetSucc( node ) )
+	{
+		ioreq = (PTR) node;
+		disk = (PTR) ioreq->io_Unit;
+
+		if ( ( ! disk->msddisk_QueueStopped ) || ( ! msddev->Running ) ||
+			( msddev->msddev_Detached ) || ( msddev->msddev_Register->reg_Function->fkt_Detach ) )
+		{
+			IExec->Remove( node );
+
+			return ( ioreq );
+		}
+	}
+
+	return ( NULL );
+}
+
+// --
+
+
 SEC_CODE void MSD_Main__myHandle_Begin( struct USBBase *usbbase, struct MSDDevice *msddev )
 {
 struct IOStdReq *ioreq;
+U32 batch;
+U16 command;
 S32 reply;
 
 	TASK_NAME_ENTER( "MSD : __myHandle_Begin" );
 //	USBERROR( "MSD : __myHandle_Begin" );
 
-	while( TRUE )
+	for ( batch = 0; batch < 16; batch++ )
 	{
 		SEMAPHORE_OBTAIN( &msddev->msddev_MSDBase->msdbase_MSDDisk_Semaphore );
 
-		ioreq = MSGPORT_GETMSG( &msddev->msddev_MsgPort_Begin );
+		ioreq = NextRequest( usbbase, msddev );
+
+		msddev->msddev_ActiveRequest = ioreq;
+		msddev->msddev_AbortActive = FALSE;
 
 		SEMAPHORE_RELEASE( &msddev->msddev_MSDBase->msdbase_MSDDisk_Semaphore );
 
@@ -36,17 +73,60 @@ S32 reply;
 			break;
 		}
 
+		reply = TRUE;
+
 		if ( ( ! msddev->Running ) || ( msddev->msddev_Detached ) || ( msddev->msddev_Register->reg_Function->fkt_Detach ) )
 		{
 			ioreq->io_Actual = 0;
 			ioreq->io_Error = TDERR_DiskChanged;
-
-			MSGPORT_REPLYMSG( ioreq );
-
-			continue;
+			goto finish;
 		}
 
-		switch( ioreq->io_Command )
+		command = ioreq->io_Command;
+
+		if ( ( ( command >= ETD_READ ) && ( command <= ETD_FORMAT ) ) ||
+			( ( command >= NSCMD_ETD_READ64 ) && ( command <= NSCMD_ETD_FORMAT64 ) ) )
+		{
+			struct IOExtTD *extended;
+			struct MSDDisk *disk;
+
+			S32 ready;
+
+			extended = (PTR) ioreq;
+			disk = (PTR) ioreq->io_Unit;
+			ready = TRUE;
+
+			if ( ioreq->io_Message.mn_Length < sizeof( *extended ) )
+			{
+				ioreq->io_Error = IOERR_BADLENGTH;
+				ioreq->io_Actual = 0;
+				goto finish;
+			}
+
+			if ( extended->iotd_SecLabel )
+			{
+				ioreq->io_Error = IOERR_NOCMD;
+				ioreq->io_Actual = 0;
+				goto finish;
+			}
+
+			if ( ( disk->msddisk_Removable ) || ( ! disk->msddisk_MediaPresent ) )
+			{
+				ready = MSD_Disk_MediaCheck( usbbase, disk );
+			}
+
+			if ( ( ! ready ) || ( extended->iotd_Count < disk->msddisk_DiskChangeCount ) || ( msddev->msddev_Detached ) )
+			{
+				ioreq->io_Error = TDERR_DiskChanged;
+				ioreq->io_Actual = 0;
+				goto finish;
+			}
+
+			command = ( command >= NSCMD_ETD_READ64 ) ?
+				NSCMD_TD_READ64 + ( command - NSCMD_ETD_READ64 ) : ( command & ~TDF_EXTCOM );
+		}
+
+		switch( command )
 		{
 			case /* 0002 */ CMD_READ:					reply = MSD_Cmd_0002_CMD_Read( usbbase, msddev, (PTR) ioreq ); break;
 			case /* 0003 */ CMD_WRITE:					reply = MSD_Cmd_0003_CMD_Write( usbbase, msddev, (PTR) ioreq ); break;
@@ -76,6 +156,7 @@ S32 reply;
 			case /* 0005 */ CMD_CLEAR:
 			{
 				USBERROR( "MSD : _cmd_0005_CMD_CLEAR" );
+				ioreq->io_Actual = 0;
 				reply = TRUE;
 				break;
 			}
@@ -88,6 +169,19 @@ S32 reply;
 				break;
 			}
 		}
+
+finish:
+		SEMAPHORE_OBTAIN( &msddev->msddev_MSDBase->msdbase_MSDDisk_Semaphore );
+
+		msddev->msddev_ActiveRequest = NULL;
+
+		if ( msddev->msddev_AbortActive )
+		{
+			ioreq->io_Error = IOERR_ABORTED;
+			msddev->msddev_AbortActive = FALSE;
+		}
+
+		SEMAPHORE_RELEASE( &msddev->msddev_MSDBase->msdbase_MSDDisk_Semaphore );
 
 		if ( reply )
 		{
@@ -129,6 +223,11 @@ S32 reply;
 
 			MSGPORT_REPLYMSG( ioreq );
 		}
+	}
+
+	if ( batch == 16 )
+	{
+		TASK_SIGNAL( TASK_FIND(), msddev->msddev_MsgPort_Begin.ump_Signal.sig_Signal_Mask );
 	}
 
 	TASK_NAME_LEAVE();

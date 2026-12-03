@@ -72,7 +72,7 @@ MediaChanged( const U8 *sense )
 	key = sense[2] & 15;
 
 	return ( ( ( key == 2 ) && ( sense[12] == 0x3a ) ) ||
-		( ( key == 6 ) && ( sense[12] == 0x28 ) ) );
+		( ( key == 6 ) && ( ( sense[12] == 0x28 ) || ( ( sense[12] == 0x2a ) && ( sense[13] == 9 ) ) ) ) );
 }
 
 // --
@@ -90,7 +90,7 @@ SensePassed( const U8 *sense )
 // --
 
 SEC_CODE static S32
-ReadSense( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkResult *result )
+ReadSense( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkResult *result, U32 timeout )
 {
 	struct MSDDevice *msddev;
 	struct DoBulkStruct request;
@@ -110,6 +110,7 @@ ReadSense( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkResult
 	request.dbs_Result = &reply;
 	request.dbs_Flags = DOBULKF_DIR_IN | DOBULKF_SHORT_OK;
 	request.dbs_Command_Length = 6;
+	request.dbs_Data_Timeout = timeout;
 	request.dbs_Data = sense;
 	request.dbs_Data_Length = MSD_UFI_SENSE_SIZE;
 	request.cmd[0] = 0x03;
@@ -181,7 +182,7 @@ Recover( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulkResult *
 
 	cleared_out = ENDPOINTRES_DESTALL( msddev->msddev_Res_Bulk_Out );
 
-	if ( ( ! cleared_in ) || ( ! cleared_out ) || ( ! ReadSense( usbbase, msddisk, result ) ) )
+	if ( ( ! cleared_in ) || ( ! cleared_out ) || ( ! ReadSense( usbbase, msddisk, result, MSD_UFI_TIMEOUT ) ) )
 	{
 		return ( FALSE );
 	}
@@ -261,7 +262,7 @@ MSD_CB_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 
 	if ( opcode == 0x03 )
 	{
-		if ( ( ! msddev->msddev_CBSenseValid ) && ( ! ReadSense( usbbase, msddisk, result ) ) )
+		if ( ( ! msddev->msddev_CBSenseValid ) && ( ! ReadSense( usbbase, msddisk, result, MSD_UFI_TIMEOUT ) ) )
 		{
 			goto recover;
 		}
@@ -295,7 +296,7 @@ MSD_CB_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 		return ( Complete( dbs, ( phase == PS_Okay ) && ( dbs->dbs_Data_Actual >= MIN( dbs->dbs_Data_Length, 2U ) ) ) );
 	}
 
-	if ( ! ReadSense( usbbase, msddisk, result ) )
+	if ( ! ReadSense( usbbase, msddisk, result, ( opcode == 0x04 ) ? MSD_UFI_FORMAT_TIMEOUT : MSD_UFI_TIMEOUT ) )
 	{
 		goto recover;
 	}
@@ -316,7 +317,12 @@ MSD_CB_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBulk
 	return ( Complete( dbs, passed ) );
 
 recover:
-	if ( ! msddev->msddev_Detached )
+	if ( msddev->msddev_AbortActive )
+	{
+		// The next command must recover before the cancellation gate permits ADSC.
+		msddev->msddev_RecoveryRequired = TRUE;
+	}
+	else if ( ! msddev->msddev_Detached )
 	{
 		MSDDEBUG( "MSD: UFI CB recovery after SCSI $%02lx\n", (U32) opcode );
 

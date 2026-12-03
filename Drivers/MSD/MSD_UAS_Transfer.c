@@ -23,7 +23,7 @@
 // --
 
 static S32
-Transfer( struct USBBase *usbbase, struct USB2_EPResource *endpoint, BOOL read, PTR data, U32 length, S32 *error )
+Transfer( struct USBBase *usbbase, struct MSDDevice *msddev, struct USB2_EPResource *endpoint, BOOL read, PTR data, U32 length, U32 timeout, S32 *error )
 {
 	struct USB2_IORequest *io;
 
@@ -31,9 +31,15 @@ Transfer( struct USBBase *usbbase, struct USB2_EPResource *endpoint, BOOL read, 
 	io->io_Command = read ? CMD_READ : CMD_WRITE;
 	io->io_Data = data;
 	io->io_Length = length;
-	io->io_TimeOut = 5000000U;
+	io->io_TimeOut = timeout;
 
-	IO_DO( io );
+	if ( ! MSD_TransferIO( usbbase, msddev, io ) )
+	{
+		io->io_Data = NULL;
+		*error = IOERR_ABORTED;
+
+		return ( -2 );
+	}
 
 	io->io_Data = NULL;
 
@@ -50,11 +56,11 @@ Transfer( struct USBBase *usbbase, struct USB2_EPResource *endpoint, BOOL read, 
 // --
 
 static S32
-ReadStatus( struct USBBase *usbbase, struct MSDDevice *msddev, U8 *status, U32 length, U16 tag, S32 *error )
+ReadStatus( struct USBBase *usbbase, struct MSDDevice *msddev, U8 *status, U32 length, U16 tag, U32 timeout, S32 *error )
 {
 	S32 actual;
 
-	actual = Transfer( usbbase, msddev->msddev_UASStatus, TRUE, status, length, error );
+	actual = Transfer( usbbase, msddev, msddev->msddev_UASStatus, TRUE, status, length, timeout, error );
 
 	if ( ( actual < 4 ) || ( status[2] != ( tag >> 8 ) ) || ( status[3] != (U8) tag ) )
 	{
@@ -80,7 +86,9 @@ Complete( struct DoBulkStruct *dbs, U32 actual, U8 status )
 		result->csw_Valid = TRUE;
 		result->csw_SigOK = TRUE;
 		result->csw_TagOK = TRUE;
-		result->csw_Status = status;
+		result->csw_Status = status ? MSDCSW_Status_CmdFailed : MSDCSW_Status_CmdPassed;
+		result->SCSIStatusValid = TRUE;
+		result->SCSIStatus = status;
 		result->csw_DataActual = actual;
 		result->csw_DataResidue = dbs->dbs_Data_Length - actual;
 	}
@@ -98,6 +106,7 @@ MSD_UAS_Exchange( struct USBBase *usbbase, struct MSDDevice *msddev, U8 lun,
 	U8 status[512];
 	U32 actual;
 	U32 sense;
+	U32 status_timeout;
 	U16 tag;
 	S32 received;
 	S32 read;
@@ -108,11 +117,22 @@ MSD_UAS_Exchange( struct USBBase *usbbase, struct MSDDevice *msddev, U8 lun,
 	result->Status = 0;
 	result->SenseLength = 0;
 
+	// Match the maximum data TD with no extra zero packet in XHCI_Bulk_Build.
+	if ( ( msddev->msddev_Register->reg_Function->fkt_HCD->hn_HCDType == HCDTYPE_XHCI ) &&
+		( dbs->dbs_Data_Length > 254U * 4096 ) )
+	{
+		result->USBError = USB2Err_Stack_InvalidStructure;
+
+		return ( FALSE );
+	}
+
 	if ( ( msddev->msddev_RecoveryRequired ) || ( msddev->msddev_Detached ) )
 	{
 		return ( FALSE );
 	}
 
+	status_timeout = ( ( dbs->cmd[0] == 0x1b ) || ( dbs->cmd[0] == 0x35 ) ||
+		( dbs->cmd[0] == 0x91 ) ) ? 30000000U : 5000000U;
 	tag = ++msddev->msddev_UASTag;
 
 	if ( ! tag )
@@ -129,8 +149,16 @@ MSD_UAS_Exchange( struct USBBase *usbbase, struct MSDDevice *msddev, U8 lun,
 
 	MEM_COPY( dbs->cmd, command + 16, dbs->dbs_Command_Length );
 
-	if ( Transfer( usbbase, msddev->msddev_UASCommand, FALSE, command, sizeof( command ), &result->USBError ) < 0 )
+	received = Transfer( usbbase, msddev, msddev->msddev_UASCommand, FALSE,
+		command, sizeof( command ), 5000000U, &result->USBError );
+
+	if ( received < 0 )
 	{
+		if ( ( received == -2 ) || ( result->USBError == USB2Err_Device_Nak ) )
+		{
+			return ( FALSE );
+		}
+
 		goto failed;
 	}
 
@@ -139,14 +167,14 @@ MSD_UAS_Exchange( struct USBBase *usbbase, struct MSDDevice *msddev, U8 lun,
 		dbs->dbs_Result->CommandSent = TRUE;
 	}
 
-	received = ReadStatus( usbbase, msddev, status, sizeof( status ), tag, &result->USBError );
+	received = ReadStatus( usbbase, msddev, status, sizeof( status ), tag, status_timeout, &result->USBError );
 
 	if ( ( received == 4 ) && ( dbs->dbs_Data_Length ) &&
 		( status[0] == ( read ? UAS_READ_READY : UAS_WRITE_READY ) ) )
 	{
 		endpoint = read ? msddev->msddev_Res_Bulk_In : msddev->msddev_Res_Bulk_Out;
 
-		received = Transfer( usbbase, endpoint, read, dbs->dbs_Data, dbs->dbs_Data_Length, &result->USBError );
+		received = Transfer( usbbase, msddev, endpoint, read, dbs->dbs_Data, dbs->dbs_Data_Length, 5000000U, &result->USBError );
 
 		if ( received < 0 )
 		{
@@ -155,7 +183,7 @@ MSD_UAS_Exchange( struct USBBase *usbbase, struct MSDDevice *msddev, U8 lun,
 
 		actual = received;
 
-		received = ReadStatus( usbbase, msddev, status, sizeof( status ), tag, &result->USBError );
+		received = ReadStatus( usbbase, msddev, status, sizeof( status ), tag, status_timeout, &result->USBError );
 	}
 
 	if ( ( received < 16 ) || ( status[0] != UAS_STATUS ) )
@@ -170,7 +198,7 @@ MSD_UAS_Exchange( struct USBBase *usbbase, struct MSDDevice *msddev, U8 lun,
 		goto failed;
 	}
 
-	if ( ( status[6] ) && ( sense ) )
+	if ( ( status[6] == 0x02 ) && ( sense ) )
 	{
 		MEM_COPY( status + 16, result->Sense, sense );
 
@@ -186,7 +214,7 @@ failed:
 	// An outstanding task may still complete. Never reuse this transport after a wire error.
 	msddev->msddev_RecoveryRequired = TRUE;
 
-	MSDDEBUG( "MSD: UAS transport error for tag %lu, reconnect device\n", (U32) tag );
+	MSDDEBUG( "MSD: UAS transport error for tag %lu\n", (U32) tag );
 
 	return ( FALSE );
 }
@@ -210,18 +238,6 @@ MSD_UAS_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBul
 		return ( FALSE );
 	}
 
-	if ( ( dbs->cmd[0] == 0x03 ) && ( read ) && ( dbs->dbs_Data_Length ) && ( msddisk->msddisk_UASSenseLength ) )
-	{
-		actual = MIN( dbs->dbs_Data_Length, msddisk->msddisk_UASSenseLength );
-
-		MEM_COPY( msddisk->msddisk_UASSense, dbs->dbs_Data, actual );
-
-		msddisk->msddisk_UASSenseLength = 0;
-
-		Complete( dbs, actual, MSDCSW_Status_CmdPassed );
-
-		return ( TRUE );
-	}
 
 	msddisk->msddisk_UASSenseLength = 0;
 
@@ -232,6 +248,19 @@ MSD_UAS_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBul
 			MSD_Disk_Detach( usbbase, msddisk );
 		}
 
+		else if ( ( msddev->Running ) && ( msddev->msddev_RecoveryRequired ) )
+		{
+			SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+			if ( ( ! msddev->msddev_Register->reg_Function->fkt_Detach ) &&
+				( ! msddev->msddev_Register->reg_Function->fkt_PortRecovery ) )
+			{
+				msddev->msddev_Register->reg_Function->fkt_PortRecovery = PORT_RECOVERY_REQUESTED;
+			}
+
+			SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
+		}
+
 		return ( FALSE );
 	}
 
@@ -240,11 +269,17 @@ MSD_UAS_Transfer( struct USBBase *usbbase, struct MSDDisk *msddisk, struct DoBul
 		MEM_COPY( result.Sense, msddisk->msddisk_UASSense, result.SenseLength );
 
 		msddisk->msddisk_UASSenseLength = result.SenseLength;
+
+		if ( ( MSD_Disk_ApplySense( usbbase, msddisk, result.Sense, result.SenseLength ) == TDERR_DiskChanged ) &&
+			( dbs->dbs_Result ) )
+		{
+			dbs->dbs_Result->MediaChanged = TRUE;
+		}
 	}
 
 	actual = dbs->dbs_Data_Actual;
 
-	Complete( dbs, actual, result.Status ? MSDCSW_Status_CmdFailed : MSDCSW_Status_CmdPassed );
+	Complete( dbs, actual, result.Status );
 
 	return ( ( ! result.Status ) && ( ( actual == dbs->dbs_Data_Length ) || ( ( read ) && ( dbs->dbs_Flags & DOBULKF_SHORT_OK ) ) ) );
 }

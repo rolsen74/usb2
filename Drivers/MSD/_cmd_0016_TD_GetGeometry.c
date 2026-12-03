@@ -112,7 +112,7 @@ S32 reply;
 	msddisk = (PTR) ioreq->io_Unit;
 	ioreq->io_Actual = 0;
 
-	if ( msddisk->msddisk_Removable )
+	if ( ( msddisk->msddisk_Removable ) || ( ! msddisk->msddisk_MediaPresent ) )
 	{
 		MSD_Disk_MediaCheck( usbbase, msddisk );
 	}

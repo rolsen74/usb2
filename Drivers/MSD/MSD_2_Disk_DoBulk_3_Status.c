@@ -43,6 +43,13 @@ S32 tries;
 	// Some optical drives finish spinning up before replying to TEST UNIT READY.
 	switch ( msddisk->msddisk_CBW.cbw_CB[0] )
 	{
+		case 0x04: // UFI FORMAT UNIT
+			if ( msddev->msddev_SubClass == MSD_SubClass_UFI )
+			{
+				timeout = MSD_UFI_FORMAT_TIMEOUT;
+			}
+			break;
+
 		case 0x1b: // START STOP UNIT
 		case 0x35: // SYNCHRONIZE CACHE(10)
 		case 0x91: // SYNCHRONIZE CACHE(16)
@@ -70,7 +77,7 @@ S32 tries;
 		ioreq->io_SetupLength	= 0;
 		ioreq->io_TimeOut		= timeout;
 
-		IO_DO( ioreq );
+		MSD_TransferIO( usbbase, msddev, ioreq );
 
 //		MSDDEBUG( "CSW  : io_Error = %ld : io_Actual %ld\n", ioreq->io_Error, ioreq->io_Actual );
 

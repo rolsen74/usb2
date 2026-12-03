@@ -65,6 +65,9 @@ MSD_Disk_MediaCheck( struct USBBase *usbbase, struct MSDDisk *msddisk )
 
 	if ( ( ready ) && ( MSD_SCSI_GetCapacity( usbbase, msddisk, &blocks, &size ) ) )
 	{
+		// A disk that was visible without formatted geometry now has a block layout.
+		MSD_Disk_MediaLost( usbbase, msddisk );
+
 		shift = 0;
 
 		while ( ( size >> shift ) > 1 )
@@ -91,10 +94,18 @@ MSD_Disk_MediaCheck( struct USBBase *usbbase, struct MSDDisk *msddisk )
 
 		MSD_Disk_CancelWrites( usbbase, msddisk );
 
-		MSD_Disk_NotifyChange( usbbase, msddisk );
+		if ( msddisk->msddisk_Block_Size )
+		{
+			MSD_SCSI_GetBlockLimits( usbbase, msddisk );
+		}
+
+		if ( msddisk->msddisk_MediaPresent )
+		{
+			MSD_Disk_NotifyChange( usbbase, msddisk );
+		}
 	}
 
-	return ( TRUE );
+	return ( msddisk->msddisk_MediaPresent && ! msddisk->msddisk_MSDDev->msddev_Detached );
 }
 
 // --
