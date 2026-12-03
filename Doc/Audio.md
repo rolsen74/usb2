@@ -280,7 +280,25 @@ on playback. Use `AUDIO_ENCODING_USB_PACKETS` and `AUDIO_CMD_USB_PACKETS`
 to exchange complete intervals for supported Type II or UAC4 streams. The
 raw path retains UAC4 synchronization headers and control words. It reports
 auxiliary protocol requirements and leaves protected data encrypted.
-HDCP authentication and cipher processing require an external implementation.
+Protected playback requires a documented HDCP 2.3 authentication binding
+for the sink and a provisioned HDCP provider. UAC4 §7.5.1 specifies the
+audio packet synchronization header. The HDCP 2.3 Interface Independent
+Adaptation specification assigns its core functions to hardware.
+
+```text
+USB2AudioTest HDCP
+USB2AudioTest HDCP subheader.bin
+```
+
+The first command opens AmiSSL 5.16 or 6.1 (or a compatible later release)
+and checks synthetic AES-CTR and HMAC-SHA-256 vectors, random generation,
+and UAC4 subheader decoding. It runs without a USB device. The second
+command reads one 18-byte Table 7-4 subheader as little-endian fields and
+prints the audio byte offset and counters. Supply just the subheader bytes,
+starting with its length field. File inspection does not load AmiSSL.
+These diagnostics do not establish an HDCP session.
+
+[HDCP 2.3 Interface Independent Adaptation](https://www.digital-cp.com/sites/default/files/specifications/HDCP%20Interface%20Independent%20Adaptation%20Specification%20Rev2_3.pdf)
 
 Raw writes take one `AudioUSBPackets` record with caller-owned data and length
 arrays. Use the negotiated slot stride. For capture, successful completion

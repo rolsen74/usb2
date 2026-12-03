@@ -16,8 +16,8 @@ endif
 
 all: $(TARGET)
 
-$(TARGET): AudioTest.c ../Common/Wav.c ../Common/Wav.h ../Common/AudioDevice.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2pcm.h
-	$(CC) $(CFLAGS) -o $@ AudioTest.c ../Common/Wav.c
+$(TARGET): AudioTest.c HDCPTest.c ../Common/Wav.c ../Common/Wav.h ../Common/AudioDevice.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2pcm.h
+	$(CC) $(CFLAGS) -o $@ AudioTest.c HDCPTest.c ../Common/Wav.c
 
 clean:
 	$(RM) $(TARGET)

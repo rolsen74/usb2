@@ -25,6 +25,8 @@
 
 #define AUDIO_TEST_WAV_LIMIT ( 32U * 1024U * 1024U )
 
+S32 Audio_TestHDCP( const char *path );
+
 // --
 
 static void
@@ -1316,6 +1318,11 @@ S32 error;
 	encoding = 0;
 	padding = 0;
 
+	if ( ( ( argc == 2 ) || ( argc == 3 ) ) && ( ! strcasecmp( argv[1], "HDCP" ) ) )
+	{
+		return ( Audio_TestHDCP( argc == 3 ? argv[2] : NULL ) );
+	}
+
 	if ( ( argc == 4 ) && ( ( ! strcasecmp( argv[1], "CLOCK" ) ) || ( ! strcasecmp( argv[1], "CLOCKRATE" ) ) ) &&
 		( ( ! strcasecmp( argv[2], "INPUT" ) ) || ( ! strcasecmp( argv[2], "OUTPUT" ) ) ) )
 	{
@@ -1483,6 +1490,7 @@ S32 error;
 		Printf( "       USB2AudioTest CHANNELMUTE INPUT|OUTPUT ID CHANNEL [ON|OFF]\n" );
 		Printf( "       USB2AudioTest CHANNELGAIN INPUT|OUTPUT ID CHANNEL [VALUE|SILENCE]\n" );
 		Printf( "       USB2AudioTest GAINRANGES INPUT|OUTPUT ID\n" );
+		Printf( "       USB2AudioTest HDCP [18-byte subheader file]\n" );
 		Printf( "       USB2AudioTest CHANNELGAINRANGES INPUT|OUTPUT ID CHANNEL\n" );
 		Printf( "       USB2AudioTest AGC INPUT ID CHANNEL [ON|OFF]\n" );
 		Printf( "       USB2AudioTest INPUTGAIN INPUT ID CHANNEL [VALUE]\n" );
