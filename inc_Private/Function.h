@@ -62,6 +62,7 @@ struct RealFunctionNode
 	U8 fkt_Initialized;
 	U8 fkt_PortRecovery;
 	U8 fkt_EnumFenced;
+	U8 fkt_AudioHRLRetry;
 
 	//	U8								fkt_NeedPromotion;
 	//	U8								fkt_Freeing;				// Used by Unlock function

@@ -25,7 +25,7 @@ Audio_Feedback_Start( struct AudioUnit *unit )
 	capture = !! ( unit->EndPoint & EPADR_Dir_Mask );
 
 	if ( ( ! unit->Feedback ) || ( unit->FeedbackPending ) || ( unit->Detached ) ||
-		( capture ? ( ! unit->ReadCount ) : ( ! unit->WriteCount ) ) )
+		( ( ! unit->RawActive ) && ( capture ? ( ! unit->ReadCount ) : ( ! unit->WriteCount ) ) ) )
 	{
 		return;
 	}
@@ -157,9 +157,26 @@ Audio_Feedback_Stop( struct AudioUnit *unit )
 // --
 
 SEC_CODE U32
-Audio_Feedback_Packet( struct AudioUnit *unit, const U8 *source, U8 *dest, U32 frames, U32 nominal )
+Audio_FeedbackFrames( struct AudioUnit *unit, U32 nominal )
 {
 	U64 phase;
+
+	if ( ! unit->FeedbackRate )
+	{
+		return ( nominal );
+	}
+
+	phase = (U64) unit->FeedbackRate * ( unit->IntervalUS / 125U ) + unit->FeedbackPhase;
+	unit->FeedbackPhase = phase & 0x7ffffU;
+
+	return ( MAX( 1U, MIN( phase >> 19, Audio_FramesPerInterval( unit ) ) ) );
+}
+
+// --
+
+SEC_CODE U32
+Audio_Feedback_Packet( struct AudioUnit *unit, const U8 *source, U8 *dest, U32 frames, U32 nominal )
+{
 	U32 frame;
 	U32 framesize;
 	U32 wire;
@@ -169,18 +186,11 @@ Audio_Feedback_Packet( struct AudioUnit *unit, const U8 *source, U8 *dest, U32 f
 	sampleBytes = AudioPCM_SampleBytes( unit->Format.Encoding );
 	framesize = sampleBytes * unit->Format.Channels;
 	shift = 32 - unit->Format.BitsPerSample;
-	wire = frames;
+	wire = Audio_FeedbackFrames( unit, nominal );
 
-	if ( unit->FeedbackRate )
+	if ( frames < nominal )
 	{
-		phase = (U64) unit->FeedbackRate * ( unit->IntervalUS / 125U ) + unit->FeedbackPhase;
-		unit->FeedbackPhase = phase & 0x7ffffU;
-		wire = MAX( 1U, MIN( phase >> 19, unit->Format.PacketBytes / framesize ) );
-
-		if ( frames < nominal )
-		{
-			wire = MAX( 1U, ( wire * frames + nominal / 2 ) / nominal );
-		}
+		wire = MAX( 1U, ( wire * frames + nominal / 2 ) / nominal );
 	}
 
 	if ( wire == frames )

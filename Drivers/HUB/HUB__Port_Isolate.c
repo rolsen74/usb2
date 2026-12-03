@@ -185,6 +185,11 @@ HUB__Port_Probe_Holds( struct USBBase *usbbase, struct intern *in, U32 port )
 
 			pending = ( contained ) && ( ! entirePath );
 
+			if ( disconnected )
+			{
+				in->PortWork[port].AudioHRLRetry = FALSE;
+			}
+
 			if ( ( ! pending ) && ( ! in->PortFunctions[port] ) && ( ! in->PortWork[port].Due ) )
 			{
 				HUB_Queue_Port( usbbase, in, port, TRUE );

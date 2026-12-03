@@ -77,8 +77,22 @@ S32 ambiguous;
 		goto bailout;
 	}
 
-	if ( ( ! Audio_Configure( unit, AUDIO_ENCODING_PCM_S16LE, 0, 0 ) ) &&
-		( ! Audio_Configure( unit, 0, 0, 0 ) ) )
+	if ( AUDIO_CLOCK_ENTITIES( unit ) )
+	{
+		unit->ClockGate = Audio_ClockGateObtain( unit );
+
+		if ( ( ! unit->ClockGate ) || ( ! Audio_ClockMonitorInit( unit ) ) )
+		{
+			goto bailout;
+		}
+
+		ObtainSemaphore( &unit->ClockGate->Lock );
+	}
+
+	if ( ( ! Audio_Configure( unit, AUDIO_ENCODING_PCM_S16LE, 0, 0, NULL ) ) &&
+		( ! Audio_Configure( unit, AUDIO_ENCODING_INTEGER_DEFAULT, 0, 0, NULL ) ) &&
+		( ! Audio_Configure( unit, 0, 0, 0, NULL ) ) &&
+		( ! Audio_Configure( unit, AUDIO_ENCODING_USB_PACKETS, 0, 0, NULL ) ) )
 	{
 		AUDIO_TRACE( "interface %lu has no usable PCM alternate setting\n", (U32) unit->InterfaceNr );
 
@@ -191,9 +205,20 @@ S32 ambiguous;
 		goto bailout;
 	}
 
+	if ( unit->ClockGate )
+	{
+		ReleaseSemaphore( &unit->ClockGate->Lock );
+	}
+
 	return ( unit );
 
 bailout:
+	// Audio_Free takes the clock gate, including startup failure paths.
+	if ( ( unit->ClockGate ) && ( unit->ClockTimerOpen ) )
+	{
+		ReleaseSemaphore( &unit->ClockGate->Lock );
+	}
+
 	Audio_Free( unit );
 
 	return ( NULL );

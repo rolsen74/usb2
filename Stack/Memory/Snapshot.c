@@ -21,6 +21,7 @@ static const struct
 	{ MEMID_HCD_4k, "4 KiB buffers" },
 	{ MEMID_HCD_8k, "8 KiB buffers" },
 	{ MEMID_HCD_20k, "20 KiB buffers" },
+	{ MEMID_HCD_64k, "64 KiB buffers" },
 	{ MEMID_USBIORequest, "I/O requests" },
 	{ MEMID_USBSetupData, "USB setup packets" },
 	{ MEMID_USBEndPoint, "Endpoints" },

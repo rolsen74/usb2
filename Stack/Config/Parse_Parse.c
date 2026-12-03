@@ -9,6 +9,7 @@
 // --
 
 #include "usb2_all.h"
+#include <devices/usb2iso.h>
 
 // --
 
@@ -287,7 +288,6 @@ U32 owners[32];
 			{
 				const U8 *companion;
 
-				U32 capacity;
 
 				USBDEBUG( "EndPoint Descriptor" );
 
@@ -334,21 +334,16 @@ U32 owners[32];
 					goto bailout;
 				}
 
-				if ( ( fn->fkt_Speed == USBSPEED_Super ) && ( ep->ep_Type == EPATT_Type_Isochronous ) &&
-					( len - dsc->Length >= 6 ) )
+				if ( ( fn->fkt_Speed == USBSPEED_Super ) && ( ep->ep_Type == EPATT_Type_Isochronous ) )
 				{
 					companion = (const U8 *) dsc + dsc->Length;
 
-					// Only one packet per interval is supported on SuperSpeed.
-					if ( ( companion[0] == 6 ) && ( companion[1] == 0x30 ) &&
-						( ! companion[2] ) && ( ! companion[3] ) )
-					{
-						capacity = companion[4] | ( (U32) companion[5] << 8 );
+					ep->ep_SS_IsoCapacity = USB2_SSIsoCapacity( companion, len - dsc->Length, ep->ep_MaxPacketSize );
 
-						if ( capacity <= ep->ep_MaxPacketSize )
-						{
-							ep->ep_SS_IsoCapacity = capacity;
-						}
+					if ( ep->ep_SS_IsoCapacity )
+					{
+						ep->ep_SS_IsoBurst = companion[2];
+						ep->ep_SS_IsoMult = companion[3];
 					}
 				}
 

@@ -27,6 +27,7 @@ XHCI_Endpoint_Ensure ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, struct
 	U32	  value;
 	U32	  packet;
 	U32	  burst;
+	U32	  mult;
 	U32	  esit;
 	U32	  average;
 
@@ -41,12 +42,16 @@ XHCI_Endpoint_Ensure ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, struct
 		return ( FALSE );
 	}
 
+	mult = 0;
 	average = packet * ( burst + 1 );
 	esit = ( ep->ep_Type == EPATT_Type_Bulk ) ? 0 : average;
 
 	if ( ( slot->Speed == USBSPEED_Super ) && ( ep->ep_Type == EPATT_Type_Isochronous ) )
 	{
 		esit = ep->ep_SS_IsoCapacity;
+		burst = ep->ep_SS_IsoBurst;
+		mult = state->Large_ESIT ? 0 : ep->ep_SS_IsoMult;
+		average = MIN( esit, 3072 );
 
 		if ( ! esit )
 		{
@@ -116,7 +121,7 @@ XHCI_Endpoint_Ensure ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, struct
 		}
 	}
 
-	endpoint[0] = LE_SWAP32 ( interval << 16 );
+	endpoint[0] = LE_SWAP32 ( ( interval << 16 ) | ( mult << 8 ) );
 	endpoint[1] = LE_SWAP32 ( ( packet << 16 ) | ( burst << 8 ) | ( type << 3 )
 							  | ( ep->ep_Type == EPATT_Type_Isochronous ? 0 : ( 3 << 1 ) ) );
 	endpoint[2] = LE_SWAP32 ( ring->Physical | 1 );

@@ -42,7 +42,7 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | Class | Subclass | Protocol | Status | Description |
 | --- | --- | --- | --- | --- |
 | `0x00` | `0x00` | `0x00` | Supported | Device class is determined from its interface descriptors. |
-| `0x01` | `--` | `--` | Partial (Untested) | PCM playback and capture on compatible UAC1–UAC4 devices. UAC3 and UAC4 PCM are implemented (hardware untested). MIDI 1.0 and 2.0 support. [Audio](Doc/Audio.md), [MIDI](Doc/USB2MIDI.md) |
+| `0x01` | `--` | `--` | Partial (Untested) | Playback and capture on compatible UAC1–UAC4 devices, including native float and encoded transport. UAC4 mode switching and grouped controls. MIDI 1.0 and 2.0 support. [Audio](Doc/Audio.md), [MIDI](Doc/USB2MIDI.md) |
 | `0x02` | `--` | `--` | Partial (Untested) | Communications and CDC Control. Support depends on the subclass and protocol below. [USB-IF CDC specifications](https://www.usb.org/documents?search=CDC) |
 | `0x02` | `0x01` | `--` | Supported (Untested) | Direct Line Control. Hook state, ring notifications, and optional pulse dialing and auxiliary-jack controls. [USB2CDC](Doc/USB2CDC.md#direct-line-control-02-01) |
 | `0x02` | `0x02` | `--` | Partial (Untested) | Abstract Control Model (ACM). Serial transport on compatible interfaces and RNDIS on matching variants. [CDC ACM serial](Doc/PL2303.md), [RNDIS](Doc/CDC_ECM.md) |

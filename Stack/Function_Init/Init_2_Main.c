@@ -23,8 +23,9 @@
 // 5 : Get Config Descriptor
 #include "Init__Get_Config_Desc.c"
 
-// 6 : Get Billboard capabilities
+// 6 : Get BOS capabilities
 #include "Init__Get_BOS.c"
+#include "Init__Audio_HRL.c"
 
 // 7 : Get Lang/Strings
 #include "Init__Get_Strings.c"
@@ -44,10 +45,12 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 
 	U32 cfgval;
 	S32 success;
+	S32 config_selected;
 
 	init	= userdata;
 	fn		= init->fn;
 	success = FALSE;
+	config_selected = FALSE;
 
 #ifdef DO_INFO
 	{
@@ -183,6 +186,11 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 
 	//	usbbase->usb_IExec->DebugPrintF( "\n##\n## YAY7 -- Parse Config Desc\n##\n\n" );
 
+	if ( ! __Audio_HRL( usbbase, fn, ioreq, sd, &config_selected ) )
+	{
+		goto bailout;
+	}
+
 	// Build full Descriptor setup
 	if ( ! CONFIG_PARSE ( fn ) )
 	{
@@ -200,7 +208,7 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 	SEMAPHORE_RELEASE ( &usbbase->usb_LockSemaphore );
 
 	// Set Config
-	if ( ( ! cfgval ) || ( ! CONFIG_SET ( fn, (PTR)ioreq, cfgval ) ) )
+	if ( ( ! cfgval ) || ( ! CONFIG_SET ( fn, config_selected ? NULL : (PTR)ioreq, cfgval ) ) )
 	{
 		USBERROR ( "Error: Set Config failed" );
 		goto bailout;
@@ -227,7 +235,7 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 
 	//	usbbase->usb_IExec->DebugPrintF( "\n##\n## YAY9 -- Get Strings\n##\n\n" );
 
-	if ( fn->fkt_Class == USBCLASS_Billboard_Device )
+	if ( ( fn->fkt_Class == USBCLASS_Billboard_Device ) && ( ! fn->fkt_BOSDescriptor ) )
 	{
 		__Get_BOS( fn, ioreq, sd, usbbase );
 	}

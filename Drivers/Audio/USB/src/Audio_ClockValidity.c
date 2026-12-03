@@ -12,6 +12,22 @@
 
 // --
 
+SEC_CODE S32
+Audio_ClockUsable( struct AudioUnit *unit, const struct AudioClockPath *clock )
+{
+	U8 value;
+
+	if ( ! clock->Validity )
+	{
+		return ( TRUE );
+	}
+
+	return ( ( Audio_EntityControl( unit, clock->Interface, clock->Entity, 0x0200, 1, TRUE,
+		&value, sizeof( value ) ) == sizeof( value ) ) && ( value == 1 ) );
+}
+
+// --
+
 SEC_CODE void
 Audio_ClockValidity( struct AudioUnit *unit, struct IOStdReq *ioreq )
 {

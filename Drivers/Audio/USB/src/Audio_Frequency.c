@@ -12,7 +12,7 @@
 // --
 
 SEC_CODE S32
-Audio_Frequency( struct AudioUnit *unit, U32 sample_rate )
+Audio_Frequency( struct AudioUnit *unit, U32 sample_rate, const struct IOStdReq *request )
 {
 struct USB2_IORequest *ioreq;
 struct USB2_SetupData *setup;
@@ -23,7 +23,7 @@ S32 fixed;
 
 	if ( AUDIO_CLOCK_ENTITIES( unit ) )
 	{
-		return ( Audio_ClockSetRate( unit, sample_rate ) );
+		return ( Audio_ClockSetRate( unit, sample_rate, request ) );
 	}
 
 	if ( ! unit->FrequencyControl )
@@ -31,7 +31,7 @@ S32 fixed;
 		return ( TRUE );
 	}
 
-	fixed = ( unit->EndPoint & EPADR_Dir_Mask ) && ( unit->RateDescriptor[7] == 1 );
+	fixed = ( unit->EndPoint & EPADR_Dir_Mask ) && ( unit->RateDescriptor[unit->RateIndex] == 1 );
 
 	if ( ( fixed ) && ( ! Audio_Rate_Valid( unit, sample_rate ) ) )
 	{

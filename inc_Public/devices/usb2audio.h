@@ -54,20 +54,24 @@
 // On an open UAC2 stream, return native U32 0 (invalid) or 1 (valid).
 #define AUDIO_CMD_GET_CLOCK_VALIDITY 0x800b
 // GET_MUTE returns AudioMute. SET_MUTE takes one U8 (0 or 1).
-// Both require no active client read or write.
+// Both require no active client read or write. On UAC4, drain the USB
+// capture queue with CMD_RESET first. UAC4 writes use CUR or NEXT and
+// COMMIT, then read back CUR. An abort after COMMIT can leave hardware changed.
 #define AUDIO_CMD_GET_MUTE 0x800c
 #define AUDIO_CMD_SET_MUTE 0x800d
-// On an idle UAC2 unit, io_Data points to an AudioGainRanges buffer of at least
-// its header size. io_Actual is the valid byte count on success, or the required
-// byte count on IOERR_BADLENGTH when the header fits but the subranges do not.
+// On a supported idle USB Audio unit, io_Data points to an AudioGainRanges
+// buffer of at least its header size. io_Actual is the valid byte count on
+// success, or the required byte count on IOERR_BADLENGTH when the header fits
+// but the subranges do not. UAC4 supports up to AUDIO_GAIN_MAX_RANGES entries
+// here. The primary gain commands can use a larger device range list.
 #define AUDIO_CMD_GET_GAIN_RANGES 0x800e
 // On an idle UAC2 stream, return the live terminal clock rate as a native U32 in Hz.
 // The result includes any Clock Multipliers on the selected path.
 #define AUDIO_CMD_GET_CLOCK_RATE 0x800f
-// On an idle UAC2 unit, io_Offset selects a PCM channel (1-based), and
+// On a supported idle USB Audio unit, io_Offset selects a PCM channel (1-based), and
 // io_Data points to one U8 receiving 0 (unmuted) or 1 (muted).
 #define AUDIO_CMD_GET_CHANNEL_MUTE 0x8010
-// On an idle UAC2 unit, io_Offset selects a PCM channel (1-based), and
+// On a supported idle USB Audio unit, io_Offset selects a PCM channel (1-based), and
 // io_Data receives a native S32 in 1/256 dB or AUDIO_GAIN_SILENCE.
 #define AUDIO_CMD_GET_CHANNEL_GAIN 0x8011
 // Channel setters use a 1-based io_Offset and take one U8 (0 or 1) or
@@ -97,6 +101,68 @@
 // GET returns AudioClockSelector. SET takes one native U32 with a one-based pin.
 #define AUDIO_CMD_GET_CLOCK_SELECTOR 0x801b
 #define AUDIO_CMD_SET_CLOCK_SELECTOR 0x801c
+// On an idle open UAC4 stream, supply a native U16 CommitGroup descriptor
+// ID for subsequent writes that can use NEXT. io_Length and successful
+// io_Actual are two. Zero restores the default scope. Close clears the selection.
+#define AUDIO_CMD_SET_UAC4_COMMIT_GROUP 0x801d
+// Atomically stage the array of Feature Unit changes on an idle UAC4 stream.
+// io_Length is the array size in bytes. io_Actual is the same on success.
+#define AUDIO_CMD_SET_UAC4_FEATURE_BATCH 0x801e
+// Native USB stream format and alternate selection. Only a native PCM open
+// may select these modes. Alternate zero asks the driver to choose.
+#define AUDIO_CMD_GET_USB_FORMAT 0x801f
+#define AUDIO_CMD_SET_USB_FORMAT 0x8020
+#define AUDIO_CMD_USB_PACKETS 0x8021
+#define AUDIO_CMD_WAIT_CLOCK_EVENT 0x8022
+struct AudioUSBFormat
+{
+	U32 Encoding;
+	U32 SampleRate;
+	U32 Alternate;
+	U32 Protocol;
+	U64 FormatCode; // UAC1/UAC4 format tag or UAC2/UAC3 format bitmap.
+	U32 ControlWordBytes;
+	U32 AuxiliaryProtocols; // UAC4 wAuxProtocols, including HDCP.
+	U32 SlotBytes;          // Stride for AUDIO_CMD_USB_PACKETS.
+	U32 IntervalUS;
+	U32 MaxPackets;
+	U32 FeedbackQ16;        // Samples per millisecond, zero until received.
+	U32 StartDelay;
+	U32 StartDelayUnits;    // Zero undefined, one milliseconds, two samples.
+};
+
+// Native USB_PACKETS mode transfers complete service intervals. Lengths
+// supplies write lengths or receives per-interval read results. xHCI supports
+// zero-length write intervals.
+// Set io_Offset to the last received generation, or zero for the first event.
+#define AUDIO_CLOCK_READY 1U
+#define AUDIO_CLOCK_LOST 2U
+struct AudioClockEvent
+{
+	U32 Generation;
+	U32 State;
+	U32 SampleRate;
+};
+
+struct AudioUSBPackets
+{
+	PTR Data;
+	U16 *Lengths;
+	U32 Count;
+	U32 Capacity; // Size of Data in bytes.
+};
+
+#define AUDIO_UAC4_BATCH_MAX 16U
+#define AUDIO_UAC4_BATCH_MUTE 1U
+#define AUDIO_UAC4_BATCH_GAIN 2U
+#define AUDIO_UAC4_BATCH_AGC 3U
+struct AudioUAC4FeatureChange
+{
+	U16 Channel; // Zero is the primary channel.
+	U16 Control; // AUDIO_UAC4_BATCH_*.
+	S32 Value;   // Gain in 1/256 dB, or 0/1 for mute and AGC.
+};
+
 
 #define AUDIO_ENDPOINT_VERSION 1
 // Enumeration version 2 includes native-only interfaces. Record size is unchanged.
@@ -110,7 +176,7 @@
 #define AUDIO_TRANSPORT_PCI 3
 #define AUDIO_BLUETOOTH_ID "bluetooth"
 #define AUDIO_ENDPOINT_BUSY 1
-// Available PCM encodings in version 2 endpoint flags.
+// Available native encodings in version 2 endpoint flags.
 #define AUDIO_ENDPOINT_ENCODING_BIT( encoding ) ( 1U << ( 8U + ( encoding ) ) )
 #define AUDIO_ENDPOINT_ID_SIZE 64
 #define AUDIO_ENDPOINT_NAME_SIZE 64
@@ -121,6 +187,12 @@
 #define AUDIO_ENCODING_PCM_S24LE 4
 #define AUDIO_ENCODING_PCM_S24_IN_32LE 5
 #define AUDIO_ENCODING_PCM_S32LE 6
+#define AUDIO_ENCODING_PCM_FLOAT32LE 7
+#define AUDIO_ENCODING_ALAW 8
+#define AUDIO_ENCODING_MULAW 9
+#define AUDIO_ENCODING_DSD_LE64 10
+#define AUDIO_ENCODING_IEC61937_LE16 11
+#define AUDIO_ENCODING_USB_PACKETS 12
 #define AUDIO_PLAYBACK_UNIT_BASE 16
 #define AUDIO_MAX_UNITS 32
 #define AUDIO_NATIVE_INPUT_BASE 32
@@ -144,6 +216,8 @@
 #define AUDIO_ERR_GAIN_QUERY (-48)
 #define AUDIO_ERR_AUTOMATIC_GAIN (-49)
 #define AUDIO_ERR_BLUETOOTH (-50)
+#define AUDIO_ERR_UAC4_COMMIT (-51)
+#define AUDIO_ERR_CLOCK_LOST (-52)
 
 struct AudioFormat
 {

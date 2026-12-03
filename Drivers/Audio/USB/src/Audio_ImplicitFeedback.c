@@ -248,7 +248,7 @@ Audio_ImplicitService( struct AudioUnit *unit )
 	S32 matches;
 	S32 ready;
 
-	if ( unit->Endpoint.Direction != AUDIO_ENDPOINT_INPUT )
+	if ( ( unit->Endpoint.Direction != AUDIO_ENDPOINT_INPUT ) || ( unit->ClockFault ) )
 	{
 		return;
 	}
@@ -277,14 +277,14 @@ Audio_ImplicitService( struct AudioUnit *unit )
 		return;
 	}
 
-	matches = ( unit->Stream ) && ( unit->Format.SampleRate == wanted ) &&
+	matches = ( unit->Stream ) && ( unit->Format.Encoding != AUDIO_ENCODING_USB_PACKETS ) && ( unit->Format.SampleRate == wanted ) &&
 		( Audio_ImplicitMatches( &source, &unit->Clock, unit->EndPoint, unit->ImplicitSource ) );
 
 	if ( ( ! matches ) && ( ! unit->ReadCount ) && ( ( ! unit->Stream ) || ( ! open ) ) )
 	{
 		unit->ImplicitFilter = &source;
 
-		matches = Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, 0, wanted );
+		matches = Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, 0, wanted, NULL );
 
 		unit->ImplicitFilter = NULL;
 	}
@@ -320,7 +320,7 @@ Audio_ImplicitPublish( struct AudioUnit *unit, U32 bytes )
 	U32 frames;
 	U32 rate;
 
-	frames = bytes / AudioPCM_FrameBytes( &unit->Format );
+	frames = bytes / Audio_StreamFrameBytes( &unit->Format );
 	rate = ( (U64) frames * 1000U << 16 ) / ( unit->PacketCount * unit->IntervalUS );
 
 	ObtainSemaphore( &unit->Base->Semaphore );

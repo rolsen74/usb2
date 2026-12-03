@@ -31,7 +31,9 @@ XHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 	U32	  size;
 	U32	  capacity;
 	U32	  packet_size;
-	U32	  last_burst;
+	U32	  last_packet;
+	U32	  packets_per_burst;
+	U32	  burst_fields;
 	U16 * lengths;
 
 	ep		  = req->req_EndPoint;
@@ -52,10 +54,17 @@ XHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 	packet_size = packet;
 	packet *= extra + 1;
 	capacity = packet;
+	packets_per_burst = extra + 1;
 
 	if ( req->req_Function->fkt_Speed == USBSPEED_Super )
 	{
 		capacity = ep->ep_SS_IsoCapacity;
+		packets_per_burst = ep->ep_SS_IsoBurst + 1;
+
+		if ( ep->ep_SS_IsoBurst )
+		{
+			packet = capacity;
+		}
 
 		if ( ! capacity )
 		{
@@ -103,7 +112,7 @@ XHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 
 		if ( lengths )
 		{
-			if ( ( ! lengths[index] ) || ( lengths[index] > size ) )
+			if ( lengths[index] > size )
 			{
 				req->req_Public.io_Error = USB2Err_Stack_InvalidStructure;
 
@@ -123,10 +132,12 @@ XHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 
 	for ( buffer = req->req_HCD.XHCI.Buffers; buffer; buffer = buffer->Next )
 	{
-		last_burst = ( buffer->Length - 1 ) / packet_size;
+		last_packet = buffer->Length ? ( buffer->Length - 1 ) / packet_size : 0;
+		burst_fields = ( ( last_packet / packets_per_burst ) << 7 ) |
+			( ( last_packet % packets_per_burst ) << 16 );
 
 		buffer->TRB_Physical	   = XHCI_Ring_Queue ( ring, buffer->Physical, 0, buffer->Length,
-													   XHCI_TRB_TYPE ( XHCI_TRB_ISOCH ) | XHCI_TRB_SIA | XHCI_TRB_IOC | ( last_burst << 16 ) );
+													   XHCI_TRB_TYPE ( XHCI_TRB_ISOCH ) | XHCI_TRB_SIA | XHCI_TRB_IOC | burst_fields );
 		req->req_HCD.XHCI.Last_TRB = buffer->TRB_Physical;
 	}
 

@@ -84,6 +84,7 @@ struct XHCI_PortProtocol
 struct XHCI_State
 {
 	U32 Capability_Length;
+	U8 Large_ESIT;
 	U32 Operational;
 	U32 Runtime;
 	U32 Doorbells;

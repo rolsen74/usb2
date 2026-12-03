@@ -13,16 +13,31 @@
 // --
 
 static S32
-SetClockPin( struct AudioUnit *unit, const struct AudioClockPath *clock, U16 pin )
+SetClockPin( struct AudioUnit *unit, const struct AudioClockPath *clock, U16 pin, const struct IOStdReq *ioreq )
 {
+	struct AudioUAC4Address address;
+
 	U8 value[2];
-	U16 length;
+
+	if ( ! Audio_ClockGuard( unit, clock, TRUE, TRUE ) )
+	{
+		return ( FALSE );
+	}
 
 	value[0] = pin;
 	value[1] = pin >> 8;
-	length = unit->Protocol == AUDIO_PROTOCOL_UAC4 ? 2 : 1;
+	if ( unit->Protocol == AUDIO_PROTOCOL_UAC4 )
+	{
+		address.Interface = clock->Interface;
+		address.Entity = clock->Selector;
+		address.Selector = 1;
+		address.Channel = 0;
+		address.Pin = 0;
 
-	return ( Audio_EntityControl( unit, clock->Interface, clock->Selector, 0x0100, 1, FALSE, value, length ) == length );
+		return ( Audio_UAC4SetControl( unit, &address, clock->SelectorCaps, value, sizeof( value ), ioreq ) );
+	}
+
+	return ( Audio_EntityControl( unit, clock->Interface, clock->Selector, 0x0100, 1, FALSE, value, 1 ) == 1 );
 }
 
 // --
@@ -55,7 +70,7 @@ Audio_ClockSelector( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Audi
 		return;
 	}
 
-	if ( ( unit->ReadCount ) || ( unit->ReadActive ) || ( unit->WriteCount ) || ( unit->ImplicitRunning ) )
+	if ( ( unit->ReadCount ) || ( unit->ReadActive ) || ( unit->WriteCount ) || ( unit->RawActive ) || ( unit->ImplicitRunning ) )
 	{
 		ioreq->io_Error = IOERR_UNITBUSY;
 
@@ -102,9 +117,16 @@ Audio_ClockSelector( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Audi
 		return;
 	}
 
-	encoding = unit->Format.Encoding;
-	rate = unit->Format.SampleRate;
-	alternate = unit->AltNr;
+	if ( ! Audio_ClockGuard( unit, &clock, TRUE, FALSE ) )
+	{
+		ioreq->io_Error = IOERR_UNITBUSY;
+
+		return;
+	}
+
+	encoding = unit->ClockFault ? unit->ClockRecoveryEncoding : unit->Format.Encoding;
+	rate = unit->ClockFault ? unit->ClockRecoveryRate : unit->Format.SampleRate;
+	alternate = unit->ClockFault ? unit->ClockRecoveryAlt : unit->AltNr;
 
 	if ( ! Audio_IdleAlternate( unit ) )
 	{
@@ -113,11 +135,12 @@ Audio_ClockSelector( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Audi
 		return;
 	}
 
-	if ( ( SetClockPin( unit, &clock, pin ) ) &&
-		( Audio_Configure( unit, encoding, alternate, 0 ) ) && ( Audio_CurrentClockPath( unit, &current ) ) &&
+	if ( ( SetClockPin( unit, &clock, pin, ioreq ) ) &&
+		( Audio_Configure( unit, encoding, alternate, 0, ioreq ) ) && ( Audio_CurrentClockPath( unit, &current ) ) &&
 		( current.HasSelector ) && ( current.Interface == clock.Interface ) &&
-		( current.Selector == clock.Selector ) && ( current.SelectorPin == pin ) )
+		( current.Selector == clock.Selector ) && ( current.SelectorPin == pin ) && ( Audio_ClockStreamReady( unit ) ) )
 	{
+		unit->ClockFault = FALSE;
 		ioreq->io_Actual = sizeof( pin );
 
 		return;
@@ -126,8 +149,9 @@ Audio_ClockSelector( struct AudioUnit *unit, struct IOStdReq *ioreq, struct Audi
 	pin = clock.SelectorPin;
 
 	if ( ( Audio_IdleAlternate( unit ) ) &&
-		( SetClockPin( unit, &clock, pin ) ) &&
-		( Audio_Configure( unit, encoding, alternate, rate ) ) && ( Audio_CurrentClockPath( unit, &current ) ) &&
+		( ( ( Audio_CurrentClockPath( unit, &current ) ) && ( current.Selector == clock.Selector ) &&
+		    ( current.SelectorPin == pin ) ) || ( SetClockPin( unit, &clock, pin, NULL ) ) ) &&
+		( Audio_Configure( unit, encoding, alternate, rate, NULL ) ) && ( Audio_CurrentClockPath( unit, &current ) ) &&
 		( current.HasSelector ) && ( current.Interface == clock.Interface ) &&
 		( current.Selector == clock.Selector ) && ( current.SelectorPin == pin ) )
 	{

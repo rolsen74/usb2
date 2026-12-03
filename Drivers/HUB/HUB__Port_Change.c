@@ -66,6 +66,8 @@ WaitForReconnectedPort( struct USBBase *usbbase, struct intern *in, U32 port )
 
 		if ( stat.wPortChange & PORTCHGF_Connection )
 		{
+			in->PortWork[port].AudioHRLRetry = FALSE;
+
 			if ( HUB__Port_Feature_Clr( usbbase, in, port, PORT_CLR_CONNECTION ) != USB2Err_NoError )
 			{
 				return ( FALSE );

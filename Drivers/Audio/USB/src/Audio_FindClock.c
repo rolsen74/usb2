@@ -143,6 +143,8 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U16 terminal, U8 endpo
 	clock_path->Selector = 0;
 	clock_path->SelectorPins = 0;
 	clock_path->SelectorPin = 0;
+	clock_path->SelectorCount = 0;
+	clock_path->MultiplierCount = 0;
 	clock_path->SelectorWritable = FALSE;
 
 	if ( ( uac3 ) && ( ! Audio_UAC3Wake( unit, control, limit, terminal ) ) )
@@ -221,8 +223,8 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U16 terminal, U8 endpo
 
 			clock_path->Interface = control[2];
 			clock_path->Entity = clock;
-			// A clock change can affect every stream in the same clock domain.
-			clock_path->Writable = ( streams == 1 ) && ( ( entity[5] & 3 ) == 3 );
+			clock_path->MultiplierCount = count;
+			clock_path->Writable = ( entity[5] & 3 ) == 3;
 			clock_path->Validity = ( entity[5] & 0x0c ) == 0x04;
 
 			return ( TRUE );
@@ -260,13 +262,16 @@ Audio_FindClock( struct AudioUnit *unit, U32 config_size, U16 terminal, U8 endpo
 			return ( FALSE );
 		}
 
+		clock_path->Selectors[clock_path->SelectorCount] = clock;
+		clock_path->SelectedPins[clock_path->SelectorCount++] = selected;
+
 		if ( ! clock_path->HasSelector )
 		{
 			clock_path->HasSelector = TRUE;
 			clock_path->Selector = clock;
 			clock_path->SelectorPins = pins;
 			clock_path->SelectorPin = selected;
-			clock_path->SelectorWritable = ( streams == 1 ) && ( ( entity[5 + pins] & 3 ) == 3 );
+			clock_path->SelectorWritable = ( entity[5 + pins] & 3 ) == 3;
 		}
 
 		clock = entity[4 + selected];

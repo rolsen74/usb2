@@ -33,7 +33,7 @@ Audio_Write_Account( struct AudioUnit *unit, U32 slot )
 
 	ioreq = unit->Stream->IORequests[slot];
 	batch = &unit->WriteBatches[slot];
-	framesize = AudioPCM_FrameBytes( &unit->Format );
+	framesize = Audio_StreamFrameBytes( &unit->Format );
 	reported = 0;
 	available = ioreq->io_Actual;
 	gap = ioreq->io_Offset;
@@ -66,6 +66,11 @@ Audio_Write_Account( struct AudioUnit *unit, U32 slot )
 		for( index = 0; index < AUDIO_WRITE_REQUESTS; index++ )
 		{
 			source += batch->Source[packet][index];
+		}
+
+		if ( unit->ControlBytes )
+		{
+			actual -= MIN( actual, 4 );
 		}
 
 		wire = batch->Payload[packet];

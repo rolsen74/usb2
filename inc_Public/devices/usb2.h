@@ -426,8 +426,10 @@ struct USB2_IORequest
 
 	// Optional isochronous packet lengths. One entry per service interval.
 	// Slot stride is the maximum packet size times the transaction count.
+	// SuperSpeed burst endpoints instead use wBytesPerInterval for the stride.
 	// Single-packet SuperSpeed endpoints can transfer fewer bytes per slot.
-	// For writes, supply each packet's nonzero length before submitting.
+	// For writes, supply each packet length before submitting. xHCI supports
+	// zero-length intervals.
 	// io_Length includes the full stride of every packet slot for such writes.
 	// On EHCI writes, io_Offset returns the gap in microseconds before this
 	// request when a previous batch ended with this request still queued.

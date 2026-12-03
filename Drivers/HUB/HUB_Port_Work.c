@@ -75,6 +75,7 @@ SEC_CODE static void
 PollEmptyPort( struct HUB_PortWork *work, U64 now )
 {
 	work->StableSince = 0;
+	work->AudioHRLRetry = FALSE;
 
 	if ( work->EmptyPolls )
 	{
@@ -133,6 +134,8 @@ PortReady( struct USBBase *usbbase, struct intern *in, struct HUB_PortWork *work
 
 	if ( status.wPortChange & PORTCHGF_Connection )
 	{
+		work->AudioHRLRetry = FALSE;
+
 		// Count a flapping port against its current debounce window.
 		if ( HUB__Port_Feature_Clr( usbbase, in, port, PORT_CLR_CONNECTION ) != USB2Err_NoError )
 		{
@@ -234,6 +237,7 @@ HUB_Port_Work( struct USBBase *usbbase, struct intern *in )
 
 		case HUB_Attach_Reconnect:
 			work->Due = 0;
+			work->AudioHRLRetry = FALSE;
 
 			HUB_Queue_Port( usbbase, in, ready, TRUE );
 			break;

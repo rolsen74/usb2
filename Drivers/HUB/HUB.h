@@ -55,6 +55,7 @@ struct HUB_PortWork
 	U8 Attempts;
 	U8 InitialSample;
 	U8 EmptyPolls;
+	U8 AudioHRLRetry;
 };
 
 struct intern

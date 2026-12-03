@@ -83,7 +83,7 @@ ClockPathMatches( struct AudioUnit *unit )
 {
 	struct AudioClockPath current;
 
-	if ( ! unit->Clock.HasSelector )
+	if ( ( ! unit->Clock.HasSelector ) && ( ! unit->Clock.MultiplierCount ) )
 	{
 		return ( TRUE );
 	}
@@ -138,7 +138,7 @@ Audio_QueryClockRate( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	if ( ( ! unit->Stream ) || ( unit->ReadActive ) || ( unit->ReadCount ) || ( unit->WriteCount ) )
+	if ( ( ( ! unit->Stream ) && ( ! unit->ClockFault ) ) || ( unit->ReadActive ) || ( unit->ReadCount ) || ( unit->WriteCount ) || ( unit->RawActive ) )
 	{
 		ioreq->io_Error = IOERR_UNITBUSY;
 
@@ -418,11 +418,13 @@ Audio_ClockEndpointRates( struct AudioUnit *unit, struct AudioEndpoint *endpoint
 // --
 
 static S32
-ProgramClockSource( struct AudioUnit *unit, U32 source_rate )
+ProgramClockSource( struct AudioUnit *unit, U32 source_rate, const struct IOStdReq *ioreq )
 {
+	struct AudioUAC4Address address;
+
 	U8 data[4];
 
-	if ( ! unit->Clock.Writable )
+	if ( ( ! unit->Clock.Writable ) || ( ! Audio_ClockGuard( unit, &unit->Clock, FALSE, TRUE ) ) )
 	{
 		return ( FALSE );
 	}
@@ -431,6 +433,17 @@ ProgramClockSource( struct AudioUnit *unit, U32 source_rate )
 	data[1] = source_rate >> 8;
 	data[2] = source_rate >> 16;
 	data[3] = source_rate >> 24;
+
+	if ( unit->Protocol == AUDIO_PROTOCOL_UAC4 )
+	{
+		address.Interface = unit->Clock.Interface;
+		address.Entity = unit->Clock.Entity;
+		address.Selector = 1;
+		address.Channel = 0;
+		address.Pin = 0;
+
+		return ( Audio_UAC4SetControl( unit, &address, unit->Clock.SourceCaps, data, sizeof( data ), ioreq ) );
+	}
 
 	return ( Audio_EntityControl( unit, unit->Clock.Interface, unit->Clock.Entity, 0x0100, 1, FALSE, data, sizeof( data ) ) == sizeof( data ) );
 }
@@ -447,7 +460,7 @@ RestoreClockSource( struct AudioUnit *unit, U32 source_rate )
 		return ( TRUE );
 	}
 
-	return ( ( ProgramClockSource( unit, source_rate ) ) &&
+	return ( ( ProgramClockSource( unit, source_rate, NULL ) ) &&
 		( Audio_ReadClockSourceRate( unit, &unit->Clock, &rate ) ) && ( rate == source_rate ) );
 }
 
@@ -484,6 +497,14 @@ Audio_ValidAlternate( struct AudioUnit *unit )
 // --
 
 SEC_CODE S32
+Audio_ClockSourceReady( struct AudioUnit *unit )
+{
+	return ( ( Audio_ClockUsable( unit, &unit->Clock ) ) && ( Audio_ClockRate( unit ) == unit->Format.SampleRate ) );
+}
+
+// --
+
+SEC_CODE S32
 Audio_ClockStreamReady( struct AudioUnit *unit )
 {
 	U8 value;
@@ -500,13 +521,13 @@ Audio_ClockStreamReady( struct AudioUnit *unit )
 		return ( FALSE );
 	}
 
-	return ( Audio_ClockRate( unit ) == unit->Format.SampleRate );
+	return ( Audio_ClockSourceReady( unit ) );
 }
 
 // --
 
 SEC_CODE S32
-Audio_ClockSetRate( struct AudioUnit *unit, U32 rate )
+Audio_ClockSetRate( struct AudioUnit *unit, U32 rate, const struct IOStdReq *ioreq )
 {
 	U32 source_rate;
 	U32 previous_source;
@@ -538,8 +559,13 @@ Audio_ClockSetRate( struct AudioUnit *unit, U32 rate )
 
 		if ( ( was_active ) && ( previous_source == source_rate ) )
 		{
-			return ( TRUE );
+			return ( Audio_ClockUsable( unit, &unit->Clock ) );
 		}
+	}
+
+	if ( ! Audio_ClockGuard( unit, &unit->Clock, FALSE, FALSE ) )
+	{
+		return ( FALSE );
 	}
 
 	if ( ( was_active ) && ( ! USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, 0 ) ) )
@@ -551,14 +577,14 @@ Audio_ClockSetRate( struct AudioUnit *unit, U32 rate )
 
 	attempted = ClockPathMatches( unit );
 
-	written = ( attempted ) && ( ProgramClockSource( unit, source_rate ) );
+	written = ( attempted ) && ( ProgramClockSource( unit, source_rate, ioreq ) );
 
 	if ( ( written ) && ( Audio_ValidAlternate( unit ) ) )
 	{
 		unit->ActiveAlt = USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, unit->AltNr ) != 0;
 	}
 
-	if ( ( written ) && ( unit->ActiveAlt ) && ( Audio_ClockRate( unit ) == rate ) )
+	if ( ( written ) && ( unit->ActiveAlt ) && ( Audio_ClockRate( unit ) == rate ) && ( Audio_ClockUsable( unit, &unit->Clock ) ) )
 	{
 		return ( TRUE );
 	}

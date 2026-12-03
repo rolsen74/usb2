@@ -8,6 +8,7 @@
 // --
 
 #include "inc/All.h"
+#include <devices/usb2iso.h>
 
 // --
 
@@ -19,42 +20,10 @@ Audio_Rate24( const U8 *data )
 	return ( (U32) data[0] | ( (U32) data[1] << 8 ) | ( (U32) data[2] << 16 ) );
 }
 
-static U32
-Audio_Encoding( U8 pcm, U32 bytes, U32 bits )
-{
-	if ( pcm == 2 )
-	{
-		return ( ( ( bytes == 1 ) && ( bits == 8 ) ) ? AUDIO_ENCODING_PCM_U8 : 0 );
-	}
-
-	if ( pcm != 1 )
-	{
-		return ( 0 );
-	}
-
-	switch( bytes )
-	{
-		case 1: return ( bits == 8 ? AUDIO_ENCODING_PCM_S8 : 0 );
-		case 2: return ( bits == 16 ? AUDIO_ENCODING_PCM_S16LE : 0 );
-		case 3: return ( bits == 24 ? AUDIO_ENCODING_PCM_S24LE : 0 );
-		case 4:
-		{
-			if ( bits == 24 )
-			{
-				return ( AUDIO_ENCODING_PCM_S24_IN_32LE );
-			}
-
-			return ( bits == 32 ? AUDIO_ENCODING_PCM_S32LE : 0 );
-		}
-	}
-
-	return ( 0 );
-}
-
 // --
 
 static U32
-Audio_SelectRate( const U8 *format, U32 capacity, U32 interval, U8 frequency, S32 highest, U32 preferred )
+Audio_SelectRate( const U8 *format, U32 capacity, U32 interval, U8 rate_index, U8 frequency, S32 highest, U32 preferred )
 {
 	U32 limit;
 	U32 rate;
@@ -64,14 +33,14 @@ Audio_SelectRate( const U8 *format, U32 capacity, U32 interval, U8 frequency, S3
 	U32 index;
 	U32 selected;
 
-	count = format[7];
-	limit = (U64) ( capacity / ( format[4] * format[5] ) ) * 1000000U / interval;
+	count = format[rate_index];
+	limit = rate_index == 8 ? ~0U : (U64) ( capacity / ( format[4] * format[5] ) ) * 1000000U / interval;
 
 	if ( ! count )
 	{
-		low = Audio_Rate24( format + 8 );
+		low = Audio_Rate24( format + rate_index + 1 );
 
-		high = Audio_Rate24( format + 11 );
+		high = Audio_Rate24( format + rate_index + 4 );
 
 		high = MIN( high, limit );
 
@@ -94,7 +63,7 @@ Audio_SelectRate( const U8 *format, U32 capacity, U32 interval, U8 frequency, S3
 
 	for( index = 0; index < count; index++ )
 	{
-		rate = Audio_Rate24( format + 8 + 3 * index );
+		rate = Audio_Rate24( format + rate_index + 1 + 3 * index );
 
 		if ( ( rate ) && ( ( ! preferred ) || ( rate == preferred ) ) &&
 			( rate <= limit ) && ( (U64) rate * interval >= 1000000U ) )
@@ -130,7 +99,8 @@ Audio_Rate_Valid( struct AudioUnit *unit, U32 sample_rate )
 	samples = (U64) sample_rate * unit->IntervalUS;
 
 	if ( ( samples < 1000000U ) ||
-		( samples > (U64) ( unit->Format.PacketBytes / ( AudioPCM_FrameBytes( & unit->Format ) ) ) * 1000000U ) )
+		( ( unit->Format.Encoding != AUDIO_ENCODING_USB_PACKETS ) &&
+		  ( samples > (U64) Audio_FramesPerInterval( unit ) * 1000000U ) ) )
 	{
 		return ( FALSE );
 	}
@@ -141,17 +111,17 @@ Audio_Rate_Valid( struct AudioUnit *unit, U32 sample_rate )
 	}
 
 	format = unit->RateDescriptor;
-	count = format[7];
+	count = format[unit->RateIndex];
 
 	if ( ! count )
 	{
-		return ( ( sample_rate >= Audio_Rate24( format + 8 ) ) &&
-			( sample_rate <= Audio_Rate24( format + 11 ) ) );
+		return ( ( sample_rate >= Audio_Rate24( format + unit->RateIndex + 1 ) ) &&
+			( sample_rate <= Audio_Rate24( format + unit->RateIndex + 4 ) ) );
 	}
 
 	for( index = 0; index < count; index++ )
 	{
-		if ( sample_rate == Audio_Rate24( format + 8 + 3 * index ) )
+		if ( sample_rate == Audio_Rate24( format + unit->RateIndex + 1 + 3 * index ) )
 		{
 			return ( TRUE );
 		}
@@ -191,17 +161,18 @@ Audio_EndpointRates( struct AudioUnit *unit, struct AudioEndpoint *endpoint )
 		return;
 	}
 
-	count = MIN( format[7], AUDIO_ENDPOINT_MAX_RATES );
+	count = MIN( format[unit->RateIndex], AUDIO_ENDPOINT_MAX_RATES );
 
 	if ( ! count )
 	{
-		limit = (U64) ( unit->Format.PacketBytes / ( AudioPCM_FrameBytes( & unit->Format ) ) ) * 1000000U / unit->IntervalUS;
+		limit = unit->Format.Encoding == AUDIO_ENCODING_USB_PACKETS ? ~0U :
+			(U64) Audio_FramesPerInterval( unit ) * 1000000U / unit->IntervalUS;
 
-		endpoint->MinimumRate = Audio_Rate24( format + 8 );
+		endpoint->MinimumRate = Audio_Rate24( format + unit->RateIndex + 1 );
 
 		endpoint->MinimumRate = MAX( endpoint->MinimumRate, ( 1000000U + unit->IntervalUS - 1 ) / unit->IntervalUS );
 
-		endpoint->MaximumRate = Audio_Rate24( format + 11 );
+		endpoint->MaximumRate = Audio_Rate24( format + unit->RateIndex + 4 );
 
 		endpoint->MaximumRate = MIN( endpoint->MaximumRate, limit );
 
@@ -210,7 +181,7 @@ Audio_EndpointRates( struct AudioUnit *unit, struct AudioEndpoint *endpoint )
 
 	for( index = 0; index < count; index++ )
 	{
-		rate = Audio_Rate24( format + 8 + 3 * index );
+		rate = Audio_Rate24( format + unit->RateIndex + 1 + 3 * index );
 
 		if ( Audio_Rate_Valid( unit, rate ) )
 		{
@@ -280,7 +251,7 @@ Audio_SelectClockFallback( struct AudioUnit *unit, U32 current, U32 capacity, U3
 	U64 aligned;
 
 	lowest = ( 1000000U + interval - 1 ) / interval;
-	highest = (U64) capacity * 1000000U / interval;
+	highest = MIN( (U64) capacity * 1000000U / interval, (U64) ~0U );
 	selected = 0;
 	closest = ~0U;
 
@@ -399,7 +370,13 @@ U32 stride;
 U32 feedback_size;
 U32 encoding;
 U64 formats;
+U64 format_code;
+U16 control_bytes;
+U16 auxiliary;
+U16 format_tag;
+U8 format_type;
 U32 positions;
+U32 signature;
 U32 bytes;
 U32 bits;
 S32 uac2;
@@ -418,6 +395,7 @@ U8 frequency;
 U16 terminal;
 U16 cluster;
 U8 channels;
+U8 logical_channels;
 U8 channel_names;
 U8 controls;
 U8 endpoints;
@@ -498,12 +476,19 @@ const U8 *companion;
 	bits = 0;
 	encoding = 0;
 	formats = 0;
+	format_code = 0;
+	format_tag = 0;
+	format_type = 0;
+	control_bytes = 0;
+	auxiliary = 0;
 	positions = 0;
+	signature = 0;
 	controls = 0;
 	channel_names = 0;
 	frequency = FALSE;
 	terminal = 0;
 	channels = 0;
+	logical_channels = 0;
 	endpoints = 0;
 	feedback = 0;
 	feedback_bytes = 0;
@@ -547,8 +532,13 @@ const U8 *companion;
 				pcm = modern.PCM;
 				bytes = modern.Bytes;
 				bits = modern.Bits;
+				format_code = modern.FormatCode;
+				control_bytes = modern.ControlBytes;
+				auxiliary = modern.AuxiliaryProtocols;
 				terminal = modern.Terminal;
 				channels = modern.Channels;
+				positions = modern.PositionMask;
+				signature = modern.ClusterSignature;
 				controls = modern.Controls;
 				lock_units = modern.StartUnits <= 2 ? modern.StartUnits : 0;
 				lock_delay = modern.StartDelay;
@@ -559,11 +549,33 @@ const U8 *companion;
 
 			if ( ( uac2 ) || ( ( uac3 ) && ( ! badd ) ) )
 			{
-				pcm = ( formats & 1 ) ? 1 : 0;
+				pcm = 0;
 
-				if ( ( formats & 2 ) && ( ( ! pcm ) || ( wanted == AUDIO_ENCODING_PCM_U8 ) ) )
+				if ( ( uac2 ) && ( format_type == 3 ) && ( formats ) && ( ! ( formats & ( formats - 1 ) ) ) )
 				{
-					pcm = 2;
+					pcm = 7;
+					format_code = formats;
+					channels = 2;
+				}
+				else if ( ( ! uac2 ) || ( format_type == 1 ) )
+				{
+					for( pcm = 1; pcm <= 5; pcm++ )
+					{
+						if ( ( formats & ( 1U << ( pcm - 1 ) ) ) &&
+							( ( ! unit->FormatPreference ) || ( unit->FormatPreference == ( 1U << ( pcm - 1 ) ) ) ) &&
+							( Audio_StreamEncoding( pcm, bytes, bits ) ) &&
+							( ( ! wanted ) || ( wanted == AUDIO_ENCODING_INTEGER_DEFAULT ?
+							  pcm <= 2 : wanted == Audio_StreamEncoding( pcm, bytes, bits ) ) ) )
+						{
+							format_code = 1U << ( pcm - 1 );
+							break;
+						}
+					}
+
+					if ( pcm > 5 )
+					{
+						pcm = 0;
+					}
 				}
 			}
 
@@ -572,7 +584,28 @@ const U8 *companion;
 				channels = Audio_UAC3Channels( unit, config_size, cluster );
 			}
 
-			encoding = Audio_Encoding( pcm, bytes, bits );
+			encoding = Audio_StreamEncoding( pcm, bytes, bits );
+
+			logical_channels = channels;
+
+			if ( pcm == 7 )
+			{
+				channels = 2;
+			}
+
+			if ( ( auxiliary ) || ( ( uac4 ) && ( encoding ) && ( wanted == AUDIO_ENCODING_USB_PACKETS ) ) )
+			{
+				encoding = encoding ? AUDIO_ENCODING_USB_PACKETS : 0;
+			}
+			else if ( ( format ) && ( ( ( ! clocked ) && ( ! badd ) && ( format_tag == 0x1001 || format_tag == 0x1002 ) ) ||
+				( ( uac2 ) && ( format_type == 2 ) && ( formats ) && ( ! ( formats & ( formats - 1 ) ) ) ) ) )
+			{
+				format_code = clocked ? formats : format_tag;
+				encoding = AUDIO_ENCODING_USB_PACKETS;
+				bytes = 1;
+				bits = 8;
+				channels = 1;
+			}
 
 			explicit_feedback = ( feedback_count == 1 ) && ( ( feedback ^ endpoint ) & EPADR_Dir_Mask ) &&
 				( ( ! legacy_feedback ) || ( feedback_link == feedback ) ) &&
@@ -583,9 +616,24 @@ const U8 *companion;
 				implicit_address = clocked ? EPADR_Dir_Mask : feedback_link;
 			}
 
-			if ( ( active ) && ( encoding ) && ( ( ! wanted ) || ( wanted == encoding ) ) &&
+			if ( ( ! ( endpoint & EPADR_Dir_Mask ) ) && ( lock_units ) && ( lock_delay ) &&
+				( ( encoding == AUDIO_ENCODING_DSD_LE64 ) || ( encoding == AUDIO_ENCODING_IEC61937_LE16 ) ) )
+			{
+				encoding = 0;
+			}
+
+			if ( ( encoding == AUDIO_ENCODING_IEC61937_LE16 ) && ( lock_units == 2 ) && ( lock_delay ) )
+			{
+				encoding = 0;
+			}
+
+			if ( ( active ) && ( encoding ) && ( ( ! wanted ) || ( wanted == encoding ) ||
+				  ( ( wanted == AUDIO_ENCODING_INTEGER_DEFAULT ) && ( AudioPCM_SampleBytes( encoding ) ) ) ) &&
 				( format ) && ( endpoint ) && ( channels ) &&
+				( ( ! unit->FormatPreference ) || ( unit->FormatPreference == format_code ) ) &&
 				( ( ! unit->ImplicitFilter ) || ( endpoint & EPADR_Dir_Mask ) ) &&
+				( ( encoding != AUDIO_ENCODING_USB_PACKETS ) ||
+				  ( ( ! unit->ImplicitFilter ) && ( ! implicit_address ) ) ) &&
 				( ( ! needs_feedback ) || ( explicit_feedback ) ||
 				  ( ( implicit_address & EPADR_Dir_Mask ) &&
 				    ( Audio_ImplicitAvailable( unit, config_size, implicit_address ) ) ) ) )
@@ -597,7 +645,12 @@ const U8 *companion;
 
 					if ( Audio_ProbeClock( unit, config_size, terminal, endpoint ) )
 					{
-						rate = Audio_SelectClockRate( unit, preferred, packet / ( channels * bytes ), interval );
+						if ( packet > ( control_bytes ? 4U : 0U ) )
+						{
+							rate = Audio_SelectClockRate( unit, preferred,
+								encoding == AUDIO_ENCODING_USB_PACKETS ? ~0U :
+									( packet - ( control_bytes ? 4 : 0 ) ) / ( channels * bytes ), interval );
+						}
 					}
 				}
 				else if ( badd )
@@ -606,7 +659,7 @@ const U8 *companion;
 				}
 				else
 				{
-					rate = Audio_SelectRate( format, packet, interval, frequency, FALSE, preferred );
+					rate = Audio_SelectRate( format, packet, interval, encoding == AUDIO_ENCODING_USB_PACKETS ? 8 : 7, frequency, FALSE, preferred );
 				}
 
 				if ( ( rate ) && ( ( ! unit->ImplicitFilter ) ||
@@ -647,7 +700,13 @@ const U8 *companion;
 			descriptor_endpoint = 0;
 			pcm = 0;
 			formats = 0;
+			format_code = 0;
+			format_tag = 0;
+			format_type = 0;
+			control_bytes = 0;
+			auxiliary = 0;
 			positions = 0;
+			signature = 0;
 			controls = 0;
 			channel_names = 0;
 			bytes = 0;
@@ -706,11 +765,16 @@ const U8 *companion;
 					positions = (U32) data[11] | ( (U32) data[12] << 8 ) |
 						( (U32) data[13] << 16 ) | ( (U32) data[14] << 24 );
 					channel_names = data[15];
-					formats = ( data[5] == 1 ) ? (U32) data[6] | ( (U32) data[7] << 8 ) |
+					format_type = data[5];
+					formats = ( ( format_type >= 1 ) && ( format_type <= 3 ) ) ? (U32) data[6] | ( (U32) data[7] << 8 ) |
 						( (U32) data[8] << 16 ) | ( (U32) data[9] << 24 ) : 0;
 				}
+				else if ( ( data[2] == 0x02 ) && ( length == 8 ) && ( data[3] == 2 ) && ( format_type == 2 ) )
+				{
+					format = data;
+				}
 				else if ( ( data[2] == 0x02 ) && ( length >= 6 ) &&
-					( data[3] == 1 ) )
+					( ( data[3] == 1 ) || ( data[3] == 3 ) ) && ( data[3] == format_type ) )
 				{
 					format = data;
 					bytes = data[4];
@@ -719,11 +783,20 @@ const U8 *companion;
 			}
 			else if ( ( data[2] == 0x01 ) && ( length >= 7 ) )
 			{
-				pcm = data[6] ? 0 : data[5];
+				format_tag = data[5] | ( (U16) data[6] << 8 );
+				format_code = format_tag;
+				pcm = ( format_tag <= 5 ) ? format_tag :
+					( ( format_tag >= 0x2001 && format_tag <= 0x2006 ) ? 7 : 0 );
 				terminal = data[3];
 			}
+			else if ( ( data[2] == 0x02 ) && ( length >= 12 ) && ( data[3] == 2 ) &&
+				( format_tag == 0x1001 || format_tag == 0x1002 ) &&
+				( length >= 9U + 3U * ( data[8] ? data[8] : 2 ) ) )
+			{
+				format = data;
+			}
 			else if ( ( data[2] == 0x02 ) && ( length >= 11 ) &&
-				( data[3] == 1 ) && ( data[4] >= 1 ) &&
+				( ( data[3] == 1 && pcm != 7 ) || ( data[3] == 3 && pcm == 7 ) ) && ( data[4] >= 1 ) &&
 				( length >= 8U + 3U * ( data[7] ? data[7] : 2 ) ) )
 			{
 				format = data;
@@ -775,31 +848,25 @@ const U8 *companion;
 				candidate_packet &= 0x7ff;
 				transaction_capacity = candidate_packet * ( transactions + 1 );
 
+				companion = data + length;
+
 				if ( speed == USBSPEED_Super )
 				{
-					companion = data + length;
-					transaction_capacity = 0;
-
-					if ( ( remaining - length >= 6 ) && ( companion[0] == 6 ) && ( companion[1] == 0x30 ) &&
-						( ! companion[2] ) && ( ! companion[3] ) )
-					{
-						transaction_capacity = companion[4] | ( (U32) companion[5] << 8 );
-					}
+					transaction_capacity = USB2_SSIsoCapacity( companion, remaining - length, candidate_packet );
 				}
 
 				// Some full-speed outputs omit the sync type and use fixed-size packets.
 				fixed_packet = FALSE;
 
 				if ( ( ! clocked ) && ( ! badd ) && ( ! sync ) && ( speed == USBSPEED_Full ) &&
-					( data[6] == 1 ) && ( format ) && ( format[7] == 1 ) )
+					( data[6] == 1 ) && ( format ) && ( format[3] != 2 ) && ( format[7] == 1 ) )
 				{
 					fixed_packet = ( Audio_Rate24( format + 8 ) * format[4] * format[5] == candidate_packet * 1000U );
 				}
 
 				if ( ( candidate_packet ) && ( transaction_capacity ) && ( transactions <= 2 ) &&
 					( ( ( speed == USBSPEED_High ) && ( candidate_packet <= 1024 ) ) ||
-					  ( ( speed == USBSPEED_Super ) && ( candidate_packet <= 1024 ) && ( ! transactions ) &&
-					    ( transaction_capacity <= candidate_packet ) ) ||
+					  ( ( speed == USBSPEED_Super ) && ( candidate_packet <= 1024 ) && ( ! transactions ) ) ||
 					  ( ( speed == USBSPEED_Full ) && ( candidate_packet <= 1023 ) && ( ! transactions ) ) ) &&
 					( ( data[2] & EPADR_Dir_Mask ) ||
 					  ( ( sync == 0x04 ) || ( ( no_feedback ) && ( ( sync >= 0x08 ) || ( fixed_packet ) ) ) ) ) )
@@ -808,6 +875,11 @@ const U8 *companion;
 					implicit_source = ( data[3] & 0x30 ) == 0x20;
 					packet = transaction_capacity;
 					stride = candidate_packet * ( transactions + 1 );
+
+					if ( ( speed == USBSPEED_Super ) && ( companion[2] ) )
+					{
+						stride = transaction_capacity;
+					}
 					interval = ( speed == USBSPEED_Full ? 1000U : 125U ) << ( data[6] - 1 );
 					needs_feedback = ( endpoint & EPADR_Dir_Mask ) ? ( sync == 0x08 ) : ( sync == 0x04 );
 					feedback_link = ( needs_feedback && ! clocked && ! badd ) ? data[8] : 0;
@@ -856,6 +928,7 @@ const U8 *companion;
 	unit->ImplicitAddress = implicit_address;
 	unit->ImplicitSource = implicit_source;
 	unit->PacketBytes = stride;
+	unit->Controller = hcd;
 	unit->IntervalUS = interval;
 	unit->LockDelayUnits = lock_units;
 	unit->LockDelay = lock_delay;
@@ -863,6 +936,11 @@ const U8 *companion;
 	unit->PacketCount = MAX( 1U, MIN( ( hcd == HCDTYPE_XHCI ) ? AUDIO_XHCI_PACKET_COUNT : AUDIO_PACKET_COUNT,
 		( ( ( endpoint & EPADR_Dir_Mask ) || ( ( ehci ) && ( speed == USBSPEED_Full ) ) ) ?
 			AUDIO_BATCH_US : AUDIO_WRITE_BATCH_US ) / interval ) );
+	if ( ( speed == USBSPEED_Super ) && ( packet > 4096 ) )
+	{
+		unit->PacketCount = MIN( unit->PacketCount, 64U );
+	}
+
 	unit->ReadSlots = ( ohci || ehci ) ? AUDIO_USB_REQUESTS : 1;
 	unit->SingleSplitRate = 0;
 	unit->GainEntity = 0;
@@ -888,6 +966,7 @@ const U8 *companion;
 	}
 
 	unit->FrequencyControl = frequency;
+	unit->RateIndex = ( format[3] == 2 && encoding == AUDIO_ENCODING_USB_PACKETS ) ? 8 : 7;
 	unit->RateDescriptor = ( clocked || badd ) ? NULL : format;
 	unit->Format.Encoding = encoding;
 	unit->Format.SampleRate = rate;
@@ -899,9 +978,13 @@ const U8 *companion;
 
 	unit->TerminalLink = terminal;
 	unit->StreamFormats = formats;
+	unit->StreamFormatCode = format_code;
+	unit->ControlBytes = control_bytes;
+	unit->AuxiliaryProtocols = auxiliary;
 	unit->StreamControls = controls;
-	unit->Layout.Channels = channels;
+	unit->Layout.Channels = logical_channels ? logical_channels : channels;
 	unit->Layout.PositionMask = positions;
+	unit->ClusterSignature = signature;
 	unit->Layout.NamesStringIndex = channel_names;
 
 	if ( ( ! badd ) && ( ! uac4 ) )
@@ -909,12 +992,12 @@ const U8 *companion;
 		Audio_FindGain( unit, config_size );
 	}
 
-	if ( ( ! preferred ) && ( ! clocked ) && ( ! badd ) && ( ! ( endpoint & EPADR_Dir_Mask ) ) && ( ehci ) && ( speed == USBSPEED_Full ) && ( frequency ) &&
+	if ( ( encoding != AUDIO_ENCODING_USB_PACKETS ) && ( ! preferred ) && ( ! clocked ) && ( ! badd ) && ( ! ( endpoint & EPADR_Dir_Mask ) ) && ( ehci ) && ( speed == USBSPEED_Full ) && ( frequency ) &&
 		( (U64) rate * interval > (U64) ( AUDIO_SPLIT_PAYLOAD / ( channels * bytes ) ) * 1000000U ) )
 	{
 		// A single start-split avoids needing a second microframe to deliver the packet.
 		unit->SingleSplitRate = Audio_SelectRate( format, MIN( packet, AUDIO_SPLIT_PAYLOAD ),
-			interval, frequency, TRUE, 0 );
+			interval, 7, frequency, TRUE, 0 );
 	}
 
 	return ( TRUE );
@@ -923,11 +1006,11 @@ const U8 *companion;
 // --
 
 static S32
-Audio_ProbeEncoding( struct AudioUnit *probe, U32 encoding, U32 rate, U8 direction )
+Audio_ProbeEncoding( struct AudioUnit *probe, U32 encoding, U8 alternate, U32 rate, U8 direction )
 {
 	probe->ParseNext = NULL;
 
-	while( Audio_Parse( probe, encoding, 0, rate ) )
+	while( Audio_Parse( probe, encoding, alternate, rate ) )
 	{
 		if ( ( probe->EndPoint & EPADR_Dir_Mask ) == direction )
 		{
@@ -964,14 +1047,14 @@ Audio_ProbeEncodings( struct AudioUnit *unit )
 	probe->ClockProbes = 0;
 
 	// Examine descriptors without switching the live alternate or clock.
-	for( encoding = AUDIO_ENCODING_PCM_S16LE; encoding <= AUDIO_ENCODING_PCM_S32LE; encoding++ )
+	for( encoding = AUDIO_ENCODING_PCM_S16LE; encoding <= AUDIO_ENCODING_USB_PACKETS; encoding++ )
 	{
 		if ( flags & AUDIO_ENDPOINT_ENCODING_BIT( encoding ) )
 		{
 			continue;
 		}
 
-		if ( Audio_ProbeEncoding( probe, encoding, 0, direction ) )
+		if ( Audio_ProbeEncoding( probe, encoding, 0, 0, direction ) )
 		{
 			flags |= AUDIO_ENDPOINT_ENCODING_BIT( encoding );
 		}
@@ -985,7 +1068,7 @@ Audio_ProbeEncodings( struct AudioUnit *unit )
 // --
 
 SEC_CODE U32
-Audio_EncodingOptions( struct AudioUnit *unit, U32 encoding, U32 rate )
+Audio_EncodingOptions( struct AudioUnit *unit, U32 encoding, U8 alternate, U32 rate )
 {
 	struct AudioUnit *probe;
 
@@ -1005,12 +1088,12 @@ Audio_EncodingOptions( struct AudioUnit *unit, U32 encoding, U32 rate )
 	direction = ( unit->Endpoint.Direction == AUDIO_ENDPOINT_INPUT ) ? EPADR_Dir_Mask : 0;
 	options = 0;
 
-	if ( ( rate ) && ( Audio_ProbeEncoding( probe, encoding, rate, direction ) ) )
+	if ( ( rate ) && ( Audio_ProbeEncoding( probe, encoding, alternate, rate, direction ) ) )
 	{
 		options |= AUDIO_ENCODING_AT_PREFERRED_RATE;
 	}
 
-	if ( Audio_ProbeEncoding( probe, encoding, 0, direction ) )
+	if ( Audio_ProbeEncoding( probe, encoding, alternate, 0, direction ) )
 	{
 		options |= AUDIO_ENCODING_AT_ANY_RATE;
 	}

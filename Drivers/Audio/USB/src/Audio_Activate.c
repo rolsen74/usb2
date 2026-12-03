@@ -17,6 +17,14 @@ Audio_IdleAlternate( struct AudioUnit *unit )
 {
 	unit->RateValid = FALSE;
 
+	Audio_RawStop( unit, IOERR_ABORTED );
+
+	Audio_Feedback_Stop( unit );
+
+	FreeVec( unit->WriteScratch );
+
+	unit->WriteScratch = NULL;
+
 	if ( unit->Feedback )
 	{
 		USB2_EPRes_Release( unit->Feedback );
@@ -68,11 +76,11 @@ Audio_PrimeStream( struct AudioUnit *unit )
 // --
 
 static S32
-SelectAlternate( struct AudioUnit *unit, U32 rate )
+SelectAlternate( struct AudioUnit *unit, U32 rate, const struct IOStdReq *ioreq )
 {
 	if ( Audio_ClockEffectiveRate( unit, unit->ClockOriginalSourceRate ) != rate )
 	{
-		return ( Audio_ClockSetRate( unit, rate ) );
+		return ( Audio_ClockSetRate( unit, rate, ioreq ) );
 	}
 
 	return ( ( Audio_ValidAlternate( unit ) ) &&
@@ -82,7 +90,7 @@ SelectAlternate( struct AudioUnit *unit, U32 rate )
 // --
 
 static S32
-SelectClockAlternate( struct AudioUnit *unit, U32 preferred )
+SelectClockAlternate( struct AudioUnit *unit, U32 preferred, const struct IOStdReq *ioreq )
 {
 	struct AudioEndpoint rates;
 
@@ -91,7 +99,7 @@ SelectClockAlternate( struct AudioUnit *unit, U32 preferred )
 
 	initial = unit->Format.SampleRate;
 
-	if ( SelectAlternate( unit, initial ) )
+	if ( SelectAlternate( unit, initial, ioreq ) )
 	{
 		return ( TRUE );
 	}
@@ -112,7 +120,7 @@ SelectClockAlternate( struct AudioUnit *unit, U32 preferred )
 			return ( FALSE );
 		}
 
-		if ( SelectAlternate( unit, rates.Rates[index] ) )
+		if ( SelectAlternate( unit, rates.Rates[index], ioreq ) )
 		{
 			unit->Format.SampleRate = rates.Rates[index];
 
@@ -134,9 +142,9 @@ static S32
 VerifyCaptureFormat( struct AudioUnit *unit, U32 requested )
 {
 	U8 value[8];
-	U32 encoding;
 	U32 length;
 	U32 index;
+	U64 format;
 
 	if ( ( unit->Protocol == AUDIO_PROTOCOL_UAC4 ) || ( ! ( unit->EndPoint & EPADR_Dir_Mask ) ) ||
 		( ! ( unit->StreamFormats & ( unit->StreamFormats - 1 ) ) ) )
@@ -146,47 +154,40 @@ VerifyCaptureFormat( struct AudioUnit *unit, U32 requested )
 
 	length = ( unit->Protocol == AUDIO_PROTOCOL_UAC3 ) ? 8 : 4;
 
-	if ( ( Audio_EntityControl( unit, unit->InterfaceNr, 0, 0x0300, 1, TRUE, value, length ) != length ) ||
-		( ! ( unit->StreamFormats & value[0] ) ) )
+	if ( Audio_EntityControl( unit, unit->InterfaceNr, 0, 0x0300, 1, TRUE, value, length ) != length )
 	{
 		return ( FALSE );
 	}
 
-	for( index = 1; index < length; index++ )
+	format = 0;
+
+	for( index = 0; index < length; index++ )
 	{
-		if ( value[index] )
-		{
-			return ( FALSE );
-		}
+		format |= (U64) value[index] << ( 8 * index );
 	}
 
-	if ( value[0] == 1 )
+	if ( format == unit->StreamFormatCode )
 	{
-		encoding = ( unit->Format.Encoding == AUDIO_ENCODING_PCM_U8 ) ? AUDIO_ENCODING_PCM_S8 : unit->Format.Encoding;
-	}
-	else if ( ( value[0] == 2 ) && ( unit->Format.BitsPerSample == 8 ) )
-	{
-		encoding = AUDIO_ENCODING_PCM_U8;
-	}
-	else
-	{
-		return ( FALSE );
+		return ( TRUE );
 	}
 
-	if ( ( requested ) && ( requested != encoding ) )
+	// A wildcard may accept the alternate's observed signed/unsigned PCM8 mode.
+	if ( ( ! requested || requested == AUDIO_ENCODING_INTEGER_DEFAULT ) && ( unit->Format.BitsPerSample == 8 ) && ( unit->StreamFormats & format ) &&
+		( format == 1 || format == 2 ) )
 	{
-		return ( FALSE );
+		unit->Format.Encoding = format == 1 ? AUDIO_ENCODING_PCM_S8 : AUDIO_ENCODING_PCM_U8;
+		unit->StreamFormatCode = format;
+
+		return ( TRUE );
 	}
 
-	unit->Format.Encoding = encoding;
-
-	return ( TRUE );
+	return ( FALSE );
 }
 
 // --
 
 static S32
-Audio_Activate( struct AudioUnit *unit, U32 encoding, U32 preferred )
+Audio_Activate( struct AudioUnit *unit, U32 encoding, U32 preferred, const struct IOStdReq *ioreq )
 {
 	AUDIO_TRACE( "interface %lu alt %lu endpoint $%02lx, %lu Hz, packet %lu bytes, interval %lu us\n",
 		(U32) unit->InterfaceNr, (U32) unit->AltNr, (U32) unit->EndPoint,
@@ -199,7 +200,7 @@ Audio_Activate( struct AudioUnit *unit, U32 encoding, U32 preferred )
 
 	if ( AUDIO_CLOCK_ENTITIES( unit ) )
 	{
-		if ( ! SelectClockAlternate( unit, preferred ) )
+		if ( ! SelectClockAlternate( unit, preferred, ioreq ) )
 		{
 			return ( FALSE );
 		}
@@ -226,13 +227,13 @@ Audio_Activate( struct AudioUnit *unit, U32 encoding, U32 preferred )
 	}
 
 	unit->RatePending = ( unit->FrequencyControl ) && ( unit->EndPoint & EPADR_Dir_Mask ) &&
-		( unit->RateDescriptor[7] == 1 );
+		( unit->RateDescriptor[unit->RateIndex] == 1 );
 
-	if ( ( unit->SingleSplitRate ) && ( Audio_Frequency( unit, unit->SingleSplitRate ) ) )
+	if ( ( unit->SingleSplitRate ) && ( Audio_Frequency( unit, unit->SingleSplitRate, ioreq ) ) )
 	{
 		unit->Format.SampleRate = unit->SingleSplitRate;
 	}
-	else if ( ( ! unit->RatePending ) && ( ! Audio_Frequency( unit, unit->Format.SampleRate ) ) )
+	else if ( ( ! unit->RatePending ) && ( ! Audio_Frequency( unit, unit->Format.SampleRate, ioreq ) ) )
 	{
 		AUDIO_TRACE( "interface %lu sample rate setup failed\n", (U32) unit->InterfaceNr );
 
@@ -257,6 +258,17 @@ Audio_Activate( struct AudioUnit *unit, U32 encoding, U32 preferred )
 		AUDIO_TRACE( "interface %lu could not obtain endpoint $%02lx\n", (U32) unit->InterfaceNr, (U32) unit->EndPoint );
 
 		return ( FALSE );
+	}
+
+	if ( ( ! ( unit->EndPoint & EPADR_Dir_Mask ) ) && ( AudioPCM_SampleBytes( unit->Format.Encoding ) ) &&
+		( ( unit->FeedbackEndpoint ) || ( unit->ImplicitAddress ) ) )
+	{
+		unit->WriteScratch = AllocVecTags( unit->PacketBytes, TAG_END );
+
+		if ( ! unit->WriteScratch )
+		{
+			return ( FALSE );
+		}
 	}
 
 	if ( unit->FeedbackEndpoint )
@@ -286,7 +298,7 @@ Audio_Activate( struct AudioUnit *unit, U32 encoding, U32 preferred )
 // --
 
 SEC_CODE S32
-Audio_Configure( struct AudioUnit *unit, U32 encoding, U8 alternate, U32 rate )
+Audio_Configure( struct AudioUnit *unit, U32 encoding, U8 alternate, U32 rate, const struct IOStdReq *ioreq )
 {
 	U32 confirmations;
 
@@ -300,7 +312,9 @@ Audio_Configure( struct AudioUnit *unit, U32 encoding, U8 alternate, U32 rate )
 	unit->ClockRangeCount = 0;
 	confirmations = 0;
 
-	while( ( confirmations < AUDIO_CLOCK_PROBE_LIMIT ) && ( Audio_Parse( unit, encoding, alternate, rate ) ) )
+	while( ( confirmations < AUDIO_CLOCK_PROBE_LIMIT ) &&
+		( ( ! ioreq ) || ( unit->Protocol != AUDIO_PROTOCOL_UAC4 ) || ( ! ( ioreq->io_Flags & AUDIO_IO_ABORT ) ) ) &&
+		( Audio_Parse( unit, encoding, alternate, rate ) ) )
 	{
 		if ( unit->UnitNr < AUDIO_NATIVE_MAX_UNITS )
 		{
@@ -310,12 +324,19 @@ Audio_Configure( struct AudioUnit *unit, U32 encoding, U8 alternate, U32 rate )
 			}
 		}
 
+		if ( ( unit->ClockFault ) && ( ( ! ioreq ) || ( ioreq->io_Command == AUDIO_CMD_SET_RATE ) ) &&
+			( ! Audio_ClockRecoveryFormatMatches( unit ) ) )
+		{
+			continue;
+		}
+
 		if ( AUDIO_CLOCK_ENTITIES( unit ) )
 		{
 			confirmations++;
 		}
 
-		if ( Audio_Activate( unit, encoding, rate ) )
+		if ( ( Audio_Activate( unit, encoding, rate, ioreq ) ) &&
+			( ( ! unit->ClockFault ) || ( Audio_ClockStreamReady( unit ) ) ) )
 		{
 			if ( AUDIO_CLOCK_ENTITIES( unit ) )
 			{

@@ -37,4 +37,9 @@ struct USB2_ConfigNode
 
 /***************************************************************************/
 
+struct USBBase;
+struct RealRequest;
+
+S32 USB2_Config_Select( struct USBBase *usbbase, struct RealRequest *ioreq, U32 cfgval );
+
 #endif // INC_PRIVATE_CONFIG_H

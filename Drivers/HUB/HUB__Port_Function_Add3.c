@@ -88,8 +88,17 @@ HUB__Port_Function_Configure( struct USBBase *usbbase, struct intern *in, struct
 		return ( FALSE );
 	}
 
+	fn->fkt_AudioHRLRetry = in->PortWork[port].AudioHRLRetry;
+
 	if ( ! FUNCTION_INIT( fn, &in->ASync_Drivers ) )
 	{
+		if ( ( fn->fkt_AudioHRLRetry ) && ( ! in->PortWork[port].AudioHRLRetry ) )
+		{
+			// Give the base mode a retry budget after the port reset.
+			in->PortWork[port].AudioHRLRetry = TRUE;
+			in->PortWork[port].Attempts = 0;
+		}
+
 		usbbase->usb_IExec->DebugPrintF( "USB HUB: HCD %lu hub %lu port %lu descriptor initialization failed at address %lu\n",
 			in->HCDNode->hn_HCDIndex, in->Function->fkt_Address, port, fn->fkt_Address );
 

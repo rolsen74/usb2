@@ -18,6 +18,16 @@ Audio_Abort( struct AudioUnit *unit )
 
 	U32 index;
 
+	if ( ( unit->ClockWatch ) && ( unit->ClockWatch->io_Flags & AUDIO_IO_ABORT ) )
+	{
+		Audio_ClockWatchStop( unit, IOERR_ABORTED );
+	}
+
+	if ( ( unit->RawActive ) && ( unit->RawActive->io_Flags & AUDIO_IO_ABORT ) )
+	{
+		Audio_RawStop( unit, IOERR_ABORTED );
+	}
+
 	if ( ( unit->ReadActive ) && ( unit->ReadActive->io_Flags & AUDIO_IO_ABORT ) )
 	{
 		Audio_Read_Stop( unit );

@@ -104,6 +104,45 @@ __Update( struct USBBase *usbbase, struct RealFunctionNode *fn, struct USB2_Conf
 
 // --
 
+SEC_CODE S32
+USB2_Config_Select( struct USBBase *usbbase, struct RealRequest *ioreq, U32 cfgval )
+{
+	struct USB2_SetupData setup;
+	struct USB2_SetupData *previous;
+	U32 previous_size;
+
+	previous = ioreq->req_Public.io_SetupData;
+	previous_size = ioreq->req_Public.io_SetupLength;
+	setup.RequestType = REQTYPE_Write | REQTYPE_Standard | REQTYPE_Device;
+	setup.RequestCode = REQCODE_Set_Configuration;
+	setup.Value = LE_SWAP16( cfgval );
+	setup.Index = 0;
+	setup.Length = 0;
+	ioreq->req_Public.io_Command = CMD_WRITE;
+	ioreq->req_Public.io_Data = NULL;
+	ioreq->req_Public.io_Length = 0;
+	ioreq->req_Public.io_SetupData = &setup;
+	ioreq->req_Public.io_SetupLength = sizeof( setup );
+	ioreq->req_SetConfig = TRUE;
+
+	IO_DO( ioreq );
+
+	ioreq->req_SetConfig = FALSE;
+	ioreq->req_Public.io_SetupData = previous;
+	ioreq->req_Public.io_SetupLength = previous_size;
+
+	if ( ioreq->req_Public.io_Error )
+	{
+		return ( FALSE );
+	}
+
+	MISC_MICRODELAY( 25000 );
+
+	return ( TRUE );
+}
+
+// --
+
 #if defined( DO_PANIC ) || defined( DO_ERROR ) || defined( DO_DEBUG ) || defined( DO_INFO )
 
 SEC_CODE S32 __Config_Set(
@@ -125,10 +164,8 @@ SEC_CODE S32 __Config_Set(
 
 {
 struct USB2_ConfigNode *cn;
-struct USB2_SetupData sd;
 S32 retval;
 S32 locked;
-//U8 data[1];
 
 	retval = FALSE;
 	locked = FALSE;
@@ -192,81 +229,11 @@ S32 locked;
 		goto bailout;
 	}
 
-	USBDEBUG( "__Config_Set             : Switching to Config nr #%lu", CfgNr );
-
-	sd.RequestType	= REQTYPE_Write | REQTYPE_Standard | REQTYPE_Device;
-	sd.RequestCode	= REQCODE_Set_Configuration;
-	sd.Value		= LE_SWAP16( CfgNr );
-	sd.Index		= LE_SWAP16( 0 );
-	sd.Length		= LE_SWAP16( 0 );
-
-	ioreq->req_Public.io_Command		= CMD_WRITE;
-	ioreq->req_Public.io_Data		= NULL;
-	ioreq->req_Public.io_Length		= 0;
-	ioreq->req_Public.io_SetupData	= & sd;
-	ioreq->req_Public.io_SetupLength	= sizeof( struct USB2_SetupData );
-
-	ioreq->req_SetConfig = TRUE;
-
-	IO_DO( ioreq );
-
-	ioreq->req_SetConfig = FALSE;
-
-	if ( ioreq->req_Public.io_Error != USB2Err_NoError )
+	// Early enumeration may have selected the hardware configuration for a mode change.
+	if ( ( ioreq ) && ( ! USB2_Config_Select( usbbase, ioreq, CfgNr ) ) )
 	{
-		USBDEBUG( "__Config_Set             : Set Configuration return %ld", (S32) ioreq->req_Public.io_Error );
 		goto bailout;
 	}
-
-	// -- Settle Time (yikes busy wait)
-	MISC_MICRODELAY( 25 * 1000 );	// 25ms
-
-	// --
-	#if 0
-	// My Competition Pro joystick do not return correct ConfigNr value
-	// so disabling for now.. there are proberly many more that would fail
-
-	USBDEBUG( "__Config_Set             : Try and Verifying Config nr" );
-
-	sd.RequestType	= REQTYPE_Read | REQTYPE_Standard | REQTYPE_Device;
-	sd.RequestCode	= REQCODE_Get_Configuration;
-	sd.Value		= LE_SWAP16( 0 );
-	sd.Index		= LE_SWAP16( 0 );
-	sd.Length		= LE_SWAP16( 1 );
-
-	ioreq->req_Public.io_Command		= CMD_READ;
-	ioreq->req_Public.io_Data			= data;
-	ioreq->req_Public.io_Length			= 1;
-	ioreq->req_Public.io_SetupData		= & sd;
-	ioreq->req_Public.io_SetupLength	= sizeof( struct USB2_SetupData );
-
-	#ifdef DO_PANIC
-	data[0] = 172;
-	#endif
-
-	IO_DO( ioreq );
-
-	USBDEBUG( "io_Actual ... : %lu", ioreq->req_Public.io_Actual );
-	USBDEBUG( "io_Error .... : %ld", (S32) ioreq->req_Public.io_Error );
-	USBDEBUG( "data[0] ..... : %lu", (U32) data[0] );
-
-	/**/ if ( ioreq->req_Public.io_Error == USB2Err_Host_Stall )
-	{
-		// Not all Devices support Get Config
-		data[0] = CfgNr;
-	}
-	else if ( ioreq->req_Public.io_Error != USB2Err_NoError )
-	{
-		USBDEBUG( "__Config_Set             : Get Configuration return %ld", ioreq->req_Public.io_Error );
-		goto bailout;
-	}
-
-	if ( data[0] != CfgNr )
-	{
-		USBDEBUG( "__Config_Set             : Switching Configuration failed ( %lu != %lu )", (U32) data[0], CfgNr );
-		goto bailout;
-	}
-	#endif
 
 	retval = __Update( usbbase, fn, cn );
 

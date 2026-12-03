@@ -1091,7 +1091,7 @@ Audio_TestChannelControl( struct IOStdReq *ioreq, U32 channel, S32 gain, S32 aut
 
 	if ( error == IOERR_NOCMD )
 	{
-		Printf( "UAC2 hardware %s operation is unavailable on channel %lu.\n", name, channel );
+		Printf( "USB hardware %s operation is unavailable on channel %lu.\n", name, channel );
 
 		return ( RETURN_WARN );
 	}
@@ -1216,7 +1216,7 @@ Audio_TestGainRanges( struct IOStdReq *ioreq, U32 channel, S32 input_gain )
 
 	if ( error == IOERR_NOCMD )
 	{
-		Printf( "UAC2 hardware %s ranges are unavailable on this endpoint.\n", name );
+		Printf( "USB hardware %s ranges are unavailable on this endpoint.\n", name );
 
 		return ( RETURN_WARN );
 	}
@@ -1244,8 +1244,15 @@ Audio_TestGainRanges( struct IOStdReq *ioreq, U32 channel, S32 input_gain )
 	{
 		range = &gain.Ranges[index];
 
-		Printf( "Range %lu: %ld to %ld, step %ld in units of 1/256 dB.\n",
-			index + 1, range->Minimum, range->Maximum, range->Step );
+		if ( ( range->Minimum == AUDIO_GAIN_SILENCE ) && ( range->Maximum == AUDIO_GAIN_SILENCE ) )
+		{
+			Printf( "Range %lu: silence.\n", index + 1 );
+		}
+		else
+		{
+			Printf( "Range %lu: %ld to %ld, step %ld in units of 1/256 dB.\n",
+				index + 1, range->Minimum, range->Maximum, range->Step );
+		}
 	}
 
 	return ( RETURN_OK );

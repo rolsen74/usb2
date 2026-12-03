@@ -51,6 +51,12 @@ XHCI_Chip_Preinit ( struct USB2_HCDNode * hn )
 	hcc1 = PCI_READLONG ( XHCI_HCCPARAMS1 );
 	state->Capability_Length = cap & 0xff;
 	state->Operational = state->Capability_Length;
+
+	if ( ( cap >> 16 ) >= 0x0110 )
+	{
+		state->Large_ESIT = !! ( PCI_READLONG ( 0x1c ) & ( 1U << 4 ) );
+	}
+
 	state->Runtime = PCI_READLONG ( XHCI_RTSOFF ) & ~0x1fUL;
 	state->Doorbells = PCI_READLONG ( XHCI_DBOFF ) & ~0x3UL;
 	state->Max_Slots = hcs1 & 0xff;

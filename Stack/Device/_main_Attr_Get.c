@@ -431,12 +431,16 @@ PTR mem;
 		{
 			fn = Find_Function( usbbase, id );
 
-			if ( fn )
+			SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+			if ( ( fn ) && ( fn->fkt_Initialized ) )
 			{
 				value = fn->fkt_Config_Desc_Size;
 				len	= sizeof( U32 );
 				mem = & value ;
 			}
+
+			SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
 			break;
 		}
 
@@ -444,11 +448,15 @@ PTR mem;
 		{
 			fn = Find_Function( usbbase, id );
 
-			if ( fn )
+			SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+			if ( ( fn ) && ( fn->fkt_Initialized ) )
 			{
 				len	= fn->fkt_Config_Desc_Size;
 				mem = fn->fkt_Config_Desc_Buf;
 			}
+
+			SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
 			break;
 		}
 

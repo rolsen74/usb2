@@ -14,12 +14,12 @@
 SEC_CODE S32
 Audio_Read_Prepare( struct AudioUnit *unit )
 {
-	if ( ( ! unit->ReadCount ) && ( ! Audio_ClockStreamReady( unit ) ) )
+	if ( ! Audio_ClockStreamReady( unit ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( ( unit->RatePending ) && ( ! Audio_Frequency( unit, unit->Format.SampleRate ) ) )
+	if ( ( unit->RatePending ) && ( ! Audio_Frequency( unit, unit->Format.SampleRate, NULL ) ) )
 	{
 		return ( FALSE );
 	}
@@ -59,7 +59,7 @@ Audio_Read_Start( struct AudioUnit *unit )
 
 	// Keep an established pipeline fed while the app handles the last reply.
 	// Completed batches occupy their slots until the app takes the samples.
-	while( ( ! unit->Detached ) && ( ! unit->ResetStream ) && ( unit->ReadCount < unit->ReadSlots ) &&
+	while( ( ! unit->Detached ) && ( ! unit->ClockFault ) && ( ! unit->ResetStream ) && ( unit->ReadCount < unit->ReadSlots ) &&
 		( ( unit->ImplicitRunning ) ||
 		  ( unit->ReadActive ? ( ! ( unit->ReadActive->io_Flags & AUDIO_IO_ABORT ) ) : ( unit->ReadCount != 0 ) ) ) )
 	{

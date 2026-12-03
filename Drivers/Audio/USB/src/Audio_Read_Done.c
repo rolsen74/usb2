@@ -158,6 +158,7 @@ static void
 Audio_Read_Complete( struct AudioUnit *unit, struct USB2_IORequest *ioreq, struct AudioReadBatch *batch )
 {
 	U32 framesize;
+	U32 raw;
 	U32 index;
 	U32 packet;
 
@@ -183,7 +184,8 @@ Audio_Read_Complete( struct AudioUnit *unit, struct USB2_IORequest *ioreq, struc
 		return;
 	}
 
-	framesize = AudioPCM_FrameBytes( & unit->Format );
+	framesize = Audio_StreamFrameBytes( & unit->Format );
+	raw = 0;
 
 	for( index = 0; index < unit->PacketCount; index++ )
 	{
@@ -196,17 +198,30 @@ Audio_Read_Complete( struct AudioUnit *unit, struct USB2_IORequest *ioreq, struc
 			continue;
 		}
 
-		if ( ( packet > unit->Format.PacketBytes ) || ( packet % framesize ) )
+		if ( packet > unit->Format.PacketBytes )
 		{
 			batch->Error = IOERR_BADLENGTH;
 
 			return;
 		}
 
-		batch->Bytes += packet;
+		raw += packet;
+
+		packet = Audio_CapturePacket( unit, (U8 *) ioreq->io_Data + index * unit->PacketBytes, packet, framesize );
+
+		batch->PacketLengths[index] = packet;
+
+		if ( packet == USB2_ISO_PACKET_ERROR )
+		{
+			batch->Missed++;
+		}
+		else
+		{
+			batch->Bytes += packet;
+		}
 	}
 
-	if ( batch->Bytes != ioreq->io_Actual )
+	if ( raw != ioreq->io_Actual )
 	{
 		batch->Error = IOERR_BADLENGTH;
 	}

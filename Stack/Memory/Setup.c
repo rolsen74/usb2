@@ -22,6 +22,7 @@ struct myMemList
 
 static const struct myMemList TheMemList[MEMID_Last] =
 {
+	[MEMID_HCD_64k]				= { .Max = 64, .Pre = 0, .Align = 65536, .Size = 65536 },
 	[MEMID_USBIORequest]		= { .Max = 25, .Pre = 0, .Align = 1, .Size = sizeof( struct RealRequest ) },
 	[MEMID_USBRegister]			= { .Max = 25, .Pre = 0, .Align = 1, .Size = sizeof( struct RealRegister ) },
 	[MEMID_USBEndPointResource]	= { .Max = 25, .Pre = 0, .Align = 1, .Size = sizeof( struct RealEndPointResource ) },
@@ -75,6 +76,7 @@ SEC_RWDATA char *idnames[MEMID_Last] =
 	[MEMID_USBTask]					= "MEMID_USBTask",
 
 	// HCDs buffers
+	[MEMID_HCD_64k]					= "MEMID_HCD_64k",
 	[MEMID_USBSetupData]			= "MEMID_USBSetupData",
 	[MEMID_HCD_20k]					= "MEMID_HCD_20k",
 	[MEMID_HCD_4k]					= "MEMID_HCD_4k",

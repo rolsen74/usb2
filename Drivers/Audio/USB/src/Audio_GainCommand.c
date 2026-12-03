@@ -104,7 +104,7 @@ Audio_GainCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	if ( ( unit->ReadActive ) || ( unit->WriteCount ) )
+	if ( ( unit->ReadActive ) || ( unit->WriteCount ) || ( unit->RawActive ) )
 	{
 		ioreq->io_Error = IOERR_UNITBUSY;
 

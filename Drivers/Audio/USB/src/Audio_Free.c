@@ -25,6 +25,13 @@ S32 error;
 
 	base = unit->Base;
 
+	if ( unit->ClockGate )
+	{
+		ObtainSemaphore( &unit->ClockGate->Lock );
+	}
+
+	Audio_ClockMonitorFree( unit );
+
 	ObtainSemaphore( & base->Semaphore );
 	error = unit->Detached ? USB2Err_Device_Detached : IOERR_ABORTED;
 	unit->Detached = TRUE;
@@ -37,6 +44,10 @@ S32 error;
 	Audio_Write_Stop( unit, error );
 
 	Audio_Read_Reply( unit, error );
+
+	Audio_RawStop( unit, error );
+
+	Audio_ClockWatchStop( unit, error );
 
 	Audio_IdleAlternate( unit );
 
@@ -83,6 +94,13 @@ S32 error;
 	ReleaseSemaphore( & base->Semaphore );
 
 	FreeVec( unit->ImplicitSources );
+
+	if ( unit->ClockGate )
+	{
+		ReleaseSemaphore( &unit->ClockGate->Lock );
+
+		Audio_ClockGateRelease( unit );
+	}
 
 	FreeVec( unit );
 }

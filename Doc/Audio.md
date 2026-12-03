@@ -6,8 +6,8 @@ open `USB2_MEDIA_QUERY_UNIT` and issue `NSCMD_DEVICEQUERY` without a stream
 attached. Direct device access supports integer PCM on compatible UAC1, UAC2,
 UAC3 and UAC4 interfaces. The UAC3 BADD path supports fixed 48 kHz mono and
 stereo PCM16 and packed PCM24. AHI retains its stereo playback and capture
-interface. On xHCI, UAC streaming can use SuperSpeed endpoints with one packet
-per service interval.
+interface. On xHCI, SuperSpeed audio can use multiple packets per service
+interval, up to 49,152 bytes for a USB 3.x SuperSpeed isochronous companion.
 Legacy PCM16 capture units start at 0 and playback units start at 16.
 Native-only interfaces use slots starting at 32 for capture and 48 for
 playback. Use `AUDIO_CMD_QUERY` to get the selected format. `CMD_READ`
@@ -172,19 +172,122 @@ Cluster Descriptor. UAC4 streams use the advertised interface's Extended
 Descriptors. UAC4 playback takes its cluster from the input terminal's
 alternate-setting list. Capture follows the signal upstream through input
 terminals, feature and effect units, selectors, and sample-rate converters.
+Capture also resolves the current output cluster of UAC4 mixers, processing
+units, and extension units, including inheritance from their first input.
+When every channel has a known position in the standard bitmap order,
+the channel layout exposes that bitmap.
 
 Both paths resolve the stream clock, respect alternate-setting frequency
 limits, and wake power domains that contain the selected terminal. UAC4 also
 wakes domains containing clock entities on the resolved path. The existing
 clock commands expose the live rate, validity, and clock selector where the
-function provides them. Clock writes remain limited to single-stream Audio
-Functions. UAC4 clock writes use the CUR attribute when it is writable.
+function provides them. Rate and selector changes can coordinate idle sibling
+streams. An active stream on the affected clock must stop before an
+application changes it. UAC4 can also change the rate or selector through
+NEXT and COMMIT.
 
-UAC4 support is limited to already exposed AudioStreaming interfaces and
-integer Type I PCM. Higher Revision Level function switching, UAC4 mixer
-and processing-unit cluster resolution, commit groups, and UAC4 hardware
-gain and mute remain pending. Both versions still need physical testing.
-Encoded formats, auxiliary protocols, and SuperSpeed bursts remain pending.
+During enumeration, the stack checks UAC2
+Audio Function associations for a UAC4 capability in the BOS descriptor.
+It switches advertised functions to UAC4, validates the replacement interface
+and endpoint descriptors, and binds the audio driver to the resulting
+configuration. If the device confirms that it stayed in UAC2, it binds in
+UAC2. If the device's mode and descriptors cannot be reconciled, the hub
+retries enumeration after a port reset with UAC4 switching disabled for
+that connection.
+
+### UAC4 hardware gain and mute
+
+The master and per-channel audio commands use UAC4 Feature Units on identifiable
+playback and capture paths. The driver accepts gain ranges and discrete values
+in 1/256 dB, including silence when advertised. The master gain query returns
+the subrange containing the current value. The range queries can report up to
+32 subranges and return `AUDIO_ERR_GAIN_QUERY` for larger replies. Master
+gain queries and gain writes can still use a larger device range list.
+
+Writes require a writable CUR or NEXT attribute and a Feature Unit with one
+proven downstream terminal. Shared paths and paths with unresolved routing
+can expose read-only controls. Per-channel controls require a preserved channel
+layout between the stream and the Feature Unit. The control lookup supports up
+to 256 listed AudioControl entities.
+
+The USB stream must be idle. After a capture read, use `CMD_RESET` to drain
+any retained capture queue. Stop playback on a paired output before resetting
+a capture unit used for implicit feedback. Setters read back the hardware value.
+If an abort or readback failure occurs after a write has been sent, query
+the control to confirm the resulting value.
+
+### UAC4 staged controls
+
+If CUR is read-only and the device advertises NEXT, the driver stages the
+value, sends COMMIT, and verifies CUR while holding the control lock. This
+applies to gain, mute, sample rate, and clock selection. Existing clock and
+routing restrictions still apply. The default COMMIT covers the Audio Function.
+
+An application can use `AUDIO_CMD_SET_UAC4_COMMIT_GROUP` on an idle open UAC4
+unit. Set `io_Data` to a native `U16` containing a documented CommitGroup
+descriptor ID and set `io_Length` to two. Use zero to restore the default
+function-wide scope. The command returns two in `io_Actual` when accepted.
+The selection applies to later writes that can use NEXT until it is changed
+or the handle is closed or detached. A staged change requires the selected
+group to contain the control. COMMIT applies every armed control in the
+chosen scope. The UAC4 specification provides no way to enumerate named
+group IDs.
+
+`AUDIO_CMD_SET_UAC4_FEATURE_BATCH` stages up to 16 mute, gain, or automatic
+gain changes on one idle stream and sends one COMMIT. Supply an array of
+`AudioUAC4FeatureChange` records in `io_Data` and its byte size in
+`io_Length`. Every control must support NEXT, and any selected group must
+contain every changed control. `io_Actual` returns the input size after
+verification. UAC4 capture also supports the existing single-control
+automatic gain commands.
+
+When a failed transaction may have left NEXT armed, the driver attempts to
+restore the saved value and clear the pending update. If this cannot be
+confirmed, reconnect the device before making further staged changes to
+that Audio Function. If a function-wide COMMIT completed but verification
+failed, query CUR to confirm the resulting value.
+
+### Clock monitoring and recovery
+
+For clocked streams, the driver checks clock validity and rate every 250 ms.
+A clock loss drains outstanding I/O with `AUDIO_ERR_CLOCK_LOST`. It can resume
+the original format once the device reports a compatible clock again.
+Applications can also select a working clock pin or request a new rate.
+
+Use `AUDIO_CMD_WAIT_CLOCK_EVENT` with an `AudioClockEvent` buffer and the
+last received generation in `io_Offset`. Zero asks for the first status.
+One wait per open stream is supported. It returns the latest ready or lost
+state, the rate when ready, and the generation to use for the next wait.
+
+### Native formats and raw USB packets
+
+Native handles can select IEEE binary32 little-endian PCM and supported A-law,
+µ-law, UAC4 DSD, and IEC 61937 alternates. DSD and IEC 61937 payloads are passed
+through as supplied. The application assembles IEC 61937 bursts. Alternates
+that need encoded playback priming require the raw packet mode. Integer PCM
+remains the preferred default. AHI uses its existing integer PCM interface.
+
+`AUDIO_CMD_SET_USB_FORMAT` takes an `AudioUSBFormat` with the encoding and
+optional exact sample rate, alternate, protocol, and format code. Use
+`AUDIO_CMD_GET_USB_FORMAT` to read back the negotiated format, interval stride
+and capacity, and current feedback rate. The IEC 61937 carrier has two
+16-bit slots. The channel layout describes the logical audio cluster.
+
+UAC4 Extended Type I alternates with advertised control words support clear
+audio reads and writes. The driver validates the service interval prefix,
+removes interleaved control words on capture, and emits an audio-only prefix
+on playback. Use `AUDIO_ENCODING_USB_PACKETS` and `AUDIO_CMD_USB_PACKETS`
+to exchange complete intervals for supported Type II or UAC4 streams. The
+raw path retains UAC4 synchronization headers and control words. It reports
+auxiliary protocol requirements and leaves protected data encrypted.
+HDCP authentication and cipher processing require an external implementation.
+
+Raw writes take one `AudioUSBPackets` record with caller-owned data and length
+arrays. Use the negotiated slot stride. For capture, successful completion
+returns the wire length for each slot and copies the received bytes. The
+application supplies packet timing and encoded frame boundaries. xHCI also
+accepts zero-length write intervals. Raw playback through an implicit-feedback
+endpoint remains outside this path.
 
 [USB-IF UAC3 specification](https://git.nefarius.at/nefarius/USB-Bluetooth-Specs/media/branch/master/Audio30.pdf) · [USB-IF UAC4 specification](https://www.usb.org/document-library/usb-audio-devices-release-40-and-adopters-agreement)
 
@@ -252,15 +355,14 @@ selection, packet capacity checks and the clock-rate diagnostic.
 
 A UAC2 Audio Function with one streaming interface and a writable source can
 change rates within the advertised source ranges. Separate Audio Functions
-on a composite device are counted independently. Functions with several
-streaming interfaces use their current clock rate. The driver checks the live
+on a composite device are counted independently. Functions with several streaming interfaces can change a shared clock while
+all affected streams are idle. The driver checks the live
 clock at stream start and can try another listed rate when a writable source
 makes the initial alternate invalid. On an idle stream,
 `AUDIO_CMD_GET_CLOCK_SELECTOR` returns the first selector's input count,
 active pin and writability. `AUDIO_CMD_SET_CLOCK_SELECTOR` accepts a native
-`U32` one-based pin for a writable selector in a single-stream function.
-Continuous clock-change notification and recovery, floating-point PCM,
-and encoded formats remain pending.
+`U32` one-based pin for a writable selector. The clock monitoring and
+native formats described above also apply to compatible UAC2 devices.
 [USB-IF UAC2 Clock Multipliers, §§3.13.11.3 and 5.2.5.3](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=99)
 
 Install both the updated `cls_Audio.Class` and `cls_Audio.Driver` and reboot.
@@ -321,10 +423,10 @@ The matching device commands are `AUDIO_CMD_SET_CHANNEL_MUTE` and
 [USB-IF UAC2 Feature Unit requests](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=102)
 
 
-## UAC2 hardware automatic gain
+## Hardware automatic gain
 
 `USB2AudioTest AGC INPUT ID CHANNEL [ON|OFF]` reads or changes hardware
-automatic gain on an idle UAC2 PCM capture endpoint. Choose channel 0 for
+automatic gain on a compatible idle UAC2 or UAC4 PCM capture endpoint. Choose channel 0 for
 the master control or a 1-based PCM channel. Use `USB2AudioTest LIST` to
 find the endpoint ID. Reads require a readable Feature Unit control.
 Writes also require write permission and an unambiguous path owned by

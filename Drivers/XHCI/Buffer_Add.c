@@ -19,6 +19,13 @@ XHCI_Buffer_Add ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 offset
 	struct XHCI_Buffer * buffer;
 	struct XHCI_Buffer * tail;
 
+	U32 pool;
+
+	if ( length > 65536 )
+	{
+		return ( FALSE );
+	}
+
 	usbbase = hn->hn_USBBase;
 	buffer = MEM_ALLOCVEC ( sizeof ( *buffer ), TRUE );
 
@@ -27,7 +34,8 @@ XHCI_Buffer_Add ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 offset
 		return ( FALSE );
 	}
 
-	buffer->Memory = MEMORY_ALLOC ( MEMID_HCD_4k, FALSE );
+	pool = length > 4096 ? MEMID_HCD_64k : MEMID_HCD_4k;
+	buffer->Memory = MEMORY_ALLOC ( pool, FALSE );
 
 	if ( ! buffer->Memory )
 	{
@@ -37,7 +45,9 @@ XHCI_Buffer_Add ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 offset
 	}
 
 	buffer->Physical = ( (struct Mem_FreeNode *)buffer->Memory )->mfn_Addr;
-	MEM_SET ( buffer->Memory, 0, 4096 );
+
+	MEM_SET ( buffer->Memory, 0, length );
+
 	buffer->Offset = offset;
 	buffer->Length = length;
 	if ( ! req->req_HCD.XHCI.Buffers )

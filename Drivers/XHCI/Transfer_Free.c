@@ -69,7 +69,8 @@ XHCI_Transfer_Free ( struct USB2_HCDNode * hn, struct RealRequest * req )
 			}
 		}
 
-		MEMORY_FREE ( MEMID_HCD_4k, buffer->Memory, buffer->Physical );
+		MEMORY_FREE ( buffer->Length > 4096 ? MEMID_HCD_64k : MEMID_HCD_4k, buffer->Memory, buffer->Physical );
+
 		MEM_FREEVEC ( buffer );
 		index++;
 	}

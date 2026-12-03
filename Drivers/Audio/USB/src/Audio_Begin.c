@@ -12,7 +12,7 @@
 // --
 
 static S32
-Audio_ApplyRate( struct AudioUnit *unit, U32 rate )
+Audio_ApplyRate( struct AudioUnit *unit, U32 rate, const struct IOStdReq *ioreq )
 {
 	U32 previous;
 
@@ -25,9 +25,11 @@ Audio_ApplyRate( struct AudioUnit *unit, U32 rate )
 
 	Audio_Read_Stop( unit );
 
+	Audio_Feedback_Stop( unit );
+
 	unit->WritePhase = 0;
 
-	if ( ! Audio_Frequency( unit, rate ) )
+	if ( ! Audio_Frequency( unit, rate, ioreq ) )
 	{
 		if ( AUDIO_CLOCK_ENTITIES( unit ) )
 		{
@@ -35,7 +37,7 @@ Audio_ApplyRate( struct AudioUnit *unit, U32 rate )
 		}
 		else
 		{
-			unit->RateValid = Audio_Frequency( unit, previous );
+			unit->RateValid = Audio_Frequency( unit, previous, NULL );
 		}
 
 		return ( FALSE );
@@ -58,7 +60,7 @@ Audio_RateCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 {
 	U32 rate;
 
-	if ( ( ioreq->io_Command == AUDIO_CMD_SET_RATE ) && ( ( unit->ReadActive ) || ( unit->WriteCount ) || ( unit->ImplicitRunning ) ) )
+	if ( ( ioreq->io_Command == AUDIO_CMD_SET_RATE ) && ( ( unit->ReadActive ) || ( unit->WriteCount ) || ( unit->RawActive ) || ( unit->ImplicitRunning ) ) )
 	{
 		ioreq->io_Error = IOERR_UNITBUSY;
 
@@ -74,6 +76,31 @@ Audio_RateCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 
 	CopyMem( ioreq->io_Data, & rate, sizeof( rate ) );
 
+	if ( unit->ClockFault )
+	{
+		if ( ioreq->io_Command == AUDIO_CMD_CHECK_RATE )
+		{
+			ioreq->io_Error = AUDIO_ERR_CLOCK_LOST;
+
+			return;
+		}
+
+		if ( ( ! rate ) || ( ! Audio_Configure( unit, unit->ClockRecoveryEncoding, unit->ClockRecoveryAlt, rate, ioreq ) ) ||
+			( ! Audio_ClockStreamReady( unit ) ) )
+		{
+			Audio_IdleAlternate( unit );
+
+			ioreq->io_Error = AUDIO_ERR_CLOCK_LOST;
+
+			return;
+		}
+
+		unit->ClockFault = FALSE;
+		ioreq->io_Actual = sizeof( rate );
+
+		return;
+	}
+
 	if ( ! Audio_Rate_Valid( unit, rate ) )
 	{
 		ioreq->io_Error = IOERR_NOCMD;
@@ -88,7 +115,7 @@ Audio_RateCommand( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		return;
 	}
 
-	if ( ! Audio_ApplyRate( unit, rate ) )
+	if ( ! Audio_ApplyRate( unit, rate, ioreq ) )
 	{
 		ioreq->io_Error = IOERR_UNITBUSY;
 
@@ -151,12 +178,16 @@ Audio_Begin( struct AudioUnit *unit )
 	S32 selector_command;
 	S32 selector_read;
 	S32 native;
+	S32 uac4_feature;
+	S32 uac4_read;
 	U32 index;
 	U32 restore;
+	U16 commit_group;
+	U32 serviced;
 
 	service = TRUE;
 
-	for( ;; )
+	for( serviced = 0; serviced < 16; serviced++ )
 	{
 		ObtainSemaphore( &unit->Base->Semaphore );
 
@@ -182,6 +213,10 @@ Audio_Begin( struct AudioUnit *unit )
 
 			unit->ImplicitRunning = FALSE;
 			unit->IOStarted = FALSE;
+			unit->CommitGroup = 0;
+			unit->ClockFault = FALSE;
+
+			Audio_ClockWatchStop( unit, IOERR_ABORTED );
 		}
 
 		if ( ( service ) || ( reset ) )
@@ -201,7 +236,9 @@ Audio_Begin( struct AudioUnit *unit )
 			break;
 		}
 
-		if ( ( ! detached ) && ( ! unit->Stream ) && ( ! ( ioreq->io_Flags & AUDIO_IO_ABORT ) ) )
+		if ( ( ! detached ) && ( ! unit->Stream ) && ( ! ( ioreq->io_Flags & AUDIO_IO_ABORT ) ) &&
+			( ioreq->io_Command != AUDIO_CMD_SET_UAC4_COMMIT_GROUP ) &&
+			( ioreq->io_Command != AUDIO_CMD_WAIT_CLOCK_EVENT ) && ( ! unit->ClockFault ) )
 		{
 			if ( restore )
 			{
@@ -211,7 +248,7 @@ Audio_Begin( struct AudioUnit *unit )
 
 				ReleaseSemaphore( &unit->Base->Semaphore );
 
-				if ( ! Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, 0, restore ) )
+				if ( ! Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, 0, restore, NULL ) )
 				{
 					ObtainSemaphore( &unit->Base->Semaphore );
 
@@ -228,15 +265,15 @@ Audio_Begin( struct AudioUnit *unit )
 			{
 				if ( AUDIO_CLOCK_ENTITIES( unit ) )
 				{
-					if ( ! Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, unit->DefaultAlt, 0 ) )
+					if ( ! Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, unit->DefaultAlt, 0, ioreq ) )
 					{
-						Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, 0, 0 );
+						Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, 0, 0, ioreq );
 					}
 				}
 				else
 				{
 					Audio_Configure( unit, unit->Endpoint.DefaultFormat.Encoding, unit->DefaultAlt,
-						unit->Endpoint.DefaultFormat.SampleRate );
+						unit->Endpoint.DefaultFormat.SampleRate, ioreq );
 				}
 			}
 		}
@@ -251,6 +288,15 @@ Audio_Begin( struct AudioUnit *unit )
 		channel_control = ( channel_read ) || ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_MUTE ) ||
 			( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_GAIN ) || ( ioreq->io_Command == AUDIO_CMD_SET_AUTOMATIC_GAIN ) ||
 			( ioreq->io_Command == AUDIO_CMD_SET_INPUT_GAIN );
+		uac4_feature = ( unit->Protocol == AUDIO_PROTOCOL_UAC4 ) &&
+			( ( mute_command ) || ( ioreq->io_Command == AUDIO_CMD_GET_GAIN ) ||
+			  ( ioreq->io_Command == AUDIO_CMD_SET_GAIN ) || ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES ) ||
+			  ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN ) || ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_GAIN ) ||
+			  ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_GAIN_RANGES ) ||
+			  ( ioreq->io_Command == AUDIO_CMD_GET_CHANNEL_MUTE ) || ( ioreq->io_Command == AUDIO_CMD_SET_CHANNEL_MUTE ) ||
+			  ( ioreq->io_Command == AUDIO_CMD_GET_AUTOMATIC_GAIN ) || ( ioreq->io_Command == AUDIO_CMD_SET_AUTOMATIC_GAIN ) );
+		uac4_read = ( uac4_feature ) && ( ( mute_read ) || ( channel_read ) ||
+			( ioreq->io_Command == AUDIO_CMD_GET_GAIN ) || ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES ) );
 
 		if ( ioreq->io_Flags & AUDIO_IO_ABORT )
 		{
@@ -260,9 +306,25 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			ioreq->io_Error = USB2Err_Device_Detached;
 		}
-		else if ( ioreq->io_Command == AUDIO_CMD_SET_ENCODING )
+		else if ( uac4_feature )
 		{
-			if ( unit->ImplicitRunning )
+			Audio_UAC4FeatureCommand( unit, ioreq, &channel_data );
+		}
+		else if ( ioreq->io_Command == AUDIO_CMD_SET_UAC4_FEATURE_BATCH )
+		{
+			Audio_UAC4FeatureBatch( unit, ioreq );
+		}
+		else if ( ioreq->io_Command == AUDIO_CMD_SET_UAC4_COMMIT_GROUP )
+		{
+			Audio_UAC4SelectCommitGroup( unit, ioreq, &commit_group );
+		}
+		else if ( ( ioreq->io_Command == AUDIO_CMD_SET_ENCODING ) || ( ioreq->io_Command == AUDIO_CMD_SET_USB_FORMAT ) )
+		{
+			if ( unit->ClockFault )
+			{
+				ioreq->io_Error = AUDIO_ERR_CLOCK_LOST;
+			}
+			else if ( unit->ImplicitRunning )
 			{
 				ioreq->io_Error = IOERR_UNITBUSY;
 			}
@@ -283,9 +345,50 @@ Audio_Begin( struct AudioUnit *unit )
 		{
 			Audio_QueryClockRate( unit, ioreq );
 		}
+		else if ( ioreq->io_Command == AUDIO_CMD_WAIT_CLOCK_EVENT )
+		{
+			if ( Audio_ClockWatch( unit, ioreq ) )
+			{
+				continue;
+			}
+		}
+		else if ( ( unit->ClockFault ) && ( ( ioreq->io_Command == AUDIO_CMD_SET_RATE ) ||
+			( ioreq->io_Command == AUDIO_CMD_CHECK_RATE ) ) )
+		{
+			Audio_RateCommand( unit, ioreq );
+		}
+		else if ( ( unit->ClockFault ) && ( selector_command ) )
+		{
+			Audio_ClockSelector( unit, ioreq, &selector );
+		}
+		else if ( ( unit->ClockFault ) && ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_VALIDITY ) )
+		{
+			Audio_ClockValidity( unit, ioreq );
+		}
 		else if ( ! unit->Stream )
 		{
-			ioreq->io_Error = IOERR_UNITBUSY;
+			ioreq->io_Error = unit->ClockFault ? AUDIO_ERR_CLOCK_LOST : IOERR_UNITBUSY;
+		}
+		else if ( ioreq->io_Command == AUDIO_CMD_USB_PACKETS )
+		{
+			if ( ! native )
+			{
+				ioreq->io_Error = IOERR_NOCMD;
+			}
+			else if ( Audio_RawStart( unit, ioreq ) )
+			{
+				continue;
+			}
+		}
+		else if ( ( unit->Format.Encoding == AUDIO_ENCODING_USB_PACKETS ) &&
+			( ( ioreq->io_Command == CMD_READ ) || ( ioreq->io_Command == CMD_WRITE ) ||
+			  ( ioreq->io_Command == AUDIO_CMD_READ_TIMED ) || ( ioreq->io_Command == AUDIO_CMD_QUEUE_WRITE ) ) )
+		{
+			ioreq->io_Error = IOERR_NOCMD;
+		}
+		else if ( ioreq->io_Command == AUDIO_CMD_GET_USB_FORMAT )
+		{
+			Audio_GetUSBFormat( unit, ioreq );
 		}
 		else if ( ioreq->io_Command == AUDIO_CMD_QUERY )
 		{
@@ -371,7 +474,7 @@ Audio_Begin( struct AudioUnit *unit )
 				ioreq->io_Error = IOERR_UNITBUSY;
 			}
 			else if ( ( ! ioreq->io_Data ) || ( ! ioreq->io_Length ) ||
-				( ioreq->io_Length % ( AudioPCM_FrameBytes( & unit->Format ) ) ) )
+				( ioreq->io_Length % ( Audio_StreamFrameBytes( & unit->Format ) ) ) )
 			{
 				ioreq->io_Error = IOERR_BADLENGTH;
 			}
@@ -405,7 +508,7 @@ Audio_Begin( struct AudioUnit *unit )
 		}
 		else if ( ioreq->io_Command == CMD_RESET )
 		{
-			if ( ( unit->WriteCount ) || ( unit->ReadActive ) || ( unit->ImplicitRunning ) )
+			if ( ( unit->WriteCount ) || ( unit->ReadActive ) || ( unit->RawActive ) || ( unit->ImplicitRunning ) )
 			{
 				ioreq->io_Error = IOERR_UNITBUSY;
 			}
@@ -427,7 +530,7 @@ Audio_Begin( struct AudioUnit *unit )
 				ioreq->io_Error = IOERR_UNITBUSY;
 			}
 			else if ( ( ! ioreq->io_Data ) || ( ! ioreq->io_Length ) ||
-				( ioreq->io_Length % ( AudioPCM_FrameBytes( & unit->Format ) ) ) )
+				( ioreq->io_Length % ( Audio_StreamFrameBytes( & unit->Format ) ) ) )
 			{
 				ioreq->io_Error = IOERR_BADLENGTH;
 			}
@@ -463,10 +566,21 @@ Audio_Begin( struct AudioUnit *unit )
 			ioreq->io_Error = IOERR_ABORTED;
 
 			if ( ( ioreq->io_Command == AUDIO_CMD_GET_GAIN_RANGES ) || ( ioreq->io_Command == AUDIO_CMD_GET_CLOCK_RATE ) ||
-				( channel_control ) || ( mute_command ) || ( selector_command ) )
+				( channel_control ) || ( mute_command ) || ( selector_command ) || ( uac4_feature ) ||
+				( ioreq->io_Command == AUDIO_CMD_SET_UAC4_COMMIT_GROUP ) ||
+				( ioreq->io_Command == AUDIO_CMD_SET_UAC4_FEATURE_BATCH ) ||
+				( ( unit->Protocol == AUDIO_PROTOCOL_UAC4 ) && ( ioreq->io_Command == AUDIO_CMD_SET_RATE ) ) )
 			{
 				ioreq->io_Actual = 0;
 			}
+		}
+		else if ( ( ioreq->io_Command == AUDIO_CMD_SET_UAC4_COMMIT_GROUP ) && ( ! ioreq->io_Error ) )
+		{
+			unit->CommitGroup = commit_group;
+		}
+		else if ( ( uac4_read ) && ( ! ioreq->io_Error ) && ( ioreq->io_Actual ) )
+		{
+			CopyMem( &channel_data, ioreq->io_Data, ioreq->io_Actual );
 		}
 		else if ( ( selector_read ) && ( ! ioreq->io_Error ) )
 		{
@@ -486,6 +600,11 @@ Audio_Begin( struct AudioUnit *unit )
 		ReleaseSemaphore( & unit->Base->Semaphore );
 	}
 
+
+	if ( serviced == 16 )
+	{
+		Signal( unit->BeginPort->mp_SigTask, 1UL << unit->BeginPort->mp_SigBit );
+	}
 
 	Audio_Write_Start( unit );
 }

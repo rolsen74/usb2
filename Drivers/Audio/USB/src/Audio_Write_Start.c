@@ -19,7 +19,7 @@ Audio_Write_Start( struct AudioUnit *unit )
 	struct AudioWriteBatch *batch;
 	struct AudioWrite *write;
 
-	U8 pcm[3 * 1024];
+	U8 *payload;
 	U8 *dest;
 	U64 samples;
 	U32 framesize;
@@ -35,15 +35,30 @@ Audio_Write_Start( struct AudioUnit *unit )
 	U32 capacity;
 	U32 length;
 	U32 byte;
+	U32 header;
+	U8 silence;
+	S32 opaque;
+	S32 feedback;
 
-	if ( ( unit->Detached ) || ( ! unit->WriteCount ) )
+	if ( ( unit->Detached ) || ( unit->ClockFault ) || ( ! unit->WriteCount ) )
 	{
 		return;
 	}
 
-	framesize = AudioPCM_FrameBytes( &unit->Format );
+	framesize = Audio_StreamFrameBytes( &unit->Format );
 	capacity = unit->PacketBytes;
 	queued = 0;
+	feedback = unit->Feedback || unit->ImplicitAddress;
+	opaque = unit->Format.Encoding == AUDIO_ENCODING_DSD_LE64 || unit->Format.Encoding == AUDIO_ENCODING_IEC61937_LE16;
+	header = unit->ControlBytes ? 4 : 0;
+	silence = 0;
+
+	switch( unit->Format.Encoding )
+	{
+		case AUDIO_ENCODING_PCM_U8: silence = 0x80; break;
+		case AUDIO_ENCODING_ALAW: silence = 0xd5; break;
+		case AUDIO_ENCODING_MULAW: silence = 0xff; break;
+	}
 
 	for( request = 0; request < unit->WriteCount; request++ )
 	{
@@ -90,10 +105,26 @@ Audio_Write_Start( struct AudioUnit *unit )
 		{
 			samples = (U64) unit->Format.SampleRate * unit->IntervalUS + unit->WritePhase;
 			nominal = samples / 1000000U;
-			length = nominal * framesize;
-
 			unit->WritePhase = samples % 1000000U;
 			dest = (U8 *) unit->Stream->Buffers[slot] + packet * capacity;
+
+			if ( header )
+			{
+				dest[0] = 2;
+				dest[1] = 0;
+				dest[2] = 0;
+				dest[3] = 0;
+				dest += header;
+			}
+
+			payload = unit->WriteScratch ? unit->WriteScratch : dest;
+
+			if ( ( feedback ) && ( ! unit->WriteScratch ) )
+			{
+				nominal = Audio_FeedbackFrames( unit, nominal );
+			}
+
+			length = nominal * framesize;
 			offset = 0;
 
 			for( request = 0; request < AUDIO_WRITE_REQUESTS; request++ )
@@ -101,19 +132,19 @@ Audio_Write_Start( struct AudioUnit *unit )
 				batch->Source[packet][request] = 0;
 			}
 
-			if ( unit->LockIntervals )
+			if ( ( unit->LockIntervals ) && ( ! opaque ) )
 			{
 				unit->LockIntervals--;
 
 				for( byte = 0; byte < length; byte++ )
 				{
-					dest[byte] = ( unit->Format.Encoding == AUDIO_ENCODING_PCM_U8 ) ? 0x80 : 0;
+					dest[byte] = silence;
 				}
 
 				batch->Owners |= AUDIO_WRITE_WARMUP;
-				batch->Wire[packet] = length;
+				batch->Wire[packet] = length + header;
 				batch->Payload[packet] = 0;
-				batch->Lengths[packet] = length;
+				batch->Lengths[packet] = length + header;
 
 				continue;
 			}
@@ -129,7 +160,7 @@ Audio_Write_Start( struct AudioUnit *unit )
 				if ( bytes )
 				{
 					CopyMem( (U8 *) write->Request->io_Data + write->Queued,
-						( ( unit->Feedback || unit->ImplicitAddress ) ? pcm : dest ) + offset, bytes );
+						payload + offset, bytes );
 
 					batch->Source[packet][index] = bytes;
 					batch->Owners |= 1U << index;
@@ -138,28 +169,31 @@ Audio_Write_Start( struct AudioUnit *unit )
 				}
 			}
 
-			if ( ( unit->Feedback ) || ( unit->ImplicitAddress ) )
+			if ( unit->WriteScratch )
 			{
-				length = Audio_Feedback_Packet( unit, pcm, dest, length / framesize, nominal );
+				length = Audio_Feedback_Packet( unit, payload, dest, length / framesize, nominal );
+			}
 
+			if ( feedback )
+			{
 				unit->FeedbackAge += unit->IntervalUS;
 			}
 
 			batch->Payload[packet] = length;
 
 			// Clocked sinks can require a complete service interval, including the final write.
-			if ( ( ! unit->Feedback ) && ( ! unit->ImplicitAddress ) )
+			if ( ( ! feedback ) && ( ! opaque ) )
 			{
 				for( byte = length; byte < nominal * framesize; byte++ )
 				{
-					dest[byte] = ( unit->Format.Encoding == AUDIO_ENCODING_PCM_U8 ) ? 0x80 : 0;
+					dest[byte] = silence;
 				}
 
 				length = nominal * framesize;
 			}
 
-			batch->Wire[packet] = length;
-			batch->Lengths[packet] = length;
+			batch->Wire[packet] = length + header;
+			batch->Lengths[packet] = length + header;
 			queued -= offset;
 		}
 

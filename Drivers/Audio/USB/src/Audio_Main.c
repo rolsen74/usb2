@@ -32,7 +32,17 @@ U32 mask;
 			waitmask |= unit->Feedback->MsgPortBit;
 		}
 
+		if ( unit->ClockPort )
+		{
+			waitmask |= 1UL << unit->ClockPort->mp_SigBit;
+		}
+
 		mask = Wait( waitmask );
+
+		if ( unit->ClockGate )
+		{
+			ObtainSemaphore( &unit->ClockGate->Lock );
+		}
 
 		if ( mask & unit->Register->Stack_MsgPortBit )
 		{
@@ -53,8 +63,15 @@ U32 mask;
 
 		if ( ( unit->Detached ) || ( mask & SIGBREAKF_CTRL_C ) )
 		{
+			if ( unit->ClockGate )
+			{
+				ReleaseSemaphore( &unit->ClockGate->Lock );
+			}
+
 			break;
 		}
+
+		Audio_ClockMonitor( unit, mask );
 
 		if ( ( unit->Feedback ) && ( mask & unit->Feedback->MsgPortBit ) )
 		{
@@ -69,7 +86,11 @@ U32 mask;
 
 		if ( ( unit->Stream ) && ( mask & unit->Stream->MsgPortBit ) )
 		{
-			if ( unit->EndPoint & EPADR_Dir_Mask )
+			if ( unit->Format.Encoding == AUDIO_ENCODING_USB_PACKETS )
+			{
+				Audio_RawDone( unit );
+			}
+			else if ( unit->EndPoint & EPADR_Dir_Mask )
 			{
 				Audio_Read_Done( unit );
 			}
@@ -77,6 +98,13 @@ U32 mask;
 			{
 				Audio_Write_Done( unit );
 			}
+		}
+
+		Audio_ClockMonitor( unit, 0 );
+
+		if ( unit->ClockGate )
+		{
+			ReleaseSemaphore( &unit->ClockGate->Lock );
 		}
 	}
 }

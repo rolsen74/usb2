@@ -31,7 +31,7 @@ Audio_MuteCommand( struct AudioUnit *unit, struct IOStdReq *ioreq, struct AudioM
 		return;
 	}
 
-	if ( ( unit->ReadActive ) || ( unit->WriteCount ) )
+	if ( ( unit->ReadActive ) || ( unit->WriteCount ) || ( unit->RawActive ) )
 	{
 		ioreq->io_Error = IOERR_UNITBUSY;
 
