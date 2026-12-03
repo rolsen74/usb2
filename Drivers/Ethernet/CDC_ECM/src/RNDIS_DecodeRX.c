@@ -18,9 +18,22 @@ RNDIS_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 	U32 length;
 	U32 offset;
 	U32 frame;
+	S32 message;
+
+	if ( size > RNDIS_RECEIVE_MAX )
+	{
+		return ( FALSE );
+	}
+
+	message = FALSE;
 
 	while( size >= RNDIS_HEADER )
 	{
+		if ( ( message ) && ( ! CDC_Get32( buffer ) ) )
+		{
+			break;
+		}
+
 		length = CDC_Get32( buffer + 4 );
 		offset = CDC_Get32( buffer + 8 );
 		frame = CDC_Get32( buffer + 12 );
@@ -37,6 +50,7 @@ RNDIS_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 
 		RNDIS_Activity( unit );
 
+		message = TRUE;
 		buffer += length;
 		size -= length;
 	}
@@ -51,7 +65,7 @@ RNDIS_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size )
 		size--;
 	}
 
-	return ( TRUE );
+	return ( message );
 }
 
 // --

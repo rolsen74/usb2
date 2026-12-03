@@ -131,7 +131,7 @@ USB2CDC duplex-iso DEVICE INTERFACE ALTERNATE PACKETS BATCHES SEND_FILE RECEIVE_
 direction without changing the alternate. The file starts with one
 little-endian 16-bit length for each service interval, followed by one
 fixed-stride slot per interval. Its exact size is `PACKETS * (2 + stride)`.
-For send, each length must be between 1 and the endpoint's payload
+For send, each length must be between zero and the endpoint's payload
 capacity. For receive, zero means an empty interval and `0xFFFF` means
 the host controller marked the interval as failed. Bytes beyond the
 returned payload in each slot are zero. The Shell tool saves a capture
@@ -184,8 +184,8 @@ Shell read or write can delay cancellation until that call returns.
 Already written records stay in the receive file, and OUT records already
 on the bus can reach the device.
 
-The streaming alternate must have isochronous IN and OUT endpoints with
-the same service interval. Continuous scheduling uses EHCI, OHCI, UHCI,
+The Shell `stream-iso` duplex form uses isochronous IN and OUT endpoints
+with the same service interval. Continuous scheduling uses EHCI, OHCI, UHCI,
 or xHCI with Contiguous Frame ID capability. xHCI accepts up to 127
 intervals per batch to keep two batches in each endpoint's transfer ring.
 It also requires each batch to cover at least the controller's isochronous
@@ -202,18 +202,26 @@ latency. Individual IN interval failures still appear as `0xFFFF` length
 entries in the incoming records.
 
 SDK callers pass a `struct USB2_CDCISOStream` to `Control` using
-`USB2_CDC_ISO_STREAM`, with `Request` zero and the interval count in
-`Value`. `Produce` fills an OUT record and returns
+`USB2_CDC_ISO_STREAM` and the interval count in `Value`. Set `Request` to
+`USB2_CDC_STREAM_DUPLEX` (zero) for the original two-way stream,
+`USB2_CDC_STREAM_IN` or `USB2_CDC_STREAM_OUT` for one direction, or
+`USB2_CDC_STREAM_SPLIT` for IN and OUT interfaces described by the same
+ISDN USB terminal. For a split stream, `DataInterface` and `Alternate`
+select IN. Put the OUT interface in the low byte of `Reserved` and the
+OUT alternate in its high byte. Both endpoints in a two-way stream must
+use the same service interval. `Produce` fills an OUT record and returns
 `USB2_CDC_STREAM_BATCH`, `USB2_CDC_STREAM_END` or `USB2_CDC_STREAM_ERROR`.
 `Consume` receives the next completed IN record and returns true to accept
-it. Both callbacks execute in the caller's task and get the appropriate
-record size. Keep each callback prompt so the four record pairs can be
+it. For IN-only, `Produce` receives a null pointer and size zero to request
+another batch or end the stream. For OUT-only, `Consume` can be null.
+Callbacks execute in the caller's task and get the appropriate record
+size. Keep each callback prompt so the four record pairs can be
 reused in time. Record pointers are valid only during the callback.
 `Control` handles Ctrl-C after the active callback returns. Detach can stop
 the USB transfers while a callback is running, and `Control` waits for
 that callback to return.
-`actual` counts IN records accepted by `Consume`, including on a failed
-stream. The count saturates at the largest `U32`. Other commands for that
+`actual` counts completed batches, including on a failed stream. IN
+records count after `Consume` accepts them. The count saturates at the largest `U32`. Other commands for that
 control interface return busy while it streams. Use `idle` afterward to
 release the channel. Hardware timing and disconnect behavior remain to
 be verified on a physical ISDN device.
@@ -258,13 +266,24 @@ and ISDN call control. Physical testing is pending.
 Run `USB2CDC members DEVICE` to see the formats, statistics, and segment
 limits. Format bits `0x02`, `0x04`, and `0x08` represent Types 1, 2, and 3.
 Select a nonzero CDC Data alternate with IN and OUT endpoints. The
-interface must also have an endpoint-free alternate 0. For a bulk
-endpoint, use `send` or `receive`. For an isochronous endpoint, select
-the ATM format in the same way, then use `iso-info`, `send-iso` or
-`receive-iso`. The latter commands transfer raw service-interval records.
-Applications handle ATM segment boundaries, including cases that require
-an empty OUT interval, which the current host controllers reject. For selector `219:3`, data
-interface 5, and alternate 1, a Type 1 exchange could use these commands.
+interface must also have an endpoint-free alternate 0. Use `send` or
+`receive` for bulk data or for a complete Type 2 or 3 segment on an
+isochronous endpoint. An isochronous send splits the segment into
+service intervals and adds an empty interval when the segment ends
+exactly at capacity. An isochronous receive scans a bounded batch,
+retains complete segments for short-buffer retry, and starts collecting
+after observing a short interval. Framed receive requires room for a
+synchronization interval and the longest advertised segment in one
+batch. Use raw streaming for endpoints that perform multiple transactions
+per interval, for longer segments, or when gaps between framed reads
+are unsuitable.
+
+Use `iso-info`, `send-iso`, `receive-iso`, or the streaming SDK for raw
+service-interval records. An OUT slot length of zero schedules an empty
+USB packet. Raw receive and framed receive each own the channel's
+framing state until `idle` or an ATM format reset. For selector
+`219:3`, data interface 5, and alternate 1, a Type 1 bulk exchange could
+use these commands.
 
 ```text
 USB2CDC activate 219:3 5 1
@@ -307,8 +326,9 @@ little-endian values. Optional encapsulated commands and responses use
 advertised, pass its address as ENDPOINT. The speed notification contains little-endian
 32-bit downlink and uplink rates in bits per second after the header.
 
-Applications handle ATM and AAL processing where required. This tool
-supports bulk data alternates. Physical device testing is pending.
+Applications handle ATM and AAL processing where required. Type 1
+isochronous callers handle cell boundaries in the raw records. Physical
+device testing is pending.
 
 ## Wireless Handset Control (02 08 00)
 
@@ -367,7 +387,8 @@ a nonzero alternate that has one bulk IN and one bulk OUT endpoint.
 If the output buffer is too small, retry with a larger buffer.
 `idle` ends the transport session by returning the data interface to
 alternate setting zero. If it reports a USB I/O error, retry `idle`.
-After a malformed packet or USB transfer error, including a timeout,
-confirm the reset with `idle`, then run `activate` and start a fresh OBEX
-session. The application supplies the OBEX requests and object headers
+A receive timeout before any header bytes arrive leaves the channel
+armed for a new receive. Ctrl-C cancels a pending OBEX read. After a malformed packet or an interrupted
+frame, confirm the reset with `idle`, then run `activate` and start a
+fresh OBEX session. The application supplies the OBEX requests and object headers
 for its session. Physical device testing is pending.

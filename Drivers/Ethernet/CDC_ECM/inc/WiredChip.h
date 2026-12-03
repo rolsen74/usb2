@@ -153,6 +153,12 @@ struct NCMRxOffloads
 	U32 unit_NCMTxLSOMax; \
 	U32 unit_CDCReceiveSize; \
 	U32 unit_CDCSendSize; \
+	S32 unit_RNDISInitialized; \
+	S32 unit_RNDISResetPending; \
+	S32 unit_RNDISFilterPending; \
+	U64 unit_RNDISRetry; \
+	S32 unit_CDCNegotiating; \
+	S32 unit_CDCDataActive; \
 	U32 unit_RNDISRequest; \
 	U64 unit_RNDISActivity; \
 	struct USB2_Interface *unit_CDCData; \
@@ -325,6 +331,7 @@ S32 RNDIS_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 RNDIS_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 void RNDIS_Status( struct devUnit *unit );
 void RNDIS_Activity( struct devUnit *unit );
+void RNDIS_Halt( struct devUnit *unit );
 void RNDIS_Keepalive( struct devUnit *unit );
 S32 Wired_LocalMAC( struct devUnit *unit );
 S32 EEM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );

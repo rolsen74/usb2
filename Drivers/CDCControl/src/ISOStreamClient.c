@@ -89,7 +89,7 @@ CDC_ISOStreamClient( struct CDCRequest *request )
 		{
 			record = records + ( consumed % CDC_ISO_STREAM_DEPTH ) * stride + out_size;
 
-			if ( stream->Callbacks.Consume( stream->Callbacks.UserData, record, in_size ) )
+			if ( ( ! in_size ) || ( stream->Callbacks.Consume( stream->Callbacks.UserData, record, in_size ) ) )
 			{
 				consumed++;
 			}
@@ -123,7 +123,7 @@ CDC_ISOStreamClient( struct CDCRequest *request )
 			{
 				record = records + ( produced % CDC_ISO_STREAM_DEPTH ) * stride;
 
-				decision = stream->Callbacks.Produce( stream->Callbacks.UserData, record, out_size );
+				decision = stream->Callbacks.Produce( stream->Callbacks.UserData, out_size ? record : NULL, out_size );
 
 				switch ( decision )
 				{

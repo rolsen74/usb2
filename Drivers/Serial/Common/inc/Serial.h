@@ -112,6 +112,8 @@ struct SerialUnit
 	U8						ACMNotification[10];
 	U8						ACM;
 	U8						ACMCapabilities;
+	U8 ACMBulkIn;
+	U8 ACMBulkOut;
 	U8						DataAlt;
 	enum SerialPLType		PLType;
 

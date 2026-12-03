@@ -186,7 +186,9 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 
 	unit->BulkIn
 		= USB2_EPRes_ObtainTags ( unit->Register, USB2Tag_EPRes_InterfaceNr, data_nr, USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
-								  USB2Tag_EPRes_EPDirection, EPADR_Dir_In, USB2Tag_EPRes_AllowShortPackets, TRUE,
+								  USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
+								  unit->ACM ? USB2Tag_EPRes_EndPointNr : TAG_IGNORE, (U32) unit->ACMBulkIn,
+								  USB2Tag_EPRes_AllowShortPackets, TRUE,
 								  USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize, TAG_END );
 
 	if ( ! unit->BulkIn )
@@ -197,7 +199,8 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 	stage = "obtain bulk OUT endpoint";
 
 	unit->BulkOut = USB2_EPRes_ObtainTags ( unit->Register, USB2Tag_EPRes_InterfaceNr, data_nr, USB2Tag_EPRes_EPType,
-											EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_Out, TAG_END );
+											EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_Out,
+											unit->ACM ? USB2Tag_EPRes_EndPointNr : TAG_IGNORE, (U32) unit->ACMBulkOut, TAG_END );
 
 	if ( ! unit->BulkOut )
 	{

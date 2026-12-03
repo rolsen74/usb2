@@ -354,6 +354,8 @@ CDC_ISDNTopology( const U8 *config, U32 size, U8 control, struct CDCISDNTopology
 				return ( FALSE );
 			}
 
+			topology->TerminalIn[index] = desc[4];
+			topology->TerminalOut[index] = desc[5];
 			topology->Directions[desc[4]] |= CDC_ISDN_DATA_IN;
 			topology->Directions[desc[5]] |= CDC_ISDN_DATA_OUT;
 		}

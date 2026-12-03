@@ -38,7 +38,7 @@ CDC_ISOValid( const U8 *record, U32 count, const struct CDCISDNEndpoint *endpoin
 		{
 			length = ReadLength( record, index );
 
-			if ( ( ! length ) || ( length > endpoint->Capacity ) )
+			if ( length > endpoint->Capacity )
 			{
 				return ( FALSE );
 			}
@@ -122,6 +122,17 @@ CDC_ISOComplete( struct CDCISOTransfer *transfer, const struct CDCISDNEndpoint *
 	if ( ( error ) || ( ( ! read ) && ( io->io_Actual != payload ) ) )
 	{
 		return ( USB2_CDC_IO_ERROR );
+	}
+
+	if ( ! read )
+	{
+		for ( index = 0; index < count; index++ )
+		{
+			if ( transfer->Lengths[index] == USB2_ISO_PACKET_ERROR )
+			{
+				return ( USB2_CDC_IO_ERROR );
+			}
+		}
 	}
 
 	if ( read )

@@ -89,6 +89,11 @@ CDC_ISODuplex( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCR
 
 	CDC_ISOQueueInit( &in, channel->In, &endpoints->In, TRUE );
 
+	if ( cdc->Info.SubClass == 0x07 )
+	{
+		channel->ATMISORaw = TRUE;
+	}
+
 	for ( index = 0; ( index < batches ) && ( index < CDC_ISO_QUEUE_DEPTH ); index++ )
 	{
 		CDC_ISOQueueSubmit( &in, in_records + in.Next * in_size, count, FALSE );

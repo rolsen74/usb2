@@ -34,8 +34,8 @@ enum USB2_CDCOperation
 	USB2_CDC_NOTIFY_ENDPOINT, // Direct Line, Telephone, ISDN and ATM. Value is the IN endpoint address.
 	// ISDN and ATM. Value is the number of service intervals. Data contains
 	// Value little-endian U16 lengths, then Value fixed-stride packet slots.
-	// Length is Value * (2 + stride). Send requires positive lengths at
-	// most equal to the endpoint's payload capacity and leaves Data unchanged.
+	// Length is Value * (2 + stride). Send accepts lengths from zero
+	// through the endpoint's payload capacity and leaves Data unchanged.
 	// Receive uses zero for empty slots and USB2_ISO_PACKET_ERROR for failed
 	// intervals. Padding is zero. Actual is the record size on success and
 	// zero on batch failure. Earlier OUT intervals can still have been sent.
@@ -44,16 +44,21 @@ enum USB2_CDCOperation
 	// Request is EPADR_Dir_In or EPADR_Dir_Out. Reply is little-endian
 	// U16 slot stride and U16 payload capacity. Does not select the alternate.
 	USB2_CDC_ISO_INFO,
-	// ISDN only. Request is the number of batches and Value the intervals
+	// ISDN and ATM. Request is the number of batches and Value the intervals
 	// per batch. The alternate must have ISO IN and OUT with equal periods.
 	// Data holds all the OUT records, then space for all the IN records.
 	// Each uses the single-direction layout above and its own endpoint stride.
 	// Actual is the full combined size on success and zero on failure.
 	// On failure, IN records may be partly updated and OUT may already have sent.
 	USB2_CDC_ISO_DUPLEX,
-	// ISDN only. Request is zero and Value is the intervals per batch.
-	// Data points to a USB2_CDCISOStream and Length is its size.
-	// Actual counts incoming batches accepted by Consume, saturating at U32_MAX.
+	// ISDN and ATM. Request is a USB2_CDCISOStreamMode. Value is the
+	// number of service intervals per batch. Two-way streams require
+	// matching service intervals. SPLIT is ISDN only and requires a shared
+	// USB terminal. DataInterface and Alternate select IN. Reserved holds
+	// OUT interface in its low byte and OUT alternate in its high byte.
+	// Reserved is zero otherwise. Data points to a USB2_CDCISOStream and
+	// Length is its size. Actual counts completed batches
+	// (accepted by Consume where present), saturating at U32_MAX.
 	USB2_CDC_ISO_STREAM
 };
 
@@ -71,6 +76,14 @@ enum USB2_CDCResult
 	USB2_CDC_STREAM_GAP
 };
 
+enum USB2_CDCISOStreamMode
+{
+	USB2_CDC_STREAM_DUPLEX,
+	USB2_CDC_STREAM_IN,
+	USB2_CDC_STREAM_OUT,
+	USB2_CDC_STREAM_SPLIT
+};
+
 enum USB2_CDCStreamOutput
 {
 	USB2_CDC_STREAM_BATCH,
@@ -84,6 +97,8 @@ struct USB2_CDCISOStream
 	// Callbacks run in the calling task. Each record uses the ISO_SEND or
 	// ISO_RECEIVE layout. The record pointer is valid during the callback.
 	// Produce returns a USB2_CDCStreamOutput. Consume returns TRUE on success.
+	// IN calls Produce with NULL and size zero to request another batch.
+	// OUT does not call Consume. It may be NULL in that mode.
 	// Ctrl-C is processed between callbacks. Detach can stop USB requests
 	// while a callback runs. Control waits for the callback to return.
 	S32 (*Produce)( PTR user, U8 *record, U32 size );

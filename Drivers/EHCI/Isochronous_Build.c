@@ -40,7 +40,7 @@ BuildSplitPacket ( struct EHCI_ITD * itd, U32 endpoint, U32 in, U32 start, U32 i
 	else
 	{
 		// OUT carries up to 188 bytes in each consecutive start-split.
-		splits	 = ( itd->Length + EHCI_SITD_PAYLOAD - 1 ) / EHCI_SITD_PAYLOAD;
+		splits	 = MAX( 1U, ( itd->Length + EHCI_SITD_PAYLOAD - 1 ) / EHCI_SITD_PAYLOAD );
 		schedule = ( ( 1U << splits ) - 1 ) << start;
 		position = ( splits > 1 ) ? EHCI_SITD_TP_BEGIN : 0;
 		count	 = splits;
@@ -336,7 +336,7 @@ EHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 
 		if ( lengths )
 		{
-			if ( ( ! lengths[index] ) || ( lengths[index] > size ) )
+			if ( lengths[index] > size )
 			{
 				req->req_Public.io_Error = USB2Err_Stack_InvalidStructure;
 

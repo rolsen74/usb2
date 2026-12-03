@@ -20,9 +20,15 @@ CDC_HasMember( const struct CDCInterface *cdc, U8 number )
 	U32 offset;
 	U32 length;
 	U32 member;
+	U32 unions;
 	S32 selected;
+	S32 found;
+	S32 control_in_iad;
+	S32 data_in_iad;
 
 	selected = FALSE;
+	found = FALSE;
+	unions = 0;
 
 	for ( offset = 0; offset + 2 <= cdc->ConfigSize; offset += length )
 	{
@@ -31,7 +37,19 @@ CDC_HasMember( const struct CDCInterface *cdc, U8 number )
 
 		if ( ( length < 2 ) || ( length > cdc->ConfigSize - offset ) )
 		{
-			break;
+			return ( FALSE );
+		}
+
+		if ( ( desc[1] == DSCTYPE_Interface_Association ) && ( length >= 8 ) && ( cdc->Info.SubClass != 0x08 ) )
+		{
+			control_in_iad = ( cdc->Info.InterfaceNumber >= desc[2] ) &&
+				( cdc->Info.InterfaceNumber < (U32) desc[2] + desc[3] );
+			data_in_iad = ( number >= desc[2] ) && ( number < (U32) desc[2] + desc[3] );
+
+			if ( control_in_iad != data_in_iad )
+			{
+				return ( FALSE );
+			}
 		}
 
 		if ( desc[1] == DSCTYPE_Interface )
@@ -41,17 +59,96 @@ CDC_HasMember( const struct CDCInterface *cdc, U8 number )
 		else if ( ( selected ) && ( desc[1] == 0x24 ) && ( length >= 5 ) &&
 			( desc[2] == 0x06 ) && ( desc[3] == cdc->Info.InterfaceNumber ) )
 		{
+			unions++;
+
 			for ( member = 4; member < length; member++ )
 			{
 				if ( desc[member] == number )
 				{
-					return ( TRUE );
+					found = TRUE;
 				}
 			}
 		}
 	}
 
-	return ( FALSE );
+	return ( ( offset == cdc->ConfigSize ) && ( found ) && ( ( unions == 1 ) || ( cdc->Info.SubClass == 0x08 ) ) );
+}
+
+// --
+
+S32
+CDC_MDLMBulkEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struct CDCISDNEndpoints *endpoints )
+{
+	static const struct CDCISDNEndpoints empty;
+	struct CDCISDNEndpoint *endpoint;
+
+	const U8 *desc;
+	U32 offset;
+	U32 length;
+	U32 count;
+	U32 expected;
+	S32 selected;
+	S32 found;
+
+	if ( ! CDC_HasMember( cdc, number ) )
+	{
+		return ( FALSE );
+	}
+
+	*endpoints = empty;
+	count = 0;
+	expected = 0;
+	selected = FALSE;
+	found = FALSE;
+
+	for ( offset = 0; offset + 2 <= cdc->ConfigSize; offset += length )
+	{
+		desc = cdc->Config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > cdc->ConfigSize - offset ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			selected = ( length >= 9 ) && ( desc[2] == number ) && ( desc[3] == alternate );
+
+			if ( selected )
+			{
+				if ( ( found ) || ( desc[5] != USBCLASS_CDC_Data ) || ( desc[6] ) ||
+					( ! desc[4] ) || ( desc[4] > 2 ) )
+				{
+					return ( FALSE );
+				}
+
+				expected = desc[4];
+				found = TRUE;
+			}
+		}
+		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
+		{
+			if ( ( length < 7 ) || ( ! EPADR_Dir_Number( desc[2] ) ) || ( desc[2] & 0x70 ) ||
+				( ( desc[3] & EPATT_Type_Mask ) != EPATT_Type_Bulk ) || ( ! ( desc[4] | ( desc[5] & 7 ) ) ) )
+			{
+				return ( FALSE );
+			}
+
+			endpoint = ( desc[2] & EPADR_Dir_Mask ) ? &endpoints->In : &endpoints->Out;
+
+			if ( endpoint->Type )
+			{
+				return ( FALSE );
+			}
+
+			endpoint->Type = EPATT_Type_Bulk;
+			endpoint->Address = desc[2];
+			count++;
+		}
+	}
+
+	return ( ( found ) && ( count == expected ) );
 }
 
 // --
@@ -87,14 +184,21 @@ CDC_ISOEndpointSize( const struct CDCInterface *cdc, const U8 *desc, U32 remaini
 
 	capacity = packet * ( transactions + 1 );
 	endpoint->Stride = capacity;
+	endpoint->SinglePacket = transactions == 0;
 
 	if ( speed == USBSPEED_Super )
 	{
 		capacity = USB2_SSIsoCapacity( desc + desc[0], remaining - desc[0], packet );
 
-		if ( ( capacity ) && ( desc[desc[0] + 2] ) )
+		if ( capacity )
 		{
-			endpoint->Stride = capacity;
+			endpoint->SinglePacket = ( capacity == packet ) &&
+				( ! desc[desc[0] + 2] ) && ( ! ( desc[desc[0] + 3] & 3 ) );
+
+			if ( desc[desc[0] + 2] )
+			{
+				endpoint->Stride = capacity;
+			}
 		}
 	}
 
@@ -109,6 +213,7 @@ CDC_ISOEndpointSize( const struct CDCInterface *cdc, const U8 *desc, U32 remaini
 S32
 CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struct CDCISDNEndpoints *endpoints )
 {
+	static const struct CDCISDNEndpoints empty;
 	struct CDCISDNEndpoint *endpoint;
 
 	const U8 *desc;
@@ -120,8 +225,7 @@ CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, stru
 	S32 selected;
 	S32 found;
 
-	endpoints->In.Type = 0;
-	endpoints->Out.Type = 0;
+	*endpoints = empty;
 	expected = 0;
 	selected = FALSE;
 	found = FALSE;
@@ -181,6 +285,7 @@ CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, stru
 			}
 
 			endpoint->Type = type;
+			endpoint->Address = desc[2];
 			expected--;
 		}
 	}

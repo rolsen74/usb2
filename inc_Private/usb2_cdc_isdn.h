@@ -27,6 +27,8 @@ struct CDCISDNTopology
 	U8 Entities[256];
 	U8 Members[256];
 	U8 Directions[256];
+	U8 TerminalIn[256];
+	U8 TerminalOut[256];
 	U8 Capabilities;
 };
 

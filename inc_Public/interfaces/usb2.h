@@ -21,6 +21,9 @@
 #define USB2_IOBUFFER_DEVICE_VERSION 1
 #define USB2_IOBUFFER_DEVICE_REVISION 128
 
+// OR with an alternate number to send SET_INTERFACE even if it is active.
+#define USB2_IFC_ALT_FORCE ( 1UL << 31 )
+
 struct USB2IFace
 {
 	struct InterfaceData Data;

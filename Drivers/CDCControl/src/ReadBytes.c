@@ -9,11 +9,73 @@
 // --
 
 #include "inc/CDC.h"
+#include <dos/dos.h>
+
+// --
+
+static S32
+WaitOBEXRead( struct CDCInterface *cdc, struct CDCChannel *channel, struct USB2_IORequest *io, struct CDCRequest *request )
+{
+	U32 signals;
+	S32 cancelled;
+	S32 error;
+
+	IExec->ObtainSemaphore( &request->CancelLock );
+
+	request->ReadWorker = IExec->FindTask( NULL );
+
+	request->ReadWorkerBit = 1UL << cdc->Commands->mp_SigBit;
+	cancelled = request->Cancelled;
+
+	IExec->ReleaseSemaphore( &request->CancelLock );
+
+	if ( ! cancelled )
+	{
+		signals = request->ReadWorkerBit | channel->In->MsgPortBit |
+			cdc->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C;
+
+		IExec->SendIO( (PTR) io );
+
+		while ( ( ! cancelled ) && ( ! CDC_CheckStop( cdc ) ) && ( ! IExec->CheckIO( (PTR) io ) ) )
+		{
+			if ( IExec->Wait( signals ) & SIGBREAKF_CTRL_C )
+			{
+				cdc->Stopped = TRUE;
+			}
+
+			IExec->ObtainSemaphore( &request->CancelLock );
+
+			cancelled = request->Cancelled;
+
+			IExec->ReleaseSemaphore( &request->CancelLock );
+		}
+
+		if ( ! IExec->CheckIO( (PTR) io ) )
+		{
+			IExec->AbortIO( (PTR) io );
+		}
+
+		error = IExec->WaitIO( (PTR) io );
+	}
+	else
+	{
+		io->io_Actual = 0;
+		error = IOERR_ABORTED;
+	}
+
+	IExec->ObtainSemaphore( &request->CancelLock );
+
+	request->ReadWorker = NULL;
+
+	IExec->ReleaseSemaphore( &request->CancelLock );
+
+	return ( error );
+}
 
 // --
 
 S32
-CDC_ReadBytes( struct CDCInterface *cdc, struct CDCChannel *channel, U8 *data, U32 length, S32 *reset, S32 wait )
+CDC_ReadBytes( struct CDCInterface *cdc, struct CDCChannel *channel, U8 *data, U32 length, S32 *reset, S32 wait, struct CDCRequest *cancel )
 {
 	struct USB2_EPResource *resource;
 	struct USB2_IORequest *io;
@@ -40,7 +102,14 @@ CDC_ReadBytes( struct CDCInterface *cdc, struct CDCChannel *channel, U8 *data, U
 			io->io_TimeOut = ( ( wait ) && ( ! actual ) ) ? 0 : CDC_TIMEOUT;
 			io->io_AllowShortPackets = TRUE;
 
-			error = cdc->Info.SubClass == 0x05 ? CDC_WaitCAPIRead( cdc, channel, io ) : IExec->DoIO( (PTR) io );
+			if ( cancel )
+			{
+				error = WaitOBEXRead( cdc, channel, io, cancel );
+			}
+			else
+			{
+				error = CDC_WaitCAPIRead( cdc, channel, io );
+			}
 
 			if ( error == USB2Err_Host_Stall )
 			{
@@ -50,7 +119,8 @@ CDC_ReadBytes( struct CDCInterface *cdc, struct CDCChannel *channel, U8 *data, U
 			if ( ( error ) || ( io->io_Actual > resource->BufferSize ) )
 			{
 				// Failed transfers can consume bytes without reporting them.
-				*reset = TRUE;
+				*reset = ( cdc->Info.SubClass != 0x0b ) || ( error != USB2Err_Host_Timeout ) ||
+					( actual ) || ( io->io_Actual );
 
 				return ( FALSE );
 			}

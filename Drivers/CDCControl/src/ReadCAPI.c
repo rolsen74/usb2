@@ -136,7 +136,7 @@ CDC_ReadCAPI( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRe
 
 	if ( ! channel->CAPISize )
 	{
-		if ( ! CDC_ReadBytes( cdc, channel, channel->CAPIPrefix, CAPI_HEADER_SIZE, &reset, TRUE ) )
+		if ( ! CDC_ReadBytes( cdc, channel, channel->CAPIPrefix, CAPI_HEADER_SIZE, &reset, TRUE, NULL ) )
 		{
 			if ( reset )
 			{
@@ -157,7 +157,7 @@ CDC_ReadCAPI( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRe
 				goto lost;
 			}
 
-			if ( ! CDC_ReadBytes( cdc, channel, channel->CAPIPrefix + prefix, CDC_CAPI_PREFIX_SIZE - prefix, &reset, FALSE ) )
+			if ( ! CDC_ReadBytes( cdc, channel, channel->CAPIPrefix + prefix, CDC_CAPI_PREFIX_SIZE - prefix, &reset, FALSE, NULL ) )
 			{
 				goto lost;
 			}
@@ -188,7 +188,7 @@ CDC_ReadCAPI( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRe
 
 	IExec->CopyMem( channel->CAPIPrefix, request->Data, prefix );
 
-	if ( ! CDC_ReadBytes( cdc, channel, request->Data + prefix, size - prefix, &reset, FALSE ) )
+	if ( ! CDC_ReadBytes( cdc, channel, request->Data + prefix, size - prefix, &reset, FALSE, NULL ) )
 	{
 		goto lost;
 	}

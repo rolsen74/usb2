@@ -27,6 +27,7 @@ CDC_CheckStop( struct CDCInterface *cdc )
 	{
 		if ( message->nm_Command == USBNC_Detached )
 		{
+			cdc->Detached = TRUE;
 			cdc->Stopped = TRUE;
 		}
 
@@ -347,6 +348,16 @@ CDC_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	CDC_Idle( &cdc );
 
 	cdc.USB->USB2_Reg_Unregister( cdc.Registration );
+
+	while ( cdc.Channels )
+	{
+		struct CDCChannel *channel;
+
+		channel = cdc.Channels;
+		cdc.Channels = channel->Next;
+
+		IExec->FreeVec( channel );
+	}
 
 	if ( cdc.Config )
 	{

@@ -50,12 +50,15 @@ _main_Ifc_SetAlt ( struct USB2IFace * Self, struct USB2_Register * pubreg, struc
 	U32 slot;
 	S32 result;
 	S32 uncertain;
+	S32 force;
 
-	if ( ( ! pubreg ) || ( ! ifc ) || ( alt > 255 ) )
+	if ( ( ! pubreg ) || ( ! ifc ) || ( ( alt & ~USB2_IFC_ALT_FORCE ) > 255 ) )
 	{
 		return ( FALSE );
 	}
 
+	force = ( alt & USB2_IFC_ALT_FORCE ) != 0;
+	alt &= ~USB2_IFC_ALT_FORCE;
 	reg		= (PTR)pubreg;
 	usbbase = (PTR)Self->Data.LibBase;
 	result	= FALSE;
@@ -96,7 +99,7 @@ _main_Ifc_SetAlt ( struct USB2IFace * Self, struct USB2_Register * pubreg, struc
 		goto unlock;
 	}
 
-	if ( ih->ih_Active == in )
+	if ( ( ! force ) && ( ih->ih_Active == in ) )
 	{
 		result = TRUE;
 		goto unlock;

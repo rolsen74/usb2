@@ -30,7 +30,8 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 		*actual = 0;
 	}
 
-	if ( ( ! target ) || ( ! command ) || ( command->Reserved ) || ( ( length ) && ( ! data ) ) )
+	if ( ( ! target ) || ( ! command ) || ( ( command->Reserved ) && ( ( command->Operation != USB2_CDC_ISO_STREAM ) ||
+		( command->Request != USB2_CDC_STREAM_SPLIT ) ) ) || ( ( length ) && ( ! data ) ) )
 	{
 		return ( USB2_CDC_BAD_ARGUMENT );
 	}
@@ -46,7 +47,8 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 	{
 		limit = USB2_CDC_MAX_MDLM_NOTICE;
 	}
-	else if ( ( target->SubClass == 0x04 ) && ( command->Operation == USB2_CDC_ISO_DUPLEX ) )
+	else if ( ( ( target->SubClass == 0x04 ) || ( target->SubClass == 0x07 ) ) &&
+		( command->Operation == USB2_CDC_ISO_DUPLEX ) )
 	{
 		limit = USB2_CDC_MAX_ISO_DUPLEX;
 	}
@@ -64,7 +66,7 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 
 	if ( command->Operation == USB2_CDC_ISO_STREAM )
 	{
-		if ( ( length != sizeof( stream.Callbacks ) ) || ( command->Request ) )
+		if ( ( length != sizeof( stream.Callbacks ) ) || ( command->Request > USB2_CDC_STREAM_SPLIT ) )
 		{
 			return ( USB2_CDC_BAD_ARGUMENT );
 		}
@@ -73,7 +75,8 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 
 		IExec->CopyMem( data, &stream.Callbacks, length );
 
-		if ( ( ! stream.Callbacks.Produce ) || ( ! stream.Callbacks.Consume ) )
+		if ( ( ! stream.Callbacks.Produce ) ||
+			( ( command->Request != USB2_CDC_STREAM_OUT ) && ( ! stream.Callbacks.Consume ) ) )
 		{
 			return ( USB2_CDC_BAD_ARGUMENT );
 		}

@@ -20,36 +20,70 @@
 #define ACM_UNION			 0x06
 
 static U32
-FindDataAlt ( const U8 * config, const U8 * end, U32 data_nr )
+FindDataAlt ( struct SerialUnit * unit, const U8 * config, const U8 * end, U32 data_nr )
 {
-	const U8 * desc;
-
+	const U8 *desc;
 	U32 alt;
-	U32 endpoints;
 	U32 best;
+	U32 in;
+	U32 out;
+	U32 count;
+	U32 address;
 
-	alt		  = ACM_NO_INTERFACE;
-	endpoints = 0;
-	best	  = ACM_NO_INTERFACE;
+	alt = ACM_NO_INTERFACE;
+	best = ACM_NO_INTERFACE;
+	in = 0;
+	out = 0;
+	count = 0;
 
 	for ( desc = config; desc < end; desc += desc[0] )
 	{
 		if ( desc[1] == DSCTYPE_Interface )
 		{
-			alt		  = ( ( desc[0] >= 9 ) && ( desc[2] == data_nr ) && ( desc[5] == USBCLASS_CDC_Data ) ) ? desc[3]
-																										   : ACM_NO_INTERFACE;
-			endpoints = 0;
-		}
-		else if ( ( alt < best ) && ( desc[1] == DSCTYPE_EndPoint ) && ( desc[0] >= 7 ) && ( desc[2] & 0x0f )
-				  && ( ( desc[3] & EPATT_Type_Mask ) == EPATT_Type_Bulk ) && ( ( desc[4] ) || ( desc[5] ) ) )
-		{
-			endpoints |= ( desc[2] & EPADR_Dir_Mask ) ? 1 : 2;
-
-			if ( endpoints == 3 )
+			if ( ( alt < best ) && ( count == 2 ) && ( in ) && ( out ) )
 			{
 				best = alt;
+				unit->ACMBulkIn = in;
+				unit->ACMBulkOut = out;
+			}
+
+			alt = ACM_NO_INTERFACE;
+			in = 0;
+			out = 0;
+			count = 0;
+
+			if ( ( desc[0] >= 9 ) && ( desc[2] == data_nr ) && ( desc[4] == 2 ) &&
+				( desc[5] == USBCLASS_CDC_Data ) && ( ! desc[6] ) && ( ! desc[7] ) )
+			{
+				alt = desc[3];
 			}
 		}
+		else if ( ( alt < best ) && ( desc[1] == DSCTYPE_EndPoint ) )
+		{
+			count++;
+
+			if ( ( desc[0] >= 7 ) && ( EPADR_Dir_Number( desc[2] ) ) && ( ! ( desc[2] & 0x70 ) ) &&
+				( ( desc[3] & EPATT_Type_Mask ) == EPATT_Type_Bulk ) && ( desc[4] | ( desc[5] & 7 ) ) )
+			{
+				address = desc[2];
+
+				if ( desc[2] & EPADR_Dir_Mask )
+				{
+					in = address;
+				}
+				else
+				{
+					out = address;
+				}
+			}
+		}
+	}
+
+	if ( ( alt < best ) && ( count == 2 ) && ( in ) && ( out ) )
+	{
+		best = alt;
+		unit->ACMBulkIn = in;
+		unit->ACMBulkOut = out;
 	}
 
 	return ( best );
@@ -71,6 +105,10 @@ Serial_ACM_Parse ( struct SerialUnit * unit, U32 * interface, U32 * alt )
 	U32 call_nr;
 	U32 iad_nr;
 	U32 data_alt;
+	U32 first;
+	U32 limit;
+	S32 control_in_iad;
+	S32 data_in_iad;
 	S32 in_control;
 
 	msg		= unit->StartMsg;
@@ -106,6 +144,11 @@ Serial_ACM_Parse ( struct SerialUnit * unit, U32 * interface, U32 * alt )
 		else if ( ( desc[1] == DSCTYPE_Interface_Association ) && ( desc[0] >= 8 ) && ( desc[2] == control ) && ( desc[3] == 2 )
 				  && ( desc[4] == USBCLASS_CDC_Control ) && ( desc[5] == SERIAL_ACM_SUBCLASS ) )
 		{
+			if ( iad_nr != ACM_NO_INTERFACE )
+			{
+				return ( FALSE );
+			}
+
 			iad_nr = control + 1;
 		}
 		else if ( ( in_control ) && ( desc[1] == ACM_CS_INTERFACE ) && ( desc[0] >= 4 ) )
@@ -125,22 +168,36 @@ Serial_ACM_Parse ( struct SerialUnit * unit, U32 * interface, U32 * alt )
 					break;
 
 				case ACM_UNION:
-					if ( ( desc[0] >= 5 ) && ( desc[3] == control ) )
+					if ( ( desc[0] != 5 ) || ( desc[3] != control ) || ( data_nr != ACM_NO_INTERFACE ) )
 					{
-						data_nr = desc[4];
+						return ( FALSE );
 					}
 
+					data_nr = desc[4];
 					break;
 
 				case ACM_CALL_MANAGEMENT:
-					if ( desc[0] >= 5 )
+					if ( ( desc[0] >= 5 ) && ( ( desc[3] & 3 ) == 3 ) )
 					{
+						if ( call_nr != ACM_NO_INTERFACE )
+						{
+							return ( FALSE );
+						}
+
 						call_nr = desc[4];
 					}
 
 					break;
 			}
 		}
+	}
+
+	if ( ( ( iad_nr != ACM_NO_INTERFACE ) && ( data_nr != ACM_NO_INTERFACE ) && ( iad_nr != data_nr ) ) ||
+		( ( call_nr != ACM_NO_INTERFACE ) &&
+		  ( ( ( data_nr != ACM_NO_INTERFACE ) && ( call_nr != data_nr ) ) ||
+		    ( ( iad_nr != ACM_NO_INTERFACE ) && ( call_nr != iad_nr ) ) ) ) )
+	{
+		return ( FALSE );
 	}
 
 	if ( data_nr == ACM_NO_INTERFACE )
@@ -153,7 +210,23 @@ Serial_ACM_Parse ( struct SerialUnit * unit, U32 * interface, U32 * alt )
 		return ( FALSE );
 	}
 
-	data_alt = FindDataAlt ( config, end, data_nr );
+	for ( desc = config; desc < end; desc += desc[0] )
+	{
+		if ( ( desc[1] == DSCTYPE_Interface_Association ) && ( desc[0] >= 8 ) )
+		{
+			first = desc[2];
+			limit = first + desc[3];
+			control_in_iad = ( control >= first ) && ( control < limit );
+			data_in_iad = ( data_nr >= first ) && ( data_nr < limit );
+
+			if ( control_in_iad != data_in_iad )
+			{
+				return ( FALSE );
+			}
+		}
+	}
+
+	data_alt = FindDataAlt ( unit, config, end, data_nr );
 
 	if ( data_alt == ACM_NO_INTERFACE )
 	{

@@ -118,7 +118,7 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 
 		if ( lengths )
 		{
-			if ( ( ! lengths[index] ) || ( lengths[index] > size ) )
+			if ( lengths[index] > size )
 			{
 				req->req_Public.io_Error = USB2Err_Stack_InvalidStructure;
 
@@ -131,6 +131,7 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 		itd->Length = size;
 		itd->itd_flags = LE_SWAP32( OHCI_TD_NOCC | ( index + 1 == count ? 0 : OHCI_TD_NOINTR ) );
 		itd->itd_bp0 = LE_SWAP32( physical );
+		// Buffer End is inclusive. Equal effective offsets encode an empty packet.
 		itd->itd_be = LE_SWAP32( physical + OHCI_ITD_DATA + size - 1 );
 		itd->itd_offset[0] = LE_SWAP16( 0xe000U | OHCI_ITD_DATA );
 

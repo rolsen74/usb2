@@ -20,7 +20,7 @@ CDC_ReadOBEX( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRe
 
 	if ( ! channel->OBEXSize )
 	{
-		if ( ! CDC_ReadBytes( cdc, channel, channel->OBEXHeader, sizeof( channel->OBEXHeader ), &reset, FALSE ) )
+		if ( ! CDC_ReadBytes( cdc, channel, channel->OBEXHeader, sizeof( channel->OBEXHeader ), &reset, FALSE, request ) )
 		{
 			if ( reset )
 			{
@@ -54,7 +54,7 @@ CDC_ReadOBEX( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRe
 	IExec->CopyMem( channel->OBEXHeader, request->Data, sizeof( channel->OBEXHeader ) );
 
 	if ( ! CDC_ReadBytes( cdc, channel, request->Data + sizeof( channel->OBEXHeader ),
-		size - sizeof( channel->OBEXHeader ), &reset, FALSE ) )
+		size - sizeof( channel->OBEXHeader ), &reset, FALSE, request ) )
 	{
 		CDC_Idle( cdc );
 

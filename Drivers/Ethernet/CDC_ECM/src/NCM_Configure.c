@@ -136,10 +136,7 @@ NCM_RestoreLegacy( struct devUnit *unit )
 		return ( TRUE );
 	}
 
-	// SetAlt(0) alone can be a no-op while the data interface is already idle.
-	// Cycle the data interface without submitting bulk requests to reset the mode.
-	return ( ( usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, unit->unit_CDCData, 1 ) ) &&
-		( usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, unit->unit_CDCData, 0 ) ) );
+	return ( usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, unit->unit_CDCData, USB2_IFC_ALT_FORCE ) );
 }
 
 // --
@@ -174,6 +171,7 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	header = mbim ? 0 : NCM_ETH_HEADER;
 	mtu = header ? ETHERNET_MTU : unit->unit_MBIMMTU;
 	wire_size = mtu + ( extended ? 4 : 0 );
+	unit->unit_CDCNegotiating = TRUE;
 
 	if ( ( mbim ) && ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x05, 0, interface, NULL, 0 ) ) )
 	{

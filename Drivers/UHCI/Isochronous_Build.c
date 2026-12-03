@@ -119,7 +119,7 @@ lengths = ( ioreq->req_Public.io_Command == CMD_WRITE ) ? ioreq->req_Public.io_I
 
 		if ( lengths )
 		{
-			if ( ( ! lengths[slot] ) || ( lengths[slot] > len ) )
+			if ( lengths[slot] > len )
 			{
 				err = USB2Err_Stack_InvalidStructure;
 
@@ -129,7 +129,7 @@ lengths = ( ioreq->req_Public.io_Command == CMD_WRITE ) ? ioreq->req_Public.io_I
 			len = lengths[slot];
 		}
 
-		if ( ( chunk_used + len ) > 4096 )
+		if ( ( chunk_used == 4096 ) || ( ( chunk_used + len ) > 4096 ) )
 		{
 			chunk = NULL;
 			chunk_used = 0;

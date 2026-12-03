@@ -98,6 +98,7 @@ CDC_ATMEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struc
 			}
 
 			endpoint->Type = type;
+			endpoint->Address = desc[2];
 		}
 	}
 
