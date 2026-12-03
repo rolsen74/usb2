@@ -97,8 +97,7 @@ audio file handled by an installed AmigaOS sound datatype, such as 8SVX.
 The built-in sound is a rising tone for insertion and a falling tone for
 removal. It also plays if the custom sample cannot be played.
 
-For both insertion and removal, pop-ups default to **On** and sound defaults
-to **Off**.
+Workbench pop-ups and sound both default to **Off** for insertion and removal.
 **Use** applies the settings immediately and **Save**
 keeps them across reboots. Existing `USB2-Notifications` settings apply to
 both events until you save separate preferences. The Master worker handles

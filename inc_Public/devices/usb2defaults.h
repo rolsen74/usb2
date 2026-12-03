@@ -204,7 +204,7 @@ USB2_ReadCapsLock( struct DOSIFace *dos )
 static inline U32
 USB2_ReadNotifications( struct DOSIFace *dos )
 {
-	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_NOTIFICATIONS_VAR ), USB2_NOTIFY_MASK + 1, USB2_NOTIFY_DESKTOP ) );
+	return ( USB2_ReadLockMode( dos, USB2_BOOT_ENV( USB2_NOTIFICATIONS_VAR ), USB2_NOTIFY_MASK + 1, 0 ) );
 }
 
 static inline S32
