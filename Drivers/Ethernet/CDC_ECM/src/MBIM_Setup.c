@@ -97,6 +97,11 @@ MBIM_Prepare( struct devUnit *unit )
 		}
 	}
 
+	if ( unit->unit_MBIMPreferredMTU >= ( ( unit->unit_MBIMIPType & MBIM_IPV6 ) ? MBIM_IPV6_MIN_MTU : 68 ) )
+	{
+		unit->unit_MBIMMTU = MIN( unit->unit_MBIMMTU, unit->unit_MBIMPreferredMTU );
+	}
+
 	if ( ( unit->unit_MBIMIPType & MBIM_IPV6 ) && ( unit->unit_MBIMMTU < MBIM_IPV6_MIN_MTU ) )
 	{
 		return ( FALSE );
@@ -112,7 +117,7 @@ MBIM_Prepare( struct devUnit *unit )
 // --
 
 static S32
-Attach( struct devUnit *unit )
+Attach( struct devUnit *unit, U32 timeout )
 {
 	const U8 *info;
 	U8 attach[4];
@@ -129,27 +134,24 @@ Attach( struct devUnit *unit )
 
 	memset( attach, 0, sizeof( attach ) );
 
-	length = MBIM_BasicCommand( unit, MBIM_CID_PACKET_SERVICE, TRUE, attach, sizeof( attach ), MBIM_NETWORK_TIMEOUT );
+	length = MBIM_BasicCommand( unit, MBIM_CID_PACKET_SERVICE, TRUE, attach, sizeof( attach ), timeout );
 
 	return ( ( length >= 8 ) && ( CDC_Get32( info + 4 ) == MBIM_ATTACHED ) );
 }
 
 // --
 
-static S32
-Connect( struct devUnit *unit, S32 activate )
+U32
+MBIM_BuildConnect( struct devUnit *unit, S32 activate, U8 *request )
 {
-	U8 request[MBIM_CONNECT_INFO_MAX];
-	const U8 *info;
 	U32 length;
 	U32 bytes;
 	U32 index;
 	S32 ok;
 
 	bytes = MBIM_CONNECT_HEADER;
-	info = unit->unit_MBIMReply + 48;
 
-	memset( request, 0, sizeof( request ) );
+	memset( request, 0, MBIM_CONNECT_INFO_MAX );
 
 	CDC_Put32( request + 4, activate );
 
@@ -171,22 +173,46 @@ Connect( struct devUnit *unit, S32 activate )
 		}
 
 		bytes += ( length * 2 + 3 ) & ~3U;
-		ok = MBIM_EncodeCredentials( request, sizeof( request ), &bytes );
+		ok = MBIM_EncodeCredentials( request, MBIM_CONNECT_INFO_MAX, &bytes );
 
 		if ( ! ok )
 		{
-			MBIM_ClearSecret( request, sizeof( request ) );
+			MBIM_ClearSecret( request, MBIM_CONNECT_INFO_MAX );
 
 			IExec->DebugPrintF( "USB2 MBIM: invalid carrier authentication settings\n" );
 
 			return ( FALSE );
 		}
+	}
 
+	return ( bytes );
+}
+
+// --
+
+static S32
+Connect( struct devUnit *unit, S32 activate, U32 timeout )
+{
+	U8 request[MBIM_CONNECT_INFO_MAX];
+	const U8 *info;
+	U32 bytes;
+	U32 length;
+
+	bytes = MBIM_BuildConnect( unit, activate, request );
+
+	if ( ! bytes )
+	{
+		return ( FALSE );
+	}
+
+	if ( activate )
+	{
 		unit->unit_MBIMActivationSent = TRUE;
 	}
 
-	length = MBIM_BasicCommand( unit, MBIM_CID_CONNECT, TRUE, request, bytes,
-		activate ? MBIM_NETWORK_TIMEOUT : MBIM_TIMEOUT );
+	info = unit->unit_MBIMReply + MBIM_COMMAND_HEADER;
+
+	length = MBIM_BasicCommand( unit, MBIM_CID_CONNECT, TRUE, request, bytes, timeout );
 
 	if ( activate )
 	{
@@ -200,24 +226,24 @@ Connect( struct devUnit *unit, S32 activate )
 // --
 
 S32
-MBIM_ActivateSession( struct devUnit *unit )
+MBIM_ActivateSession( struct devUnit *unit, U32 timeout )
 {
 	if ( unit->unit_MBIMActivationSent )
 	{
 		// A previous activation may have succeeded before its response was lost.
-		if ( Connect( unit, FALSE ) )
+		if ( Connect( unit, FALSE, MBIM_TIMEOUT ) )
 		{
 			unit->unit_MBIMActivationSent = FALSE;
 		}
 	}
 
-	unit->unit_ECMLink = ( Attach( unit ) ) && ( Connect( unit, TRUE ) );
+	unit->unit_ECMLink = ( Attach( unit, timeout ) ) && ( Connect( unit, TRUE, timeout ) );
 
 	if ( ( ! unit->unit_ECMLink ) || ( ! MBIM_ReadIPConfig( unit ) ) || ( ! unit->unit_ECMLink ) )
 	{
 		unit->unit_ECMLink = FALSE;
 
-		if ( ( unit->unit_MBIMActivationSent ) && ( Connect( unit, FALSE ) ) )
+		if ( ( unit->unit_MBIMActivationSent ) && ( Connect( unit, FALSE, MBIM_TIMEOUT ) ) )
 		{
 			unit->unit_MBIMActivationSent = FALSE;
 		}
@@ -226,6 +252,8 @@ MBIM_ActivateSession( struct devUnit *unit )
 
 		return ( FALSE );
 	}
+
+	unit->unit_MBIMConfigChanged = TRUE;
 
 	return ( TRUE );
 }
@@ -249,6 +277,11 @@ MBIM_Setup( struct devUnit *unit )
 
 	if ( ( length < 16 ) || ( CDC_Get32( unit->unit_MBIMReply + 12 ) ) )
 	{
+		if ( length == 16 )
+		{
+			unit->unit_MBIMOpenSent = FALSE;
+		}
+
 		IExec->DebugPrintF( "USB2 MBIM: could not open the modem control channel\n" );
 
 		return ( FALSE );
@@ -256,7 +289,7 @@ MBIM_Setup( struct devUnit *unit )
 
 	unit->unit_MBIMOpened = TRUE;
 
-	return ( ( MBIM_ActivateSession( unit ) ) && ( Wired_LocalMAC( unit ) ) );
+	return ( ( MBIM_ActivateSession( unit, MBIM_NETWORK_TIMEOUT ) ) && ( Wired_LocalMAC( unit ) ) );
 }
 
 // --
@@ -266,13 +299,15 @@ MBIM_Close( struct devUnit *unit )
 {
 	U8 request[12];
 
+	MBIM_CancelRecovery( unit );
+
 	MBIM_Unpublish( unit );
 
-	if ( unit->unit_MBIMOpened )
+	if ( unit->unit_MBIMOpenSent )
 	{
 		if ( unit->unit_MBIMActivationSent )
 		{
-			Connect( unit, FALSE );
+			Connect( unit, FALSE, MBIM_TIMEOUT );
 		}
 
 		MBIM_Exchange( unit, MBIM_CLOSE, request, sizeof( request ), MBIM_TIMEOUT );
@@ -281,6 +316,7 @@ MBIM_Close( struct devUnit *unit )
 	MBIM_CloseTransport( unit );
 
 	unit->unit_MBIMOpened = FALSE;
+	unit->unit_MBIMOpenSent = FALSE;
 	unit->unit_MBIMActivationSent = FALSE;
 }
 

@@ -202,13 +202,18 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 		{
 			return ( CDC_FramedNotice( cdc, request, endpoint, type, USB2_CDC_MAX_TRANSFER ) );
 		}
+	}
 
-		if ( request->Length < CDC_NOTICE_HEADER_SIZE )
-		{
-			request->Actual = CDC_NOTICE_HEADER_SIZE;
+	if ( cdc->Info.SubClass == 0x09 )
+	{
+		endpoint = cdc->ManagementEndpoint;
+	}
 
-			return ( USB2_CDC_SHORT_BUFFER );
-		}
+	if ( request->Length < CDC_NOTICE_HEADER_SIZE )
+	{
+		request->Actual = CDC_NOTICE_HEADER_SIZE;
+
+		return ( USB2_CDC_SHORT_BUFFER );
 	}
 
 	resource = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, cdc->Info.InterfaceNumber,

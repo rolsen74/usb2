@@ -37,8 +37,10 @@ Serial_Binding( const struct USB2_DriverMessage *msg )
 
 	usb2 = msg->IUSB2->Data.LibBase;
 	alias = NULL;
+	// Protocol FF is the RNDIS Ethernet match.
 	acm = ( ( msg->InterfaceDescriptor->InterfaceClass == USBCLASS_CDC_Control ) &&
-		( msg->InterfaceDescriptor->InterfaceSubClass == SERIAL_ACM_SUBCLASS ) );
+		( msg->InterfaceDescriptor->InterfaceSubClass == SERIAL_ACM_SUBCLASS ) &&
+		( msg->InterfaceDescriptor->InterfaceProtocol != 0xff ) );
 
 	// The class alias is available from usb2.device 1.64.
 	if ( ( usb2 ) && ( ( usb2->lib_Version > 1 ) ||

@@ -15,6 +15,10 @@
 #define USB2SERIAL_CMD_SET_COMM_FEATURE   0x8001
 #define USB2SERIAL_CMD_CLEAR_COMM_FEATURE 0x8002
 #define USB2SERIAL_CMD_GET_ACM_STATUS     0x8003
+#define USB2SERIAL_CMD_SEND_ENCAPSULATED_COMMAND 0x8004
+#define USB2SERIAL_CMD_GET_ENCAPSULATED_RESPONSE 0x8005
+#define USB2SERIAL_CMD_GET_LINE_CODING    0x8006
+#define USB2SERIAL_CMD_SET_CONTROL_LINE_STATE 0x8007
 
 #define USB2SERIAL_ABSTRACT_STATE  1
 #define USB2SERIAL_COUNTRY_SETTING 2
@@ -45,5 +49,43 @@ struct USB2SerialACMStatus
 	ULONG Network;
 	ULONG ResponseNotifications;
 };
+
+/* The encapsulated commands use an IOExtSer and a byte buffer in io_Data.
+** io_Length is the command length or response capacity, 1 to 65535.
+** The host controller may impose a lower limit. On success, io_Actual
+** is the number of bytes transferred. Keep the buffer valid until the
+** request completes, including after AbortIO. An aborted Get can still
+** have written to the buffer and reports zero in io_Actual.
+*/
+
+#define USB2SERIAL_STOP_BITS_1   0
+#define USB2SERIAL_STOP_BITS_1_5 1
+#define USB2SERIAL_STOP_BITS_2   2
+
+#define USB2SERIAL_PARITY_NONE  0
+#define USB2SERIAL_PARITY_ODD   1
+#define USB2SERIAL_PARITY_EVEN  2
+#define USB2SERIAL_PARITY_MARK  3
+#define USB2SERIAL_PARITY_SPACE 4
+
+/* GET_LINE_CODING returns this native-endian structure in io_Data.
+** Set io_Length to sizeof this structure. Reserved is returned as zero.
+*/
+struct USB2SerialLineCoding
+{
+	ULONG Baud;
+	UBYTE StopBits;
+	UBYTE Parity;
+	UBYTE DataBits;
+	UBYTE Reserved;
+};
+
+#define USB2SERIAL_CONTROL_DTR ( 1U << 0 )
+#define USB2SERIAL_CONTROL_RTS ( 1U << 1 )
+
+/* SET_CONTROL_LINE_STATE takes a native-endian UWORD in io_Data.
+** Set io_Length to sizeof(UWORD). Supply the entire state. Cleared
+** bits deassert their signals. Successful io_Actual is zero.
+*/
 
 #endif

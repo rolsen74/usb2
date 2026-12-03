@@ -125,9 +125,13 @@ DrainPending( struct devUnit *unit, U64 start, U32 timeout )
 			return ( FALSE );
 		}
 
+		remaining = MBIM_RecoveryReadBudget( unit, remaining );
+
 		error = ReadFragment( unit, fragment, remaining, &length );
 
 		ReadIndication( unit, fragment, length );
+
+		MBIM_RecoveryResponse( unit, fragment, length );
 
 		if ( ( error ) && ( error != USB2Err_Host_Stall ) )
 		{
@@ -186,6 +190,39 @@ MBIM_SendHostError( struct devUnit *unit, U32 transaction, U32 error )
 // --
 
 U32
+MBIM_BeginExchange( struct devUnit *unit, U32 type, U8 *request, U16 size, U64 start, U32 timeout )
+{
+	U32 id;
+
+	id = ++unit->unit_MBIMTransaction;
+
+	if ( ! id )
+	{
+		id = ++unit->unit_MBIMTransaction;
+	}
+
+	CDC_Put32( request, type );
+
+	CDC_Put32( request + 4, size );
+
+	CDC_Put32( request + 8, id );
+
+	if ( ( ! DrainPending( unit, start, timeout ) ) || ( ! MBIM_SendMessage( unit, request, size, start, timeout ) ) )
+	{
+		return ( 0 );
+	}
+
+	if ( type == MBIM_OPEN )
+	{
+		unit->unit_MBIMOpenSent = TRUE;
+	}
+
+	return ( id );
+}
+
+// --
+
+U32
 MBIM_Exchange( struct devUnit *unit, U32 type, U8 *request, U16 size, U32 timeout )
 {
 	struct MBIMFragmentState state;
@@ -203,13 +240,6 @@ MBIM_Exchange( struct devUnit *unit, U32 type, U8 *request, U16 size, U32 timeou
 	S32 error;
 	S32 result;
 
-	id = ++unit->unit_MBIMTransaction;
-
-	if ( ! id )
-	{
-		id = ++unit->unit_MBIMTransaction;
-	}
-
 	notify = unit->unit_ECMNotify;
 	io = notify->IORequests[0];
 	event = notify->Buffers[0];
@@ -217,15 +247,11 @@ MBIM_Exchange( struct devUnit *unit, U32 type, U8 *request, U16 size, U32 timeou
 
 	memset( &state, 0, sizeof( state ) );
 
-	CDC_Put32( request, type );
-
-	CDC_Put32( request + 4, size );
-
-	CDC_Put32( request + 8, id );
-
 	start = MBIM_Now();
 
-	if ( ( ! DrainPending( unit, start, timeout ) ) || ( ! MBIM_SendMessage( unit, request, size, start, timeout ) ) )
+	id = MBIM_BeginExchange( unit, type, request, size, start, timeout );
+
+	if ( ! id )
 	{
 		return ( 0 );
 	}

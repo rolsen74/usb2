@@ -28,19 +28,9 @@ MBIM_ConfigRange( U32 offset, U32 bytes, U32 length )
 // --
 
 S32
-MBIM_ReadIPConfig( struct devUnit *unit )
+MBIM_ApplyIPConfig( struct devUnit *unit, const U8 *data, U32 length )
 {
 	struct MBIMIPConfig config;
-
-	const U8 *data;
-
-	U8 request[MBIM_IP_INFO_SIZE];
-	U32 length;
-
-	memset( request, 0, sizeof( request ) );
-
-	length = MBIM_BasicCommand( unit, MBIM_CID_IP_CONFIGURATION, FALSE, request, sizeof( request ), MBIM_TIMEOUT );
-	data = unit->unit_MBIMReply + 48;
 
 	if ( ( length < MBIM_IP_INFO_SIZE ) || ( CDC_Get32( data ) ) )
 	{
@@ -61,10 +51,29 @@ MBIM_ReadIPConfig( struct devUnit *unit )
 		return ( FALSE );
 	}
 
-	unit->unit_MBIMIPConfig = config;
-	unit->unit_MBIMMTU = config.MTU;
+	if ( memcmp( &unit->unit_MBIMIPConfig, &config, sizeof( config ) ) )
+	{
+		unit->unit_MBIMIPConfig = config;
+		unit->unit_MBIMMTU = config.MTU;
+		unit->unit_MBIMConfigChanged = TRUE;
+	}
 
 	return ( TRUE );
+}
+
+// --
+
+S32
+MBIM_ReadIPConfig( struct devUnit *unit )
+{
+	U8 request[MBIM_IP_INFO_SIZE];
+	U32 length;
+
+	memset( request, 0, sizeof( request ) );
+
+	length = MBIM_BasicCommand( unit, MBIM_CID_IP_CONFIGURATION, FALSE, request, sizeof( request ), MBIM_TIMEOUT );
+
+	return ( MBIM_ApplyIPConfig( unit, unit->unit_MBIMReply + MBIM_COMMAND_HEADER, length ) );
 }
 
 // --
@@ -145,9 +154,22 @@ MBIM_Publish( struct devUnit *unit )
 
 	if ( unit->unit_MBIMIPType & MBIM_IPV6 )
 	{
-		used = AppendIPv6( info, sizeof( info ), used, "IPv6", unit->unit_MBIMIPConfig.IPv6Address, unit->unit_MBIMIPConfig.IPv6Prefix );
+		if ( unit->unit_MBIMIPConfig.IPv6Automatic )
+		{
+			used += snprintf( info + used, sizeof( info ) - used, "IPv6 SLAAC\n" );
 
-		used = AppendIPv6( info, sizeof( info ), used, "IPv6Gateway", unit->unit_MBIMIPConfig.IPv6Gateway, -1 );
+			if ( ValidIPv6DNS( unit->unit_MBIMIPConfig.IPv6Address ) )
+			{
+				used = AppendIPv6( info, sizeof( info ), used, "IPv6LinkLocal",
+					unit->unit_MBIMIPConfig.IPv6Address, unit->unit_MBIMIPConfig.IPv6Prefix );
+			}
+		}
+		else
+		{
+			used = AppendIPv6( info, sizeof( info ), used, "IPv6", unit->unit_MBIMIPConfig.IPv6Address, unit->unit_MBIMIPConfig.IPv6Prefix );
+
+			used = AppendIPv6( info, sizeof( info ), used, "IPv6Gateway", unit->unit_MBIMIPConfig.IPv6Gateway, -1 );
+		}
 
 		if ( ValidIPv6DNS( unit->unit_MBIMIPConfig.IPv6DNS[0] ) )
 		{
@@ -165,11 +187,16 @@ MBIM_Publish( struct devUnit *unit )
 	if ( USB2_SetEnv( IDOS, name, info, strlen( info ), GVF_GLOBAL_ONLY ) )
 	{
 		unit->unit_MBIMPublished = TRUE;
+		unit->unit_MBIMPublishRetryTime = 0;
 	}
 	else
 	{
+		unit->unit_MBIMPublishRetryTime = MBIM_Now();
+
 		IExec->DebugPrintF( "USB2 MBIM: could not write %s; use the configuration below\n", name );
 	}
+
+	unit->unit_MBIMConfigChanged = FALSE;
 
 	IExec->DebugPrintF( "USB2 MBIM: %s", info );
 }
@@ -192,6 +219,8 @@ MBIM_Unpublish( struct devUnit *unit )
 
 			if ( ( error != ERROR_OBJECT_NOT_FOUND ) && ( error != ERROR_DIR_NOT_FOUND ) )
 			{
+				unit->unit_MBIMPublishRetryTime = MBIM_Now();
+
 				IExec->DebugPrintF( "USB2 MBIM: could not remove %s (DOS error %ld)\n", name, error );
 
 				return;
@@ -199,6 +228,7 @@ MBIM_Unpublish( struct devUnit *unit )
 		}
 
 		unit->unit_MBIMPublished = FALSE;
+		unit->unit_MBIMPublishRetryTime = 0;
 	}
 }
 

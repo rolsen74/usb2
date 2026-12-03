@@ -42,6 +42,8 @@
 #define SERIAL_ACM_COMM_FEATURE 0x01
 #define SERIAL_ACM_LINE		   0x02
 #define SERIAL_ACM_BREAK	   0x04
+#define SERIAL_ACM_NETWORK     0x08
+#define SERIAL_ACM_CONTROL_DEFAULT ( USB2SERIAL_CONTROL_DTR | USB2SERIAL_CONTROL_RTS )
 
 #define SERIAL_BIND_PL2303 0
 #define SERIAL_BIND_ACM 1
@@ -168,6 +170,10 @@ SEC_CODE void				 Serial_Main ( struct SerialContext * ctx, struct SerialUnit * 
 SEC_CODE S32				 Serial_Startup ( struct SerialContext * ctx, struct SerialUnit * unit );
 SEC_CODE void Serial_Cmd_ACMStatus( struct SerialContext *ctx, struct SerialUnit *unit, struct IOExtSer *ioreq );
 SEC_CODE void Serial_Cmd_CommFeature( struct SerialContext *ctx, struct SerialUnit *unit, struct IOExtSer *ioreq );
+SEC_CODE void Serial_Cmd_Encapsulated( struct SerialContext *ctx, struct SerialUnit *unit, struct IOExtSer *ioreq );
+SEC_CODE void Serial_Cmd_GetLineCoding( struct SerialContext *ctx, struct SerialUnit *unit, struct IOExtSer *ioreq );
+SEC_CODE void Serial_Cmd_SetControlLine( struct SerialContext *ctx, struct SerialUnit *unit, struct IOExtSer *ioreq );
+SEC_CODE S32 Serial_ACM_SetControlLine( struct SerialContext *ctx, struct SerialUnit *unit, U16 state );
 SEC_CODE S32				 Serial_ACM_Parse ( struct SerialUnit * unit, U32 * interface, U32 * alt );
 SEC_CODE S32 Serial_FTDI_Reset( struct SerialContext *ctx, struct SerialUnit *unit );
 SEC_CODE S32 Serial_FTDI_Line( struct SerialContext *ctx, struct SerialUnit *unit, const U8 *line );
@@ -176,6 +182,8 @@ SEC_CODE void Serial_FTDI_Status( struct SerialContext *ctx, struct SerialUnit *
 SEC_CODE void Serial_ACM_Notification ( struct SerialContext * ctx, struct SerialUnit * unit, const U8 * data, U32 length );
 SEC_CODE S32  Serial_Control ( struct SerialContext * ctx, struct SerialUnit * unit, U8 type, U8 code, U16 value, U16 index,
 							   PTR data, U16 length );
+SEC_CODE S32 Serial_ControlTransfer( struct SerialUnit *unit, U8 type, U8 code, U16 value, U16 index,
+	PTR data, U16 length, BOOL allow_short );
 SEC_CODE S32  Serial_Vendor_Read ( struct SerialContext * ctx, struct SerialUnit * unit, U16 value, U8 * result );
 SEC_CODE S32  Serial_Vendor_Write ( struct SerialContext * ctx, struct SerialUnit * unit, U16 value, U16 index );
 SEC_CODE S32 Serial_RecoveryInit( struct SerialUnit *unit );

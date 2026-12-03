@@ -13,7 +13,7 @@
 // --
 
 static void
-NCM_LinkNotify( struct devUnit *unit, const U8 *packet, U32 size, U32 packet_max )
+CDC_LinkNotify( struct devUnit *unit, const U8 *packet, U32 size, U32 packet_max )
 {
 	U8 *notification;
 	U32 index;
@@ -21,8 +21,6 @@ NCM_LinkNotify( struct devUnit *unit, const U8 *packet, U32 size, U32 packet_max
 	U32 payload;
 	U32 downstream;
 	U32 upstream;
-	U32 speed;
-	U64 bps;
 	U8 code;
 
 	notification = unit->unit_NCMNotification;
@@ -82,23 +80,69 @@ NCM_LinkNotify( struct devUnit *unit, const U8 *packet, U32 size, U32 packet_max
 		else if ( ( code == 0x2b ) && ( unit->unit_NCMExtended ) &&
 			( ! CDC_Get16( notification + 2 ) ) && ( notification[8] <= 1 ) )
 		{
-			// Extended status reports kbps. Ignore the all-ones configuration marker.
-			speed = CDC_Get32( notification + 10 );
-
-			unit->unit_ECMLink = speed != 0;
-			unit->unit_NCMLinkBPS = 0;
-
-			if ( ( notification[8] == 1 ) && ( speed != 0xffffffffU ) )
-			{
-				bps = (U64) speed * 1000;
-				unit->unit_NCMLinkBPS = ( bps > 0xffffffffU ) ? 0xffffffffU : (U32) bps;
-			}
+			NCM_UpdateMedium( unit, notification + 8 );
 		}
 
 		length = 0;
 	}
 
 	unit->unit_NCMNotifyLength = size < packet_max ? 0 : length;
+}
+
+// --
+
+static S32
+MBIM_ResponseAvailable( struct devUnit *unit, struct USB2_IORequest *io )
+{
+	const U8 *data;
+
+	if ( io->io_Actual != 8 )
+	{
+		return ( FALSE );
+	}
+
+	data = unit->unit_ECMNotify->Buffers[0];
+
+	return ( ( CDC_Get32( data ) == 0x01a1 ) &&
+		( CDC_Get32( data + 4 ) == unit->unit_USBInterface->IFC_Num ) );
+}
+
+// --
+
+void
+CDC_StopNotify( struct devUnit *unit )
+{
+	struct USB2_IORequest *io;
+	S32 error;
+
+	if ( ! unit->unit_ECMPending )
+	{
+		return;
+	}
+
+	io = unit->unit_ECMNotify->IORequests[0];
+
+	if ( ! IExec->CheckIO( (PTR) io ) )
+	{
+		IExec->AbortIO( (PTR) io );
+	}
+
+	error = IExec->WaitIO( (PTR) io );
+
+	unit->unit_ECMPending = FALSE;
+	unit->unit_NCMNotifyLength = 0;
+
+	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
+	{
+		if ( ( ! error ) && ( MBIM_ResponseAvailable( unit, io ) ) )
+		{
+			MBIM_Status( unit );
+		}
+		else
+		{
+			MBIM_DrainPending( unit );
+		}
+	}
 }
 
 // --
@@ -135,20 +179,25 @@ Wired_PHYLink( struct devUnit *unit )
 			if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
 			{
 				MBIM_DrainPending( unit );
+
+				MBIM_UpdateLink( unit );
 			}
 
 			return ( unit->unit_ECMLink );
 		}
 
+		unit->unit_ECMPending = FALSE;
+
 		if ( IExec->WaitIO( (PTR) io ) )
 		{
 			unit->unit_NCMNotifyLength = 0;
 		}
-		else if ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM )
+		else if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) ||
+			( unit->unit_CDCSubclass == CDC_SUBCLASS_ECM ) )
 		{
 			if ( io->io_Actual <= notify->EndPointMax )
 			{
-				NCM_LinkNotify( unit, notify->Buffers[0], io->io_Actual, notify->EndPointMax );
+				CDC_LinkNotify( unit, notify->Buffers[0], io->io_Actual, notify->EndPointMax );
 			}
 			else
 			{
@@ -167,17 +216,7 @@ Wired_PHYLink( struct devUnit *unit )
 			}
 			else if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
 			{
-				if ( ( CDC_Get32( data ) == 0x01a1 ) &&
-					( CDC_Get32( data + 4 ) == unit->unit_USBInterface->IFC_Num ) )
-				{
-					mbim_notified = TRUE;
-				}
-			}
-
-			else if ( ( data[0] == 0xa1 ) && ( ! data[1] ) && ( data[2] <= 1 ) && ( ! data[3] ) &&
-				( data[4] == unit->unit_USBInterface->IFC_Num ) && ( ! data[5] ) && ( ! data[6] ) && ( ! data[7] ) )
-			{
-				unit->unit_ECMLink = data[2];
+				mbim_notified = MBIM_ResponseAvailable( unit, io );
 			}
 		}
 	}
@@ -189,6 +228,11 @@ Wired_PHYLink( struct devUnit *unit )
 	else if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
 	{
 		MBIM_DrainPending( unit );
+	}
+
+	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
+	{
+		MBIM_UpdateLink( unit );
 	}
 
 	io->io_Command = CMD_READ;

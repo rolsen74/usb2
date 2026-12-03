@@ -98,15 +98,6 @@ CDC_LoadConfig( struct CDCInterface *cdc )
 	{
 		CDC_LoadTelephone( cdc );
 	}
-	else if ( cdc->Info.SubClass == 0x09 )
-	{
-		functional = CDC_FindFunctional( cdc, 0x14, 7 );
-
-		if ( functional )
-		{
-			cdc->MaxCommand = functional[5] | ( (U16) functional[6] << 8 );
-		}
-	}
 }
 
 // --

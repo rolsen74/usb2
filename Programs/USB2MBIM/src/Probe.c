@@ -118,7 +118,7 @@ ServiceCommand( struct Session *session, U8 *buffer, const U8 *service, U32 cid,
 		memcpy( request + MBIM_COMMAND_HEADER, info, info_size );
 	}
 
-	sent = MBIM_Exchange( session, request, 3, size, transaction );
+	sent = MBIM_Exchange( session, request, MBIM_COMMAND, size, transaction );
 
 	if ( ( service == BasicConnect ) && ( cid == MBIM_CID_PIN ) && ( type ) )
 	{
@@ -1726,16 +1726,20 @@ ShowProbe( struct Session *session, U8 *buffer, enum MBIMProbeMode mode, U32 ses
 // --
 
 S32
-MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode, U32 session_id )
+MBIM_Probe( struct USB2_Interface *ifc, U16 size, U8 alternate, enum MBIMProbeMode mode, U32 session_id )
 {
 	struct Session session;
+	struct USB2_Interface *live;
 	struct Message *msg;
 	struct TimeRequest *timer;
 	struct MsgPort *port;
 
 	U8 request[16];
 	U8 *buffer;
+	U8 previous;
 	U32 transaction;
+	U32 open_length;
+	BOOL open_sent;
 	BOOL opened;
 	S32 result;
 
@@ -1744,6 +1748,8 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode, U32 s
 	session.Interface = ifc->IFC_Num;
 	session.Size = size;
 	session.Transaction = 1;
+	live = NULL;
+	previous = alternate;
 	result = RETURN_FAIL;
 
 	if ( ( size < MBIM_CONTROL_MIN ) || ( size > MBIM_CONTROL_MAX ) )
@@ -1793,6 +1799,27 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode, U32 s
 
 	if ( session.Registration )
 	{
+		if ( alternate )
+		{
+			if ( ! MBIM_GetAlternate( &session, &previous ) )
+			{
+				FPrintf( ErrorOutput(), "Could not read the current modem control alternate setting.\n" );
+
+				goto unregister;
+			}
+
+			live = USB2_Ifc_FindTags( USB2Tag_Find_FunctionID, &ifc->FKT_ID,
+				USB2Tag_Find_InterfaceNumber, ifc->IFC_Num, USB2Tag_Find_SeeClaimed, TRUE, TAG_END );
+
+			if ( ( ! live ) || ( live->IFC_ID != ifc->IFC_ID ) ||
+				( ( previous != alternate ) && ( ! USB2_Ifc_SetAlt( session.Registration, live, alternate ) ) ) )
+			{
+				FPrintf( ErrorOutput(), "Could not select the modem's MBIM control alternate setting.\n" );
+
+				goto unregister;
+			}
+		}
+
 		session.Notify = USB2_EPRes_ObtainTags( session.Registration, USB2Tag_EPRes_InterfaceNr, session.Interface,
 			USB2Tag_EPRes_EPDirection, EPADR_Dir_In, USB2Tag_EPRes_EPType, EPATT_Type_Interrupt,
 			USB2Tag_EPRes_AllowShortPackets, TRUE, USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize, TAG_END );
@@ -1801,19 +1828,20 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode, U32 s
 		{
 			Put32( request + 12, session.Size );
 
-			opened = ( MBIM_Exchange( &session, request, 1, sizeof( request ), session.Transaction ) &&
-				( MBIM_Response( &session, buffer, 0x80000001U, session.Transaction, FALSE ) >= 16 ) && ( ! Get32( buffer + 12 ) ) );
+			open_sent = MBIM_Exchange( &session, request, MBIM_OPEN, sizeof( request ), session.Transaction );
+			open_length = open_sent ? MBIM_Response( &session, buffer, 0x80000001U, session.Transaction, FALSE ) : 0;
+			opened = ( open_length == 16 ) && ( ! Get32( buffer + 12 ) );
 
-			if ( opened )
+			if ( ( opened ) && ( ShowProbe( &session, buffer, mode, session_id ) ) )
 			{
-				if ( ShowProbe( &session, buffer, mode, session_id ) )
-				{
-					result = RETURN_OK;
-				}
+				result = RETURN_OK;
+			}
 
+			if ( ( open_sent ) && ( ( opened ) || ( ! open_length ) ) )
+			{
 				transaction = ++session.Transaction;
 
-				if ( ! MBIM_Exchange( &session, request, 2, 12, transaction ) ||
+				if ( ( ! MBIM_Exchange( &session, request, MBIM_CLOSE, 12, transaction ) ) ||
 					( MBIM_Response( &session, buffer, 0x80000002U, transaction, FALSE ) < 16 ) || ( Get32( buffer + 12 ) ) )
 				{
 					FPrintf( ErrorOutput(), "Could not confirm closure of the MBIM control session.\n" );
@@ -1825,6 +1853,14 @@ MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode, U32 s
 			USB2_EPRes_Release( session.Notify );
 		}
 
+		if ( ( previous != alternate ) && ( ! USB2_Ifc_SetAlt( session.Registration, live, previous ) ) )
+		{
+			FPrintf( ErrorOutput(), "Could not restore the previous modem control alternate setting.\n" );
+
+			result = RETURN_FAIL;
+		}
+
+unregister:
 		while( ( msg = GetMsg( session.Registration->Stack_MsgPort ) ) )
 		{
 			ReplyMsg( msg );

@@ -54,7 +54,11 @@ Handle_BulkInMessages( struct devUnit *unit )
 		}
 		else
 		{
+#ifdef WIRED_RX_LOST
+			WIRED_RX_LOST( unit, usbio );
+#else
 			WIRED_RESET_RX( unit );
+#endif
 
 			if ( ( ! node->AbortError ) && ( unit->unit_Online ) )
 			{

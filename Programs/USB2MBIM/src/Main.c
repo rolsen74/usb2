@@ -13,61 +13,96 @@
 
 // --
 
+#define NCM_SUBCLASS 0x0d
+#define MBIM_SUBCLASS 0x0e
+#define MBIM_CONTROL_ALTERNATE 1
+
+// --
+
 struct USB2IFace *IUSB2;
 
-static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.4 (3.12.2026)";
+static const char Version[] __attribute__((used)) = "$VER: USB2MBIM 1.5 (3.12.2026)";
 
 // --
 
 static U16
-FindModem( struct USB2_Interface *ifc, enum MBIMProbeMode mode )
+ControlSize( const struct USB2_Interface *ifc, U8 *alternate )
+{
+	U8 *buffer;
+	const U8 *desc;
+	U32 size;
+	U16 limit;
+	BOOL ncm;
+	BOOL mbim;
+
+	if ( ( USB2_Attr_Get( ifc->FKT_ID, USB2Tag_Attr_ConfigSize, &size, sizeof( size ) ) != sizeof( size ) ) ||
+		( size < 9 ) || ( size > 65535 ) )
+	{
+		return ( 0 );
+	}
+
+	buffer = AllocVecTags( size, TAG_END );
+
+	if ( ! buffer )
+	{
+		return ( 0 );
+	}
+
+	limit = 0;
+	ncm = FALSE;
+	mbim = FALSE;
+	*alternate = 0;
+
+	if ( USB2_Attr_Get( ifc->FKT_ID, USB2Tag_Attr_ConfigDesc, buffer, size ) == size )
+	{
+		for( desc = buffer; ( size >= 2 ) && ( desc[0] >= 2 ) && ( desc[0] <= size ); desc += desc[0] )
+		{
+			if ( desc[1] == DSCTYPE_Interface )
+			{
+				mbim = FALSE;
+
+				if ( ( desc[0] >= 9 ) && ( desc[2] == ifc->IFC_Num ) && ( desc[5] == USBCLASS_CDC_Control ) )
+				{
+					if ( ! desc[3] )
+					{
+						ncm = desc[6] == NCM_SUBCLASS;
+					}
+
+					*alternate = desc[3];
+					mbim = ( desc[6] == MBIM_SUBCLASS ) && ( ! desc[7] ) &&
+						( ( ! desc[3] ) || ( ( ncm ) && ( desc[3] == MBIM_CONTROL_ALTERNATE ) ) );
+				}
+			}
+			else if ( ( mbim ) && ( desc[0] >= 12 ) && ( desc[1] == 0x24 ) && ( desc[2] == 0x1b ) )
+			{
+				limit = desc[5] | ( (U16) desc[6] << 8 );
+				break;
+			}
+
+			size -= desc[0];
+		}
+	}
+
+	FreeVec( buffer );
+
+	return ( ( limit > MBIM_CONTROL_MAX ) ? MBIM_CONTROL_MAX : limit );
+}
+
+// --
+
+static U16
+FindModem( struct USB2_Interface *ifc, U32 subclass, U8 *alternate )
 {
 	U32 index;
-	U16 minimum;
 	U16 size;
 
-	minimum = mode == MBIM_PROBE_SIGNAL ? MBIM_COMMAND_HEADER + MBIM_SIGNAL_INFO_SIZE : MBIM_CONTROL_MIN;
-
-	if ( mode == MBIM_PROBE_PACKET_SERVICE )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_PACKET_SERVICE_INFO_SIZE;
-	}
-	else if ( mode == MBIM_PROBE_PACKET_STATISTICS )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_PACKET_STATISTICS_INFO_SIZE;
-	}
-	else if ( mode == MBIM_PROBE_SUBSCRIBER_READY )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_SUBSCRIBER_READY_INFO_SIZE;
-	}
-	else if ( mode == MBIM_PROBE_REGISTER )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_REGISTER_INFO_SIZE;
-	}
-	else if ( mode == MBIM_PROBE_UNLOCK_PIN )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_PIN_SET_HEADER + 2 * MBIM_PIN_MAX_DIGITS;
-	}
-	else if ( mode == MBIM_PROBE_PIN_LIST )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_PIN_LIST_INFO_SIZE;
-	}
-	else if ( mode == MBIM_PROBE_HOME_PROVIDER )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_PROVIDER_INFO_SIZE;
-	}
-	else if ( ( mode == MBIM_PROBE_IPV4_CONFIGURATION ) || ( mode == MBIM_PROBE_IPV6_CONFIGURATION ) )
-	{
-		minimum = MBIM_COMMAND_HEADER + MBIM_IP_INFO_SIZE;
-	}
-
 	for ( index = 0; USB2_Ifc_FindTags( USB2Tag_Find_Class, USBCLASS_CDC_Control,
-		USB2Tag_Find_SubClass, MBIM_SUBCLASS, USB2Tag_Find_SeeClaimed, FALSE,
+		USB2Tag_Find_SubClass, subclass, USB2Tag_Find_SeeClaimed, FALSE,
 		USB2Tag_Find_Index, index, USB2Tag_Find_Copy, ifc, TAG_END ) == ifc; index++ )
 	{
-		size = MBIM_ControlSize( ifc, mode != MBIM_PROBE_CAPABILITIES );
+		size = ControlSize( ifc, alternate );
 
-		if ( size >= minimum )
+		if ( size >= MBIM_CONTROL_MIN )
 		{
 			return ( size );
 		}
@@ -88,6 +123,7 @@ main( int argc, char **argv )
 	U32 session_id;
 	S32 result;
 	U16 size;
+	U8 alternate;
 
 	mode = MBIM_PROBE_CAPABILITIES;
 	session_id = 0;
@@ -207,11 +243,16 @@ main( int argc, char **argv )
 
 		if ( IUSB2 )
 		{
-			size = FindModem( &ifc, mode );
+			size = FindModem( &ifc, MBIM_SUBCLASS, &alternate );
+
+			if ( ! size )
+			{
+				size = FindModem( &ifc, NCM_SUBCLASS, &alternate );
+			}
 
 			if ( size )
 			{
-				result = MBIM_Probe( &ifc, size, mode, session_id );
+				result = MBIM_Probe( &ifc, size, alternate, mode, session_id );
 			}
 
 			DropInterface( (PTR) IUSB2 );

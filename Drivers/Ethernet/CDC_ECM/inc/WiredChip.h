@@ -12,6 +12,7 @@
 #define CDC_ECM_WIRED_CHIP_H
 
 #define NCM_MEDIUM_NOTIFICATION_SIZE 18U
+#define EEM_PACKET_MAX ( 2U + 0x07ffU )
 
 struct MBIMIPConfig
 {
@@ -24,6 +25,7 @@ struct MBIMIPConfig
 	U32 IPv4Prefix;
 	U32 IPv6Prefix;
 	U16 MTU;
+	U8 IPv6Automatic;
 };
 
 // --
@@ -34,6 +36,17 @@ struct MBIMFragmentState
 	U32 Next;
 	U32 Length;
 	U32 Expected;
+};
+
+struct MBIMRecovery
+{
+	struct MBIMFragmentState Assembly;
+	U64 Started;
+	U64 LastFragment;
+	U32 ID;
+	U32 ReplyLength;
+	U8 Step;
+	U8 Error;
 };
 
 #define MBIM_INDICATION_CAPACITY 512U
@@ -51,6 +64,10 @@ struct MBIMFragmentState
 	U8 unit_NCMExtended; \
 	U8 unit_NCMNotifyLength; \
 	U8 unit_NCMNotification[NCM_MEDIUM_NOTIFICATION_SIZE]; \
+	U8 unit_EEMDiscard; \
+	U8 unit_EEMTransferContinues; \
+	U16 unit_EEMPartial; \
+	U8 unit_EEMPacket[EEM_PACKET_MAX]; \
 	U16 unit_NCMSequence; \
 	U16 unit_NCMNDP; \
 	U16 unit_NCMFrame; \
@@ -76,13 +93,20 @@ struct MBIMFragmentState
 	U16 unit_MBIMControlSize; \
 	U16 unit_MBIMMTU; \
 	U16 unit_MBIMMaxMTU; \
+	U16 unit_MBIMMaxSegment; \
+	U16 unit_MBIMPreferredMTU; \
 	U32 unit_MBIMTransaction; \
 	U8 unit_MBIMCapabilities; \
 	U8 unit_MBIMIPType; \
 	U8 unit_MBIMControlAlternate; \
 	U8 unit_MBIMOpened; \
+	U8 unit_MBIMOpenSent; \
 	U8 unit_MBIMActivationSent; \
 	U8 unit_MBIMPublished; \
+	U8 unit_MBIMConfigChanged; \
+	U64 unit_MBIMRetryTime; \
+	U64 unit_MBIMPublishRetryTime; \
+	struct MBIMRecovery unit_MBIMRecovery; \
 	struct MBIMIPConfig unit_MBIMIPConfig; \
 	char unit_MBIMAPN[101];
 
@@ -100,18 +124,20 @@ struct MBIMFragmentState
 #define WIRED_TX_ZLP
 // A full-size NTB does not need a USB transfer terminator.
 #define WIRED_TX_ALLOW_ZLP(unit, length) ( ( length ) != ( unit )->unit_NCMOutMax )
-#define WIRED_RESET_RX(unit) ( (void) (unit) )
+#define WIRED_RESET_RX(unit) EEM_ResetRX( unit )
+#define WIRED_RX_LOST(unit, io) EEM_RXLost( unit, io )
 #define WIRED_PREPARE_USB ECM_Prepare
 #define WIRED_FREE_USB ECM_Free
 #define WIRED_LOCAL_TX ECM_LocalTX
 #define WIRED_UNIT_REGISTERED MBIM_Publish
 #define WIRED_PREPARE_ONLINE MBIM_Reconnect
 #define WIRED_UNIT_UNREGISTERING MBIM_Unpublish
+#define WIRED_LINK_NOTIFY_SIGNAL(unit) ( ( unit )->unit_MBIMRecovery.Step && ( unit )->unit_ECMNotify ? \
+	( unit )->unit_ECMNotify->MsgPortBit : 0 )
 #define WIRED_PAYLOAD_MTU(unit) ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_MBIM ? \
 	( unit )->unit_MBIMMTU : ETHERNET_PAYLOAD_MTU )
 
-#define WIRED_LINK_BPS(unit) ( ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && \
-	( ( unit )->unit_ECMLink ) && ( ( unit )->unit_NCMLinkBPS ) ? \
+#define WIRED_LINK_BPS(unit) ( ( ( unit )->unit_ECMLink ) && ( ( unit )->unit_NCMLinkBPS ) ? \
 	( unit )->unit_NCMLinkBPS : WIRED_DEFAULT_BPS( unit ) )
 
 #define CDC_SUBCLASS_ECM 0x06
@@ -145,10 +171,14 @@ void RNDIS_Activity( struct devUnit *unit );
 void RNDIS_Keepalive( struct devUnit *unit );
 S32 Wired_LocalMAC( struct devUnit *unit );
 S32 EEM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
+void EEM_ResetRX( struct devUnit *unit );
+void EEM_RXLost( struct devUnit *unit, const struct USB2_IORequest *io );
 U32 EEM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 U32 CDC_EthernetCRC( const U8 *buffer, U32 length );
 S32 NCM_Configure( struct devUnit *unit, S32 extended );
 S32 NCM_RestoreLegacy( struct devUnit *unit );
+void NCM_ConfigureMedium( struct devUnit *unit );
+void NCM_UpdateMedium( struct devUnit *unit, const U8 *medium );
 S32 NCM_ReserveRX( U32 *used, U32 offset, U32 length );
 S32 NCM_DecodeExtendedRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length );
@@ -159,9 +189,11 @@ U32 NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 S32 MBIM_Prepare( struct devUnit *unit );
 S32 MBIM_Setup( struct devUnit *unit );
 S32 MBIM_Reconnect( struct devUnit *unit );
+void MBIM_UpdateLink( struct devUnit *unit );
 void MBIM_Close( struct devUnit *unit );
 void MBIM_Status( struct devUnit *unit );
 void MBIM_DrainPending( struct devUnit *unit );
+void CDC_StopNotify( struct devUnit *unit );
 void MBIM_Publish( struct devUnit *unit );
 void MBIM_Unpublish( struct devUnit *unit );
 void MBIM_Receive( struct devUnit *unit, const U8 *data, U32 length );

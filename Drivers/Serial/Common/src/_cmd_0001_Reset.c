@@ -92,7 +92,9 @@ Serial_Reset( struct SerialContext *ctx, struct SerialUnit *unit )
 SEC_CODE void
 Serial_Cmd_Reset( struct SerialContext *ctx, struct SerialUnit *unit, struct IOExtSer *ioreq )
 {
-	if ( Serial_Reset( ctx, unit ) )
+	if ( ( Serial_Reset( ctx, unit ) ) &&
+		( ( ! unit->ACM ) || ( ! ( unit->ACMCapabilities & SERIAL_ACM_LINE ) ) ||
+		  ( Serial_ACM_SetControlLine( ctx, unit, SERIAL_ACM_CONTROL_DEFAULT ) ) ) )
 	{
 		ioreq->io_Baud = 9600;
 		ioreq->io_ReadLen = 8;

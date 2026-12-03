@@ -106,7 +106,7 @@ NCM_DatagramsRX( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *used
 			{
 				ReadPacket( unit, buffer + frame, bytes - fcs );
 			}
-			else if ( ! memcmp( buffer + ndp, "IPS\0", 4 ) )
+			else if ( ! memcmp( buffer + ndp, format32 ? "ips\0" : "IPS\0", 4 ) )
 			{
 				MBIM_Receive( unit, buffer + frame, bytes );
 			}

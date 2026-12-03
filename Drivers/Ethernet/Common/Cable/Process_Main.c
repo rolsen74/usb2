@@ -17,6 +17,9 @@ unit_Process_MainLoop( struct devUnit *unit )
 {
 U32 mask;
 U32 link_signal;
+#ifdef WIRED_LINK_NOTIFY_SIGNAL
+U32 notify_signal;
+#endif
 
 	link_signal = 1UL << unit->unit_LinkPort->mp_SigBit;
 
@@ -24,6 +27,9 @@ U32 link_signal;
 
 	while( unit->unit_Running == TRUE )
 	{
+#ifdef WIRED_LINK_NOTIFY_SIGNAL
+		notify_signal = WIRED_LINK_NOTIFY_SIGNAL( unit );
+#endif
 		mask = IExec->Wait( 0
 			| SIGBREAKF_CTRL_C
 			| link_signal
@@ -31,6 +37,9 @@ U32 link_signal;
 			| unit->unit_BeginIOMsgPortBit
 			| unit->unit_USBBulkIn->MsgPortBit
 			| unit->unit_USBBulkOut->MsgPortBit
+#ifdef WIRED_LINK_NOTIFY_SIGNAL
+			| notify_signal
+#endif
 
 		);
 
@@ -67,6 +76,12 @@ U32 link_signal;
 
 			Wired_ArmLinkTimer( unit );
 		}
+#ifdef WIRED_LINK_NOTIFY_SIGNAL
+		else if ( ( mask & notify_signal ) && ( unit->unit_Configured ) )
+		{
+			Wired_UpdateLink( unit );
+		}
+#endif
 
 		/* Handle Messages from Network Stack */
 		if ( mask & unit->unit_BeginIOMsgPortBit )

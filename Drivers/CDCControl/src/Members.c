@@ -10,7 +10,6 @@
 
 #include "inc/CDC.h"
 #include <devices/usb2iso.h>
-#include "../../../inc_Private/usb2_cdc_isdn.h"
 
 // --
 
@@ -110,7 +109,6 @@ SetISOSize( const struct CDCInterface *cdc, const U8 *desc, U32 remaining, struc
 S32
 CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struct CDCISDNEndpoints *endpoints )
 {
-	struct CDCISDNTopology topology;
 	struct CDCISDNEndpoint *endpoint;
 
 	const U8 *desc;
@@ -118,6 +116,7 @@ CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, stru
 	U32 length;
 	U8 expected;
 	U8 type;
+	U8 direction;
 	S32 selected;
 	S32 found;
 
@@ -127,8 +126,7 @@ CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, stru
 	selected = FALSE;
 	found = FALSE;
 
-	if ( ( ! CDC_ISDNTopology( cdc->Config, cdc->ConfigSize, cdc->Info.InterfaceNumber, &topology ) ) ||
-		( ! topology.Members[number] ) )
+	if ( ! cdc->ISDN.Directions[number] )
 	{
 		return ( FALSE );
 	}
@@ -168,9 +166,10 @@ CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, stru
 			}
 
 			type = desc[3] & EPATT_Type_Mask;
-			endpoint = ( desc[2] & EPADR_Dir_Mask ) ? &endpoints->In : &endpoints->Out;
+			direction = ( desc[2] & EPADR_Dir_Mask ) ? CDC_ISDN_DATA_IN : CDC_ISDN_DATA_OUT;
+			endpoint = direction == CDC_ISDN_DATA_IN ? &endpoints->In : &endpoints->Out;
 
-			if ( ( endpoint->Type ) || ( ! expected ) ||
+			if ( ( ! ( cdc->ISDN.Directions[number] & direction ) ) || ( endpoint->Type ) || ( ! expected ) ||
 				( ( type != EPATT_Type_Bulk ) && ( type != EPATT_Type_Isochronous ) ) )
 			{
 				return ( FALSE );

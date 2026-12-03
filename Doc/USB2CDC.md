@@ -1,10 +1,13 @@
 # USB2 CDC control and data access
 
 Install `cls_CDCControl.Driver` and the matching `cls_CDC_*.Class` files
-in `LIBS:USB2/`. Reboot to load the rules. Use the numeric index from
-`Tools/USB2CDC list` to select an interface. Numeric arguments accept
-decimal and `0x` hexadecimal. The SDK interface in `interfaces/usb2cdc.h`
-provides the same operations to AmigaOS clients.
+in `LIBS:USB2/`. Reboot to load the rules. For DEVICE, copy the
+`FUNCTION:INTERFACE` selector from the first column of `Tools/USB2CDC list`.
+The selector stays valid for that attachment. After disconnecting and
+reconnecting the device, run `list` again. The tool reports if it could only
+list some interfaces. Numeric request arguments accept decimal and `0x`
+hexadecimal. The SDK in `interfaces/usb2cdc.h` provides the same operations
+to AmigaOS clients.
 
 ```text
 USB2CDC list
@@ -102,8 +105,10 @@ USB2CDC activate DEVICE INTERFACE ALTERNATE
 USB2CDC idle DEVICE
 ```
 
-Select a CDC Data interface from the control interface's USB Union.
-`members` lists each alternate's endpoint types and directions. A supported
+Select a CDC Data interface mapped by a USB terminal and listed in the
+control interface's USB Union. The driver validates the entity graph and
+checks that the USB terminals map to Data interfaces with the advertised
+directions. `members` lists each alternate's endpoint types and directions. A supported
 alternate has at least one bulk or isochronous data endpoint and at most
 one per direction. A bidirectional alternate uses the same transfer type
 in both directions.
@@ -119,6 +124,7 @@ stack when alternate zero has no endpoints. If a reset fails, retry `idle`.
 USB2CDC iso-info DEVICE INTERFACE ALTERNATE in|out
 USB2CDC receive-iso DEVICE INTERFACE ALTERNATE PACKETS FILE
 USB2CDC send-iso DEVICE INTERFACE ALTERNATE PACKETS FILE
+USB2CDC duplex-iso DEVICE INTERFACE ALTERNATE PACKETS BATCHES SEND_FILE RECEIVE_FILE
 ```
 
 `iso-info` reports the slot stride and maximum payload in the selected
@@ -137,13 +143,28 @@ The SDK uses `USB2_CDC_ISO_INFO` to discover the stride and capacity and
 `Value`. On successful transfer, `actual` is the record's full size.
 Count is limited to 254, and the complete record must fit within 65,535
 bytes. The host controller's schedule can impose a smaller limit.
-The CDC worker handles one command at a time. The USB timeout starts
-when the controller activates the request and is two seconds plus the
-scheduled interval span. CDC rejects a span over 28 seconds. Queue wait
-is additional. If the controller rejects a schedule, try fewer intervals.
-Use this API for discrete batches. Gap-free or simultaneous duplex
-streaming requires a different scheduling path. Applications supply the ISDN link protocol. Physical
-device testing is pending.
+The USB timeout starts when the controller activates the request and is
+two seconds plus the scheduled interval span. Queue wait is additional.
+If the controller rejects a schedule, try fewer intervals.
+
+`duplex-iso` submits IN and OUT together and keeps up to two requests
+queued per direction while moving through the files. Both directions use
+the same interface, alternate and service interval. Each file contains
+`BATCHES` consecutive records of `PACKETS` intervals, using the stride for
+that direction. Choose up to 255 batches, a span of at most 28 seconds,
+and at most 16 MiB for both files combined. The host controller determines
+whether queued batches run without gaps and when the directions start.
+The CDC worker handles the duplex exchange as one command. It drains both
+directions on failure or disconnect, and the Shell saves the incoming
+file after the full exchange succeeds. Earlier OUT batches may have been
+transmitted if an exchange fails.
+
+For `USB2_CDC_ISO_DUPLEX`, put the batch count in `Request` and the
+interval count per batch in `Value`. Use one buffer with the outgoing
+records followed by space for all incoming records. On success, `actual`
+is the entire buffer size. Applications supply the ISDN link protocol and
+the protocol wrapper when the USB terminal advertises one. Physical device
+testing is pending.
 
 ## CAPI Control (02 05)
 
@@ -185,15 +206,15 @@ and ISDN call control. Physical testing is pending.
 Run `USB2CDC members DEVICE` to see the formats, statistics, and segment
 limits. Format bits `0x02`, `0x04`, and `0x08` represent Types 1, 2, and 3.
 Select a nonzero CDC Data alternate with Bulk IN and OUT. The interface
-must also have an endpoint-free alternate 0. For device index 0, data
+must also have an endpoint-free alternate 0. For selector `219:3`, data
 interface 5, and alternate 1, a Type 1 exchange could use these commands.
 
 ```text
-USB2CDC activate 0 5 1
-USB2CDC write 0 0x50 1
-USB2CDC send 0 5 1 cells.bin
-USB2CDC receive 0 5 1 106 received.bin
-USB2CDC read 0 0x51 3 4 congestion.bin
+USB2CDC activate 219:3 5 1
+USB2CDC write 219:3 0x50 1
+USB2CDC send 219:3 5 1 cells.bin
+USB2CDC receive 219:3 5 1 106 received.bin
+USB2CDC read 219:3 0x51 3 4 congestion.bin
 ```
 
 `activate` reserves the alternate. The format request configures it
@@ -245,23 +266,26 @@ also shows paired interfaces for the other CDC subclasses.
 Send a binary file containing an AT command and its line terminator
 with request `00`, value 0. For the default carriage-return terminator,
 `AT` is the byte sequence `41 54 0D` in hexadecimal. The interface must
-advertise a nonzero AT protocol and maximum command size. The driver
-bounds the payload by that size.
+advertise a supported AT protocol or identify its external command set with
+protocol `0xFE`. Use `members` for the maximum command size and the external
+command set UUID when present. The driver bounds the payload by the
+advertised maximum, which must be at least 256 bytes.
 Use `notify` to wait for one eight-byte Response Available notification,
 then read the encapsulated response with request `01`, value 0, and a
 nonzero buffer length.
 
 ```text
-USB2CDC write 0 0x00 0 command.bin
-USB2CDC notify 0 notice.bin
-USB2CDC read 0 0x01 0 256 response-1.bin
+USB2CDC write 219:3 0x00 0 command.bin
+USB2CDC notify 219:3 notice.bin
+USB2CDC read 219:3 0x01 0 256 response-1.bin
 ```
 
 An AT response can span several reads. Save each chunk to a different
 file and join them in order. An empty read means the device has no bytes
 available at that moment. Device Management exchanges data through its
-control requests and uses Interrupt IN for notifications. Physical
-device testing is pending.
+control requests and uses Interrupt IN for notifications. SDK callers
+supplying fewer than eight bytes receive `USB2_CDC_SHORT_BUFFER` with
+`Actual` set to eight before USB I/O. Physical device testing is pending.
 
 ## Mobile Direct Line Model (02 0A)
 
@@ -278,7 +302,8 @@ model-specific messages. Physical device testing is pending.
 
 ## OBEX (02 0B 00)
 
-Use `members` to find the paired data interface and `activate` with
+Use `members` to find the paired data interface, plus the optional OBEX
+role, service UUID and service version. Use `activate` with
 a nonzero alternate that has one bulk IN and one bulk OUT endpoint.
 `send` accepts one complete OBEX packet.
 `receive` reads one complete packet using the length in the OBEX header.

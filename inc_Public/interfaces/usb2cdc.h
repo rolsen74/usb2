@@ -19,6 +19,7 @@
 #define USB2_CDC_MAX_MDLM_NOTICE ( 8U + USB2_CDC_MAX_TRANSFER )
 #define USB2_CDC_MAX_ISO_PACKETS 254U
 #define USB2_CDC_ISO_INFO_SIZE 4U
+#define USB2_CDC_MAX_ISO_DUPLEX ( 16U * 1024U * 1024U )
 
 enum USB2_CDCOperation
 {
@@ -42,7 +43,14 @@ enum USB2_CDCOperation
 	USB2_CDC_ISO_SEND,
 	// Request is EPADR_Dir_In or EPADR_Dir_Out. Reply is little-endian
 	// U16 slot stride and U16 payload capacity. Does not select the alternate.
-	USB2_CDC_ISO_INFO
+	USB2_CDC_ISO_INFO,
+	// ISDN only. Request is the number of batches and Value the intervals
+	// per batch. The alternate must have ISO IN and OUT with equal periods.
+	// Data holds all the OUT records, then space for all the IN records.
+	// Each uses the single-direction layout above and its own endpoint stride.
+	// Actual is the full combined size on success and zero on failure.
+	// On failure, IN records may be partly updated and OUT may already have sent.
+	USB2_CDC_ISO_DUPLEX
 };
 
 enum USB2_CDCResult
@@ -58,6 +66,7 @@ enum USB2_CDCResult
 
 struct USB2_CDCInfo
 {
+	// FunctionID and InterfaceNumber identify an interface while the function is attached.
 	USB2_ID FunctionID;
 	U16 VendorID;
 	U16 ProductID;
@@ -84,6 +93,7 @@ struct USB2CDCIFace
 	U32 APICALL (*Release)( struct USB2CDCIFace *Self );
 	void APICALL (*Expunge)( struct USB2CDCIFace *Self );
 	struct Interface *APICALL (*Clone)( struct USB2CDCIFace *Self );
+	// Returns the total bound interface count, even when capacity limits the copy.
 	U32 APICALL (*GetInterfaces)( struct USB2CDCIFace *Self, struct USB2_CDCInfo *entries, U32 capacity );
 	S32 APICALL (*Control)( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 		const struct USB2_CDCCommand *command, U8 *data, U32 length, U32 *actual );

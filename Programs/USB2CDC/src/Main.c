@@ -60,6 +60,34 @@ Number( const char *text, U32 limit, U32 *value )
 
 // --
 
+static S32
+Selector( const char *text, USB2_ID *function, U32 *interface )
+{
+	char *end;
+	unsigned long long id;
+
+	if ( ( text[0] < '0' ) || ( text[0] > '9' ) )
+	{
+		return ( FALSE );
+	}
+
+	errno = 0;
+
+	id = strtoull( text, &end, 10 );
+
+	if ( ( errno ) || ( ! id ) || ( *end != ':' ) || ( end[1] < '0' ) || ( end[1] > '9' ) ||
+		( ! Number( end + 1, 255, interface ) ) )
+	{
+		return ( FALSE );
+	}
+
+	*function = id;
+
+	return ( TRUE );
+}
+
+// --
+
 static void
 Usage( void )
 {
@@ -74,8 +102,10 @@ Usage( void )
 		"USB2CDC iso-info DEVICE INTERFACE ALTERNATE in|out\n"
 		"USB2CDC receive-iso DEVICE INTERFACE ALTERNATE PACKETS FILE\n"
 		"USB2CDC send-iso DEVICE INTERFACE ALTERNATE PACKETS FILE\n"
+		"USB2CDC duplex-iso DEVICE INTERFACE ALTERNATE PACKETS BATCHES SEND_FILE RECEIVE_FILE\n"
 		"USB2CDC activate DEVICE INTERFACE ALTERNATE\n"
-		"USB2CDC idle DEVICE" );
+		"USB2CDC idle DEVICE\n"
+		"DEVICE is the FUNCTION:INTERFACE selector from USB2CDC list." );
 }
 
 // --
@@ -224,12 +254,41 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 // --
 
 static S32
+ISOInfo( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct USB2_CDCCommand *command,
+	S32 read, U32 *stride, U32 *capacity )
+{
+	U8 info[USB2_CDC_ISO_INFO_SIZE];
+	U32 actual;
+	S32 result;
+
+	command->Operation = USB2_CDC_ISO_INFO;
+	command->Request = read ? EPADR_Dir_In : EPADR_Dir_Out;
+
+	result = cdc->Control( target, command, info, sizeof( info ), &actual );
+
+	if ( result )
+	{
+		return ( result );
+	}
+
+	if ( actual != sizeof( info ) )
+	{
+		return ( USB2_CDC_IO_ERROR );
+	}
+
+	*stride = info[0] | ( (U32) info[1] << 8 );
+	*capacity = info[2] | ( (U32) info[3] << 8 );
+
+	return ( ( *stride && *capacity ) ? USB2_CDC_OK : USB2_CDC_IO_ERROR );
+}
+
+// --
+
+static S32
 TransferISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, int argc, char **argv )
 {
 	struct USB2_CDCCommand command;
 
-	U8 info[USB2_CDC_ISO_INFO_SIZE];
-	U32 actual;
 	U32 interface;
 	U32 alternate;
 	U32 count;
@@ -267,23 +326,14 @@ TransferISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, int ar
 		return ( Report( USB2_CDC_BAD_ARGUMENT ) );
 	}
 
-	command = (struct USB2_CDCCommand) { .Operation = USB2_CDC_ISO_INFO,
-		.Request = read ? EPADR_Dir_In : EPADR_Dir_Out, .DataInterface = interface, .Alternate = alternate };
+	command = (struct USB2_CDCCommand) { .DataInterface = interface, .Alternate = alternate };
 
-	result = cdc->Control( target, &command, info, sizeof( info ), &actual );
-
-	if ( ( ! result ) && ( actual != sizeof( info ) ) )
-	{
-		result = USB2_CDC_IO_ERROR;
-	}
+	result = ISOInfo( cdc, target, &command, read, &stride, &capacity );
 
 	if ( result )
 	{
 		return ( Report( result ) );
 	}
-
-	stride = info[0] | ( (U32) info[1] << 8 );
-	capacity = info[2] | ( (U32) info[3] << 8 );
 
 	if ( query )
 	{
@@ -293,7 +343,7 @@ TransferISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, int ar
 		return ( USB2_CDC_OK );
 	}
 
-	if ( ( ! stride ) || ( count > USB2_CDC_MAX_TRANSFER / ( 2 + stride ) ) )
+	if ( count > USB2_CDC_MAX_TRANSFER / ( 2 + stride ) )
 	{
 		return ( Report( USB2_CDC_BAD_ARGUMENT ) );
 	}
@@ -307,12 +357,121 @@ TransferISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, int ar
 
 // --
 
+static S32
+TransferDuplex( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, int argc, char **argv )
+{
+	struct USB2_CDCCommand command;
+
+	U8 *outgoing;
+	U8 *data;
+	U32 interface;
+	U32 alternate;
+	U32 count;
+	U32 batches;
+	U32 in_stride;
+	U32 out_stride;
+	U32 capacity;
+	U32 intervals;
+	U32 out_size;
+	U32 length;
+	U32 actual;
+	S32 result;
+
+	if ( ( argc != 9 ) || ( ! Number( argv[3], 255, &interface ) ) || ( ! Number( argv[4], 255, &alternate ) ) ||
+		( ! Number( argv[5], USB2_CDC_MAX_ISO_PACKETS, &count ) ) || ( ! count ) ||
+		( ! Number( argv[6], 255, &batches ) ) || ( ! batches ) )
+	{
+		Usage();
+
+		return ( USB2_CDC_BAD_ARGUMENT );
+	}
+
+	command = (struct USB2_CDCCommand) { .DataInterface = interface, .Alternate = alternate };
+
+	result = ISOInfo( cdc, target, &command, TRUE, &in_stride, &capacity );
+
+	if ( result )
+	{
+		return ( Report( result ) );
+	}
+
+	result = ISOInfo( cdc, target, &command, FALSE, &out_stride, &capacity );
+
+	if ( result )
+	{
+		return ( Report( result ) );
+	}
+
+	intervals = count * batches;
+
+	if ( intervals > USB2_CDC_MAX_ISO_DUPLEX / ( 4 + in_stride + out_stride ) )
+	{
+		return ( Report( USB2_CDC_BAD_ARGUMENT ) );
+	}
+
+	out_size = intervals * ( 2 + out_stride );
+	length = intervals * ( 4 + in_stride + out_stride );
+	actual = 0;
+	errno = 0;
+
+	outgoing = Load( argv[7], out_size, &actual );
+
+	if ( ( ! outgoing ) || ( actual != out_size ) )
+	{
+		if ( errno )
+		{
+			perror( argv[7] );
+		}
+		else
+		{
+			fprintf( stderr, "USB2CDC: send file must contain %u bytes.\n", (unsigned) out_size );
+		}
+
+		free( outgoing );
+
+		return ( USB2_CDC_BAD_ARGUMENT );
+	}
+
+	data = realloc( outgoing, length );
+
+	if ( ! data )
+	{
+		free( outgoing );
+
+		return ( Report( USB2_CDC_NO_MEMORY ) );
+	}
+
+	command.Operation = USB2_CDC_ISO_DUPLEX;
+	command.Request = batches;
+	command.Value = count;
+
+	result = cdc->Control( target, &command, data, length, &actual );
+
+	if ( ! result )
+	{
+		if ( actual != length )
+		{
+			result = USB2_CDC_IO_ERROR;
+		}
+		else if ( ! Save( argv[8], data + out_size, length - out_size ) )
+		{
+			perror( argv[8] );
+
+			result = USB2_CDC_IO_ERROR;
+		}
+	}
+
+	free( data );
+
+	return ( Report( result ) );
+}
+
+// --
+
 static void
 PrintGUID( const U8 *guid )
 {
 	U32 index;
-
-	fputs( "MDLM model ", stdout );
 
 	for ( index = 0; index < 16; index++ )
 	{
@@ -323,8 +482,6 @@ PrintGUID( const U8 *guid )
 
 		printf( "%02X", (unsigned) guid[index] );
 	}
-
-	putchar( '\n' );
 }
 
 // --
@@ -428,7 +585,11 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 					break;
 				}
 
+				fputs( "MDLM model ", stdout );
+
 				PrintGUID( desc + 5 );
+
+				putchar( '\n' );
 
 				model_found = TRUE;
 			}
@@ -473,6 +634,30 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 			else if ( ( target->SubClass == 0x03 ) && ( desc[2] == 0x18 ) && ( length == 7 ) )
 			{
 				printf( "Telephone encapsulated command limit %u bytes\n", (unsigned) ( desc[5] | ( desc[6] << 8 ) ) );
+			}
+			else if ( ( target->SubClass == 0x09 ) && ( desc[2] == 0x14 ) && ( length == 7 ) )
+			{
+				printf( "Device Management encapsulated command limit %u bytes\n",
+					(unsigned) ( desc[5] | ( desc[6] << 8 ) ) );
+			}
+			else if ( ( target->SubClass == 0x09 ) && ( target->Protocol == 0xfe ) &&
+				( desc[2] == 0x16 ) && ( length == 22 ) )
+			{
+				fputs( "External command set ", stdout );
+
+				PrintGUID( desc + 6 );
+
+				putchar( '\n' );
+			}
+			else if ( ( target->SubClass == 0x0b ) && ( desc[2] == 0x19 ) &&
+				( length == 22 ) && ( ! ( desc[3] & 0xfe ) ) )
+			{
+				printf( "OBEX %s, service version 0x%04X, UUID ",
+					( desc[3] & 1 ) ? "client" : "server", (unsigned) ( desc[20] | ( desc[21] << 8 ) ) );
+
+				PrintGUID( desc + 4 );
+
+				putchar( '\n' );
 			}
 			else if ( ( target->SubClass == 0x07 ) && ( desc[2] == 0x10 ) && ( length == 12 ) )
 			{
@@ -536,31 +721,75 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 // --
 
 static S32
-Run( struct USB2CDCIFace *cdc, int argc, char **argv )
+SelectInterface( struct USB2CDCIFace *cdc, int argc, char **argv, struct USB2_CDCInfo *target )
 {
-	struct USB2_CDCInfo interfaces[CDC_LIST_CAPACITY];
-	struct USB2_CDCCommand command;
+	struct USB2_CDCInfo local[CDC_LIST_CAPACITY];
+	struct USB2_CDCInfo *interfaces;
+	struct USB2_CDCInfo *entry;
 
+	USB2_ID function;
+	U32 number;
+	U32 capacity;
 	U32 count;
 	U32 index;
-	U32 request;
-	U32 value;
-	U32 length;
-	U32 limit;
-	S32 read;
+	S32 list;
+	S32 truncated;
 	S32 result;
 
-	count = cdc->GetInterfaces( interfaces, CDC_LIST_CAPACITY );
-	count = count > CDC_LIST_CAPACITY ? CDC_LIST_CAPACITY : count;
+	list = ( argc == 1 ) || ( ( argc == 2 ) && ( ! strcmp( argv[1], "list" ) ) );
+	function = 0;
+	number = 0;
+	capacity = CDC_LIST_CAPACITY;
+	interfaces = local;
 
-	if ( ( argc == 1 ) || ( ( argc == 2 ) && ( ! strcmp( argv[1], "list" ) ) ) )
+	if ( ( ! list ) && ( ( argc < 3 ) || ( ! Selector( argv[2], &function, &number ) ) ) )
+	{
+		fputs( "USB2CDC: select a FUNCTION:INTERFACE value from USB2CDC list.\n", stderr );
+
+		return ( RETURN_FAIL );
+	}
+
+	count = cdc->GetInterfaces( interfaces, capacity );
+
+	if ( ( count > capacity ) && ( count <= SIZE_MAX / sizeof( *interfaces ) ) )
+	{
+		interfaces = malloc( count * sizeof( *interfaces ) );
+
+		if ( interfaces )
+		{
+			capacity = count;
+
+			count = cdc->GetInterfaces( interfaces, capacity );
+		}
+		else
+		{
+			interfaces = local;
+		}
+	}
+
+	truncated = count > capacity;
+
+	if ( truncated )
+	{
+		fprintf( stderr, "USB2CDC: interface list truncated to %u of %u entries.\n",
+			(unsigned) capacity, (unsigned) count );
+
+		count = capacity;
+	}
+
+	result = RETURN_FAIL;
+
+	if ( list )
 	{
 		for ( index = 0; index < count; index++ )
 		{
-			printf( "%u  %04X:%04X  02 %02X %02X  interface %u\n", (unsigned) index,
-				(unsigned) interfaces[index].VendorID, (unsigned) interfaces[index].ProductID,
-				(unsigned) interfaces[index].SubClass, (unsigned) interfaces[index].Protocol,
-				(unsigned) interfaces[index].InterfaceNumber );
+			entry = &interfaces[index];
+
+			printf( "%llu:%u  %04X:%04X  02 %02X %02X  interface %u\n",
+				(unsigned long long) entry->FunctionID, (unsigned) entry->InterfaceNumber,
+				(unsigned) entry->VendorID, (unsigned) entry->ProductID,
+				(unsigned) entry->SubClass, (unsigned) entry->Protocol,
+				(unsigned) entry->InterfaceNumber );
 		}
 
 		if ( ! count )
@@ -568,14 +797,57 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 			puts( "No bound CDC control interfaces found." );
 		}
 
-		return ( count ? RETURN_OK : RETURN_WARN );
+		result = ( ( count ) && ( ! truncated ) ) ? RETURN_OK : RETURN_WARN;
+	}
+	else
+	{
+		for ( index = 0; index < count; index++ )
+		{
+			entry = &interfaces[index];
+
+			if ( ( entry->FunctionID == function ) && ( entry->InterfaceNumber == number ) )
+			{
+				*target = *entry;
+				result = RETURN_OK;
+
+				break;
+			}
+		}
+
+		if ( result )
+		{
+			fputs( "USB2CDC: selected interface was not found. Run USB2CDC list again.\n", stderr );
+		}
 	}
 
-	if ( ( ! count ) || ( argc < 3 ) || ( ! Number( argv[2], count - 1, &index ) ) )
+	if ( interfaces != local )
 	{
-		fputs( "USB2CDC: select a device from USB2CDC list.\n", stderr );
+		free( interfaces );
+	}
 
-		return ( RETURN_FAIL );
+	return ( result );
+}
+
+// --
+
+static S32
+Run( struct USB2CDCIFace *cdc, int argc, char **argv )
+{
+	struct USB2_CDCInfo target;
+	struct USB2_CDCCommand command;
+
+	U32 request;
+	U32 value;
+	U32 length;
+	U32 limit;
+	S32 read;
+	S32 result;
+
+	result = SelectInterface( cdc, argc, argv, &target );
+
+	if ( ( result ) || ( argc < 3 ) )
+	{
+		return ( result );
 	}
 
 	command = (struct USB2_CDCCommand) { 0 };
@@ -584,14 +856,14 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 	{
 		command.Operation = USB2_CDC_DESCRIPTORS;
 
-		result = Transfer( cdc, &interfaces[index], &command, argv[3], USB2_CDC_MAX_TRANSFER );
+		result = Transfer( cdc, &target, &command, argv[3], USB2_CDC_MAX_TRANSFER );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}
 
 	if ( ( argc == 3 ) && ( ! strcmp( argv[1], "members" ) ) )
 	{
-		result = ShowMembers( cdc, &interfaces[index] );
+		result = ShowMembers( cdc, &target );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}
@@ -602,8 +874,8 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 
 		if ( argc == 5 )
 		{
-			if ( ( ( interfaces[index].SubClass != 0x01 ) && ( interfaces[index].SubClass != 0x03 ) &&
-				( interfaces[index].SubClass != 0x04 ) && ( interfaces[index].SubClass != 0x07 ) ) ||
+			if ( ( ( target.SubClass != 0x01 ) && ( target.SubClass != 0x03 ) &&
+				( target.SubClass != 0x04 ) && ( target.SubClass != 0x07 ) ) ||
 				( ! Number( argv[4], 0x8f, &value ) ) || ( value < 0x81 ) )
 			{
 				Report( USB2_CDC_BAD_ARGUMENT );
@@ -615,9 +887,9 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 			command.Value = value;
 		}
 
-		result = Transfer( cdc, &interfaces[index], &command, argv[3],
-			interfaces[index].SubClass == 0x0a ? USB2_CDC_MAX_MDLM_NOTICE :
-			interfaces[index].SubClass == 0x03 ? USB2_CDC_MAX_TRANSFER : 256 );
+		result = Transfer( cdc, &target, &command, argv[3],
+			target.SubClass == 0x0a ? USB2_CDC_MAX_MDLM_NOTICE :
+			target.SubClass == 0x03 ? USB2_CDC_MAX_TRANSFER : 256 );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}
@@ -626,7 +898,7 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 	{
 		command.Operation = USB2_CDC_IDLE;
 
-		result = Transfer( cdc, &interfaces[index], &command, NULL, 0 );
+		result = Transfer( cdc, &target, &command, NULL, 0 );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}
@@ -638,14 +910,21 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		command.DataInterface = request;
 		command.Alternate = value;
 
-		result = Transfer( cdc, &interfaces[index], &command, NULL, 0 );
+		result = Transfer( cdc, &target, &command, NULL, 0 );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}
 
 	if ( ( ! strcmp( argv[1], "iso-info" ) ) || ( ! strcmp( argv[1], "receive-iso" ) ) || ( ! strcmp( argv[1], "send-iso" ) ) )
 	{
-		result = TransferISO( cdc, &interfaces[index], argc, argv );
+		result = TransferISO( cdc, &target, argc, argv );
+
+		return ( result ? RETURN_FAIL : RETURN_OK );
+	}
+
+	if ( ! strcmp( argv[1], "duplex-iso" ) )
+	{
+		result = TransferDuplex( cdc, &target, argc, argv );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}
@@ -655,7 +934,7 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 
 	if ( ( ( read ) && ( argc == 7 ) ) || ( ( argc == 6 ) && ( ! strcmp( argv[1], "send" ) ) ) )
 	{
-		limit = interfaces[index].SubClass == 0x05 ? USB2_CDC_MAX_CAPI_TRANSFER : USB2_CDC_MAX_TRANSFER;
+		limit = target.SubClass == 0x05 ? USB2_CDC_MAX_CAPI_TRANSFER : USB2_CDC_MAX_TRANSFER;
 
 		if ( ( Number( argv[3], 255, &request ) ) && ( Number( argv[4], 255, &value ) ) &&
 			( ( ! read ) || ( ( Number( argv[5], limit, &length ) ) && ( length ) ) ) )
@@ -664,7 +943,7 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 			command.DataInterface = request;
 			command.Alternate = value;
 
-			result = Transfer( cdc, &interfaces[index], &command, argv[argc - 1], length );
+			result = Transfer( cdc, &target, &command, argv[argc - 1], length );
 
 			return ( result ? RETURN_FAIL : RETURN_OK );
 		}
@@ -683,7 +962,7 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 			command.Request = request;
 			command.Value = value;
 
-			result = Transfer( cdc, &interfaces[index], &command, read ? argv[6] : ( argc == 6 ? argv[5] : NULL ), length );
+			result = Transfer( cdc, &target, &command, read ? argv[6] : ( argc == 6 ? argv[5] : NULL ), length );
 
 			return ( result ? RETURN_FAIL : RETURN_OK );
 		}

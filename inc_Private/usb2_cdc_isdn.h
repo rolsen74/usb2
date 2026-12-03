@@ -19,11 +19,14 @@
 #define CDC_ISDN_SET_UNIT 0x37
 #define CDC_ISDN_GET_UNIT 0x38
 #define CDC_ISDN_CLEAR_UNIT 0x39
+#define CDC_ISDN_DATA_IN 0x01
+#define CDC_ISDN_DATA_OUT 0x02
 
 struct CDCISDNTopology
 {
 	U8 Entities[256];
 	U8 Members[256];
+	U8 Directions[256];
 	U8 Capabilities;
 };
 

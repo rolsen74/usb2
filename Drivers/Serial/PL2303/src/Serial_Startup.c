@@ -106,13 +106,18 @@ Serial_Startup( struct SerialContext *ctx, struct SerialUnit *unit )
 		return ( FALSE );
 	}
 
-	if ( ( unit->ACM ) && ( ! ( unit->ACMCapabilities & SERIAL_ACM_LINE ) ) )
+	if ( unit->ACM )
 	{
-		return ( TRUE );
+		if ( ! ( unit->ACMCapabilities & SERIAL_ACM_LINE ) )
+		{
+			return ( TRUE );
+		}
+
+		return ( Serial_ACM_SetControlLine( ctx, unit, SERIAL_ACM_CONTROL_DEFAULT ) );
 	}
 
 	return ( Serial_Control( ctx, unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-		0x22, 3, unit->ACM ? unit->StartMsg->InterfaceDescriptor->InterfaceNumber : 0, NULL, 0 ) );
+		0x22, 3, 0, NULL, 0 ) );
 }
 
 // --

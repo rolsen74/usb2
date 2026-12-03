@@ -113,11 +113,17 @@ CDC_Idle( struct CDCInterface *cdc )
 static S32
 ObtainEndpoints( struct CDCInterface *cdc, struct CDCChannel *channel, S32 framed, const struct CDCISDNEndpoints *isdn_endpoints )
 {
+	S32 duplex;
+
+	duplex = ( isdn_endpoints ) && ( isdn_endpoints->In.Type == EPATT_Type_Isochronous ) &&
+		( isdn_endpoints->Out.Type == EPATT_Type_Isochronous ) && ( isdn_endpoints->In.Period == isdn_endpoints->Out.Period );
+
 	if ( ( ! isdn_endpoints ) || ( isdn_endpoints->In.Type ) )
 	{
 		channel->In = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, channel->Number,
 			USB2Tag_EPRes_EPType, isdn_endpoints ? isdn_endpoints->In.Type : EPATT_Type_Bulk,
 			USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
+			duplex ? USB2Tag_EPRes_NrOfIORequest : TAG_IGNORE, CDC_ISO_QUEUE_DEPTH,
 			USB2Tag_EPRes_BufferSize, framed ? USB2Val_BufferSize_MaxPacketSize : 0, TAG_END );
 	}
 
@@ -125,7 +131,8 @@ ObtainEndpoints( struct CDCInterface *cdc, struct CDCChannel *channel, S32 frame
 	{
 		channel->Out = cdc->USB->USB2_EPRes_ObtainTags( cdc->Registration, USB2Tag_EPRes_InterfaceNr, channel->Number,
 			USB2Tag_EPRes_EPType, isdn_endpoints ? isdn_endpoints->Out.Type : EPATT_Type_Bulk,
-			USB2Tag_EPRes_EPDirection, EPADR_Dir_Out, TAG_END );
+			USB2Tag_EPRes_EPDirection, EPADR_Dir_Out,
+			duplex ? USB2Tag_EPRes_NrOfIORequest : TAG_IGNORE, CDC_ISO_QUEUE_DEPTH, TAG_END );
 	}
 
 	if ( isdn_endpoints )
@@ -340,6 +347,7 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	U8 type;
 	S32 iso;
 	S32 iso_info;
+	S32 duplex;
 	S32 read;
 	S32 atm;
 	S32 error;
@@ -350,9 +358,10 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	endpoint = NULL;
 	iso = ( command->Operation == USB2_CDC_ISO_RECEIVE ) || ( command->Operation == USB2_CDC_ISO_SEND );
 	iso_info = command->Operation == USB2_CDC_ISO_INFO;
+	duplex = command->Operation == USB2_CDC_ISO_DUPLEX;
 	read = ( command->Operation == USB2_CDC_RECEIVE ) || ( command->Operation == USB2_CDC_ISO_RECEIVE );
 
-	if ( ( ( iso ) || ( iso_info ) ) && ( cdc->Info.SubClass != 0x04 ) )
+	if ( ( ( iso ) || ( iso_info ) || ( duplex ) ) && ( cdc->Info.SubClass != 0x04 ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -374,7 +383,7 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( USB2_CDC_BAD_ARGUMENT );
 	}
 
-	if ( ( cdc->Info.SubClass != 0x05 ) && ( request->Length > USB2_CDC_MAX_TRANSFER ) )
+	if ( ( cdc->Info.SubClass != 0x05 ) && ( ! duplex ) && ( request->Length > USB2_CDC_MAX_TRANSFER ) )
 	{
 		return ( USB2_CDC_BAD_ARGUMENT );
 	}
@@ -420,12 +429,26 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 		endpoint = read ? &isdn.In : &isdn.Out;
 		type = iso ? EPATT_Type_Isochronous : EPATT_Type_Bulk;
 
-		if ( ( command->Operation != USB2_CDC_ACTIVATE ) && ( endpoint->Type != type ) )
+		if ( duplex )
+		{
+			if ( ( isdn.In.Type != EPATT_Type_Isochronous ) || ( isdn.Out.Type != EPATT_Type_Isochronous ) ||
+				( isdn.In.Period != isdn.Out.Period ) )
+			{
+				return ( USB2_CDC_UNSUPPORTED );
+			}
+
+			if ( ! CDC_ISODuplexValid( request, &isdn ) )
+			{
+				return ( USB2_CDC_BAD_ARGUMENT );
+			}
+		}
+		else if ( ( command->Operation != USB2_CDC_ACTIVATE ) && ( endpoint->Type != type ) )
 		{
 			return ( USB2_CDC_UNSUPPORTED );
 		}
 
-		if ( ( iso ) && ( ! CDC_ISOValid( request, endpoint ) ) )
+		if ( ( iso ) && ( ( request->Length != (U32) command->Value * ( 2 + endpoint->Stride ) ) ||
+			( ! CDC_ISOValid( request->Data, command->Value, endpoint, read ) ) ) )
 		{
 			return ( USB2_CDC_BAD_ARGUMENT );
 		}
@@ -509,6 +532,11 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	if ( command->Operation == USB2_CDC_ACTIVATE )
 	{
 		return ( USB2_CDC_OK );
+	}
+
+	if ( duplex )
+	{
+		return ( CDC_ISODuplex( cdc, channel, request, &isdn ) );
 	}
 
 	if ( ( read ) && ( cdc->Info.SubClass == 0x05 ) )

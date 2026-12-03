@@ -44,6 +44,10 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 	{
 		limit = USB2_CDC_MAX_MDLM_NOTICE;
 	}
+	else if ( ( target->SubClass == 0x04 ) && ( command->Operation == USB2_CDC_ISO_DUPLEX ) )
+	{
+		limit = USB2_CDC_MAX_ISO_DUPLEX;
+	}
 
 	if ( length > limit )
 	{

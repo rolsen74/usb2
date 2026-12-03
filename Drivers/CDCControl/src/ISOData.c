@@ -12,11 +12,6 @@
 
 // --
 
-// Keep synchronous batches bounded while allowing intervals longer than CDC_TIMEOUT.
-#define CDC_ISO_MAX_WAIT 30000000U
-
-// --
-
 static U32
 ReadLength( const U8 *record, U32 index )
 {
@@ -26,26 +21,22 @@ ReadLength( const U8 *record, U32 index )
 // --
 
 S32
-CDC_ISOValid( const struct CDCRequest *request, const struct CDCISDNEndpoint *endpoint )
+CDC_ISOValid( const U8 *record, U32 count, const struct CDCISDNEndpoint *endpoint, S32 read )
 {
-	U32 count;
 	U32 index;
 	U32 length;
 
-	count = request->Command.Value;
-
 	if ( ( ! count ) || ( count > USB2_CDC_MAX_ISO_PACKETS ) ||
-		( request->Length != count * ( 2 + endpoint->Stride ) ) ||
 		( count - 1 > ( CDC_ISO_MAX_WAIT - CDC_TIMEOUT ) / endpoint->Period ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( request->Command.Operation == USB2_CDC_ISO_SEND )
+	if ( ! read )
 	{
 		for( index = 0; index < count; index++ )
 		{
-			length = ReadLength( request->Data, index );
+			length = ReadLength( record, index );
 
 			if ( ( ! length ) || ( length > endpoint->Capacity ) )
 			{
@@ -59,54 +50,64 @@ CDC_ISOValid( const struct CDCRequest *request, const struct CDCISDNEndpoint *en
 
 // --
 
-S32
-CDC_ISOData( struct USB2_EPResource *resource, struct CDCRequest *request, const struct CDCISDNEndpoint *endpoint )
+void
+CDC_ISOPrepare( struct CDCISOTransfer *transfer, struct USB2_IORequest *io, U8 *record,
+	U32 count, const struct CDCISDNEndpoint *endpoint, S32 read )
 {
-	struct USB2_IORequest *io;
-
-	U16 lengths[USB2_CDC_MAX_ISO_PACKETS];
-	U8 *slots;
-	U8 *record;
-	U32 payload;
-	U32 count;
 	U32 index;
-	U32 byte;
 	U32 length;
-	S32 read;
-	S32 error;
 
-	count = request->Command.Value;
-	record = request->Data;
-	read = request->Command.Operation == USB2_CDC_ISO_RECEIVE;
-	payload = 0;
-
-	slots = record + 2 * count;
+	transfer->IO = io;
+	transfer->Record = record;
+	transfer->Payload = 0;
 
 	for( index = 0; index < count; index++ )
 	{
-		lengths[index] = USB2_ISO_PACKET_ERROR;
+		transfer->Lengths[index] = USB2_ISO_PACKET_ERROR;
 
 		if ( ! read )
 		{
 			length = ReadLength( record, index );
 
-			lengths[index] = length;
-			payload += length;
+			transfer->Lengths[index] = length;
+			transfer->Payload += length;
 		}
 	}
 
-	io = resource->IORequests[0];
 	io->io_Command = read ? CMD_READ : CMD_WRITE;
-	io->io_Data = slots;
+	io->io_Data = record + 2 * count;
 	io->io_Length = count * endpoint->Stride;
 	io->io_Offset = 0;
 	io->io_TimeOut = CDC_TIMEOUT + ( count - 1 ) * endpoint->Period;
 	io->io_AllowShortPackets = read;
-	io->io_IsoPacketLengths = lengths;
+	io->io_IsoPacketLengths = transfer->Lengths;
 	io->io_IsoPacketCount = count;
+}
 
-	error = IExec->DoIO( (PTR) io );
+// --
 
+S32
+CDC_ISOComplete( struct CDCISOTransfer *transfer, const struct CDCISDNEndpoint *endpoint, S32 error )
+{
+	struct USB2_IORequest *io;
+
+	U8 *slots;
+	U8 *record;
+	U32 count;
+	U32 payload;
+	U32 index;
+	U32 byte;
+	U32 length;
+	S32 read;
+
+	io = transfer->IO;
+	record = transfer->Record;
+	payload = transfer->Payload;
+	count = io->io_IsoPacketCount;
+	read = io->io_Command == CMD_READ;
+	slots = record + 2 * count;
+
+	transfer->IO = NULL;
 	io->io_Data = NULL;
 	io->io_IsoPacketLengths = NULL;
 	io->io_IsoPacketCount = 0;
@@ -120,7 +121,7 @@ CDC_ISOData( struct USB2_EPResource *resource, struct CDCRequest *request, const
 	{
 		for( index = 0; index < count; index++ )
 		{
-			length = lengths[index];
+			length = transfer->Lengths[index];
 
 			if ( length == USB2_ISO_PACKET_ERROR )
 			{
@@ -142,7 +143,7 @@ CDC_ISOData( struct USB2_EPResource *resource, struct CDCRequest *request, const
 
 		for( index = 0; index < count; index++ )
 		{
-			length = lengths[index];
+			length = transfer->Lengths[index];
 
 			// Clear all bytes outside the interval's actual payload before publishing its slot.
 			byte = length == USB2_ISO_PACKET_ERROR ? 0 : length;
@@ -157,9 +158,32 @@ CDC_ISOData( struct USB2_EPResource *resource, struct CDCRequest *request, const
 		}
 	}
 
-	request->Actual = request->Length;
-
 	return ( USB2_CDC_OK );
+}
+
+// --
+
+S32
+CDC_ISOData( struct USB2_EPResource *resource, struct CDCRequest *request, const struct CDCISDNEndpoint *endpoint )
+{
+	struct CDCISOTransfer transfer;
+
+	S32 result;
+	S32 error;
+
+	CDC_ISOPrepare( &transfer, resource->IORequests[0], request->Data, request->Command.Value,
+		endpoint, request->Command.Operation == USB2_CDC_ISO_RECEIVE );
+
+	error = IExec->DoIO( (PTR) transfer.IO );
+
+	result = CDC_ISOComplete( &transfer, endpoint, error );
+
+	if ( ! result )
+	{
+		request->Actual = request->Length;
+	}
+
+	return ( result );
 }
 
 // --

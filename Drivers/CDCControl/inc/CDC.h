@@ -12,8 +12,11 @@
 #include <proto/exec.h>
 #include <interfaces/usb2.h>
 #include <interfaces/usb2cdc.h>
+#include "../../../inc_Private/usb2_cdc_isdn.h"
 
 #define CDC_TIMEOUT 2000000U
+#define CDC_ISO_MAX_WAIT 30000000U
+#define CDC_ISO_QUEUE_DEPTH 2
 #define CDC_OBEX_HEADER_SIZE 3
 #define CDC_CAPI_PREFIX_SIZE 18
 #define CDC_DIRECT_LINE_PULSE 0x01
@@ -34,6 +37,14 @@ struct CDCISDNEndpoints
 {
 	struct CDCISDNEndpoint In;
 	struct CDCISDNEndpoint Out;
+};
+
+struct CDCISOTransfer
+{
+	struct USB2_IORequest *IO;
+	U8 *Record;
+	U32 Payload;
+	U16 Lengths[ USB2_CDC_MAX_ISO_PACKETS ];
 };
 
 struct CDCDriver
@@ -82,9 +93,11 @@ struct CDCInterface
 	struct MsgPort *Commands;
 	struct CDCChannel *Channels;
 	struct CDCNotice Notices[ CDC_NOTICE_ENDPOINTS ];
+	struct CDCISDNTopology ISDN;
 	U8 *Config;
 	U32 ConfigSize;
 	U16 MaxCommand;
+	U16 ManagementEndpoint;
 	U16 ATMType2Limit;
 	U16 ATMType3Limit;
 	U8 ATMFormats;
@@ -135,8 +148,14 @@ S32 CDC_ReadCAPI( struct CDCInterface *cdc, struct CDCChannel *channel, struct C
 S32 CDC_ValidCAPIMessage( const U8 *data, U32 length );
 S32 CDC_HasMember( const struct CDCInterface *cdc, U8 number );
 S32 CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struct CDCISDNEndpoints *endpoints );
-S32 CDC_ISOValid( const struct CDCRequest *request, const struct CDCISDNEndpoint *endpoint );
+S32 CDC_ISOValid( const U8 *record, U32 count, const struct CDCISDNEndpoint *endpoint, S32 read );
+void CDC_ISOPrepare( struct CDCISOTransfer *transfer, struct USB2_IORequest *io, U8 *record,
+	U32 count, const struct CDCISDNEndpoint *endpoint, S32 read );
+S32 CDC_ISOComplete( struct CDCISOTransfer *transfer, const struct CDCISDNEndpoint *endpoint, S32 error );
 S32 CDC_ISOData( struct USB2_EPResource *resource, struct CDCRequest *request, const struct CDCISDNEndpoint *endpoint );
+S32 CDC_ISODuplexValid( const struct CDCRequest *request, const struct CDCISDNEndpoints *endpoints );
+S32 CDC_ISODuplex( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request,
+	const struct CDCISDNEndpoints *endpoints );
 S32 CDC_ISDNRequest( const struct CDCInterface *cdc, const struct CDCRequest *request );
 S32 CDC_CAPIMember( const struct CDCInterface *cdc, U8 number, U8 alternate );
 S32 CDC_CAPIConfig( const struct CDCInterface *cdc );
@@ -146,6 +165,7 @@ const U8 *CDC_FindFunctional( const struct CDCInterface *cdc, U8 subtype, U8 min
 const U8 *CDC_FindInterfaceFunctional( const struct CDCInterface *cdc, U8 number, U8 subtype, U8 minimum );
 void CDC_LoadTelephone( struct CDCInterface *cdc );
 S32 CDC_TelephoneConfig( const struct CDCInterface *cdc );
+S32 CDC_ManagementConfig( struct CDCInterface *cdc );
 S32 CDC_TelephoneRequest( const struct CDCInterface *cdc, const struct CDCRequest *request );
 S32 CDC_PSTNNoticeHeader( const struct CDCInterface *cdc, const U8 *data, U32 payload );
 S32 CDC_PSTNNoticePayload( const U8 *data, U32 length );

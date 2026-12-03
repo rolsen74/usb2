@@ -15,9 +15,11 @@
 #define MBIM_IP_INFO_SIZE 60U
 #define MBIM_CONTROL_MAX 4096U
 #define MBIM_LOGICAL_BUFFER 65536U
+#define MBIM_OPEN 1U
+#define MBIM_CLOSE 2U
+#define MBIM_COMMAND 3U
 #define MBIM_COMMAND_DONE 0x80000003U
 #define MBIM_FUNCTION_ERROR 0x80000004U
-#define MBIM_SUBCLASS 0x0e
 #define MBIM_COMMAND_HEADER 48U
 #define MBIM_SIGNAL_INFO_SIZE 20U
 #define MBIM_PACKET_SERVICE_INFO_SIZE 28U
@@ -68,14 +70,15 @@ struct Session
 	struct TimeRequest *Timer;
 	U8 *Fragment;
 	U32 Transaction;
+	U32 PendingResponses;
 	U16 Interface;
 	U16 Size;
 };
 
-U16 MBIM_ControlSize( struct USB2_Interface *ifc, BOOL native_only );
+BOOL MBIM_GetAlternate( struct Session *session, U8 *alternate );
 U32 MBIM_Response( struct Session *session, U8 *buffer, U32 type, U32 transaction, BOOL scan );
 BOOL MBIM_Exchange( struct Session *session, U8 *buffer, U32 type, U16 size, U32 transaction );
-S32 MBIM_Probe( struct USB2_Interface *ifc, U16 size, enum MBIMProbeMode mode, U32 session_id );
+S32 MBIM_Probe( struct USB2_Interface *ifc, U16 size, U8 alternate, enum MBIMProbeMode mode, U32 session_id );
 
 BOOL MBIM_UnlockPIN( struct Session *session, U8 *buffer );
 U32 MBIM_PinCommand( struct Session *session, U8 *buffer, const U8 *info, U16 size, U32 *status );

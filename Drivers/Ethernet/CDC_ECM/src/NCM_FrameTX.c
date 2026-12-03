@@ -67,7 +67,7 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 
 		CDC_Put32( buffer + 12, ndp_offset );
 
-		memcpy( ndp, "ncm0", 4 );
+		memcpy( ndp, header ? "ips\0" : "ncm0", 4 );
 
 		CDC_Put16( ndp + 4, NCM_NDP32_SIZE );
 

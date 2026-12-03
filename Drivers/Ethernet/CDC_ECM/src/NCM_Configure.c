@@ -20,6 +20,8 @@
 #define NCM_HAS_NTB32 0x02
 #define NCM_HAS_DATAGRAM_SIZE 0x08
 #define NCM_HAS_CRC_MODE 0x10
+#define NCM_HAS_RX_DATAGRAM_LIMIT 0x20
+#define NCM_RX_DATAGRAM_LIMIT 64U
 #define NCM_GET_CRC_MODE 0x89
 #define NCM_SET_CRC_MODE 0x8a
 #define NCM_GET_EXTENDED_MODE 0x8b
@@ -151,7 +153,7 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	struct NCMLayout out;
 
 	U8 parameters[28];
-	U8 input_size[4];
+	U8 input_size[8];
 	U8 datagram_size[2];
 	U8 mode[2];
 	U32 header;
@@ -249,7 +251,7 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	}
 	else
 	{
-		format = ( ( ! mbim ) && ( formats & NCM_HAS_NTB32 ) ) ? NCM_FORMAT_32 : NCM_FORMAT_16;
+		format = ( formats & NCM_HAS_NTB32 ) ? NCM_FORMAT_32 : NCM_FORMAT_16;
 
 		for( ;; )
 		{
@@ -286,16 +288,32 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 
 	CDC_Put32( input_size, rx );
 
-	if ( ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x86, 0, interface, input_size, sizeof( input_size ) ) ) ||
+	if ( ( ! mbim ) && ( capabilities & NCM_HAS_RX_DATAGRAM_LIMIT ) )
+	{
+		CDC_Put32( input_size + 4, NCM_RX_DATAGRAM_LIMIT );
+
+		error = Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x86, 0, interface, input_size, sizeof( input_size ) );
+	}
+	else
+	{
+		error = USB2Err_Host_Stall;
+	}
+
+	if ( error == USB2Err_Host_Stall )
+	{
+		error = Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x86, 0, interface, input_size, 4 );
+	}
+
+	if ( ( error ) ||
 		( ( ! mbim ) && ( ! extended ) && ( capabilities & NCM_HAS_CRC_MODE ) &&
 		( ! NCM_ConfigureCRC( unit, interface ) ) ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( capabilities & NCM_HAS_DATAGRAM_SIZE )
+	if ( ( capabilities & NCM_HAS_DATAGRAM_SIZE ) && ( ( ! mbim ) || ( unit->unit_MBIMMaxSegment >= ETHERNET_MTU ) ) )
 	{
-		CDC_Put16( datagram_size, mtu );
+		CDC_Put16( datagram_size, ETHERNET_MTU );
 
 		if ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x88, 0, interface, datagram_size, sizeof( datagram_size ) ) )
 		{

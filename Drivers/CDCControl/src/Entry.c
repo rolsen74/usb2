@@ -50,6 +50,11 @@ ValidConfig( struct CDCInterface *cdc )
 			return ( CDC_TelephoneConfig( cdc ) );
 		}
 
+		case 0x04:
+		{
+			return ( CDC_ISDNTopology( cdc->Config, cdc->ConfigSize, cdc->Info.InterfaceNumber, &cdc->ISDN ) );
+		}
+
 		case 0x05:
 		{
 			return ( CDC_CAPIConfig( cdc ) );
@@ -64,6 +69,11 @@ ValidConfig( struct CDCInterface *cdc )
 		{
 			desc = CDC_FindFunctional( cdc, 0x11, 5 );
 			break;
+		}
+
+		case 0x09:
+		{
+			return ( CDC_ManagementConfig( cdc ) );
 		}
 
 		case 0x0a:

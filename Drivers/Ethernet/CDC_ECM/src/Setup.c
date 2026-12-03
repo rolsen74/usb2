@@ -119,6 +119,11 @@ Driver_Setup( struct devUnit *unit )
 		return ( FALSE );
 	}
 
+	if ( unit->unit_NCMExtended )
+	{
+		NCM_ConfigureMedium( unit );
+	}
+
 	unit->unit_ControlNeedsSetup = FALSE;
 
 	return ( TRUE );

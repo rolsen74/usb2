@@ -23,30 +23,55 @@ static const U8 BasicConnect[16] =
 void
 MBIM_HandleIndication( struct devUnit *unit, const U8 *reply, U32 length )
 {
-	if ( ( length >= MBIM_INDICATE_HEADER + 36 ) && ( CDC_Get32( reply ) == MBIM_INDICATE ) &&
-		( CDC_Get32( reply + 12 ) == 1 ) && ( ! CDC_Get32( reply + 16 ) ) &&
-		( ! memcmp( reply + 20, BasicConnect, sizeof( BasicConnect ) ) ) &&
-		( CDC_Get32( reply + 36 ) == MBIM_CID_CONNECT ) &&
-		( CDC_Get32( reply + 40 ) >= 36 ) && ( CDC_Get32( reply + 40 ) <= length - 44 ) &&
+	U32 payload;
+	U32 cid;
+
+	if ( ( length < MBIM_INDICATE_HEADER ) || ( CDC_Get32( reply ) != MBIM_INDICATE ) ||
+		( CDC_Get32( reply + 12 ) != 1 ) || ( CDC_Get32( reply + 16 ) ) ||
+		( memcmp( reply + 20, BasicConnect, sizeof( BasicConnect ) ) ) )
+	{
+		return;
+	}
+
+	payload = CDC_Get32( reply + 40 );
+
+	if ( payload != length - MBIM_INDICATE_HEADER )
+	{
+		return;
+	}
+
+	cid = CDC_Get32( reply + 36 );
+
+	if ( ( cid == MBIM_CID_CONNECT ) && ( payload >= 36 ) &&
 		( ! CDC_Get32( reply + 44 ) ) && ( CDC_Get32( reply + 48 ) == MBIM_DEACTIVATED ) )
 	{
+		if ( unit->unit_ECMLink )
+		{
+			unit->unit_MBIMActivationSent = FALSE;
+			unit->unit_MBIMRetryTime = MBIM_Now();
+		}
+
+		if ( unit->unit_MBIMRecovery.Step == MBIM_RECOVERY_IP_CONFIG )
+		{
+			unit->unit_MBIMActivationSent = FALSE;
+			unit->unit_MBIMRecovery.Error = MBIM_ERROR_CANCEL;
+		}
+
 		unit->unit_ECMLink = FALSE;
 
 		MBIM_Unpublish( unit );
+	}
+	else if ( ( cid == MBIM_CID_IP_CONFIGURATION ) && ( unit->unit_ECMLink ) )
+	{
+		MBIM_ApplyIPConfig( unit, reply + MBIM_INDICATE_HEADER, payload );
 	}
 }
 
 // --
 
-U32
-MBIM_BasicCommand( struct devUnit *unit, U32 cid, S32 set, const U8 *data, U16 size, U32 timeout )
+U16
+MBIM_EncodeBasic( U8 *request, U32 cid, S32 set, const U8 *data, U16 size )
 {
-	U8 request[48 + MBIM_CONNECT_INFO_MAX];
-	const U8 *reply;
-	U32 length;
-	U32 payload;
-	U32 status;
-
 	if ( size > MBIM_CONNECT_INFO_MAX )
 	{
 		return ( 0 );
@@ -69,12 +94,17 @@ MBIM_BasicCommand( struct devUnit *unit, U32 cid, S32 set, const U8 *data, U16 s
 		memcpy( request + 48, data, size );
 	}
 
-	length = MBIM_Exchange( unit, MBIM_COMMAND, request, 48 + size, timeout );
+	return ( MBIM_COMMAND_HEADER + size );
+}
 
-	if ( ( cid == MBIM_CID_CONNECT ) && ( set ) )
-	{
-		MBIM_ClearSecret( request, 48 + size );
-	}
+// --
+
+U32
+MBIM_BasicResult( struct devUnit *unit, U32 cid, U32 length )
+{
+	const U8 *reply;
+	U32 payload;
+	U32 status;
 
 	reply = unit->unit_MBIMReply;
 
@@ -95,6 +125,30 @@ MBIM_BasicCommand( struct devUnit *unit, U32 cid, S32 set, const U8 *data, U16 s
 	}
 
 	return ( ( payload == length - 48 ) ? payload : 0 );
+}
+
+U32
+MBIM_BasicCommand( struct devUnit *unit, U32 cid, S32 set, const U8 *data, U16 size, U32 timeout )
+{
+	U8 request[MBIM_COMMAND_HEADER + MBIM_CONNECT_INFO_MAX];
+	U16 bytes;
+	U32 length;
+
+	bytes = MBIM_EncodeBasic( request, cid, set, data, size );
+
+	if ( ! bytes )
+	{
+		return ( 0 );
+	}
+
+	length = MBIM_Exchange( unit, MBIM_COMMAND, request, bytes, timeout );
+
+	if ( ( cid == MBIM_CID_CONNECT ) && ( set ) )
+	{
+		MBIM_ClearSecret( request, bytes );
+	}
+
+	return ( MBIM_BasicResult( unit, cid, length ) );
 }
 
 // --

@@ -93,7 +93,13 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 			{
 				unit->unit_MBIMControlSize = CDC_Get16( config + 5 );
 				unit->unit_MBIMMTU = CDC_Get16( config + 9 );
+				unit->unit_MBIMMaxSegment = unit->unit_MBIMMTU;
 				unit->unit_MBIMCapabilities = config[11];
+			}
+			else if ( ( config[2] == 0x1c ) && ( length >= 8 ) &&
+				( ( mbim_alternate ) || ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ) )
+			{
+				unit->unit_MBIMPreferredMTU = CDC_Get16( config + 6 );
 			}
 		}
 
@@ -280,9 +286,10 @@ ECM_Prepare( struct devUnit *unit, U32 *number )
 		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_AllowShortPackets, TRUE,
 		USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize, TAG_END );
 
-	unit->unit_ECMLink = unit->unit_CDCSubclass != CDC_SUBCLASS_MBIM;
+	unit->unit_ECMLink = ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) ||
+		( ( unit->unit_CDCSubclass != CDC_SUBCLASS_MBIM ) && ( ! unit->unit_ECMNotify ) );
 
-	return ( unit->unit_ECMLink || unit->unit_ECMNotify );
+	return ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_MBIM ) || ( unit->unit_ECMNotify ) );
 }
 
 // --
@@ -291,25 +298,12 @@ void
 ECM_Free( struct devUnit *unit )
 {
 	struct USB2IFace *usb2;
-	struct USB2_IORequest *io;
 
 	usb2 = unit->unit_IUSB2;
 
 	if ( unit->unit_ECMNotify )
 	{
-		io = unit->unit_ECMNotify->IORequests[0];
-
-		if ( unit->unit_ECMPending )
-		{
-			if ( ! IExec->CheckIO( (PTR) io ) )
-			{
-				IExec->AbortIO( (PTR) io );
-			}
-
-			IExec->WaitIO( (PTR) io );
-
-			unit->unit_ECMPending = FALSE;
-		}
+		CDC_StopNotify( unit );
 
 		if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
 		{

@@ -114,7 +114,7 @@ MBIM_ResolveIPv6( struct devUnit *unit, const U8 *frame, U32 length, const U8 *m
 	notice = ip + IPV6_HEADER;
 	gateway = unit->unit_MBIMIPConfig.IPv6Gateway;
 
-	if ( ( length < IPV6_HEADER + ICMPV6_HEADER ) || ( ip[6] != ICMPV6 ) ||
+	if ( ( ! memcmp( gateway, zero, 16 ) ) || ( length < IPV6_HEADER + ICMPV6_HEADER ) || ( ip[6] != ICMPV6 ) ||
 		( notice[0] != NEIGHBOR_SOLICITATION ) || ( memcmp( notice + 8, gateway, 16 ) ) )
 	{
 		return ( FALSE );

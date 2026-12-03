@@ -47,6 +47,16 @@
 #define MBIM_TIMEOUT 2000000U
 #define MBIM_NETWORK_TIMEOUT 30000000U
 
+enum MBIMRecoveryStep
+{
+	MBIM_RECOVERY_IDLE,
+	MBIM_RECOVERY_DEACTIVATE,
+	MBIM_RECOVERY_CHECK_ATTACH,
+	MBIM_RECOVERY_ATTACH,
+	MBIM_RECOVERY_ACTIVATE,
+	MBIM_RECOVERY_IP_CONFIG,
+};
+
 S32 MBIM_OpenTransport( struct devUnit *unit );
 void MBIM_CloseTransport( struct devUnit *unit );
 S32 MBIM_TimedIO( struct devUnit *unit, struct USB2_IORequest *io, U32 timeout );
@@ -60,11 +70,19 @@ S32 MBIM_Assemble( struct MBIMFragmentState *state, U8 *buffer, U32 capacity,
 	const U8 *fragment, U32 length, U32 control_size, U32 header );
 void MBIM_HandleIndication( struct devUnit *unit, const U8 *reply, U32 length );
 U32 MBIM_Exchange( struct devUnit *unit, U32 type, U8 *request, U16 size, U32 timeout );
+U32 MBIM_BeginExchange( struct devUnit *unit, U32 type, U8 *request, U16 size, U64 start, U32 timeout );
+U16 MBIM_EncodeBasic( U8 *request, U32 cid, S32 set, const U8 *data, U16 size );
+U32 MBIM_BasicResult( struct devUnit *unit, U32 cid, U32 length );
 U32 MBIM_BasicCommand( struct devUnit *unit, U32 cid, S32 set, const U8 *data, U16 size, U32 timeout );
+U32 MBIM_BuildConnect( struct devUnit *unit, S32 activate, U8 *request );
+void MBIM_RecoveryResponse( struct devUnit *unit, const U8 *fragment, U32 length );
+U32 MBIM_RecoveryReadBudget( struct devUnit *unit, U32 limit );
+void MBIM_CancelRecovery( struct devUnit *unit );
 S32 MBIM_EncodeCredentials( U8 *request, U32 capacity, U32 *size );
 void MBIM_ClearSecret( void *data, U32 size );
-S32 MBIM_ActivateSession( struct devUnit *unit );
+S32 MBIM_ActivateSession( struct devUnit *unit, U32 timeout );
 S32 MBIM_ReadIPConfig( struct devUnit *unit );
+S32 MBIM_ApplyIPConfig( struct devUnit *unit, const U8 *data, U32 length );
 S32 MBIM_ConfigRange( U32 offset, U32 bytes, U32 length );
 S32 MBIM_DecodeIPv4( struct MBIMIPConfig *config, const U8 *data, U32 length );
 S32 MBIM_DecodeIPv6( struct MBIMIPConfig *config, const U8 *data, U32 length );

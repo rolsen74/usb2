@@ -57,7 +57,8 @@ Serial_ACM_Notification( struct SerialContext *ctx, struct SerialUnit *unit, con
 
 		if ( used == total )
 		{
-			if ( ( packet[1] == ACM_SERIAL_STATE ) && ( ! packet[2] ) )
+			if ( ( packet[1] == ACM_SERIAL_STATE ) && ( ! packet[2] ) &&
+				( unit->ACMCapabilities & SERIAL_ACM_LINE ) )
 			{
 				unit->UartState = packet[8] & 0x7f;
 
@@ -66,7 +67,8 @@ Serial_ACM_Notification( struct SerialContext *ctx, struct SerialUnit *unit, con
 					Serial_Read_Break( ctx, unit );
 				}
 			}
-			else if ( ( packet[1] == ACM_NETWORK_CONNECTION ) && ( packet[2] <= 1 ) )
+			else if ( ( packet[1] == ACM_NETWORK_CONNECTION ) && ( packet[2] <= 1 ) &&
+				( unit->ACMCapabilities & SERIAL_ACM_NETWORK ) )
 			{
 				unit->ACMStatus.Network = packet[2] ? USB2SERIAL_ACM_NETWORK_UP : USB2SERIAL_ACM_NETWORK_DOWN;
 			}

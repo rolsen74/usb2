@@ -31,33 +31,45 @@ MBIM_DecodeIPv6( struct MBIMIPConfig *config, const U8 *data, U32 length )
 	static const U8 fallback[16] = { 0xfe, 0x80, [15] = 1 };
 
 	const U8 *entry;
+	const U8 *link_local;
 	U32 flags;
 	U32 count;
+	U32 supplied;
 	U32 offset;
 	U32 prefix;
 	U32 index;
 	U32 mtu;
 
+	link_local = NULL;
 	flags = CDC_Get32( data + 8 );
-	count = CDC_Get32( data + 20 );
+	count = ( flags & 1 ) ? CDC_Get32( data + 20 ) : 0;
+	supplied = count;
 	offset = CDC_Get32( data + 24 );
 
-	if ( ( ! ( flags & 1 ) ) || ( ! count ) || ( count > length / 20 ) ||
-		( ! MBIM_ConfigRange( offset, count * 20, length ) ) )
+	if ( ( count ) && ( ( count > length / 20 ) ||
+		( ! MBIM_ConfigRange( offset, count * 20, length ) ) ) )
 	{
 		return ( FALSE );
 	}
 
-	entry = data + offset;
+	entry = count ? data + offset : NULL;
 
 	while( count )
 	{
 		prefix = CDC_Get32( entry );
 
-		if ( ( prefix <= 128 ) && ( IsUnicast( entry + 4 ) ) &&
-			( ( entry[4] != 0xfe ) || ( ( entry[5] & 0xc0 ) != 0x80 ) ) )
+		if ( ( prefix <= 128 ) && ( IsUnicast( entry + 4 ) ) )
 		{
-			break;
+			if ( ( entry[4] != 0xfe ) || ( ( entry[5] & 0xc0 ) != 0x80 ) )
+			{
+				config->IPv6Prefix = prefix;
+
+				memcpy( config->IPv6Address, entry + 4, 16 );
+
+				break;
+			}
+
+			link_local = entry;
 		}
 
 		entry += 20;
@@ -66,12 +78,20 @@ MBIM_DecodeIPv6( struct MBIMIPConfig *config, const U8 *data, U32 length )
 
 	if ( ! count )
 	{
-		return ( FALSE );
+		if ( ( supplied ) && ( ! link_local ) )
+		{
+			return ( FALSE );
+		}
+
+		config->IPv6Automatic = TRUE;
+
+		if ( link_local )
+		{
+			config->IPv6Prefix = CDC_Get32( link_local );
+
+			memcpy( config->IPv6Address, link_local + 4, 16 );
+		}
 	}
-
-	config->IPv6Prefix = prefix;
-
-	memcpy( config->IPv6Address, entry + 4, 16 );
 
 	offset = CDC_Get32( data + 32 );
 
@@ -80,7 +100,7 @@ MBIM_DecodeIPv6( struct MBIMIPConfig *config, const U8 *data, U32 length )
 	{
 		memcpy( config->IPv6Gateway, data + offset, 16 );
 	}
-	else
+	else if ( ! config->IPv6Automatic )
 	{
 		memcpy( config->IPv6Gateway, fallback, 16 );
 	}

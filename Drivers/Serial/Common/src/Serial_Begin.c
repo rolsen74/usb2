@@ -55,6 +55,16 @@ struct IOExtSer *ioreq;
 
 			case USB2SERIAL_CMD_GET_ACM_STATUS: Serial_Cmd_ACMStatus( ctx, unit, ioreq ); break;
 
+			case USB2SERIAL_CMD_SEND_ENCAPSULATED_COMMAND:
+			case USB2SERIAL_CMD_GET_ENCAPSULATED_RESPONSE:
+			{
+				Serial_Cmd_Encapsulated( ctx, unit, ioreq );
+				break;
+			}
+
+			case USB2SERIAL_CMD_GET_LINE_CODING: Serial_Cmd_GetLineCoding( ctx, unit, ioreq ); break;
+			case USB2SERIAL_CMD_SET_CONTROL_LINE_STATE: Serial_Cmd_SetControlLine( ctx, unit, ioreq ); break;
+
 			default:
 			{
 				ioreq->IOSer.io_Error = IOERR_NOCMD;
