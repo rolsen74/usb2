@@ -63,6 +63,8 @@
 #define XHCI_PORT_SPEED( x )  ( ( ( x ) >> 10 ) & 15 )
 #define XHCI_PORT_WARM_RESET 0x80000000UL
 #define XHCI_PORT_LINK_STATE( x ) ( ( ( x ) >> 5 ) & 15 )
+#define XHCI_PORT_LINK_MASK 0x000001e0UL
+#define XHCI_PORT_LINK_WRITE 0x00010000UL
 #define XHCI_PORT_CSC		  0x00020000UL
 #define XHCI_PORT_PEC		  0x00040000UL
 #define XHCI_PORT_OCC		  0x00100000UL
@@ -164,13 +166,17 @@ SEC_CODE S32				XHCI_Endpoint_Drop ( struct USB2_HCDNode * hn, struct USB2_Inter
 SEC_CODE S32  XHCI_Endpoint_Ensure ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, struct USB2_EndPointNode * ep,
 									 U32 direction );
 SEC_CODE S32  XHCI_Endpoint_Update0 ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, U32 packet );
-SEC_CODE S32  XHCI_Hub_Ensure ( struct USB2_HCDNode * hn, struct RealFunctionNode * fn );
 SEC_CODE void XHCI_Endpoint_Recover ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 completion );
 SEC_CODE void XHCI_Endpoint_Stop ( struct USB2_HCDNode * hn, struct RealRequest * req );
 SEC_CODE S32  XHCI_Buffer_Add ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 offset, U32 length );
 
 SEC_CODE U32 XHCI_Port_Get_Status ( struct USB2_HCDNode * hn, U32 port );
 SEC_CODE S32 XHCI_Port_Set_Reset ( struct USB2_HCDNode * hn, U32 port );
+SEC_CODE S32 XHCI_Port_Set_Warm_Reset ( struct USB2_HCDNode * hn, U32 port );
+SEC_CODE S32 XHCI_Port_Set_Link_State( struct USB2_HCDNode *hn, U32 port, U32 link );
+SEC_CODE S32 XHCI_Port_Set_Suspend( struct USB2_HCDNode *hn, U32 port );
+SEC_CODE S32 XHCI_Port_Clr_Suspend( struct USB2_HCDNode *hn, U32 port );
+SEC_CODE S32 XHCI_Port_Clr_Suspend_Chg( struct USB2_HCDNode *hn, U32 port );
 SEC_CODE S32 XHCI_Port_Set_Power ( struct USB2_HCDNode * hn, U32 port );
 SEC_CODE S32 XHCI_Port_Clr_Power ( struct USB2_HCDNode * hn, U32 port );
 SEC_CODE S32 XHCI_Port_Clr_Enable ( struct USB2_HCDNode * hn, U32 port );

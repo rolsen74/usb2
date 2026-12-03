@@ -14,11 +14,10 @@
 // --
 
 SEC_CODE static S32
-PortReady( struct intern *in, const struct USB2_PortStatus *status )
+PortReady( const struct USB2_PortStatus *status )
 {
-	// The synthetic root hub exposes Enable only while the USB3 link is in U0.
-	return ( ( status->wPortStatus & PORTSTATF_Enable ) && ( ! ( status->wPortStatus & PORTSTATF_Reset ) ) &&
-		( ( ! in->Function->fkt_Tier ) || ( ! ( status->wPortStatus & PORTSTATF_SS_LINK_STATE ) ) ) );
+	return ( ( status->wPortStatus & PORTSTATF_Enable ) && ( status->wPortStatus & PORTSTATF_Connection ) &&
+		( ! ( status->wPortStatus & ( PORTSTATF_Reset | PORTSTATF_SS_LINK_STATE ) ) ) );
 }
 
 // --
@@ -28,14 +27,20 @@ HUB__Port_Attach_Super( struct USBBase *usbbase, struct intern *in, U32 port )
 {
 	struct USB2_PortStatus status;
 	struct RealFunctionNode *fn;
+	struct HUB_PortWork *work;
 
 	enum HUB_AttachResult result;
 
 	U32 address;
+	U32 change;
+	U32 clear;
+	U32 feature;
+	S32 warm;
 	S32 err;
 
 	result = HUB_Attach_Retry;
 	fn = NULL;
+	work = &in->PortWork[port];
 	in->ControlDeadline = HUB_Uptime( usbbase ) + 500000;
 
 	err = HUB__Port_Status_Get( usbbase, in, port, &status );
@@ -45,27 +50,26 @@ HUB__Port_Attach_Super( struct USBBase *usbbase, struct intern *in, U32 port )
 		goto finished;
 	}
 
-	if ( ( ! PortReady( in, &status ) ) || ( in->PortWork[port].Attempts ) )
+	warm = work->WarmRecovery;
+
+	if ( ( warm ) || ( ! PortReady( &status ) ) || ( work->Attempts ) )
 	{
-		if ( ( status.wPortChange & PORTCHGF_Connection ) ||
-			( ! ( status.wPortStatus & PORTSTATF_Connection ) ) )
+		if ( ( ! warm ) && ( ( status.wPortChange & PORTCHGF_Connection ) ||
+			( ! ( status.wPortStatus & PORTSTATF_Connection ) ) ) )
 		{
 			goto check_connection;
 		}
 
-		if ( status.wPortChange & PORTCHGF_BH_PORT_RESET )
-		{
-			err = HUB__Port_Feature_Clr( usbbase, in, port, PORT_CLR_BH_RESET );
+		feature = warm ? PORT_BH_RESET : PORT_RESET;
+		change = warm ? PORTCHGF_BH_PORT_RESET : PORTCHGF_Reset;
+		clear = warm ? PORT_CLR_BH_RESET : PORT_CLR_RESET;
 
-			if ( err )
-			{
-				goto finished;
-			}
+		if ( ( status.wPortChange & change ) && ( HUB__Port_Feature_Clr( usbbase, in, port, clear ) ) )
+		{
+			goto finished;
 		}
 
-		err = HUB__Port_Feature_Set( usbbase, in, port, PORT_BH_RESET );
-
-		if ( err )
+		if ( HUB__Port_Feature_Set( usbbase, in, port, feature ) )
 		{
 			goto finished;
 		}
@@ -80,20 +84,29 @@ HUB__Port_Attach_Super( struct USBBase *usbbase, struct intern *in, U32 port )
 			{
 				goto finished;
 			}
-
-			if ( ( status.wPortChange & PORTCHGF_Connection ) ||
-				( ! ( status.wPortStatus & PORTSTATF_Connection ) ) )
-			{
-				goto check_connection;
-			}
 		}
-		while ( ( ! PortReady( in, &status ) ) || ( ! ( status.wPortChange & PORTCHGF_BH_PORT_RESET ) ) );
+		while ( ( ! PortReady( &status ) ) || ( ! ( status.wPortChange & change ) ) );
 
-		err = HUB__Port_Feature_Clr( usbbase, in, port, PORT_CLR_BH_RESET );
-
-		if ( err )
+		if ( HUB__Port_Feature_Clr( usbbase, in, port, clear ) )
 		{
 			goto finished;
+		}
+
+		work->WarmRecovery = FALSE;
+
+		if ( status.wPortChange & PORTCHGF_Connection )
+		{
+			if ( HUB__Port_Feature_Clr( usbbase, in, port, PORT_CLR_CONNECTION ) )
+			{
+				goto finished;
+			}
+
+			HUB_DELAY_MS( 100 );
+
+			if ( ( HUB__Port_Status_Get( usbbase, in, port, &status ) ) || ( ! PortReady( &status ) ) )
+			{
+				goto finished;
+			}
 		}
 	}
 

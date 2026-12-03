@@ -195,6 +195,7 @@ SRCS		+= Stack/Config/Unlock.c
 SRCS		+= Stack/Config/Valid.c
 SRCS		+= Stack/Config/Parse.c
 SRCS		+= Stack/Config/Set.c
+SRCS		+= Stack/Config/ReservePower.c
 SRCS		+= Stack/Driver/Alloc.c
 SRCS		+= Stack/Driver/Free.c
 SRCS		+= Stack/Driver/Lock.c

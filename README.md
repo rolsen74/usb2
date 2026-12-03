@@ -63,8 +63,8 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0x08` | `0x04` | `0x50` | Supported (Untested) | UFI floppy storage using Bulk-Only Transport. [Mass storage](Doc/MSD.md#ufi-floppy-geometry) |
 | `0x09` | `0x00` | `0x00` | Supported | Full-speed USB hub. [Hub driver](Doc/HUB.md) |
 | `0x09` | `0x00` | `0x01` | Supported | High-speed hub with one transaction translator. [Hub driver](Doc/HUB.md) |
-| `0x09` | `0x00` | `0x02` | Partial | High-speed hub with multiple transaction translators. USB2 uses its single-translator alternate setting. [Hub driver](Doc/HUB.md) |
-| `0x09` | `0x00` | `0x03` | Supported | SuperSpeed hub on xHCI. [Hub driver](Doc/HUB.md) |
+| `0x09` | `0x00` | `0x02` | Supported (Untested) | High-speed multi-TT hubs on EHCI and xHCI, with single-TT fallback. [Hub driver](Doc/HUB.md) |
+| `0x09` | `0x00` | `0x03` | Supported | SuperSpeed hubs on xHCI with hotplug and hub-depth routing. The new port recovery and SuperSpeedPlus handling await hardware validation. [Hub driver](Doc/HUB.md) |
 | `0x0A` | `--` | `--` | Partial (Untested) | CDC Data interfaces paired with supported CDC control drivers. [USB2CDC](Doc/USB2CDC.md), [CDC Ethernet](Doc/CDC_ECM.md) |
 | `0x0B` | `--` | `--` | Partial (Untested) | Smart card class. CCID `0x00/0x00` with slot-change notifications, T=0/T=1 slot parameters, reader clock and data-rate inventory, and extended APDU exchange on capable readers, ICCD Version A `0x00/0x01` status, ATR retrieval, and short APDU exchange, and ICCD Version B `0x00/0x02` ATR retrieval, power-off, slot status, short APDU exchange, and chained extended APDU exchange on capable readers. [Smart cards](Doc/SmartCard.md) · [ICCD Version A](Doc/USB2Legacy.md#iccd-version-a-0b-00-01) · [ICCD Version B](Doc/USB2Legacy.md#iccd-version-b-0b-00-02) |
 | `0x0D` | `0x00` | `0x00` | Partial (Untested) | USB Content Security. Descriptor decoding, channel settings, and notifications. Content protection methods are pending. [USB2Legacy](Doc/USB2Legacy.md#usb-content-security-0d-00-00) |

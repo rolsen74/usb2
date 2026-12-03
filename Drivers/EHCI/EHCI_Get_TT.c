@@ -26,20 +26,21 @@ EHCI_Get_TT ( struct RealFunctionNode *fn, U32 *hub, U32 *port )
 {
 	struct RealFunctionNode *parent;
 
+	parent = HCD_TT_Hub( fn, port );
+
+	if ( parent )
+	{
+		*hub = parent->fkt_Address;
+
+		return ( ( *hub != 0 ) && ( *port != 0 ) );
+	}
+
 	parent = fn->fkt_Parent;
 
 	while ( ( parent ) && ( parent->fkt_Tier ) )
 	{
-		if ( parent->fkt_Speed == USBSPEED_High )
-		{
-			*hub = parent->fkt_Address;
-			*port = fn->fkt_PortNr;
-
-			return ( ( *hub != 0 ) && ( *port != 0 ) );
-		}
-
 		fn = parent;
-		parent = parent->fkt_Parent;
+		parent = fn->fkt_Parent;
 	}
 
 	if ( ( parent ) && ( fn->fkt_PortNr ) && ( EHCI_Has_Root_TT( fn->fkt_HCD ) ) )
@@ -51,6 +52,27 @@ EHCI_Get_TT ( struct RealFunctionNode *fn, U32 *hub, U32 *port )
 	}
 
 	return ( FALSE );
+}
+
+// --
+
+SEC_CODE U32
+EHCI_TT_Key( struct RealFunctionNode *fn, U32 hub )
+{
+	struct RealFunctionNode *parent;
+
+	U32 port;
+
+	port = 0;
+
+	parent = HCD_TT_Hub( fn, &port );
+
+	if ( ( parent ) && ( parent->fkt_HubMultiTT ) )
+	{
+		return ( hub | ( port << 8 ) );
+	}
+
+	return ( hub ? hub : EHCI_ROOT_TT );
 }
 
 // --

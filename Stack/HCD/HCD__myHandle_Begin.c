@@ -84,7 +84,7 @@ __myHandle_Begin ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 				{
 					ioreq->req_Public.io_Error = USB2Err_Host_Timeout;
 				}
-				else if ( ( ! fn->fkt_Detach ) && ( ! fn->fkt_PortRecovery ) )
+				else if ( ( ! fn->fkt_Detach ) && ( ! fn->fkt_PortRecovery ) && ( ! USB2_Function_UpstreamBlocked( fn ) ) )
 				{
 #ifdef DO_DEBUG
 

@@ -82,6 +82,16 @@ S32 err;
 
 		switch( LE_SWAP16( sd->Value ))
 		{
+			case PORT_LINK_STATE:
+			{
+				if ( ( hn->HCD_Functions.Port_Set_Link_State ) && ( hn->HCD_Functions.Port_Get_Status ) &&
+					( hn->HCD_Functions.Port_Get_Status( hn, port ) & HUBF_Status_Super_Speed ) )
+				{
+					err = hn->HCD_Functions.Port_Set_Link_State( hn, port, wIndex >> 8 );
+				}
+				break;
+			}
+
 			case PORT_ENABLE:
 			{
 				if ( hn->HCD_Functions.Port_Set_Enable )
@@ -118,13 +128,19 @@ S32 err;
 
 			case PORT_BH_RESET:
 			{
-				if ( ( hn->hn_HCDType != HCDTYPE_XHCI ) || ( ! hn->HCD_Functions.Port_Get_Status ) ||
-					( ! ( hn->HCD_Functions.Port_Get_Status( hn, port ) & HUBF_Status_Super_Speed ) ) )
+				if ( hn->HCD_Functions.Port_Set_Warm_Reset )
 				{
-					break;
+					if ( ( ioreq->req_Deadline ) && ( ! USB2_RequestTimeLeft( usbbase, ioreq ) ) )
+					{
+						err = USB2Err_Host_Timeout;
+						break;
+					}
+
+					ioreq->req_DeadlineStarted = ioreq->req_Deadline != 0;
+
+					err = hn->HCD_Functions.Port_Set_Warm_Reset( hn, port );
 				}
-				// xHCI selects warm reset from the root port's protocol.
-				__attribute__((fallthrough));
+				break;
 			}
 			case PORT_RESET:
 			{

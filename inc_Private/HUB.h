@@ -70,6 +70,8 @@ struct myHUB_Cfg
 #define HUBF_Chg_Warm_Reset				0x10000U
 #define HUBF_Chg_Link_State				0x20000U
 #define HUBF_Chg_Config_Error			0x40000U
+#define HUBF_SS_LINK_SHIFT			20U
+#define HUBF_SS_LINK_MASK			( 15U << HUBF_SS_LINK_SHIFT )
 
 /***************************************************************************/
 // HUB Class Request Codes
@@ -118,6 +120,7 @@ enum
 	PORT_CLR_RESET			= 20,
 
 	// Optional or EHCI-specific
+	PORT_LINK_STATE			= 5,
 	PORT_TEST				= 21,	// For test mode (per EHCI spec)
 	PORT_INDICATOR			= 22,	// Port status LEDs (optional)
 	PORT_CLR_LINK_STATE		= 25,

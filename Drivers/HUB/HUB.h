@@ -52,10 +52,16 @@ struct HUB_PortWork
 	U64 Due;
 	U64 DebounceUntil;
 	U64 StableSince;
+	U64 PowerGoodDue;
+	U64 RecoveryQuietSince;
 	U8 Attempts;
 	U8 InitialSample;
 	U8 EmptyPolls;
 	U8 AudioHRLRetry;
+	U8 PowerFault;
+	U8 WarmRecovery;
+	U8 RecoveryExhausted;
+	U8 CheckPower;
 };
 
 struct intern
@@ -83,6 +89,8 @@ struct intern
 	U32		ErrorCnt;
 	U32		Running;
 	U32		Ports;
+	U32		StatusBytes;
+	U32		StatusEndpoint;
 	U32		HUB_ID;
 	U32		EnumEpoch;
 	U32		NextPort;
@@ -91,6 +99,13 @@ struct intern
 	U8		DFUResetStarted;
 	U64		TickDue;
 	U64		HousekeepingDue;
+	U64		InterruptRetry;
+	U64		RescanDue;
+	U32		RescanPort;
+	U32		RescanAttempts;
+	U64		RescanRefreshDue;
+	U8		HubPowerFault;
+	U8		InterruptHalted;
 };
 
 #define HUB_DELAY_MS(x)				HUB_Wait_ms(usbbase,in,x)
@@ -106,6 +121,21 @@ HUB_Port_Is_Super( struct intern *in, const struct USB2_PortStatus *status )
 	return ( ( in->HCDNode->hn_HCDType == HCDTYPE_XHCI ) &&
 		( status->wPortStatus & PORTSTATF_Super_Speed ) );
 }
+
+#define HUB_PORT_POWER_RETRY 250000U
+#define HUB_SS_LINK_INACTIVE 6U
+#define HUB_SS_LINK_DISABLED 4U
+#define HUB_SS_LINK_RX_DETECT 5U
+#define HUB_SS_LINK_COMPLIANCE 10U
+#define HUB_PORT_LINK_STATE( status ) ( ( (status) & PORTSTATF_SS_LINK_STATE ) >> 5 )
+
+SEC_CODE void HUB__Port_Read_Sublinks( struct USBBase *usbbase, struct intern *in, struct RealFunctionNode *fn, U32 port );
+SEC_CODE S32 HUB_Select_TT( struct USBBase *usbbase, struct intern *in );
+SEC_CODE S32 HUB__Port_Feature_SetParam( struct USBBase *usbbase, struct intern *in, U32 port, U32 sel, U32 param );
+SEC_CODE void HUB_Queue_Recovery( struct USBBase *usbbase, struct intern *in, U32 port );
+SEC_CODE S32 HUB_Rescan_Port( struct USBBase *usbbase, struct intern *in, U32 port );
+SEC_CODE void HUB_Interrupt_Tick( struct USBBase *usbbase, struct intern *in, U64 now );
+SEC_CODE void HUB_Queue_Power_Fault( struct USBBase *usbbase, struct intern *in, U32 port );
 
 enum HUB_AttachResult
 {
@@ -146,7 +176,7 @@ SEC_CODE enum HUB_AttachResult HUB__Port_Attach( struct USBBase *usbbase, struct
 
 SEC_CODE struct RealFunctionNode *HUB__Port_Function_Add3( struct RealFunctionNode *parent, struct USBBase *usbbase, struct intern *in, U32 speed, U32 port, struct USB2_PortStatus *status );
 
-SEC_CODE void	HUB__HUB_Chg( struct USBBase *usbbase, struct intern *in );
+SEC_CODE S32	HUB__HUB_Chg( struct USBBase *usbbase, struct intern *in );
 SEC_CODE S32	HUB__HUB_Feature_Clr( struct USBBase *usbbase, struct intern *in, U32 sel );
 SEC_CODE S32	HUB__HUB_Status_Get( struct USBBase *usbbase, struct intern *in, struct USB2_HUBStatus *stat );
 

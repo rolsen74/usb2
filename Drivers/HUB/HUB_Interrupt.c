@@ -44,110 +44,131 @@
 
 // --
 
-SEC_CODE void HUB_Handle_Interrupt( struct USBBase *usbbase, struct intern *in )
+SEC_CODE static void
+RetryInterrupt( struct USBBase *usbbase, struct intern *in, S32 halted )
 {
-struct USB2_IORequest *ioreq;
-struct ExecIFace *IExec;
-U32 port;
-U32 max;
-U8 *data;
+	U64 now;
 
-	USBDEBUG( "HUB : Handle Interrupt" );
+	now = HUB_Uptime( usbbase );
+	in->ErrorCnt++;
 
-	max = 5;
-
-	IExec = usbbase->usb_IExec;
-
-	while( max-- )
+	if ( in->ErrorCnt > 20 )
 	{
-		ioreq = (PTR) IExec->GetMsg( in->Res_Interrupt->MsgPort );
+		usbbase->usb_IExec->DebugPrintF( "USB HUB: port status interrupt recovery exhausted at address %lu\n",
+			in->Function->fkt_Address );
+		in->Running = FALSE;
 
-		if ( ! ioreq )
+		return;
+	}
+
+	in->InterruptHalted = halted;
+	in->InterruptRetry = now + MIN( in->ErrorCnt, 10 ) * 20000U;
+
+	if ( ! in->RescanDue )
+	{
+		in->RescanDue = now + 1;
+		in->RescanPort = 0;
+		in->RescanAttempts = 0;
+	}
+}
+
+// --
+
+SEC_CODE void
+HUB_Interrupt_Tick( struct USBBase *usbbase, struct intern *in, U64 now )
+{
+	S32 error;
+
+	if ( ( in->InterruptRetry ) && ( now >= in->InterruptRetry ) )
+	{
+		in->InterruptRetry = 0;
+
+		if ( ( in->InterruptHalted ) && ( ! ENDPOINTRES_DESTALL( in->Res_Interrupt ) ) )
 		{
-			break;
-		}
-
-		switch( ioreq->io_Error )
-		{
-			case USB2Err_NoError:
-			{
-				USBDEBUG( "HUB : Int : Okay" );
-
-				in->ErrorCnt = 0;
-
-				if ( ( in->Running ) && ( ( ( in->Ports / 8 ) + 1 ) <= ioreq->io_Actual ) )
-				{
-					// Something changed, check all ports
-					data = ioreq->io_Data;
-
-					for( port=0 ; port <= in->Ports ; port++ )
-					{
-						if ( data[ port / 8 ] & ( 1UL << ( port & 0x07 )))
-						{
-							if ( port == 0 )
-							{
-								USBDEBUG( "HUB : Int : HUB %lu Status Change", port );
-
-								HUB__HUB_Chg( usbbase, in );
-							}
-							else
-							{
-								USBDEBUG( "HUB : Int : Port %lu Status Change", port );
-
-								HUB__Port_Chg( usbbase, in, port );
-							}
-						}
-					}
-				}
-				break;
-			}
-
-			case USB2Err_Device_Detached:
-			{
-				USBDEBUG( "HUB : Int : Detached" );
-				in->Running = FALSE;
-				break;
-			}
-
-			case USB2Err_Host_Stall:
-			{
-usbbase->usb_IExec->DebugPrintF( "HUB_Handle_Interrupt : Destalling\n" );
-
-				if ( ! ENDPOINTRES_DESTALL( in->Res_Interrupt ))
-				{
-usbbase->usb_IExec->DebugPrintF( "HUB_Handle_Interrupt : Destalling failed\n" );
-
-					in->Running = FALSE;
-				}
-				break;
-			}
-
-			default:
-			{
-				if ( in->ErrorCnt++ >= 20 )
-				{
-					IExec->DebugPrintF( "USB HUB: tier %lu addr %lu stopped after %lu interrupt errors, last error %ld\n",
-						in->Function->fkt_Tier, in->Function->fkt_Address, (U32) in->ErrorCnt, (S32) ioreq->io_Error );
-					in->Running = FALSE;
-				}
-				else
-				{
-					USBDEBUG( "HUB : Int : Unknown IOError %ld (ErrCnt %ld)", ioreq->io_Error, in->ErrorCnt );
-				}
-				break;
-			}
-		}
-
-		if ( in->Running )
-		{
-			// We only have 1 IORequest.. so no need to pass ioreq to HUB_Schedule
-			HUB_Schedule( usbbase, in );
+			RetryInterrupt( usbbase, in, TRUE );
 		}
 		else
 		{
-			break;
+			in->InterruptHalted = FALSE;
+
+			HUB_Schedule( usbbase, in );
 		}
 	}
+
+	if ( ( in->Running ) && ( in->RescanDue ) && ( now >= in->RescanDue ) )
+	{
+		if ( ! in->RescanPort )
+		{
+			error = HUB__HUB_Chg( usbbase, in );
+		}
+		else
+		{
+			error = HUB_Rescan_Port( usbbase, in, in->RescanPort );
+		}
+
+		if ( ( ! error ) || ( ++in->RescanAttempts >= 3 ) )
+		{
+			in->RescanAttempts = 0;
+			in->RescanPort++;
+		}
+
+		now = HUB_Uptime( usbbase );
+		in->RescanDue = ( in->RescanPort <= in->Ports ) ? now + 10000 : 0;
+	}
+}
+
+// --
+
+SEC_CODE void
+HUB_Handle_Interrupt( struct USBBase *usbbase, struct intern *in )
+{
+	struct USB2_IORequest *ioreq;
+
+	const U8 *data;
+	U32 port;
+
+	ioreq = (PTR) usbbase->usb_IExec->GetMsg( in->Res_Interrupt->MsgPort );
+
+	if ( ( ! ioreq ) || ( ! in->Running ) )
+	{
+		return;
+	}
+
+	if ( ioreq->io_Error == USB2Err_Device_Detached )
+	{
+		in->Running = FALSE;
+
+		return;
+	}
+
+	if ( ( ioreq->io_Error ) || ( ioreq->io_Actual != in->StatusBytes ) )
+	{
+		USBDEBUG( "HUB: tier %lu address %lu status endpoint error %ld, %lu/%lu bytes",
+			in->Function->fkt_Tier, in->Function->fkt_Address, (S32) ioreq->io_Error,
+			ioreq->io_Actual, in->StatusBytes );
+
+		RetryInterrupt( usbbase, in, ioreq->io_Error == USB2Err_Host_Stall );
+
+		return;
+	}
+
+	in->ErrorCnt = 0;
+	data = ioreq->io_Data;
+
+	if ( data[0] & 1 )
+	{
+		HUB__HUB_Chg( usbbase, in );
+	}
+
+	for ( port = 1; port <= in->Ports; port++ )
+	{
+		if ( data[port / 8] & ( 1U << ( port & 7 ) ) )
+		{
+			HUB__Port_Chg( usbbase, in, port );
+		}
+	}
+
+	HUB_Schedule( usbbase, in );
 }
 
 // --

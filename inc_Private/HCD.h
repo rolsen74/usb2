@@ -74,6 +74,8 @@ struct HCDFunctions
 	S32 ( *Port_Set_Enable ) ( struct USB2_HCDNode * hn, U32 port );
 	S32 ( *Port_Set_Suspend ) ( struct USB2_HCDNode * hn, U32 port );
 	S32 ( *Port_Set_Reset ) ( struct USB2_HCDNode * hn, U32 port );
+	S32 ( *Port_Set_Warm_Reset ) ( struct USB2_HCDNode * hn, U32 port );
+	S32 ( *Port_Set_Link_State ) ( struct USB2_HCDNode * hn, U32 port, U32 state );
 	S32 ( *Port_Set_Power ) ( struct USB2_HCDNode * hn, U32 port );
 	S32 ( *Port_Set_Indicator ) ( struct USB2_HCDNode * hn, U32 port );
 
@@ -245,6 +247,7 @@ struct USB2_HCDNode
 S32 __HCD_Request_CanStart ( struct USB2_HCDNode * hn, struct RealRequest * ioreq );
 void USB2_HCD_RequestReset ( struct USB2_HCDNode * hn );
 
+struct RealFunctionNode *HCD_TT_Hub( struct RealFunctionNode *fn, U32 *port );
 S32 HCD_Clear_TT( struct USB2_HCDNode *hn, struct RealRequest *ioreq,
 	struct RealFunctionNode *hub, U32 address, U32 index );
 void HCD_TT_Complete( struct USB2_HCDNode *hn );

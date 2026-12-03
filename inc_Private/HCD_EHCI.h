@@ -204,6 +204,7 @@ struct EHCI_QH
 	struct EHCI_TD *		pqh_first_td;			// Virtual address
 	struct EHCI_QH *		pqh_RetiredNext;
 	U32						pqh_RetiredAt;
+	U32						pqh_TTKey;
 };
 
 #define EHCI_QH_ALIGN			128						// Keep each descriptor within a DMA page

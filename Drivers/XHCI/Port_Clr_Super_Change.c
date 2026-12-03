@@ -24,7 +24,8 @@ XHCI_Port_Clr_Super_Change ( struct USB2_HCDNode * hn, U32 port, U32 feature )
 
 	state = hn->hn_HCD.XHCI.State;
 
-	if ( ( ! port ) || ( port > state->Max_Ports ) || ( state->Port[port].Major != 3 ) )
+	if ( ( ! port ) || ( port > state->Max_Ports ) || ( ( state->Port[port].Major != 3 ) &&
+		  ( ( state->Port[port].Major != 2 ) || ( feature != PORT_CLR_LINK_STATE ) ) ) )
 	{
 		return ( USB2Err_Host_Stall );
 	}

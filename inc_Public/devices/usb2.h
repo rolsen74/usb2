@@ -356,7 +356,7 @@ struct USB2_HUB_SS_Desc
 	U8	HubContrCurrent;
 	U8	HubHdrDecLat;
 	U16 HubDelay;
-	U8	DeviceRemovable[32]; // Max 255 ports
+	U8	DeviceRemovable[32]; // The SuperSpeed wire descriptor uses the first two bytes
 };
 
 /***************************************************************************/

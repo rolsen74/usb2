@@ -24,6 +24,31 @@ struct HCD_TTClear
 
 // --
 
+SEC_CODE struct RealFunctionNode *
+HCD_TT_Hub( struct RealFunctionNode *fn, U32 *port )
+{
+	struct RealFunctionNode *parent;
+
+	parent = fn->fkt_Parent;
+
+	while ( ( parent ) && ( parent->fkt_Tier ) )
+	{
+		if ( parent->fkt_Speed == USBSPEED_High )
+		{
+			*port = fn->fkt_PortNr;
+
+			return ( parent );
+		}
+
+		fn = parent;
+		parent = parent->fkt_Parent;
+	}
+
+	return ( NULL );
+}
+
+// --
+
 SEC_CODE S32
 HCD_Clear_TT ( struct USB2_HCDNode * hn, struct RealRequest * ioreq, struct RealFunctionNode * hub, U32 address, U32 index )
 {
@@ -100,6 +125,7 @@ HCD_TT_Complete ( struct USB2_HCDNode * hn )
 
 	S32 error;
 	S32 current;
+	S32 hub_live;
 
 	usbbase = hn->hn_USBBase;
 
@@ -108,10 +134,14 @@ HCD_TT_Complete ( struct USB2_HCDNode * hn )
 		work	= clear->req_Public.io_UserData;
 		ioreq	= work->Original;
 		error	= clear->req_Public.io_Error;
-		current = ( hn->hn_AcceptIO ) && ( ! ioreq->req_Function->fkt_Detach )
+		current = ( hn->hn_AcceptIO ) && ( ! ioreq->req_Function->fkt_Detach ) &&
+			( ! USB2_Function_UpstreamBlocked( ioreq->req_Function ) )
 				  && ( ioreq->req_Function->fkt_HCDGeneration == hn->hn_Generation );
 
-		if ( ( ! error ) && ( work->BothDirections ) && ( current ) )
+		hub_live = ( hn->hn_AcceptIO ) && ( ! clear->req_Function->fkt_Detach ) &&
+			( clear->req_Function->fkt_HCDGeneration == hn->hn_Generation );
+
+		if ( ( ! error ) && ( work->BothDirections ) && ( hub_live ) )
 		{
 			work->BothDirections = FALSE;
 			work->Setup.Value ^= LE_SWAP16 ( HCD_TT_DIRECTION_IN );
@@ -141,7 +171,7 @@ HCD_TT_Complete ( struct USB2_HCDNode * hn )
 			ioreq->req_Public.io_Error = USB2Err_Device_Detached;
 		}
 
-		if ( ( error ) && ( error != USB2Err_Device_Detached ) && ( current ) )
+		if ( ( error ) && ( error != USB2Err_Device_Detached ) && ( hub_live ) )
 		{
 			usbbase->usb_IExec->DebugPrintF ( "USB : HCD %lu hub translator clear failed (%ld)\n", hn->hn_HCDIndex, error );
 
@@ -150,7 +180,7 @@ HCD_TT_Complete ( struct USB2_HCDNode * hn )
 
 		HCD_REPLY ( ioreq );
 
-		if ( ( current ) && ( error != USB2Err_Device_Detached ) )
+		if ( ( hn->hn_AcceptIO ) && ( ( ! error ) || ( ! current ) ) )
 		{
 			HCD_RESTART_ENDPOINT ( hn, ep );
 		}

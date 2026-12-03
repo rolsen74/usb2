@@ -12,6 +12,55 @@
 
 // --
 
+SEC_CODE static U32
+SelectPortSpeed( const struct XHCI_PortProtocol *protocol, const struct RealFunctionNode *fn )
+{
+	U32 id;
+	U32 matched;
+	U32 preferred;
+	U32 fallback;
+
+	fallback = protocol->Speed_ID[fn->fkt_Speed];
+
+	if ( ( fn->fkt_Speed != USBSPEED_Super ) || ( ! fn->fkt_SSRxRate ) || ( ! fn->fkt_SSTxRate ) )
+	{
+		return ( fallback );
+	}
+
+	matched = 0;
+	preferred = 0;
+
+	if ( ( ! protocol->CustomSpeedIDs ) && ( fn->fkt_SSRxRate == 10000000000ULL ) && ( fn->fkt_SSTxRate == 10000000000ULL ) &&
+		( fn->fkt_SSRxLanes == fn->fkt_SSTxLanes ) )
+	{
+		preferred = ( fn->fkt_SSRxLanes == 2 ) ? 6 : 5;
+	}
+
+	for ( id = 1; id < 16; id++ )
+	{
+		if ( ( protocol->RxRate[id] != fn->fkt_SSRxRate ) || ( protocol->TxRate[id] != fn->fkt_SSTxRate ) )
+		{
+			continue;
+		}
+
+		if ( id == preferred )
+		{
+			return ( id );
+		}
+
+		if ( matched )
+		{
+			return ( fallback );
+		}
+
+		matched = id;
+	}
+
+	return ( matched ? matched : fallback );
+}
+
+// --
+
 SEC_CODE struct XHCI_Slot *
 XHCI_Slot_Create ( struct USB2_HCDNode * hn, struct RealFunctionNode * fn )
 {
@@ -19,6 +68,7 @@ XHCI_Slot_Create ( struct USB2_HCDNode * hn, struct RealFunctionNode * fn )
 	struct XHCI_State * state;
 	struct XHCI_Slot * slot;
 	struct XHCI_Slot * translator;
+	struct XHCI_Slot * upstream;
 	struct RealFunctionNode * parent;
 	struct RealFunctionNode * cursor;
 	struct RealFunctionNode * tt_hub;
@@ -89,7 +139,9 @@ XHCI_Slot_Create ( struct USB2_HCDNode * hn, struct RealFunctionNode * fn )
 
 	if ( parent->fkt_Tier != 0 )
 	{
-		if ( ! XHCI_Hub_Ensure ( hn, parent ) )
+		upstream = XHCI_Slot_Find( hn, parent->fkt_NotifyID );
+
+		if ( ( ! upstream ) || ( ! upstream->Hub_Configured ) )
 		{
 			return ( NULL );
 		}
@@ -97,14 +149,9 @@ XHCI_Slot_Create ( struct USB2_HCDNode * hn, struct RealFunctionNode * fn )
 
 	if ( tt_hub )
 	{
-		if ( ! XHCI_Hub_Ensure ( hn, tt_hub ) )
-		{
-			return ( NULL );
-		}
-
 		translator = XHCI_Slot_Find ( hn, tt_hub->fkt_NotifyID );
 
-		if ( ! translator )
+		if ( ( ! translator ) || ( ! translator->Hub_Configured ) )
 		{
 			return ( NULL );
 		}
@@ -123,7 +170,7 @@ XHCI_Slot_Create ( struct USB2_HCDNode * hn, struct RealFunctionNode * fn )
 	}
 	else
 	{
-		speed = state->Port[port].Speed_ID[fn->fkt_Speed];
+		speed = SelectPortSpeed( &state->Port[port], fn );
 	}
 
 	if ( ! speed )
@@ -189,7 +236,8 @@ XHCI_Slot_Create ( struct USB2_HCDNode * hn, struct RealFunctionNode * fn )
 
 	/* Input Control Context: add Slot and EP0 contexts. */
 	input[1] = LE_SWAP32 ( 3 );
-	input[state->Context_Size / 4] = LE_SWAP32 ( route | ( speed << 20 ) | ( 1 << 27 ) );
+	input[state->Context_Size / 4] = LE_SWAP32 ( route | ( speed << 20 ) | ( 1U << 27 ) |
+		( ( tt_hub && tt_hub->fkt_HubMultiTT ) ? ( 1U << 25 ) : 0 ) );
 	input[state->Context_Size / 4 + 1] = LE_SWAP32 ( port << 16 );
 	input[state->Context_Size / 4 + 2] = LE_SWAP32 ( tt_slot | ( tt_port << 8 ) );
 	input[state->Context_Size / 2 + 1] = LE_SWAP32 ( ( packet << 16 ) | ( 4 << 3 ) | ( 3 << 1 ) );

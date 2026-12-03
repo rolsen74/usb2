@@ -27,16 +27,18 @@ HUB_Initial_Scan( struct USBBase *usbbase, struct intern *in )
 		if ( in->PortWork )
 		{
 			// Give connected PCI EHCI hub ports their first attempt in port order.
-			if ( ( scan_connected ) && ( HUB_Can_Enumerate( usbbase, in ) ) &&
+			if ( ( scan_connected ) && ( ! in->HubPowerFault ) && ( ! in->PortWork[port].PowerFault ) &&
+				( HUB_Can_Enumerate( usbbase, in ) ) &&
 				( HUB__Port_Status_Get( usbbase, in, port, &status ) == USB2Err_NoError ) &&
 				( status.wPortStatus & PORTSTATF_Connection ) )
 			{
-				if ( status.wPortChange )
+				if ( ( status.wPortChange ) || ( status.wPortStatus & PORTSTATF_Over_Current ) )
 				{
 					HUB__Port_Chg( usbbase, in, port );
 				}
 
-				if ( HUB__Port_Attach( usbbase, in, port ) == HUB_Attach_Complete )
+				if ( ( ! in->PortWork[port].PowerFault ) &&
+					( HUB__Port_Attach( usbbase, in, port ) == HUB_Attach_Complete ) )
 				{
 					in->PortWork[port].Due = 0;
 					continue;
@@ -55,7 +57,7 @@ HUB_Initial_Scan( struct USBBase *usbbase, struct intern *in )
 			continue;
 		}
 
-		if ( status.wPortChange )
+		if ( ( status.wPortChange ) || ( status.wPortStatus & PORTSTATF_Over_Current ) )
 		{
 			HUB__Port_Chg( usbbase, in, port );
 		}

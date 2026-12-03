@@ -81,6 +81,9 @@ struct XHCI_PortProtocol
 	U8 Slot_Type;
 	U8 Speed[16]; // Stack speed plus one, or zero for an unknown ID.
 	U8 Speed_ID[4];
+	U8 CustomSpeedIDs;
+	U64 RxRate[16];
+	U64 TxRate[16];
 };
 
 struct XHCI_State

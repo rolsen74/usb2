@@ -26,6 +26,7 @@
 // 6 : Get BOS capabilities
 #include "Init__Get_BOS.c"
 #include "Init__Audio_HRL.c"
+#include "Init__Set_Isoch_Delay.c"
 
 // 7 : Get Lang/Strings
 #include "Init__Get_Strings.c"
@@ -198,6 +199,11 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 		goto bailout;
 	}
 
+	if ( fn->fkt_Speed >= USBSPEED_Super )
+	{
+		__Set_Isoch_Delay( usbbase, fn, ioreq, sd );
+	}
+
 	//	usbbase->usb_IExec->DebugPrintF( "\n##\n## YAY8 -- Set Config\n##\n\n" );
 
 	SEMAPHORE_OBTAIN ( &usbbase->usb_LockSemaphore );
@@ -211,6 +217,11 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 	if ( ( ! cfgval ) || ( ! CONFIG_SET ( fn, config_selected ? NULL : (PTR)ioreq, cfgval ) ) )
 	{
 		USBERROR ( "Error: Set Config failed" );
+		goto bailout;
+	}
+
+	if ( ( fn->fkt_Class == USBCLASS_HUB ) && ( ! __Get_Device_Stat( fn, ioreq, sd, usbbase ) ) )
+	{
 		goto bailout;
 	}
 
@@ -235,7 +246,9 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 
 	//	usbbase->usb_IExec->DebugPrintF( "\n##\n## YAY9 -- Get Strings\n##\n\n" );
 
-	if ( ( fn->fkt_Class == USBCLASS_Billboard_Device ) && ( ! fn->fkt_BOSDescriptor ) )
+	if ( ( ( fn->fkt_Class == USBCLASS_Billboard_Device ) ||
+		  ( ( fn->fkt_Class == USBCLASS_HUB ) && ( fn->fkt_Speed >= USBSPEED_Super ) ) ) &&
+		( ! fn->fkt_BOSDescriptor ) )
 	{
 		__Get_BOS( fn, ioreq, sd, usbbase );
 	}

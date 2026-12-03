@@ -137,7 +137,13 @@ U16 val;
 
 		if ( status & HUBF_Status_Super_Speed )
 		{
-			val |= PORTSTATF_Super_Speed;
+			val &= ~( PORTSTATF_SS_LINK_STATE | PORTSTATF_Low_Speed | PORTSTATF_High_Speed );
+		val |= PORTSTATF_Super_Speed | ( ( ( status & HUBF_SS_LINK_MASK ) >> HUBF_SS_LINK_SHIFT ) << 5 );
+
+		if ( status & HUBF_Status_Power )
+		{
+			val |= PORTSTATF_Power_SS;
+		}
 		}
 
 		portstat->wPortStatus = LE_SWAP16( val );

@@ -22,6 +22,16 @@ HUB_Arm_Tick( struct USBBase *usbbase, struct intern *in )
 
 	next = in->HousekeepingDue;
 
+	if ( ( in->InterruptRetry ) && ( in->InterruptRetry < next ) )
+	{
+		next = in->InterruptRetry;
+	}
+
+	if ( ( in->RescanDue ) && ( in->RescanDue < next ) )
+	{
+		next = in->RescanDue;
+	}
+
 	if ( in->PortWork )
 	{
 		for ( port = 1; port <= in->Ports; port++ )

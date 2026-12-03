@@ -44,11 +44,13 @@
 
 // --
 
-SEC_CODE void HUB__HUB_Chg( struct USBBase *usbbase, struct intern *in )
+SEC_CODE S32 HUB__HUB_Chg( struct USBBase *usbbase, struct intern *in )
 {
 	struct USB2_HUBStatus stat;
 
 	S32 err;
+	U32 port;
+	S32 fault;
 
 	err = HUB__HUB_Status_Get( usbbase, in, &stat );
 
@@ -56,7 +58,29 @@ SEC_CODE void HUB__HUB_Chg( struct USBBase *usbbase, struct intern *in )
 	{
 		USBERROR( "HUB__HUB_Chg : Error reading HUB status (%ld)", err );
 
-		return;
+		return ( err );
+	}
+
+	fault = ( stat.wHubStatus & HUBSTATF_Over_Current ) ||
+		( in->Function->fkt_SelfPowered && ( stat.wHubStatus & HUBSTATF_Local_Power ) );
+
+	if ( ( fault ) && ( ! in->HubPowerFault ) )
+	{
+		in->HubPowerFault = TRUE;
+
+		for ( port = 1; port <= in->Ports; port++ )
+		{
+			HUB_Queue_Power_Fault( usbbase, in, port );
+		}
+	}
+	else if ( ( ! fault ) && ( in->HubPowerFault ) )
+	{
+		in->HubPowerFault = FALSE;
+
+		for ( port = 1; port <= in->Ports; port++ )
+		{
+			HUB_Queue_Port( usbbase, in, port, FALSE );
+		}
 	}
 
 	if ( stat.wHubChange & HUBCHGF_Local_Power_Chg )
@@ -78,6 +102,15 @@ SEC_CODE void HUB__HUB_Chg( struct USBBase *usbbase, struct intern *in )
 			USBERROR( "HUB__HUB_Chg : Error clearing over-current change (%ld)", err );
 		}
 	}
+
+	if ( ( stat.wHubChange & ( HUBCHGF_Local_Power_Chg | HUBCHGF_Over_Current_Chg ) ) && ( ! in->RescanDue ) )
+	{
+		in->RescanPort = 1;
+		in->RescanAttempts = 0;
+		in->RescanDue = HUB_Uptime( usbbase ) + 1;
+	}
+
+	return ( err );
 }
 
 // --

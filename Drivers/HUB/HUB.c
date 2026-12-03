@@ -121,9 +121,9 @@ HUB_Entry ( struct USBBase * usbbase, struct USB2_DriverMessage * msg )
 	IExec->Enable ();
 #endif
 
-	if ( USB_HUB_MAX_DEPTH <= fn->fkt_Tier )
+	if ( fn->fkt_Tier > USB_HUB_MAX_DEPTH )
 	{
-		USBINFO ( "HUB_Entry                : HUB Max Depth (%ld<=%ld)", USB_HUB_MAX_DEPTH, fn->fkt_Tier );
+		USBINFO ( "HUB_Entry                : HUB Max Depth (%ld>%ld)", fn->fkt_Tier, USB_HUB_MAX_DEPTH );
 		goto bailout;
 	}
 
@@ -155,6 +155,8 @@ HUB_Entry ( struct USBBase * usbbase, struct USB2_DriverMessage * msg )
 		USBDEBUG ( "HUB_Entry                : Error Inilization Driver" );
 		goto bailout;
 	}
+
+	HUB__HUB_Chg( usbbase, in );
 
 	if ( ! HUB_Power_Up ( usbbase, in ) )
 	{

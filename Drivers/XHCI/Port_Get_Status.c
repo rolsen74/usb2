@@ -37,8 +37,7 @@ XHCI_Port_Get_Status ( struct USB2_HCDNode * hn, U32 port )
 		result |= HUBF_Status_Connection;
 	}
 
-	if ( ( status & XHCI_PORT_ENABLED ) &&
-		( ( state->Port[port].Major == 2 ) || ( XHCI_PORT_LINK_STATE ( status ) == 0 ) ) )
+	if ( status & XHCI_PORT_ENABLED )
 	{
 		result |= HUBF_Status_Enable;
 	}
@@ -70,7 +69,7 @@ XHCI_Port_Get_Status ( struct USB2_HCDNode * hn, U32 port )
 
 	if ( state->Port[port].Major == 3 )
 	{
-		result |= HUBF_Status_Super_Speed;
+		result |= HUBF_Status_Super_Speed | ( XHCI_PORT_LINK_STATE( status ) << HUBF_SS_LINK_SHIFT );
 	}
 
 	if ( status & XHCI_PORT_CSC )
@@ -108,6 +107,19 @@ XHCI_Port_Get_Status ( struct USB2_HCDNode * hn, U32 port )
 		if ( status & XHCI_PORT_CEC )
 		{
 			result |= HUBF_Chg_Config_Error;
+		}
+	}
+
+	if ( state->Port[port].Major == 2 )
+	{
+		if ( ( XHCI_PORT_LINK_STATE( status ) == 3 ) || ( XHCI_PORT_LINK_STATE( status ) == 15 ) )
+		{
+			result |= HUBF_Status_Suspend;
+		}
+
+		if ( status & XHCI_PORT_PLC )
+		{
+			result |= HUBF_Chg_Suspend;
 		}
 	}
 

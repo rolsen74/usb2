@@ -50,6 +50,11 @@ SEC_RODATA const struct HCDFunctions XHCIFunctions = {
 	.Port_Clr_Super_Change    = XHCI_Port_Clr_Super_Change,
 	.Port_Get_Status		  = XHCI_Port_Get_Status,
 	.Port_Set_Reset			  = XHCI_Port_Set_Reset,
+	.Port_Set_Warm_Reset      = XHCI_Port_Set_Warm_Reset,
+	.Port_Set_Link_State      = XHCI_Port_Set_Link_State,
+	.Port_Set_Suspend         = XHCI_Port_Set_Suspend,
+	.Port_Clr_Suspend         = XHCI_Port_Clr_Suspend,
+	.Port_Clr_Suspend_Chg     = XHCI_Port_Clr_Suspend_Chg,
 	.Port_Set_Power			  = XHCI_Port_Set_Power,
 
 	// -- Control

@@ -95,7 +95,39 @@ WaitForReconnectedPort( struct USBBase *usbbase, struct intern *in, U32 port )
 
 // --
 
-SEC_CODE void HUB__Port_Chg( struct USBBase *usbbase, struct intern *in, U32 port )
+SEC_CODE void
+HUB_Queue_Recovery( struct USBBase *usbbase, struct intern *in, U32 port )
+{
+	struct RealFunctionNode *fn;
+
+	U64 due;
+
+	fn = in->PortFunctions[port];
+
+	if ( ! fn )
+	{
+		HUB_Queue_Port( usbbase, in, port, FALSE );
+
+		return;
+	}
+
+	SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+	if ( ( ! fn->fkt_Detach ) && ( ! fn->fkt_FreeMe ) && ( ! fn->fkt_PortRecovery ) )
+	{
+		fn->fkt_PortRecovery = PORT_RECOVERY_REQUESTED;
+	}
+
+	SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
+
+	due = HUB_Uptime( usbbase ) + 1;
+	in->HousekeepingDue = MIN( in->HousekeepingDue, due );
+}
+
+// --
+
+SEC_CODE static S32
+PortChange( struct USBBase *usbbase, struct intern *in, U32 port, S32 rescan )
 {
 struct RealFunctionNode *fn;
 struct USB2_HCDNode *hn;
@@ -105,6 +137,11 @@ S32 err;
 S32 reconnect;
 S32 recover;
 S32 draining;
+S32 super;
+S32 fault;
+S32 requested;
+U32 link;
+U32 power;
 
 	// --
 
@@ -146,6 +183,39 @@ S32 draining;
 
 	hn = in->Function->fkt_HCD;
 	fn = in->PortFunctions[port];
+	super = HUB_Port_Is_Super( in, &stat );
+	link = HUB_PORT_LINK_STATE( stat.wPortStatus );
+	power = super ? PORTSTATF_Power_SS : PORTSTATF_Power;
+	fault = ( super ) && ( ( link == HUB_SS_LINK_INACTIVE ) || ( link == HUB_SS_LINK_COMPLIANCE ) ||
+		( stat.wPortChange & PORTCHGF_PORT_CONFIG_ERROR ) ||
+		( ( fn ) && ( link == HUB_SS_LINK_DISABLED ) ) );
+
+	if ( ( rescan ) && ( in->PortWork[port].RecoveryExhausted ) &&
+		( ! ( stat.wPortStatus & PORTSTATF_Connection ) ) && ( link == HUB_SS_LINK_RX_DETECT ) )
+	{
+		HUB_Queue_Port( usbbase, in, port, FALSE );
+	}
+
+	if ( ( fault ) && ( ! in->PortWork[port].RecoveryExhausted ) )
+	{
+		in->PortWork[port].WarmRecovery = TRUE;
+
+		HUB_Queue_Recovery( usbbase, in, port );
+	}
+	else if ( ( ! super ) && ( fn ) && ( ! ( stat.wPortStatus & PORTSTATF_Enable ) ) &&
+		( stat.wPortStatus & PORTSTATF_Connection ) &&
+		( ( rescan ) || ( stat.wPortChange & PORTCHGF_Enable ) ) )
+	{
+		HUB_Queue_Recovery( usbbase, in, port );
+	}
+
+	if ( ( stat.wPortStatus & PORTSTATF_Over_Current ) ||
+		( ( stat.wPortChange & PORTCHGF_Over_Current ) && ( ! ( stat.wPortStatus & power ) ) ) ||
+		( ( rescan ) && ( ! ( stat.wPortStatus & power ) ) && ( ! in->PortWork[port].PowerGoodDue ) &&
+		  ( ! in->PortWork[port].PowerFault ) ) )
+	{
+		HUB_Queue_Power_Fault( usbbase, in, port );
+	}
 
 	SEMAPHORE_OBTAIN( & usbbase->usb_LockSemaphore );
 
@@ -153,12 +223,15 @@ S32 draining;
 		&& ( ! in->Function->fkt_Detach ) && ( fn->fkt_HCDGeneration == hn->hn_Generation ) &&
 		( ( ! fn->fkt_PortRecoveryAfter ) || ( HUB_Uptime( usbbase ) >= fn->fkt_PortRecoveryAfter ) );
 
+	requested = ( fn ) && ( fn->fkt_PortRecovery == PORT_RECOVERY_REQUESTED );
+
 	draining = ( fn ) && ( fn->fkt_PortRecovery == PORT_RECOVERY_DRAINING ) &&
 		( fn->fkt_HCDGeneration == hn->hn_Generation );
 
 	SEMAPHORE_RELEASE( & usbbase->usb_LockSemaphore );
 
-	if ( ( recover ) || ( stat.wPortChange & PORTCHGF_Connection ) )
+	if ( ( recover ) || ( stat.wPortChange & PORTCHGF_Connection ) ||
+		( ( rescan ) && ( ( fn != NULL ) != ( ( stat.wPortStatus & PORTSTATF_Connection ) != 0 ) ) ) )
 	{
 		#ifdef DO_INFO
 		usbbase->usb_IExec->Disable();
@@ -179,9 +252,9 @@ S32 draining;
 			}
 		}
 
-		if ( draining )
+		if ( ( ! recover ) && ( ( draining ) || ( requested ) ) )
 		{
-			goto bailout;
+			goto other_changes;
 		}
 
 		reconnect = ( fn ) && ( stat.wPortStatus & PORTSTATF_Connection ) &&
@@ -239,6 +312,7 @@ S32 draining;
 		}
 	}
 
+other_changes:
 	// -- Handle Port Enable
 
 	if ( stat.wPortChange & PORTCHGF_Enable )
@@ -345,6 +419,11 @@ S32 draining;
 			{
 				goto bailout;
 			}
+
+			if ( ! fault )
+			{
+				HUB_ObservePortResume( usbbase, in, port );
+			}
 		}
 
 		if ( stat.wPortChange & PORTCHGF_PORT_CONFIG_ERROR )
@@ -362,5 +441,24 @@ S32 draining;
 
 bailout:
 
-	return;
+	return ( err );
 }
+
+
+// --
+
+SEC_CODE void
+HUB__Port_Chg( struct USBBase *usbbase, struct intern *in, U32 port )
+{
+	PortChange( usbbase, in, port, FALSE );
+}
+
+// --
+
+SEC_CODE S32
+HUB_Rescan_Port( struct USBBase *usbbase, struct intern *in, U32 port )
+{
+	return ( PortChange( usbbase, in, port, TRUE ) );
+}
+
+// --

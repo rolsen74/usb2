@@ -236,7 +236,8 @@ _manager_BeginIO ( struct DeviceManagerInterface * Self, struct IORequest * requ
 			in		 = ioreq->req_EndPoint->ep_Interface;
 			resource = ioreq->req_Resource;
 
-			if ( ( fn->fkt_Detach ) || ( fn->fkt_FreeMe ) || ( fn->fkt_PortRecovery ) || ( ioreq->req_FreeMe ) || ( ioreq->req_Detach )
+			if ( ( fn->fkt_Detach ) || ( fn->fkt_FreeMe ) || ( fn->fkt_PortRecovery ) ||
+				 ( USB2_Function_UpstreamBlocked( fn ) ) || ( ioreq->req_FreeMe ) || ( ioreq->req_Detach )
 				 || ( ( resource ) && ( ( resource->epr_FreeMe ) || ( resource->epr_Register->reg_FreeMe ) ) ) )
 			{
 				request->io_Error = USB2Err_Device_Detached;

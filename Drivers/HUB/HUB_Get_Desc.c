@@ -44,6 +44,31 @@
 
 // --
 
+SEC_CODE static U32
+StatusBitmapBytes( const struct USB2_HUB_Desc *desc, U32 type )
+{
+	U32 ports;
+	U32 bytes;
+
+	ports = desc->NbrPorts;
+
+	if ( ( desc->DescriptorType != type ) || ( ! ports ) )
+	{
+		return ( 0 );
+	}
+
+	if ( type == DSCTYPE_SS_HUB )
+	{
+		return ( ( desc->Length == 12 && ports <= 15 ) ? 2 : 0 );
+	}
+
+	bytes = 1 + ports / 8;
+
+	return ( ( desc->Length >= 7 + 2 * bytes ) ? bytes : 0 );
+}
+
+// --
+
 SEC_CODE U32 HUB_GetDesc( struct USBBase *usbbase, struct intern *in )
 {
 struct RealFunctionNode *fn;
@@ -51,6 +76,7 @@ struct USB2_IORequest *ioreq;
 struct USB2_SetupData *sd;
 struct USB2_HUB_Desc *desc;
 U32 dsctype;
+U32 request_length;
 U32 retval;
 U32 max;
 U32 cnt;
@@ -60,39 +86,6 @@ U32 cnt;
 	desc	= (PTR) fn->fkt_HUBDescriptor;
 	sd		= in->Res_Control->SetupData;
 	ioreq	= in->Res_Control->IORequests[0];
-
-	/*
-	** Super-Speed hubs need to know their depth to be able to
-	** parse the bits of the route-string that correspond to
-	** their downstream port number.
-	**
-	** This does not apply to root hubs.
-	*/
-
-//	if (( fkt->fkt_Tier != 0 ) && ( fkt->fkt_Speed >= USBSPEED_Super ))
-//	{
-//		USBDEBUG( "Setting HUB Depth" );
-//
-//		sd->RequestType			= REQTYPE_Write | REQTYPE_Class | REQTYPE_Device;
-//		sd->RequestCode			= REQCODE_Set_Depth;
-//		sd->Value				= LE_SWAP16( fn->fkt_Tier - 1 );
-//		sd->Index				= LE_SWAP16( 0 );
-//		sd->Length				= LE_SWAP16( 0 );
-//
-//		ioreq->io_Command		= CMD_WRITE;
-//		ioreq->io_Data			= 0;
-//		ioreq->io_Length		= 0;
-//		ioreq->io_SetupData		= sd;
-//		ioreq->io_SetupLength	= sizeof( struct USB2_SetupData );
-//
-//		IO_DO( ioreq );
-//
-//		if ( ioreq->io_Error )
-//		{
-//			USBDEBUG( "Error setting HUB Depth" );
-//			goto bailout;
-//		}
-//	}
 
 	if ( ( fn->fkt_Tier != 0 ) && ( fn->fkt_Speed >= USBSPEED_Super ) &&
 		( fn->fkt_HCD->hn_HCDType == HCDTYPE_XHCI ) )
@@ -122,17 +115,12 @@ U32 cnt;
 		USBDEBUG( "HUB_GetDesc : Retrieving HUB Descriptor" );
 		dsctype = DSCTYPE_HUB;
 	}
-//	else
-//	{
-//		USBDEBUG( "Retrieving HUB SS Descriptor" );
-//
-//		sd->Value = LE_SWAP16( DSCTYPE_SS_HUB << 8 );
-//	}
 
 	// -- Get Descriptor
 
 	cnt = 0;
 	max = 3;
+	request_length = ( dsctype == DSCTYPE_SS_HUB ) ? 12 : 255;
 
 	while( TRUE )
 	{
@@ -146,16 +134,16 @@ U32 cnt;
 			goto bailout;
 		}
 
-		// First try and get all in one go .. 255 max size
+		// The SuperSpeed hub descriptor has a fixed wire length.
 		sd->RequestType			= REQTYPE_Read | REQTYPE_Class | REQTYPE_Device;
 		sd->RequestCode			= REQCODE_Get_Descriptor;
 		sd->Value				= LE_SWAP16( dsctype << 8 );
 		sd->Index				= LE_SWAP16( 0 );
-		sd->Length				= LE_SWAP16( 255 );
+		sd->Length				= LE_SWAP16( request_length );
 
 		ioreq->io_Command		= CMD_READ;
 		ioreq->io_Data			= fn->fkt_HUBDescriptor;
-		ioreq->io_Length		= 255;
+		ioreq->io_Length		= request_length;
 		ioreq->io_SetupData		= sd;
 		ioreq->io_SetupLength	= sizeof( struct USB2_SetupData );
 
@@ -167,6 +155,11 @@ U32 cnt;
 		{
 			// yay success
 			break;
+		}
+
+		if ( dsctype == DSCTYPE_SS_HUB )
+		{
+			continue;
 		}
 
 		// Get first 2 bytes .. that is the desc length and type
@@ -206,33 +199,30 @@ U32 cnt;
 
 		IO_DO(ioreq);
 
-		if ( ( ioreq->io_Error == USB2Err_NoError ) && ( ioreq->io_Actual == desc->Length ) )
+		if ( ( ioreq->io_Error == USB2Err_NoError ) && ( ioreq->io_Actual == ioreq->io_Length ) &&
+			( desc->Length == ioreq->io_Length ) )
 		{
 			// yay success
 			break;
 		}
 	}
 
-	if ( ( desc->DescriptorType != dsctype ) ||
-		( desc->Length < ( dsctype == DSCTYPE_SS_HUB ? 12 : 7 ) ) )
+	in->StatusBytes = StatusBitmapBytes( desc, dsctype );
+
+	if ( ! in->StatusBytes )
 	{
-		USBDEBUG( "HUB_GetDesc : Invalid HUB Descriptor type" );
+		USBDEBUG( "HUB_GetDesc: invalid hub type $%02lx, descriptor length %lu or port count %lu",
+			(U32) desc->DescriptorType, (U32) desc->Length, (U32) desc->NbrPorts );
 		goto bailout;
 	}
 
-	// --
+	in->Ports = desc->NbrPorts;
 
-	in->Ports = fn->fkt_HUBDescriptor->NbrPorts;
+	SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
 
-	USBDEBUG( "HUB_GetDesc : HUB Ports %ld", in->Ports );
+	fn->fkt_HubDescriptorReady = TRUE;
 
-	if ( ! in->Ports )
-	{
-		USBDEBUG( "HUB_GetDesc : Error Zero Ports" );
-		goto bailout;
-	}
-
-	// --
+	SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
 
 	retval = TRUE;
 	USB2_Notify_Function( usbbase, fn, USBNC_Updating );

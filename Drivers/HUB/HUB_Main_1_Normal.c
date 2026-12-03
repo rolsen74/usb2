@@ -162,6 +162,7 @@ HUB_Main__Normal( struct USBBase *usbbase, struct intern *in )
 		in->Running = TRUE;
 
 		in->HousekeepingDue = HUB_Uptime( usbbase ) + 2000000;
+		in->RescanRefreshDue = in->HousekeepingDue + 8000000;
 
 		HUB_Arm_Tick( usbbase, in );
 	}
@@ -208,8 +209,28 @@ HUB_Main__Normal( struct USBBase *usbbase, struct intern *in )
 
 			now = HUB_Uptime( usbbase );
 
+			HUB_Interrupt_Tick( usbbase, in, now );
+
+			if ( ! in->Running )
+			{
+				break;
+			}
+
+			if ( ( in->Function->fkt_Tier ) && ( now >= in->RescanRefreshDue ) && ( ! in->RescanDue ) )
+			{
+				in->RescanPort = 0;
+				in->RescanAttempts = 0;
+				in->RescanDue = now + 1;
+				in->RescanRefreshDue = now + 10000000;
+			}
+
 			if ( now >= in->HousekeepingDue )
 			{
+				if ( in->HubPowerFault )
+				{
+					HUB__HUB_Chg( usbbase, in );
+				}
+
 				RecoverPorts( usbbase, in );
 
 				HUB_Main__Free_FNs( usbbase, in );

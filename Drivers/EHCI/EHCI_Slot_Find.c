@@ -92,7 +92,7 @@ EHCI_Slot_Find( struct USB2_HCDNode *hn, struct RealRequest *ioreq )
 
 	if ( split )
 	{
-		hub = hub ? hub : EHCI_ROOT_TT;
+		hub = EHCI_TT_Key( ioreq->req_Function, hub );
 		microframes = 8;
 		frames = interval;
 		phases = 4;
@@ -103,6 +103,8 @@ EHCI_Slot_Find( struct USB2_HCDNode *hn, struct RealRequest *ioreq )
 		frames = MAX( microframes / 8, 1 );
 		phases = MIN( microframes, 8 );
 	}
+
+	qh->pqh_TTKey = split ? hub : 0;
 
 	// The existing periodic tree repeats every 128 frames.
 	for ( level = EHCI_IPOLLRATES - 1 ; ( 1U << level ) > frames ; level-- )

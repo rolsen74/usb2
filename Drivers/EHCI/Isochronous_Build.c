@@ -66,11 +66,11 @@ ChooseSplitOutMicroframe ( struct USB2_HCDNode * hn, struct EHCI_ITD * itd, U32 
 	// Allow for worst-case bit stuffing and protocol overhead at full speed.
 	downstream = ( itd->Length * 7 + 8 ) / 9 + 8;
 
-	for ( shift = 0; shift < 7; shift++ )
+	for ( shift = 0; shift < 6; shift++ )
 	{
 		mask = (U32) itd->Mask << shift;
 
-		if ( ( mask & ~0x7fU ) || ( downstream > ( 7 - shift ) * 125 + 25 ) )
+		if ( ( mask & ~0x3fU ) || ( downstream > ( 7 - shift ) * 125 + 25 ) )
 		{
 			break;
 		}
@@ -288,7 +288,7 @@ EHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 		}
 
 		endpoint = req->req_Function->fkt_Address | ( ep->ep_Number << 8 ) | ( hub << 16 ) | ( port << 24 ) | ( in << 31 );
-		splits	 = ( packet + EHCI_SITD_PAYLOAD - 1 ) / EHCI_SITD_PAYLOAD;
+		splits	 = ( MIN( packet, length ) + EHCI_SITD_PAYLOAD - 1 ) / EHCI_SITD_PAYLOAD;
 
 		if ( in )
 		{
@@ -363,7 +363,7 @@ EHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 		itd->DirectDMA = dma != 0;
 		itd->Length	  = size;
 		itd->Usecs	  = usecs;
-		itd->Hub	  = split ? ( hub ? hub : EHCI_ROOT_TT ) : 0;
+		itd->Hub	  = split ? EHCI_TT_Key( req->req_Function, hub ) : 0;
 
 		if ( split )
 		{

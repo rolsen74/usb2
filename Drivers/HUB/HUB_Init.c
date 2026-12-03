@@ -123,13 +123,19 @@ S32 retval;
 
 	// --
 
-	if ( ! HUB_GetDesc( usbbase, in ))
+	if ( ! HUB_GetDesc( usbbase, in ) )
 	{
 		USBERROR( "HUB_Init                  : Error failed to get HUB Descriptor" );
 		goto bailout;
 	}
 
 	// --
+
+	if ( ! HUB_Select_TT( usbbase, in ) )
+	{
+		USBERROR( "HUB_Init: unable to select the transaction translator mode" );
+		goto bailout;
+	}
 
 	in->PortFunctions = MEM_ALLOCVEC( sizeof( struct RealFunctionNode * ) * ( in->Ports + 1 ), TRUE );
 
@@ -151,11 +157,12 @@ S32 retval;
 	in->Res_Interrupt = ENDPOINTRES_OBTAINTAGS( in->Register,
 		USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
 		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt,
-		USB2Tag_EPRes_BufferSize, ( in->Ports / 8 ) + 1,
+		( in->StatusEndpoint ? USB2Tag_EPRes_EndPointNr : TAG_IGNORE ), in->StatusEndpoint,
+		USB2Tag_EPRes_BufferSize, in->StatusBytes,
 		TAG_END
 	);
 
-	if ( ! in->Res_Interrupt )
+	if ( ( ! in->Res_Interrupt ) || ( in->Res_Interrupt->EndPointMax < in->StatusBytes ) )
 	{
 		USBERROR( "HUB_Init                  : Error obtaining EndPoint Resource" );
 		goto bailout;

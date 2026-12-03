@@ -44,7 +44,8 @@
 
 // --
 
-SEC_CODE S32 HUB__Port_Feature_Set( struct USBBase *usbbase, struct intern *in, U32 port, U32 sel )
+SEC_CODE S32
+HUB__Port_Feature_SetParam( struct USBBase *usbbase, struct intern *in, U32 port, U32 sel, U32 param )
 {
 //struct RealFunctionNode *fkt;
 struct USB2_IORequest *ioreq;
@@ -82,7 +83,7 @@ S32 errcode;
 	sd->RequestType	= REQTYPE_Write | REQTYPE_Class | REQTYPE_Other;
 	sd->RequestCode	= REQCODE_Set_Feature;
 	sd->Value		= LE_SWAP16( sel );
-	sd->Index		= LE_SWAP16( port );
+	sd->Index		= LE_SWAP16( port | ( param << 8 ) );
 	sd->Length		= LE_SWAP16( 0 );
 
 	ioreq->io_Command		= CMD_WRITE;
@@ -167,3 +168,13 @@ S32 errcode;
 
 	return( errcode );
 }
+
+// --
+
+SEC_CODE S32
+HUB__Port_Feature_Set( struct USBBase *usbbase, struct intern *in, U32 port, U32 sel )
+{
+	return ( HUB__Port_Feature_SetParam( usbbase, in, port, sel, 0 ) );
+}
+
+// --

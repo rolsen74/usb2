@@ -74,6 +74,12 @@ struct RealFunctionNode
 	//	STR								fkt_ProcessName;
 
 	U8 fkt_SelfPowered;
+	U8 fkt_HubMultiTT;
+	U8 fkt_HubDescriptorReady;
+	U8 fkt_SSRxLanes;
+	U8 fkt_SSTxLanes;
+	U64 fkt_SSRxRate;
+	U64 fkt_SSTxRate;
 	U8 fkt_Initialized;
 	U8 fkt_PortRecovery;
 	U8 fkt_ObserveResume;
@@ -90,6 +96,7 @@ struct RealFunctionNode
 	U32 fkt_HCDGeneration;
 	U32 fkt_EnumEpoch;
 	U32 fkt_PortNr;
+	U32 fkt_ConfigCurrent;
 	U32 fkt_LanguageID;
 
 	U16 fkt_Class;
@@ -143,6 +150,36 @@ struct RealFunctionNode
 };
 
 S32 USB2_Function_Publish ( struct USBBase * usbbase, struct RealFunctionNode * fn );
+static inline S32
+USB2_Function_DownstreamOf( const struct RealFunctionNode *fn, const struct RealFunctionNode *hub )
+{
+	for ( fn = fn->fkt_Parent; fn; fn = fn->fkt_Parent )
+	{
+		if ( fn == hub )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+static inline S32
+USB2_Function_UpstreamBlocked( const struct RealFunctionNode *fn )
+{
+	for ( fn = fn->fkt_Parent; fn; fn = fn->fkt_Parent )
+	{
+		if ( ( fn->fkt_Detach ) || ( fn->fkt_PortRecovery ) )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+S32 USB2_Config_ReservePower( struct USBBase *usbbase, struct RealFunctionNode *fn, U8 max_power );
+
 void USB2_PortPower( struct USBBase *usbbase, USB2_ID id, struct USB2_PortPower *power );
 U32 USB2_Driver_Matches ( struct USBBase * usbbase, USB2_ID id, U32 tag, STR buffer, U32 capacity );
 void USB2_DFUDetach ( struct USBBase *usbbase, USB2_ID id, struct USB2_DFUDetach *detach );

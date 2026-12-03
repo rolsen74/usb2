@@ -204,7 +204,7 @@ S32 locked;
 	// Enumeration fetches and validates one configuration.
 	cn = fn->fkt_Configs.uh_Head;
 
-	if ( ( ! cn ) || ( cn->cfg_Number != CfgNr ) )
+	if ( ( ! cn ) || ( cn->cfg_Number != CfgNr ) || ( ! cn->cfg_Descriptor ) )
 	{
 		SEMAPHORE_RELEASE( & usbbase->usb_LockSemaphore );
 
@@ -225,6 +225,11 @@ S32 locked;
 	SEMAPHORE_RELEASE( & usbbase->usb_LockSemaphore );
 
 	if ( ! locked )
+	{
+		goto bailout;
+	}
+
+	if ( ! USB2_Config_ReservePower( usbbase, fn, cn->cfg_Descriptor->MaxPower ) )
 	{
 		goto bailout;
 	}

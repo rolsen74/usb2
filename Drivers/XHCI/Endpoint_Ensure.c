@@ -12,6 +12,47 @@
 
 // --
 
+SEC_CODE static S32
+SetHubContext( const struct RealFunctionNode *fn, U32 *context )
+{
+	const struct USB2_HUB_Desc *descriptor;
+
+	U32 value;
+
+	descriptor = fn->fkt_HUBDescriptor;
+
+	if ( ( ! descriptor ) || ( ! descriptor->NbrPorts ) )
+	{
+		return ( FALSE );
+	}
+
+	value = LE_SWAP32( context[0] );
+	value &= ~( 1U << 25 );
+	value |= 1U << 26;
+
+	if ( fn->fkt_HubMultiTT )
+	{
+		value |= 1U << 25;
+	}
+
+	context[0] = LE_SWAP32( value );
+	value = LE_SWAP32( context[1] ) & 0x00ffffffU;
+	value |= (U32) descriptor->NbrPorts << 24;
+	context[1] = LE_SWAP32( value );
+	value = LE_SWAP32( context[2] ) & ~( 3U << 16 );
+
+	if ( fn->fkt_Speed == USBSPEED_High )
+	{
+		value |= ( ( LE_SWAP16( descriptor->HubCharacteristics ) >> 5 ) & 3 ) << 16;
+	}
+
+	context[2] = LE_SWAP32( value );
+
+	return ( TRUE );
+}
+
+// --
+
 SEC_CODE S32
 XHCI_Endpoint_Ensure ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, struct USB2_EndPointNode * ep, U32 direction )
 {
@@ -30,6 +71,7 @@ XHCI_Endpoint_Ensure ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, struct
 	U32	  mult;
 	U32	  esit;
 	U32	  average;
+	S32 hub;
 
 	usbbase = hn->hn_USBBase;
 	state	= hn->hn_HCD.XHCI.State;
@@ -80,6 +122,15 @@ XHCI_Endpoint_Ensure ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, struct
 	value |= MAX ( slot->Context_Entries, dci ) << 27;
 	input[state->Context_Size / 4] = LE_SWAP32 ( value );
 	endpoint					   = (U32 *)( (U8 *)slot->Input + ( dci + 1 ) * state->Context_Size );
+
+	hub = ep->ep_Function->fkt_Class == USBCLASS_HUB;
+
+	if ( ( hub ) && ( ! SetHubContext( ep->ep_Function, input + state->Context_Size / 4 ) ) )
+	{
+		XHCI_Ring_Free( hn, ring );
+
+		return ( FALSE );
+	}
 
 	switch ( ep->ep_Type )
 	{
@@ -139,6 +190,7 @@ XHCI_Endpoint_Ensure ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, struct
 	}
 
 	slot->Context_Entries = MAX ( slot->Context_Entries, dci );
+	slot->Hub_Configured |= hub;
 
 	return ( TRUE );
 }

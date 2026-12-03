@@ -22,26 +22,24 @@ XHCI_Clear_TT ( struct USB2_HCDNode * hn, struct RealRequest * req )
 
 	U32 type;
 	S32 error;
+	U32 port;
 
 	fn = req->req_Function;
 	type = req->req_EndPoint->ep_Type;
 	error = req->req_Public.io_Error;
 
-	if ( ( ! hn->hn_AcceptIO ) || ( fn->fkt_Detach ) || ( fn->fkt_HCDGeneration != hn->hn_Generation ) ||
+	if ( ( ! hn->hn_AcceptIO ) || ( fn->fkt_HCDGeneration != hn->hn_Generation ) ||
 		( fn->fkt_Speed > USBSPEED_Full ) || ( ( type != EPATT_Type_Control ) && ( type != EPATT_Type_Bulk ) ) ||
 		( ( error != IOERR_ABORTED ) && ( error != USB2Err_Host_Timeout ) &&
 			( error != USB2Err_Host_Overflow ) && ( error != USB2Err_Host_HostError ) &&
-			( error != USB2Err_Host_Stall ) ) )
+			( error != USB2Err_Host_Stall ) && ( error != USB2Err_Device_Detached ) ) )
 	{
 		return ( FALSE );
 	}
 
-	hub = fn->fkt_Parent;
+	port = 0;
 
-	while ( ( hub ) && ( hub->fkt_Tier ) && ( hub->fkt_Speed != USBSPEED_High ) )
-	{
-		hub = hub->fkt_Parent;
-	}
+	hub = HCD_TT_Hub( fn, &port );
 
 	if ( ( ! hub ) || ( ! hub->fkt_Tier ) || ( hub->fkt_Detach ) )
 	{
@@ -50,12 +48,12 @@ XHCI_Clear_TT ( struct USB2_HCDNode * hn, struct RealRequest * req )
 
 	slot = XHCI_Slot_Find ( hn, fn->fkt_NotifyID );
 
-	if ( ( slot ) && ( slot->Address ) && ( HCD_Clear_TT ( hn, req, hub, slot->Address, 1 ) ) )
+	if ( ( slot ) && ( slot->Address ) && ( HCD_Clear_TT ( hn, req, hub, slot->Address, hub->fkt_HubMultiTT ? port : 1 ) ) )
 	{
 		return ( TRUE );
 	}
 
-	// The hub uses a single TT. Keep this pipe closed if the clear cannot start.
+	// Keep this pipe closed if the clear cannot start.
 	USB2_HCD_RequestReset ( hn );
 
 	return ( FALSE );

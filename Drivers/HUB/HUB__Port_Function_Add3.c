@@ -65,6 +65,11 @@ HUB__Port_Function_Address( struct USBBase *usbbase, struct intern *in, U32 spee
 	fn->fkt_EnumEpoch = in->EnumEpoch;
 	fn->fkt_EnumFenced = TRUE;
 
+	if ( speed >= USBSPEED_Super )
+	{
+		HUB__Port_Read_Sublinks( usbbase, in, fn, port );
+	}
+
 	*address = HCD_ADDR_OBTAIN( in->HCDNode, fn );
 
 	if ( *address )
@@ -126,7 +131,7 @@ HUB__Port_Function_Configure( struct USBBase *usbbase, struct intern *in, struct
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
 
-	published = ( in->HCDNode->hn_AcceptIO ) &&
+	published = ( in->HCDNode->hn_AcceptIO ) && ( ! USB2_Function_UpstreamBlocked( fn ) ) &&
 		( in->EnumEpoch == in->HCDNode->hn_IOEpoch ) &&
 		( fn->fkt_HCDGeneration == in->HCDNode->hn_Generation );
 

@@ -46,6 +46,8 @@
 
 SEC_CODE S32 HUB_Power_Up( struct USBBase *usbbase, struct intern *in )
 {
+struct USB2_ConfigNode *config;
+
 S32 retval;
 U32 delay;
 U32 port;
@@ -56,7 +58,29 @@ U32 port;
 
 	retval = FALSE;
 
+
 	USBDEBUG( "HUB : HUB_Power_Up" );
+
+	config = in->Function->fkt_Config_Active;
+
+	if ( ( in->Function->fkt_Tier ) && ( config ) && ( config->cfg_Descriptor ) &&
+		( ! USB2_Config_ReservePower( usbbase, in->Function, config->cfg_Descriptor->MaxPower ) ) )
+	{
+		USBERROR( "HUB: upstream budget cannot supply the exposed ports" );
+
+		SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+		in->Function->fkt_HubDescriptorReady = FALSE;
+
+		SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
+
+		return ( FALSE );
+	}
+
+	if ( in->HubPowerFault )
+	{
+		return ( TRUE );
+	}
 
 	// --
 	// Wait with power off for a while
@@ -78,7 +102,12 @@ U32 port;
 		// Turn the power on
 		if ( HUB__Port_Feature_Set( usbbase, in, port, PORT_POWER ) != USB2Err_NoError )
 		{
-			goto bailout;
+			if ( ! in->Function->fkt_Tier )
+			{
+				goto bailout;
+			}
+
+			HUB_Queue_Power_Fault( usbbase, in, port );
 		}
 
 		#ifdef DO_DEBUG

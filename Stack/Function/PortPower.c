@@ -130,9 +130,12 @@ USB2_PortPower( struct USBBase *usbbase, USB2_ID id, struct USB2_PortPower *powe
 		power->State = fn->fkt_PowerState;
 		power->Result = USB2Err_Stack_UnknownCommand;
 
-		if ( ( fn->fkt_Speed < USBSPEED_Super ) && ( fn->fkt_Class != USBCLASS_HUB ) && ( ! fn->fkt_HUBDescriptor ) &&
-			( hn->HCD_Functions.Port_Set_Suspend ) && ( hn->HCD_Functions.Port_Clr_Suspend ) &&
-			( ( ! parent->fkt_Tier ) || ( parent->fkt_Speed < USBSPEED_Super ) ) )
+		if ( ( fn->fkt_Class != USBCLASS_HUB ) && ( ! fn->fkt_HUBDescriptor ) &&
+			( ( ( fn->fkt_Speed < USBSPEED_Super ) &&
+			    ( ( parent->fkt_Tier && parent->fkt_Speed < USBSPEED_Super ) ||
+			      ( ! parent->fkt_Tier && hn->HCD_Functions.Port_Set_Suspend && hn->HCD_Functions.Port_Clr_Suspend ) ) ) ||
+			  ( ( fn->fkt_Speed >= USBSPEED_Super ) && ( hn->hn_HCDType == HCDTYPE_XHCI ) &&
+			    ( ! power->Flags ) ) ) )
 		{
 			if ( ( fn->fkt_PowerRequest ) || ( fn->fkt_DFUDetach ) || ( fn->fkt_PortRecovery ) ||
 				( ( power->Operation == USB2_PORT_POWER_SUSPEND ) && ( ! OwnsIdleFunction( usbbase, fn, reg ) ) ) )

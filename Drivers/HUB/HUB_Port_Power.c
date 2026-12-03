@@ -61,6 +61,37 @@ Status( struct USBBase *usbbase, struct intern *in, U32 port, struct USB2_PortSt
 // --
 
 static SEC_CODE S32
+PortSuspended( struct intern *in, const struct USB2_PortStatus *status )
+{
+	if ( HUB_Port_Is_Super( in, status ) )
+	{
+		return ( HUB_PORT_LINK_STATE( status->wPortStatus ) == 3 );
+	}
+
+	return ( ( status->wPortStatus & PORTSTATF_Suspend ) != 0 );
+}
+
+// --
+
+static SEC_CODE S32
+SetPortSuspend( struct USBBase *usbbase, struct intern *in, struct USB2_PortPowerRequest *request, S32 suspend )
+{
+	if ( request->Function->fkt_Speed >= USBSPEED_Super )
+	{
+		return ( HUB__Port_Feature_SetParam( usbbase, in, request->Port, PORT_LINK_STATE, suspend ? 3 : 0 ) );
+	}
+
+	if ( suspend )
+	{
+		return ( HUB__Port_Feature_Set( usbbase, in, request->Port, PORT_SUSPEND ) );
+	}
+
+	return ( HUB__Port_Feature_Clr( usbbase, in, request->Port, PORT_SUSPEND ) );
+}
+
+// --
+
+static SEC_CODE S32
 WaitState( struct USBBase *usbbase, struct intern *in, U32 port, S32 suspended )
 {
 	struct USB2_PortStatus status;
@@ -76,7 +107,8 @@ WaitState( struct USBBase *usbbase, struct intern *in, U32 port, S32 suspended )
 			return ( error );
 		}
 
-		if ( ( ( status.wPortStatus & PORTSTATF_Suspend ) != 0 ) == suspended )
+		if ( ( PortSuspended( in, &status ) == suspended ) &&
+			( ( suspended ) || ( ! HUB_Port_Is_Super( in, &status ) ) || ( HUB_PORT_LINK_STATE( status.wPortStatus ) == 0 ) ) )
 		{
 			return ( USB2Err_NoError );
 		}
@@ -204,7 +236,7 @@ Suspend( struct USBBase *usbbase, struct intern *in, struct USB2_PortPowerReques
 		return ( error );
 	}
 
-	error = HUB__Port_Feature_Set( usbbase, in, request->Port, PORT_SUSPEND );
+	error = SetPortSuspend( usbbase, in, request, TRUE );
 
 	if ( ! error )
 	{
@@ -224,7 +256,7 @@ Suspend( struct USBBase *usbbase, struct intern *in, struct USB2_PortPowerReques
 
 		in->ControlDeadline = HUB_Uptime( usbbase ) + PORT_POWER_TIMEOUT;
 
-		rollback = HUB__Port_Feature_Clr( usbbase, in, request->Port, PORT_SUSPEND );
+		rollback = SetPortSuspend( usbbase, in, request, FALSE );
 
 		if ( ( ! rollback ) && ( ! WaitState( usbbase, in, request->Port, FALSE ) ) )
 		{
@@ -251,7 +283,7 @@ Resume( struct USBBase *usbbase, struct intern *in, struct USB2_PortPowerRequest
 
 	if ( physical_suspend )
 	{
-		error = HUB__Port_Feature_Clr( usbbase, in, request->Port, PORT_SUSPEND );
+		error = SetPortSuspend( usbbase, in, request, FALSE );
 
 		if ( error )
 		{
@@ -319,14 +351,14 @@ HUB_PortPower( struct USBBase *usbbase, struct intern *in, struct USB2_PortPower
 
 	if ( ! error )
 	{
-		if ( status.wPortStatus & PORTSTATF_Suspend )
+		if ( PortSuspended( in, &status ) )
 		{
 			PowerState( usbbase, fn, USB2_PORT_POWER_BLOCKED, USB2_PORT_POWER_SUSPENDED );
 		}
 
 		if ( request->Operation == USB2_PORT_POWER_SUSPEND )
 		{
-			if ( status.wPortStatus & PORTSTATF_Suspend )
+			if ( PortSuspended( in, &status ) )
 			{
 				error = USB2Err_Device_Nak;
 			}
@@ -337,9 +369,9 @@ HUB_PortPower( struct USBBase *usbbase, struct intern *in, struct USB2_PortPower
 		}
 		else if ( request->Operation == USB2_PORT_POWER_RESUME )
 		{
-			error = Resume( usbbase, in, request, ( status.wPortStatus & PORTSTATF_Suspend ) != 0 );
+			error = Resume( usbbase, in, request, PortSuspended( in, &status ) );
 		}
-		else if ( ( ! ( status.wPortStatus & PORTSTATF_Suspend ) ) &&
+		else if ( ( ! PortSuspended( in, &status ) ) &&
 			( request->State & ( USB2_PORT_POWER_BLOCKED | USB2_PORT_POWER_WAKE_PENDING ) ) )
 		{
 			error = Resume( usbbase, in, request, FALSE );
@@ -411,7 +443,7 @@ HUB_ObservePortResume( struct USBBase *usbbase, struct intern *in, U32 port )
 
 	error = Status( usbbase, in, port, &status );
 
-	if ( ( ! error ) && ( ! ( status.wPortStatus & PORTSTATF_Suspend ) ) )
+	if ( ( ! error ) && ( ! PortSuspended( in, &status ) ) )
 	{
 		error = Resume( usbbase, in, &request, FALSE );
 	}

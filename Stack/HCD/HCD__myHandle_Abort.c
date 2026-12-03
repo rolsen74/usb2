@@ -93,6 +93,40 @@ __myHandle_Abort ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 }
 
 // --
+SEC_CODE static S32
+SubtreeBusy( struct USBBase *usbbase, struct RealFunctionNode *hub )
+{
+	struct RealFunctionNode *child;
+	struct RealRequest *ioreq;
+	struct USB2_Node *node;
+
+	for ( node = Header_Head( &usbbase->usb_Fkt_Header ); node; node = Node_Next( node ) )
+	{
+		child = node->un_Data;
+
+		if ( ( USB2_Function_DownstreamOf( child, hub ) ) &&
+			( ( ! child->fkt_Detach ) || ( child->fkt_ActiveIOReq ) ) )
+		{
+			return ( TRUE );
+		}
+	}
+
+	// Address-zero probes can have active requests before they are published.
+	for ( node = Header_Head( &usbbase->usb_IORequests ); node; node = Node_Next( node ) )
+	{
+		ioreq = node->un_Data;
+
+		if ( ( ioreq->req_PublicStat != IORS_User ) && ( USB2_Function_DownstreamOf( ioreq->req_Function, hub ) ) )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 SEC_CODE static void
 CheckPortRecovery ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 {
@@ -116,6 +150,7 @@ CheckPortRecovery ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 		}
 
 		if ( ( ! fn->fkt_Detach ) || ( fn->fkt_ActiveIOReq )
+		  || ( ( fn->fkt_Class == USBCLASS_HUB ) && ( SubtreeBusy( usbbase, fn ) ) )
 		  || ( ( hn->HCD_Functions.Function_Retired ) && ( ! hn->HCD_Functions.Function_Retired ( hn, fn->fkt_NotifyID ) ) ) )
 		{
 			hn->hn_PortRecoveryPending = TRUE;
@@ -207,7 +242,8 @@ DrainDetachedFunctions ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 			fn = ioreq->req_Function;
 
 			if ( ( fn->fkt_HCD == hn ) && ( fn->fkt_Detach )
-			  && ( fn->fkt_PortRecovery == PORT_RECOVERY_DRAINING ) && ( ioreq->req_PublicStat == IORS_HCD_Queued ) )
+			  && ( ( fn->fkt_PortRecovery == PORT_RECOVERY_DRAINING ) || ( USB2_Function_UpstreamBlocked( fn ) ) ) &&
+				  ( ioreq->req_PublicStat == IORS_HCD_Queued ) )
 			{
 				NODE_REMNODE ( &ioreq->req_EndPoint->ep_Request_Queue, ioreq );
 

@@ -558,7 +558,8 @@ __Audio_HRL( struct USBBase *usbbase, struct RealFunctionNode *fn, struct USB2_I
 
 		if ( ! *selected )
 		{
-			if ( ! USB2_Config_Select( usbbase, (PTR) ioreq, config[5] ) )
+			if ( ( ! USB2_Config_ReservePower( usbbase, fn, config[8] ) ) ||
+				( ! USB2_Config_Select( usbbase, (PTR) ioreq, config[5] ) ) )
 			{
 				return ( FALSE );
 			}

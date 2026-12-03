@@ -190,7 +190,7 @@ EHCI_Periodic_Fits( struct USB2_HCDNode *hn, U32 frame, U32 mask, U32 cost, U32 
 			}
 
 			if ( ( hub ) && ( EHCI_QH_GET_EPS( endpoint ) != EHCI_QH_SPEED_HIGH ) &&
-				( ( EHCI_QH_GET_HUBA( schedule ) ? EHCI_QH_GET_HUBA( schedule ) : EHCI_ROOT_TT ) == hub ) &&
+				( qh->pqh_TTKey == hub ) &&
 				( other & mask ) )
 			{
 				// A TT can return results within overlapping C-masks if the
