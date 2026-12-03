@@ -22,9 +22,13 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 	U32 window;
 	U32 now;
 	U32 timeout;
+	U32 wait;
+	BOOL recovering;
 
+	recovering = ( mode == CCID_RECEIVE_RECOVERY ) || ( mode == CCID_RECEIVE_ABORT );
 	buffer = reader->Buffer;
-	timeout = CCID_IO_US;
+	wait = reader->WaitUS[slot];
+	timeout = mode == CCID_RECEIVE_SECURE ? budget : MAX( CCID_IO_US, wait );
 	window = SmartCard_Now( reader );
 
 	for( ;; )
@@ -49,7 +53,7 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 		if ( ( actual < CCID_HEADER ) || ( actual > reader->Info.MaxMessage ) )
 		{
 			// An aborted reply can end with an incomplete frame.
-			if ( mode == CCID_RECEIVE_RECOVERY )
+			if ( recovering )
 			{
 				continue;
 			}
@@ -65,20 +69,40 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 		*length = CCID_Read32( buffer + 1 );
 		status = buffer[7] >> 6;
 
-		if ( ( buffer[0] != expected ) || ( ( buffer[7] & 0x03 ) == 3 ) || ( status == 3 ) )
+		if ( ( mode == CCID_RECEIVE_ABORT ) && ( ( *length ) || ( actual != CCID_HEADER ) ) )
 		{
+			// Only a complete, empty SlotStatus frame can acknowledge ABORT.
+			continue;
+		}
+
+		if ( ( buffer[0] != expected ) || ( ( buffer[7] & 0x3f ) > 2 ) || ( status == 3 ) )
+		{
+			if ( recovering )
+			{
+				continue;
+			}
+
 			return ( USB2SC_ProtocolError );
 		}
 
-		if ( ( mode == CCID_RECEIVE_EXTENDED ) && ( *length > reader->Info.MaxMessage - CCID_HEADER ) )
+		if ( *length > reader->Info.MaxMessage - CCID_HEADER )
 		{
+			if ( recovering )
+			{
+				continue;
+			}
+
 			return ( USB2SC_ProtocolError );
 		}
 
 		if ( *length != actual - CCID_HEADER )
 		{
-			if ( ( ( expected == 0x82 ) || ( mode == CCID_RECEIVE_EXTENDED ) ) &&
-				( actual < capacity ) && ( *length > actual - CCID_HEADER ) )
+			if ( recovering )
+			{
+				continue;
+			}
+
+			if ( ( actual < capacity ) && ( *length > actual - CCID_HEADER ) )
 			{
 				// A short packet ended an interrupted reply (CCID 6.2.7).
 				*length = 0;
@@ -94,11 +118,14 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 		{
 			// APDU readers manage card timing internally. Use a bounded
 			// estimate when the negotiated wait time is unavailable.
-			timeout = (U32) buffer[8] * CCID_TIME_UNIT_US;
-
-			if ( timeout < CCID_IO_US )
+			if ( ( wait ) && ( mode != CCID_RECEIVE_SECURE ) )
 			{
-				timeout = CCID_IO_US;
+				timeout = MAX( CCID_IO_US, MIN( (uint64_t) MAX( 1U, buffer[8] ) * wait, budget ) );
+			}
+			else
+			{
+				// Protocol timing is unknown. Use the remaining command budget.
+				timeout = budget;
 			}
 
 			window = SmartCard_Now( reader );

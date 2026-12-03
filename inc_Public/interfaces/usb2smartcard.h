@@ -33,9 +33,20 @@
 #define USB2SMARTCARD_EXTENDED_COMMAND_MAX 65544U
 #define USB2SMARTCARD_EXTENDED_RESPONSE_MAX 65538U
 #define USB2SMARTCARD_EXTENDED_REVISION 6
+#define USB2SMARTCARD_CONTROL_REVISION 7
+#define USB2SMARTCARD_RAW_MAX 261
 #define USB2SMARTCARD_ATR_MAX 33
 #define USB2SMARTCARD_SHORT_APDU 0x00020000UL
 #define USB2SMARTCARD_EXTENDED_APDU 0x00040000UL
+
+// Optional one-byte PowerOn input for CommandInstance, driver revision 7.
+enum USB2SmartCardVoltage
+{
+	USB2SC_VoltageAutomatic,
+	USB2SC_Voltage5V,
+	USB2SC_Voltage3V,
+	USB2SC_Voltage1V8
+};
 
 enum USB2SmartCardOperation
 {
@@ -43,7 +54,17 @@ enum USB2SmartCardOperation
 	USB2SCC_PowerOn,
 	USB2SCC_PowerOff,
 	USB2SCC_Exchange,
-	USB2SCC_ExchangeExtended
+	USB2SCC_ExchangeExtended,
+	// CommandInstance, driver revision 7. Raw exchange returns uninterpreted bytes.
+	// Character exchange uses outputSize as wLevelParameter.
+	USB2SCC_ExchangeTPDU,
+	USB2SCC_ExchangeCharacter,
+	// Set takes USB2SmartCardParameters. Both return USB2SmartCardParameters.
+	USB2SCC_SetParameters,
+	USB2SCC_ResetParameters,
+	// APDU-level PIN pad. Input is CCID 6.1.11 abPINOperationDataStructure
+	// with a short VERIFY or CHANGE REFERENCE DATA APDU template.
+	USB2SCC_Secure
 };
 
 enum USB2SmartCardResult

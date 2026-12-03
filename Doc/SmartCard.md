@@ -18,12 +18,18 @@ USB2SmartCardTest UNIT=0 WATCH
 USB2SmartCardTest UNIT=0 CAPABILITIES
 USB2SmartCardTest UNIT=0 SLOT=0 PARAMETERS
 USB2SmartCardTest UNIT=0 SLOT=0 APDUFILE=Work:command.bin
+USB2SmartCardTest UNIT=0 SLOT=0 SHORTFILE=Work:short.bin
+USB2SmartCardTest UNIT=0 SLOT=0 POWEROFF
+USB2SmartCardTest UNIT=0 SLOT=0 ATR VOLTAGE=2
 ```
 
 The first command lists readers. The second checks whether a card is
 present in slot 0. `ATR` powers on the card, prints its answer to reset
-and leaves it active. Power-on requires a reader with automatic voltage
-selection.
+and leaves it active. `POWEROFF` deactivates the slot. On driver 1.7,
+`ATR VOLTAGE=1`, `2`, or `3` requests 5 V, 3 V, or 1.8 V on a reader
+that advertises the chosen voltage and leaves activation to the host.
+The driver powers off the slot and waits 10 ms before applying an
+explicit voltage. Use only a voltage supported by the card.
 
 AmigaOS 4 applications can open the active `cls_SmartCard.Driver` library
 and obtain its `ccid` version 1 interface. The declarations are in
@@ -54,10 +60,14 @@ Native clients use `ccid-events` version 1 for the same notifications.
 Get the reader instance through `ccid-instance`, then initialize a
 cursor with `GetCursor`. Poll `ReadEvent` for one complete slot-change
 bitmap. `USB2SC_NoEvent` means the cursor is current. The driver retains
-16 frames. On `USB2SC_EventOverflow`, the cursor moves to the oldest
-retained frame. A detached or replaced reader returns `USB2SC_NoReader`.
-An interrupt transfer failure stops event capture with `USB2SC_USBError`
-until the reader is reconnected. Bulk commands remain available.
+16 frames. `USB2SC_EventOverflow` advances the cursor to the oldest
+retained frame or past a gap in interrupt capture. Query current slot
+status after a gap. A detached or replaced reader returns
+`USB2SC_NoReader`. The driver retries transient interrupt errors,
+including an attempt to clear a stall. When retries fail, callers can
+drain queued events before receiving `USB2SC_USBError`. Bulk commands
+remain available. The driver logs hardware-error notifications with
+their slot and sequence.
 
 `CAPABILITIES` reports the descriptor's default and maximum clocks in
 kHz and data rates in bps. It queries discrete entries only when the
@@ -100,16 +110,35 @@ advertised message size and publishes a complete response. A failure
 after dispatch can leave the outcome unknown.
 [USB-IF CCID XfrBlock](https://www.usb.org/sites/default/files/DWG_Smart-Card_CCID_Rev110.pdf#page=30)
 
-The driver is experimental. PC/SC integration, PIN-pad commands, and TPDU
-or character-level exchanges are outside this implementation.
+`SHORTFILE` sends a binary short APDU. Extended-level readers can return
+chained responses to both short and extended APDUs.
+
+Driver 1.7 adds `CommandInstance` operations for raw TPDU and character
+transfers, parameter changes, and APDU-level PIN pads. The raw operations
+expose the reader transport directly. Applications handle the T=0 or
+T=1 protocol. For character exchange, output capacity is the expected
+wire length. `USB2SCC_SetParameters` and `USB2SCC_ResetParameters` return
+the applied settings. The setter is unavailable on readers using
+proprietary automatic negotiation. Successful parameter reads and
+changes give the driver the protocol timing used for time extensions.
+When that timing is unavailable, the driver bounds the exchange with
+its command deadline.
+
+`USB2SCC_Secure` accepts a CCID PIN operation structure containing a
+short VERIFY or CHANGE REFERENCE DATA template. The user enters the PIN
+on a reader that advertises the requested capability. Explicit
+`USB2SCC_PowerOn` uses one byte of input containing a
+`USB2SmartCardVoltage` value. The original interface still uses automatic
+voltage selection.
+
+PC/SC integration and multi-command slot ownership remain pending.
 The QEMU `usb-ccid` reader registered and reported an empty slot on AmigaOS 4.1.
 Card power-on,
 APDU exchange in QEMU, and physical reader testing are pending.
 
 The [USB2Legacy ICCD Version A diagnostic](USB2Legacy.md#iccd-version-a-0b-00-01)
-reports ICC command execution status and can activate the card to read
-its ATR before powering it off. It can also exchange one short APDU on
-interfaces that advertise T=1 short APDU exchange.
-The [Version B diagnostic](USB2Legacy.md#iccd-version-b-0b-00-02) also
-supports ATR retrieval and verifies the slot state after power-off. It
-can exchange one short APDU on interfaces that advertise T=1 APDU exchange.
+reports ICC command execution status and can retrieve an ATR or exchange
+T=1 short and extended APDUs. It also supports T=0 short cases 1–3.
+The [Version B diagnostic](USB2Legacy.md#iccd-version-b-0b-00-02) supports
+ATR retrieval, short and extended T=1 APDUs, power-off status, and a slot
+notification check on capable cards. Both ICCD paths run from the Shell.

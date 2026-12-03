@@ -53,6 +53,50 @@ SmartCard_Now( struct SmartCardReader *reader )
 
 // --
 
+U32
+SmartCard_WaitTime( struct SmartCardReader *reader, U8 protocol, const U8 *parameters )
+{
+	static const U16 f_values[16] = { 372, 372, 558, 744, 1116, 1488, 1860, 0,
+		0, 512, 768, 1024, 1536, 2048, 0, 0 };
+	static const U8 d_values[16] = { 0, 1, 2, 4, 8, 16, 32, 64, 12, 20, 0, 0, 0, 0, 0, 0 };
+
+	uint64_t clocks;
+	U32 khz;
+	U32 f;
+	U32 d;
+	U32 bwi;
+
+	khz = reader->Capabilities.DefaultClockKHz;
+	f = f_values[parameters[0] >> 4];
+	d = d_values[parameters[0] & 15];
+
+	if ( ( ! khz ) || ( ! f ) || ( ! d ) )
+	{
+		return ( 0 );
+	}
+
+	if ( protocol )
+	{
+		bwi = parameters[3] >> 4;
+
+		if ( bwi > 9 )
+		{
+			return ( 0 );
+		}
+
+		clocks = ( 11U * f + d - 1 ) / d + ( 960U * 372U << bwi );
+	}
+	else
+	{
+		clocks = 960U * parameters[3] * f;
+	}
+
+	// Default clock is conservative when the reader adjusts its clock upward.
+	return ( MIN( ( clocks * 1000U + khz - 1 ) / khz, CCID_COMMAND_US ) );
+}
+
+// --
+
 S32
 SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endpoint,
 	U16 operation, U8 *buffer, U32 length, U32 start, U32 budget, U32 timeout, U32 *actual )

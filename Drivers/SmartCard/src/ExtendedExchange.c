@@ -29,7 +29,8 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 	struct USB2SmartCardReply *reply;
 
 	U8 *buffer;
-	U8 *data;
+	const U8 *input;
+	U8 *output;
 	U32 capacity;
 	U32 limit;
 	U32 actual;
@@ -38,6 +39,7 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 	U32 received;
 	U32 part;
 	U32 start;
+	U32 budget;
 	S32 usbError;
 	LONG result;
 	U8 slot;
@@ -47,14 +49,20 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 	BOOL more;
 	BOOL chainOpen;
 	BOOL final;
+	BOOL secure;
+	BOOL extended;
 
-	if ( ! ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) )
+	secure = command->Operation == USB2SCC_Secure;
+	extended = ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) != 0;
+
+	if ( ( ! extended ) && ( ( ! secure ) || ( ! ( reader->Info.Features & USB2SMARTCARD_SHORT_APDU ) ) ) )
 	{
 		return ( USB2SC_Unsupported );
 	}
 
 	buffer = reader->Buffer;
-	data = (PTR)( command + 1 );
+	input = command->Operation == USB2SCC_Exchange ? command->Input : (PTR)( command + 1 );
+	output = command->Operation == USB2SCC_Exchange ? command->Output : (PTR)( command + 1 );
 	reply = &command->Reply;
 	slot = command->Slot;
 	capacity = reader->Info.MaxMessage + 1;
@@ -62,6 +70,18 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 	sent = 0;
 	received = 0;
 	chainOpen = FALSE;
+	budget = CCID_COMMAND_US;
+
+	if ( secure )
+	{
+		if ( ( ! ( reader->PINSupport & ( 1U << input[0] ) ) ) ||
+			( ( ! extended ) && ( command->InputSize > limit ) ) )
+		{
+			return ( USB2SC_Unsupported );
+		}
+
+		budget = MAX( budget, ( input[1] + 2U ) * 1000000U );
+	}
 
 	start = SmartCard_Now( reader );
 
@@ -84,7 +104,7 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 		}
 
 		sequence = reader->Sequence++;
-		buffer[0] = CCID_XFR_BLOCK;
+		buffer[0] = secure ? 0x69 : CCID_XFR_BLOCK;
 		buffer[1] = (U8) part;
 		buffer[2] = (U8) ( part >> 8 );
 		buffer[3] = (U8) ( part >> 16 );
@@ -97,13 +117,13 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 
 		if ( part )
 		{
-			IExec->CopyMem( data + sent, buffer + CCID_HEADER, part );
+			IExec->CopyMem( input + sent, buffer + CCID_HEADER, part );
 		}
 
 		endpoint = reader->Out;
 
 		usbError = SmartCard_Transfer( reader, endpoint, CMD_WRITE, buffer, CCID_HEADER + part,
-			start, CCID_COMMAND_US, CCID_IO_US, &actual );
+			start, budget, CCID_IO_US, &actual );
 
 		if ( usbError == USB2Err_Device_Detached )
 		{
@@ -126,7 +146,7 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 		endpoint = reader->In;
 
 		result = SmartCard_Receive( reader, slot, sequence, CCID_DATA_BLOCK, capacity,
-			start, CCID_COMMAND_US, CCID_RECEIVE_EXTENDED, &length, &usbError );
+			start, budget, secure ? CCID_RECEIVE_SECURE : CCID_RECEIVE_EXTENDED, &length, &usbError );
 
 		if ( result == USB2SC_NoReader )
 		{
@@ -143,7 +163,7 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 
 		if ( result == USB2SC_ReaderError )
 		{
-			if ( chainOpen )
+			if ( ( chainOpen ) && ( reply->ReaderError != 0xff ) )
 			{
 				goto recover;
 			}
@@ -153,6 +173,11 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 
 		result = USB2SC_ProtocolError;
 		chain = buffer[9];
+
+		if ( ( ! extended ) && ( chain ) )
+		{
+			goto recover;
+		}
 
 		if ( more )
 		{
@@ -192,7 +217,7 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 			goto recover;
 		}
 
-		IExec->CopyMem( buffer + CCID_HEADER, data + received, length );
+		IExec->CopyMem( buffer + CCID_HEADER, output + received, length );
 
 		received += length;
 

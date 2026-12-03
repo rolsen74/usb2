@@ -224,7 +224,7 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 			break;
 
 		case USBCLASS_Bulk_Display:
-			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] == 0 ) )
+			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] <= 2 ) )
 			{
 				return ( & BDPDescriptor );
 			}

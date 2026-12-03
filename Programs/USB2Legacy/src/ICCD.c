@@ -9,6 +9,7 @@
 // --
 
 #include "Legacy.h"
+#include "../../../inc_Private/usb2_smartcard_atr.h"
 #include <interfaces/usb2smartcard.h>
 #include <proto/dos.h>
 #include <time.h>
@@ -16,8 +17,6 @@
 // --
 
 #define ICCD_POLL_WINDOW_MS 5000U
-#define ICCD_A_POLL_LIMIT 100U
-#define ICCD_B_POLL_LIMIT 32U
 #define ICCD_B_EXTENDED_WINDOW_MS 30000U
 #define ICCD_B_CONTROL_MAX 4096U
 #define ICCD_B_COMPLETE 0x00
@@ -26,83 +25,8 @@
 #define ICCD_B_MORE 0x03
 #define ICCD_B_CONTINUE 0x10
 #define ICCD_DOS_TICK_MS 20U
+#define ICCD_POLL_LIMIT ( ICCD_POLL_WINDOW_MS / ICCD_DOS_TICK_MS + 1U )
 #define ICCD_B_EXTENDED_POLLS ( ICCD_B_EXTENDED_WINDOW_MS / ICCD_DOS_TICK_MS + 1U )
-
-// --
-
-static S32
-ValidATR( const U8 *atr, U32 size )
-{
-	U32 idx;
-	U32 historical;
-	U8 interfaces;
-	U8 checksum;
-	U8 protocol;
-	U8 next;
-	S32 first;
-
-	if ( ( size < 2 ) || ( ( atr[0] != 0x3b ) && ( atr[0] != 0x3f ) ) )
-	{
-		return ( FALSE );
-	}
-
-	idx = 2;
-	historical = atr[1] & 15;
-	interfaces = atr[1] >> 4;
-	protocol = 0;
-	first = TRUE;
-
-	while( interfaces )
-	{
-		idx += ( interfaces & 1 ) + ( ( interfaces >> 1 ) & 1 ) + ( ( interfaces >> 2 ) & 1 );
-
-		if ( idx > size )
-		{
-			return ( FALSE );
-		}
-
-		if ( ! ( interfaces & 8 ) )
-		{
-			break;
-		}
-
-		if ( idx == size )
-		{
-			return ( FALSE );
-		}
-
-		interfaces = atr[idx] >> 4;
-		next = atr[idx] & 15;
-		idx++;
-
-		if ( ( next < protocol ) || ( ( first ) && ( next == 15 ) ) )
-		{
-			return ( FALSE );
-		}
-
-		first = FALSE;
-		protocol = next;
-	}
-
-	if ( size - idx != historical + ( protocol != 0 ) )
-	{
-		return ( FALSE );
-	}
-
-	if ( protocol )
-	{
-		checksum = 0;
-
-		for ( idx = 1; idx < size; idx++ )
-		{
-			checksum ^= atr[idx];
-		}
-
-		return ( ! checksum );
-	}
-
-	return ( TRUE );
-}
 
 // --
 
@@ -141,9 +65,10 @@ MonotonicMs( U64 *milliseconds )
 // --
 
 static S32
-PollStatusA( struct USB2_Register *reg, U16 interface )
+PollStatusA( struct USB2_Register *reg, U16 interface, U64 deadline )
 {
 	U64 start;
+	U64 end;
 	U64 now;
 	U32 attempt;
 	U32 timeout;
@@ -154,18 +79,25 @@ PollStatusA( struct USB2_Register *reg, U16 interface )
 		return ( -1 );
 	}
 
-	for ( attempt = 0; attempt < ICCD_A_POLL_LIMIT; attempt++ )
+	end = start + ICCD_POLL_WINDOW_MS;
+
+	if ( ( deadline ) && ( deadline < end ) )
 	{
-		if ( ( ! MonotonicMs( &now ) ) || ( now - start >= ICCD_POLL_WINDOW_MS ) )
+		end = deadline;
+	}
+
+	for ( attempt = 0; attempt < ICCD_POLL_LIMIT; attempt++ )
+	{
+		if ( ( ! MonotonicMs( &now ) ) || ( now >= end ) )
 		{
 			break;
 		}
 
-		timeout = ( ICCD_POLL_WINDOW_MS - ( now - start ) ) * 1000U;
+		timeout = ( end - now ) * 1000U;
 
 		if ( ( Legacy_ControlTimeout( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
 			0xa0, 0, interface, &status, 1, MIN( timeout, LEGACY_TIMEOUT ) ) != 1 ) ||
-			( ! MonotonicMs( &now ) ) || ( now - start >= ICCD_POLL_WINDOW_MS ) )
+			( ! MonotonicMs( &now ) ) || ( now >= end ) )
 		{
 			break;
 		}
@@ -175,42 +107,15 @@ PollStatusA( struct USB2_Register *reg, U16 interface )
 			return ( status );
 		}
 
+		if ( end - now < ICCD_DOS_TICK_MS )
+		{
+			break;
+		}
+
 		Delay( 1 );
 	}
 
 	return ( -1 );
-}
-
-// --
-
-static S32
-ReadyForATR( struct USB2_Register *reg, U16 interface )
-{
-	U32 attempt;
-	U8 status;
-
-	for ( attempt = 0; attempt < ICCD_A_POLL_LIMIT; attempt++ )
-	{
-		if ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
-			0xa0, 0, interface, &status, 1 ) != 1 )
-		{
-			break;
-		}
-
-		if ( status == 0x10 )
-		{
-			return ( TRUE );
-		}
-
-		if ( ( status & 0xf0 ) != 0x40 )
-		{
-			break;
-		}
-
-		Delay( 1 );
-	}
-
-	return ( FALSE );
 }
 
 // --
@@ -232,7 +137,7 @@ ReadATRA( struct USB2_Register *reg, U16 interface, U8 *atr )
 	actual = Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
 		0x62, 0, interface, atr, USB2SMARTCARD_ATR_MAX );
 
-	if ( ( actual < 0 ) || ( actual > USB2SMARTCARD_ATR_MAX ) || ( ! ValidATR( atr, actual ) ) )
+	if ( ( actual < 0 ) || ( actual > USB2SMARTCARD_ATR_MAX ) || ( ! USB2_SmartCardValidATR( atr, actual ) ) )
 	{
 		fputs( "ICCD Version A activation did not return a valid ATR.\n", stderr );
 
@@ -261,9 +166,11 @@ Legacy_ICCDAtr( struct USB2_Register *reg, const struct LegacyTarget *target )
 		return ( FALSE );
 	}
 
-	if ( ! ReadyForATR( reg, interface ) )
+	if ( PollStatusA( reg, interface, 0 ) != 0x10 )
 	{
 		fputs( "ICCD Version A did not become ready to send the ATR.\n", stderr );
+
+		PowerOffA( reg, interface );
 
 		return ( FALSE );
 	}
@@ -368,10 +275,6 @@ PowerOffB( struct USB2_Register *reg, U16 interface, S32 report )
 	{
 		fputs( "ICCD Version B power-off transfer failed.\n", stderr );
 
-		if ( report )
-		{
-			return ( FALSE );
-		}
 	}
 
 	if ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
@@ -488,7 +391,7 @@ ReadDataB( struct USB2_Register *reg, U16 interface, U8 *reply, U16 capacity, co
 		return ( 0 );
 	}
 
-	actual = ReadBlockB( reg, interface, reply, capacity, phase, now + ICCD_POLL_WINDOW_MS, ICCD_B_POLL_LIMIT );
+	actual = ReadBlockB( reg, interface, reply, capacity, phase, now + ICCD_POLL_WINDOW_MS, ICCD_POLL_LIMIT );
 
 	if ( actual )
 	{
@@ -518,7 +421,7 @@ ActivateB( struct USB2_Register *reg, U16 interface, U8 *reply )
 		length = ReadDataB( reg, interface, reply, USB2SMARTCARD_ATR_MAX + 1, "activation" );
 	}
 
-	if ( ! ValidATR( reply + 1, length ) )
+	if ( ! USB2_SmartCardValidATR( reply + 1, length ) )
 	{
 		fputs( "ICCD Version B activation did not return a valid ATR.\n", stderr );
 
@@ -689,66 +592,227 @@ PrintAPDUResponse( const U8 *reply, S32 length )
 // --
 
 static S32
-ExchangeAPDUA( struct USB2_Register *reg, U16 interface, U8 *command, U16 size, U8 *reply, U16 limit, U16 expected )
+ControlLimitA( const struct LegacyTarget *target, U32 limit )
 {
-	U16 capacity;
-	U16 minimum;
+	U32 hcd;
+
+	if ( ( limit > 65535 ) ||
+		( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_HCDController, &hcd, sizeof( hcd ) ) != sizeof( hcd ) ) )
+	{
+		return ( FALSE );
+	}
+
+	switch ( hcd )
+	{
+		case HCDTYPE_OHCI: return ( limit <= 2 * 4096 );
+		case HCDTYPE_EHCI: return ( limit <= 5 * 4096 );
+		case HCDTYPE_UHCI:
+		case HCDTYPE_XHCI: return ( TRUE );
+		default: return ( FALSE );
+	}
+}
+
+// --
+
+static S32
+ExchangeAPDUA( struct USB2_Register *reg, U16 interface, U8 *command, U32 size, U8 *reply,
+	U32 capacity, U32 limit )
+{
+	U8 *block;
+	U64 now;
+	U64 deadline;
+	U32 timeout;
+	U32 offset;
+	U32 count;
+	U32 length;
+	U16 level;
+	U16 requested;
 	S32 status;
-	S32 length;
+	S32 actual;
+	S32 final;
 
-	if ( PollStatusA( reg, interface ) != 0 )
+	block = malloc( capacity == 2 ? 2 : limit );
+
+	if ( ! block )
 	{
-		fputs( "ICCD Version A did not become ready to accept the APDU.\n", stderr );
-
 		return ( 0 );
 	}
 
-	if ( Legacy_Control( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-		0x65, 0, interface, command, size ) != size )
-	{
-		fputs( "ICCD Version A APDU transfer could not be confirmed.\n", stderr );
+	length = 0;
+	offset = 0;
+	status = PollStatusA( reg, interface, 0 );
 
-		return ( 0 );
+	if ( ( status ) || ( ! MonotonicMs( &now ) ) )
+	{
+		goto bailout;
 	}
 
-	status = PollStatusA( reg, interface );
+	deadline = now + ICCD_B_EXTENDED_WINDOW_MS;
 
-	if ( status == 0x20 )
+	while ( offset < size )
 	{
-		capacity = 2;
-		minimum = 2;
-	}
-	else if ( ( status == 0x10 ) && ( expected ) )
-	{
-		// ICCD Table 6.2-5 and Figure 6.2-2 use the descriptor maximum for the full R-APDU.
-		capacity = limit;
-		minimum = 3;
-	}
-	else
-	{
-		if ( status >= 0 )
+		count = MIN( limit, size - offset );
+		final = count == size - offset;
+		level = offset ? ( final ? ICCD_B_LAST : ICCD_B_MORE ) : ( final ? ICCD_B_COMPLETE : ICCD_B_FIRST );
+
+		if ( ( ! MonotonicMs( &now ) ) || ( now >= deadline ) )
 		{
-			fprintf( stderr, "ICCD Version A APDU status 0x%02X does not indicate a complete short response.\n", (unsigned) status );
+			goto bailout;
+		}
+
+		timeout = MIN( LEGACY_TIMEOUT, ( deadline - now ) * 1000U );
+
+		if ( Legacy_ControlTimeout( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+			0x65, level << 8, interface, command + offset, count, timeout ) != (S32) count )
+		{
+			goto bailout;
+		}
+
+		offset += count;
+
+		if ( ! final )
+		{
+			status = PollStatusA( reg, interface, deadline );
+
+			if ( status != ( level == ICCD_B_FIRST ? 0x11 : 0x13 ) )
+			{
+				goto bailout;
+			}
+		}
+	}
+
+	for ( ;; )
+	{
+		status = PollStatusA( reg, interface, deadline );
+
+		if ( ( ! MonotonicMs( &now ) ) || ( now >= deadline ) )
+		{
+			break;
+		}
+
+		if ( ! length )
+		{
+			if ( ( status != 0x10 ) && ( status != 0x11 ) && ( status != 0x20 ) )
+			{
+				break;
+			}
+
+			final = status != 0x11;
 		}
 		else
 		{
-			fputs( "Could not read ICCD Version A APDU completion status.\n", stderr );
+			if ( ( status != 0x12 ) && ( status != 0x13 ) )
+			{
+				break;
+			}
+
+			final = status == 0x12;
 		}
 
-		return ( 0 );
+		if ( ( capacity == 2 ) && ( status != 0x20 ) )
+		{
+			break;
+		}
+
+		requested = status == 0x20 ? 2 : limit;
+		timeout = MIN( LEGACY_TIMEOUT, ( deadline - now ) * 1000U );
+
+		actual = Legacy_ControlTimeout( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
+			0x6f, 0, interface, block, requested, timeout );
+
+		if ( ( actual <= 0 ) || ( actual > requested ) || ( (U32) actual > capacity - length ) ||
+			( ( status == 0x20 ) && ( actual != 2 ) ) )
+		{
+			break;
+		}
+
+		memcpy( reply + length, block, actual );
+
+		length += actual;
+
+		if ( ( final ) && ( length >= 2 ) )
+		{
+			free( block );
+
+			return ( length );
+		}
+
+		if ( ( final ) || ( length == capacity ) )
+		{
+			break;
+		}
 	}
 
-	length = Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
-		0x6f, 0, interface, reply, capacity );
+bailout:
+	free( block );
 
-	if ( ( length < minimum ) || ( length > capacity ) || ( length - 2 > expected ) )
+	fputs( "ICCD Version A did not return a complete APDU response.\n", stderr );
+
+	return ( 0 );
+}
+
+// --
+
+static S32
+ExchangeCharacterA( struct USB2_Register *reg, U16 interface, U8 *command, U16 size, U8 *reply, U16 expected )
+{
+	U16 body;
+	S32 status;
+	S32 actual;
+	S32 received;
+
+	body = size > 5 ? size - 5 : 0;
+	received = 0;
+
+	if ( PollStatusA( reg, interface, 0 ) != 0 )
 	{
-		fputs( "ICCD Version A did not return a complete short APDU response.\n", stderr );
-
 		return ( 0 );
 	}
 
-	return ( length );
+	if ( size == 4 )
+	{
+		command[4] = 0;
+	}
+
+	if ( Legacy_Control( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+		0x65, 0, interface, command, 5 ) != 5 )
+	{
+		return ( 0 );
+	}
+
+	status = PollStatusA( reg, interface, 0 );
+
+	if ( ( status == 0x10 ) && ( body ) )
+	{
+		if ( Legacy_Control( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+			0x65, 0, interface, command + 5, body ) != body )
+		{
+			return ( 0 );
+		}
+
+		status = PollStatusA( reg, interface, 0 );
+	}
+	else if ( ( status == 0x10 ) && ( expected ) )
+	{
+		actual = Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
+			0x6f, 0, interface, reply, expected );
+
+		if ( ( actual <= 0 ) || ( actual > expected ) )
+		{
+			return ( 0 );
+		}
+
+		received = actual;
+		status = PollStatusA( reg, interface, 0 );
+	}
+
+	if ( ( status != 0x20 ) || ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
+		0x6f, 0, interface, reply + received, 2 ) != 2 ) )
+	{
+		return ( 0 );
+	}
+
+	return ( received + 2 );
 }
 
 // --
@@ -779,14 +843,22 @@ Legacy_ICCDAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, c
 		return ( FALSE );
 	}
 
-	if ( target->ICCDAPDULimit < USB2SMARTCARD_APDU_MAX )
+	if ( ( ! target->ICCDAPDU ) && ( size > 5 ) && ( expected ) )
 	{
-		fputs( "ICCD Version A interface does not advertise a usable T=1 short APDU mode.\n", stderr );
+		fputs( "ICCD Version A T=0 exchange accepts short cases 1 through 3.\n", stderr );
 
 		return ( FALSE );
 	}
 
-	reply = malloc( target->ICCDAPDULimit );
+	if ( ( target->ICCDAPDU ) &&
+		( ! ControlLimitA( target, expected ? target->ICCDAPDULimit : size ) ) )
+	{
+		fputs( "ICCD Version A response limit exceeds the controller control-transfer capacity.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	reply = malloc( expected + 2 );
 
 	if ( ! reply )
 	{
@@ -799,13 +871,20 @@ Legacy_ICCDAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, c
 	}
 	else
 	{
-		status = PollStatusA( reg, interface );
+		status = PollStatusA( reg, interface, 0 );
 
 		if ( status == 0x10 )
 		{
 			if ( ReadATRA( reg, interface, atr ) )
 			{
-				length = ExchangeAPDUA( reg, interface, command, size, reply, target->ICCDAPDULimit, expected );
+				if ( target->ICCDAPDU )
+				{
+					length = ExchangeAPDUA( reg, interface, command, size, reply, expected + 2, target->ICCDAPDULimit );
+				}
+				else
+				{
+					length = ExchangeCharacterA( reg, interface, command, size, reply, expected );
+				}
 			}
 		}
 		else if ( status >= 0 )
@@ -837,11 +916,16 @@ Legacy_ICCDAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, c
 
 // --
 
+static U32
+ExchangeExtendedB( struct USB2_Register *reg, U16 interface, U8 *command, U32 size, U8 *reply, U32 capacity, U16 limit );
+
+// --
+
 S32
 Legacy_ICCDBAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, const char *text )
 {
 	U8 command[USB2SMARTCARD_APDU_MAX];
-	U8 reply[USB2SMARTCARD_APDU_RESPONSE_MAX + 1];
+	U8 reply[USB2SMARTCARD_APDU_RESPONSE_MAX];
 	U16 interface;
 	U16 size;
 	U16 expected;
@@ -868,8 +952,7 @@ Legacy_ICCDBAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, 
 		return ( FALSE );
 	}
 
-	// Reserve at least four bytes for a reader status reply.
-	capacity = MAX( 4, expected + 3 );
+	capacity = expected + 2;
 
 	if ( ! PowerOffB( reg, interface, FALSE ) )
 	{
@@ -878,21 +961,12 @@ Legacy_ICCDBAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, 
 
 	if ( ActivateB( reg, interface, reply ) )
 	{
-		if ( Legacy_Control( reg, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-			0x65, 0, interface, command, size ) == size )
-		{
-			length = ReadDataB( reg, interface, reply, capacity, "APDU exchange" );
+		length = ExchangeExtendedB( reg, interface, command, size, reply, capacity,
+			MIN( target->ICCDAPDULimit, ICCD_B_CONTROL_MAX ) );
 
-			if ( ( length < 2 ) || ( length - 2 > expected ) )
-			{
-				length = 0;
-
-				fputs( "ICCD Version B did not return a complete short APDU response.\n", stderr );
-			}
-		}
-		else
+		if ( ! length )
 		{
-			fputs( "ICCD Version B APDU transfer could not be confirmed.\n", stderr );
+			fputs( "ICCD Version B did not return a complete short APDU response.\n", stderr );
 		}
 	}
 
@@ -900,7 +974,7 @@ Legacy_ICCDBAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, 
 
 	if ( length >= 2 )
 	{
-		PrintAPDUResponse( reply + 1, length );
+		PrintAPDUResponse( reply, length );
 	}
 
 	return ( ( length >= 2 ) && ( cleanup ) );
@@ -920,7 +994,7 @@ ReadExtendedCommand( const char *path, U8 *command, U32 *size )
 
 	if ( ! file )
 	{
-		fprintf( stderr, "Could not open ICCD Version B APDU file %s.\n", path );
+		fprintf( stderr, "Could not open ICCD APDU file %s.\n", path );
 
 		return ( 0 );
 	}
@@ -1156,6 +1230,160 @@ Legacy_ICCDBExtended( struct USB2_Register *reg, const struct LegacyTarget *targ
 	free( command );
 
 	return ( ( length >= 2 ) && ( cleanup ) );
+}
+
+// --
+S32
+Legacy_ICCDAExtended( struct USB2_Register *reg, const struct LegacyTarget *target, const char *path )
+{
+	U8 atr[USB2SMARTCARD_ATR_MAX];
+	U8 *command;
+	U8 *reply;
+	U32 capacity;
+	U32 size;
+	S32 length;
+	S32 cleanup;
+	U16 interface;
+
+	if ( ! target->ICCDBlockLimit )
+	{
+		fputs( "ICCD Version A extended APDU mode or its response size is unavailable.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	command = malloc( USB2SMARTCARD_EXTENDED_COMMAND_MAX + 1 );
+
+	if ( ! command )
+	{
+		return ( FALSE );
+	}
+
+	capacity = ReadExtendedCommand( path, command, &size );
+
+	if ( ! capacity )
+	{
+		fputs( "The APDU file must contain one valid binary extended command.\n", stderr );
+
+		free( command );
+
+		return ( FALSE );
+	}
+
+	if ( ! ControlLimitA( target, capacity > 2 ? target->ICCDAPDULimit : MIN( size, target->ICCDAPDULimit ) ) )
+	{
+		fputs( "ICCD Version A APDU needs a control transfer larger than the controller supports.\n", stderr );
+
+		free( command );
+
+		return ( FALSE );
+	}
+
+	reply = malloc( capacity );
+
+	if ( ! reply )
+	{
+		free( command );
+
+		return ( FALSE );
+	}
+
+	interface = target->Interface.IFC_Num;
+	cleanup = FALSE;
+	length = 0;
+
+	if ( PowerOffA( reg, interface ) )
+	{
+		if ( ( PollStatusA( reg, interface, 0 ) == 0x10 ) && ( ReadATRA( reg, interface, atr ) ) )
+		{
+			length = ExchangeAPDUA( reg, interface, command, size, reply, capacity, target->ICCDAPDULimit );
+		}
+
+		cleanup = PowerOffA( reg, interface );
+	}
+
+	if ( length >= 2 )
+	{
+		PrintAPDUResponse( reply, length );
+	}
+
+	free( reply );
+
+	free( command );
+
+	return ( ( length >= 2 ) && ( cleanup ) );
+}
+
+// --
+
+S32
+Legacy_ICCDBEvent( struct USB2_Register *reg, const struct LegacyTarget *target )
+{
+	struct USB2_EPResource *resource;
+	struct USB2_IORequest *io;
+
+	U8 atr[USB2SMARTCARD_ATR_MAX + 1];
+	U8 data[2];
+	U16 interface;
+	S32 activated;
+	S32 cleanup;
+	S32 error;
+
+	if ( ! target->InterruptIn )
+	{
+		fputs( "ICCD Version B interface has no notification endpoint.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	interface = target->Interface.IFC_Num;
+
+	if ( ! PowerOffB( reg, interface, FALSE ) )
+	{
+		return ( FALSE );
+	}
+
+	resource = Legacy_InterruptInput( reg, target );
+
+	if ( ! resource )
+	{
+		return ( FALSE );
+	}
+
+	io = resource->IORequests[0];
+	io->io_Command = CMD_READ;
+	io->io_Data = data;
+	io->io_Length = sizeof( data );
+	io->io_AllowShortPackets = TRUE;
+	io->io_TimeOut = ICCD_POLL_WINDOW_MS * 1000;
+
+	SendIO( (PTR) io );
+
+	activated = ActivateB( reg, interface, atr );
+
+	if ( ( ! activated ) && ( ! CheckIO( (PTR) io ) ) )
+	{
+		AbortIO( (PTR) io );
+	}
+
+	error = WaitIO( (PTR) io );
+
+	if ( ( ! error ) && ( io->io_Actual == sizeof( data ) ) && ( data[0] == 0x50 ) && ( data[1] == 3 ) )
+	{
+		puts( "ICC present (activation notification)." );
+	}
+	else
+	{
+		fputs( "ICCD Version B did not return the activation slot notification.\n", stderr );
+
+		activated = FALSE;
+	}
+
+	USB2_EPRes_Release( resource );
+
+	cleanup = FinishB( reg, interface );
+
+	return ( ( activated ) && ( cleanup ) );
 }
 
 // --

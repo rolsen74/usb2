@@ -9,6 +9,48 @@
 // --
 
 #include "inc/SmartCard.h"
+#include "../../../inc_Private/usb2_smartcard_atr.h"
+
+// --
+
+static LONG
+PrepareVoltage( struct SmartCardReader *reader, struct SmartCardCommand *command )
+{
+	struct SmartCardCommand power;
+	struct TimeRequest *timer;
+
+	LONG result;
+
+	power.Slot = command->Slot;
+	power.Operation = USB2SCC_PowerOff;
+	power.InputSize = 0;
+	power.Voltage = 0;
+	power.Reply.Length = 0;
+	power.Reply.State = USB2SC_Unknown;
+	power.Reply.ReaderError = 0;
+
+	result = SmartCard_Exchange( reader, &power );
+
+	if ( result )
+	{
+		command->Reply = power.Reply;
+
+		return ( result );
+	}
+
+	if ( power.Reply.State != USB2SC_Inactive )
+	{
+		return ( USB2SC_ReaderError );
+	}
+
+	// CCID 6.1.1 requires at least 10 ms without power before changing voltage.
+	timer = reader->ClockRequest;
+	timer->Request.io_Command = TR_ADDREQUEST;
+	timer->Time.Seconds = 0;
+	timer->Time.Microseconds = 10000;
+
+	return ( IExec->DoIO( &timer->Request ) ? USB2SC_USBError : USB2SC_Okay );
+}
 
 // --
 
@@ -18,7 +60,17 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 	struct USB2SmartCardReply *reply;
 	struct USB2_EPResource *endpoint;
 
-	static const U8 opcodes[] = { 0x65, 0x62, 0x63, 0x6f, [CCID_OP_PARAMETERS] = 0x6c };
+	static const U8 opcodes[] = {
+		[USB2SCC_Status] = 0x65,
+		[USB2SCC_PowerOn] = 0x62,
+		[USB2SCC_PowerOff] = 0x63,
+		[USB2SCC_Exchange] = 0x6f,
+		[USB2SCC_ExchangeTPDU] = 0x6f,
+		[USB2SCC_ExchangeCharacter] = 0x6f,
+		[USB2SCC_SetParameters] = 0x61,
+		[USB2SCC_ResetParameters] = 0x6d,
+		[CCID_OP_PARAMETERS] = 0x6c
+	};
 	U8 *buffer;
 	U32 size;
 	U32 actual;
@@ -30,19 +82,63 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 	U8 sequence;
 	U8 slot;
 	BOOL abortable;
+	BOOL parameters_op;
+	BOOL raw;
+	U32 exchange;
 
 	size = command->InputSize;
 	slot = command->Slot;
 	reply = &command->Reply;
+	exchange = reader->Info.Features & 0x00070000U;
+	raw = ( command->Operation == USB2SCC_ExchangeTPDU ) || ( command->Operation == USB2SCC_ExchangeCharacter );
+	parameters_op = ( command->Operation == CCID_OP_PARAMETERS ) ||
+		( command->Operation == USB2SCC_SetParameters ) || ( command->Operation == USB2SCC_ResetParameters );
 
-	if ( size > reader->Info.MaxMessage - CCID_HEADER )
+	if ( ( ( command->Operation == USB2SCC_ExchangeTPDU ) && ( exchange != 0x10000U ) ) ||
+		( ( command->Operation == USB2SCC_ExchangeCharacter ) && ( exchange ) ) ||
+		( ( command->Operation == USB2SCC_SetParameters ) &&
+		  ( ( reader->Info.Features & 0x40U ) || ( ! ( reader->Protocols & ( 1U << command->Protocol ) ) ) ) ) )
+	{
+		return ( USB2SC_Unsupported );
+	}
+
+	if ( ( size > reader->Info.MaxMessage - CCID_HEADER ) ||
+		( ( command->Operation == USB2SCC_ExchangeCharacter ) &&
+		  ( command->OutputLimit > reader->Info.MaxMessage - CCID_HEADER ) ) )
 	{
 		return ( USB2SC_BadArgument );
 	}
 
-	if ( ( command->Operation == USB2SCC_PowerOn ) && ( ! ( reader->Info.Features & 0x00000008UL ) ) )
+	if ( command->Operation == USB2SCC_PowerOn )
 	{
-		return ( USB2SC_Unsupported );
+		if ( command->Voltage ? ! ( reader->Voltages & ( 1U << ( command->Voltage - 1 ) ) ) :
+			! ( reader->Info.Features & 0x00000008UL ) )
+		{
+			return ( USB2SC_Unsupported );
+		}
+
+		if ( command->Voltage )
+		{
+			// Readers with automatic activation require auto selection on their first PowerOn.
+			if ( reader->Info.Features & 4U )
+			{
+				return ( USB2SC_Unsupported );
+			}
+
+			result = PrepareVoltage( reader, command );
+
+			if ( result )
+			{
+				return ( result );
+			}
+		}
+
+		reader->WaitUS[slot] = 0;
+	}
+
+	if ( command->Operation == USB2SCC_PowerOff )
+	{
+		reader->WaitUS[slot] = 0;
 	}
 
 	if ( ( command->Operation == USB2SCC_Exchange ) &&
@@ -53,10 +149,10 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 
 	buffer = reader->Buffer;
 	sequence = reader->Sequence++;
-	abortable = ( command->Operation == USB2SCC_PowerOn ) || ( command->Operation == USB2SCC_Exchange );
+	abortable = ( command->Operation == USB2SCC_PowerOn ) || ( command->Operation == USB2SCC_Exchange ) || ( raw );
 	expected = abortable ? 0x80 : 0x81;
 
-	if ( command->Operation == CCID_OP_PARAMETERS )
+	if ( parameters_op )
 	{
 		expected = 0x82;
 	}
@@ -68,9 +164,19 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 	buffer[4] = 0;
 	buffer[5] = slot;
 	buffer[6] = sequence;
-	buffer[7] = 0;
+	buffer[7] = command->Voltage;
 	buffer[8] = 0;
 	buffer[9] = 0;
+
+	if ( command->Operation == USB2SCC_ExchangeCharacter )
+	{
+		buffer[8] = command->OutputLimit;
+		buffer[9] = command->OutputLimit >> 8;
+	}
+	else if ( command->Operation == USB2SCC_SetParameters )
+	{
+		buffer[7] = command->Protocol;
+	}
 
 	if ( size )
 	{
@@ -133,7 +239,7 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 		return ( result );
 	}
 
-	if ( command->Operation == CCID_OP_PARAMETERS )
+	if ( parameters_op )
 	{
 		struct USB2SmartCardParameters parameters;
 
@@ -151,6 +257,8 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 		parameters.Protocol = buffer[9];
 		parameters.Length = length;
 
+		reader->WaitUS[slot] = SmartCard_WaitTime( reader, buffer[9], buffer + CCID_HEADER );
+
 		IExec->CopyMem( buffer + CCID_HEADER, parameters.Data, length );
 
 		IExec->CopyMem( &parameters, command->Output, sizeof( parameters ) );
@@ -167,9 +275,10 @@ SmartCard_Exchange( struct SmartCardReader *reader, struct SmartCardCommand *com
 		goto recover;
 	}
 
-	if ( ( ( expected == 0x81 ) && ( length ) ) ||
-		( ( command->Operation == USB2SCC_PowerOn ) && ( ( ! length ) || ( length > USB2SMARTCARD_ATR_MAX ) ) ) ||
-		( ( command->Operation == USB2SCC_Exchange ) && ( ( length < 2 ) || ( length > USB2SMARTCARD_APDU_RESPONSE_MAX ) ) ) )
+	if ( ( ( expected == 0x81 ) && ( length ) ) || ( ( raw ) && ( length > command->OutputLimit ) ) ||
+		( ( command->Operation == USB2SCC_PowerOn ) && ( ( reply->State != USB2SC_Active ) ||
+		  ( length > USB2SMARTCARD_ATR_MAX ) || ( ! USB2_SmartCardValidATR( buffer + CCID_HEADER, length ) ) ) ) ||
+		( ( command->Operation == USB2SCC_Exchange ) && ( ( reply->State != USB2SC_Active ) || ( length < 2 ) || ( length > command->OutputLimit ) ) ) )
 	{
 		// The final reply consumed the command even when its payload is invalid.
 		return ( USB2SC_ProtocolError );

@@ -38,9 +38,17 @@ SmartCard_OpenEvents( struct SmartCardReader *reader )
 	length = 1 + ( reader->Info.Slots + 3 ) / 4;
 	reader->EventResult = USB2SC_Unsupported;
 
+	if ( ! reader->InterruptIn )
+	{
+		return;
+	}
+
+	reader->EventResult = USB2SC_USBError;
+
 	reader->Events = reader->USB->USB2_EPRes_ObtainTags( reader->Registration,
 		USB2Tag_EPRes_InterfaceNr, (U32) reader->Interface,
 		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt,
+		USB2Tag_EPRes_EndPointNr, (U32) reader->InterruptIn,
 		USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
 		USB2Tag_EPRes_AllowShortPackets, TRUE,
 		USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize,
@@ -68,6 +76,23 @@ SmartCard_OpenEvents( struct SmartCardReader *reader )
 
 // --
 
+static struct USB2SmartCardEvent *
+NextEvent( struct SmartCardReader *reader )
+{
+	U32 index;
+
+	index = reader->EventNext++ % CCID_EVENT_HISTORY;
+
+	if ( reader->EventCount < CCID_EVENT_HISTORY )
+	{
+		reader->EventCount++;
+	}
+
+	return ( &reader->EventHistory[index] );
+}
+
+// --
+
 static void
 PublishEvent( struct SmartCardReader *reader, U32 length )
 {
@@ -76,29 +101,39 @@ PublishEvent( struct SmartCardReader *reader, U32 length )
 	const U8 *data;
 	U32 bytes;
 	U32 used;
-	U32 index;
+	U32 slot;
 
 	bytes = ( reader->Info.Slots + 3 ) / 4;
 	used = ( reader->Info.Slots % 4 ) * 2;
 	data = reader->Events->Buffers[0];
 
-	// Hardware errors have a separate message type and carry no slot-change bitmap.
+	if ( ( length == 4 ) && ( data[0] == 0x51 ) && ( data[1] < reader->Info.Slots ) )
+	{
+		reader->WaitUS[data[1]] = 0;
+
+		IExec->DebugPrintF( "USB2 CCID: hardware error %02lx on slot %lu sequence %lu\n",
+			(U32) data[3], (U32) data[1], (U32) data[2] );
+
+		return;
+	}
+
 	if ( ( length != 1 + bytes ) || ( data[0] != 0x50 ) || ( ( used ) && ( data[bytes] >> used ) ) )
 	{
 		return;
 	}
 
+	for ( slot = 0; slot < reader->Info.Slots; slot++ )
+	{
+		if ( data[1 + slot / 4] & ( 2U << ( 2 * ( slot % 4 ) ) ) )
+		{
+			reader->WaitUS[slot] = 0;
+		}
+	}
+
 	IExec->ObtainSemaphore( &reader->Base->Lock );
 
-	index = reader->EventNext % CCID_EVENT_HISTORY;
-	event = &reader->EventHistory[index];
+	event = NextEvent( reader );
 	event->Slots = reader->Info.Slots;
-	reader->EventNext++;
-
-	if ( reader->EventCount < CCID_EVENT_HISTORY )
-	{
-		reader->EventCount++;
-	}
 
 	IExec->CopyMem( data + 1, event->SlotBits, bytes );
 
@@ -111,6 +146,9 @@ void
 SmartCard_PollEvents( struct SmartCardReader *reader )
 {
 	struct USB2_IORequest *request;
+	struct USB2SmartCardEvent *event;
+
+	U32 slot;
 
 	if ( ! reader->EventActive )
 	{
@@ -130,6 +168,29 @@ SmartCard_PollEvents( struct SmartCardReader *reader )
 
 	if ( request->io_Error )
 	{
+		if ( ( request->io_Error != USB2Err_Device_Detached ) && ( ! reader->EventErrors ) )
+		{
+			for ( slot = 0; slot < reader->Info.Slots; slot++ )
+			{
+				reader->WaitUS[slot] = 0;
+			}
+
+			IExec->ObtainSemaphore( &reader->Base->Lock );
+
+			event = NextEvent( reader );
+			event->Slots = 0;
+
+			IExec->ReleaseSemaphore( &reader->Base->Lock );
+		}
+
+		if ( ( request->io_Error != USB2Err_Device_Detached ) && ( ++reader->EventErrors <= 3 ) &&
+			( ( request->io_Error != USB2Err_Host_Stall ) || ( reader->USB->USB2_EPRes_Destall( reader->Events ) ) ) )
+		{
+			StartRead( reader );
+
+			return;
+		}
+
 		IExec->ObtainSemaphore( &reader->Base->Lock );
 
 		reader->EventResult = request->io_Error == USB2Err_Device_Detached ? USB2SC_NoReader : USB2SC_USBError;
@@ -143,6 +204,8 @@ SmartCard_PollEvents( struct SmartCardReader *reader )
 
 		return;
 	}
+
+	reader->EventErrors = 0;
 
 	PublishEvent( reader, request->io_Actual );
 

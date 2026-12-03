@@ -100,7 +100,7 @@ SmartCard_Recover( struct SmartCardReader *reader, struct USB2_EPResource *endpo
 	}
 
 	result = SmartCard_Receive( reader, slot, sequence, expected, capacity,
-		start, CCID_RECOVERY_US, CCID_RECEIVE_RECOVERY, &length, &usbError );
+		start, CCID_RECOVERY_US, abortable ? CCID_RECEIVE_ABORT : CCID_RECEIVE_RECOVERY, &length, &usbError );
 
 	if ( abortable )
 	{

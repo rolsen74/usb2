@@ -53,7 +53,8 @@ Run( struct SmartCardReader *reader )
 		{
 			command->Result = SmartCard_QueryValues( reader, command );
 		}
-		else if ( command->Operation == USB2SCC_ExchangeExtended )
+		else if ( ( command->Operation == USB2SCC_ExchangeExtended ) || ( command->Operation == USB2SCC_Secure ) ||
+			( ( command->Operation == USB2SCC_Exchange ) && ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) ) )
 		{
 			command->Result = SmartCard_ExtendedExchange( reader, command );
 		}
@@ -195,6 +196,7 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	reader->In = usb->USB2_EPRes_ObtainTags( reader->Registration,
 		USB2Tag_EPRes_InterfaceNr, interface,
 		USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
+		USB2Tag_EPRes_EndPointNr, (U32) reader->BulkIn,
 		USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
 		USB2Tag_EPRes_AllowShortPackets, TRUE,
 		TAG_END );
@@ -202,6 +204,7 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	reader->Out = usb->USB2_EPRes_ObtainTags( reader->Registration,
 		USB2Tag_EPRes_InterfaceNr, interface,
 		USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
+		USB2Tag_EPRes_EndPointNr, (U32) reader->BulkOut,
 		USB2Tag_EPRes_EPDirection, EPADR_Dir_Out,
 		TAG_END );
 
@@ -214,12 +217,12 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	}
 
 	// Bound reads to the largest payload that the short-APDU API can return.
-	reader->ReceiveSize = MIN( reader->Info.MaxMessage, CCID_HEADER + USB2SMARTCARD_APDU_RESPONSE_MAX ) + 1;
+	reader->ReceiveSize = MIN( reader->Info.MaxMessage, CCID_HEADER + USB2SMARTCARD_RAW_MAX ) + 1;
 	capacity = MIN( reader->Info.MaxMessage, CCID_HEADER + USB2SMARTCARD_APDU_MAX );
 
 	capacity = MAX( reader->ReceiveSize, capacity );
 
-	if ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU )
+	if ( ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) || ( reader->PINSupport ) )
 	{
 		capacity = reader->Info.MaxMessage + 1;
 	}

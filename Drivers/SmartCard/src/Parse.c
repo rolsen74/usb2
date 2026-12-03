@@ -21,11 +21,23 @@ SmartCard_Parse( struct USB2_DriverMessage *msg, struct SmartCardReader *reader 
 	U32 remaining;
 	U32 length;
 	U32 maximum;
+	U32 exchange;
+	U32 endpoints;
+	U32 expected;
+	U32 packet;
+	U32 out_packet;
+	U8 address;
+	U8 type;
 	S32 selected;
+	S32 found;
 
 	usb = msg->IUSB2;
 	desc = (PTR) msg->ConfigDescriptors;
 	selected = FALSE;
+	found = FALSE;
+	endpoints = 0;
+	expected = 0;
+	out_packet = 0;
 
 	if ( ( ! desc ) || ( ! msg->Function ) ||
 		( usb->USB2_Attr_Get( msg->Function->FKT_ID, USB2Tag_Attr_ConfigSize,
@@ -47,19 +59,47 @@ SmartCard_Parse( struct USB2_DriverMessage *msg, struct SmartCardReader *reader 
 		{
 			selected = ( length >= 9 ) && ( desc[2] == msg->InterfaceDescriptor->InterfaceNumber ) &&
 				( desc[3] == msg->InterfaceDescriptor->AlternateSetting );
+
+			if ( selected )
+			{
+				if ( ( expected ) || ( desc[4] < 2 ) || ( desc[4] > 3 ) )
+				{
+					return ( FALSE );
+				}
+
+				expected = desc[4];
+			}
 		}
-		else if ( ( selected ) && ( desc[1] == 0x21 ) && ( length >= 54 ) )
+		else if ( ( selected ) && ( desc[1] == 0x21 ) )
 		{
+			if ( ( found ) || ( length < 54 ) || ( desc[3] != 1 ) || ( desc[5] & 0xf8 ) ||
+				( ! desc[53] ) || ( desc[53] > (U32) desc[4] + 1 ) )
+			{
+				return ( FALSE );
+			}
+
+			found = TRUE;
 			maximum = CCID_Read32( desc + 44 );
+			reader->Protocols = CCID_Read32( desc + 6 );
+			reader->Voltages = desc[5];
+			reader->PINSupport = desc[52] & 3;
 
 			if ( ( maximum < CCID_HEADER ) || ( maximum > CCID_MAX_MESSAGE ) )
 			{
-				break;
+				return ( FALSE );
 			}
 
 			reader->Info.MaxMessage = maximum;
 
 			reader->Info.Features = CCID_Read32( desc + 40 );
+			exchange = reader->Info.Features & 0x00070000U;
+
+			if ( ( ! ( reader->Protocols & 3 ) ) || ( reader->Protocols & ~3U ) ||
+				( ( reader->Info.Features & 0xc0 ) == 0xc0 ) ||
+				( exchange && ( exchange & ( exchange - 1 ) ) ) )
+			{
+				return ( FALSE );
+			}
 
 			reader->Info.Vendor = msg->VendorID;
 			reader->Info.Product = msg->DeviceID;
@@ -76,14 +116,51 @@ SmartCard_Parse( struct USB2_DriverMessage *msg, struct SmartCardReader *reader 
 			reader->Capabilities.ClockCount = desc[18];
 			reader->Capabilities.RateCount = desc[27];
 
-			return ( TRUE );
+		}
+		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
+		{
+			if ( ( length < 7 ) || ( ! EPADR_Dir_Number( desc[2] ) ) || ( desc[2] & 0x70 ) )
+			{
+				return ( FALSE );
+			}
+
+			address = desc[2];
+			type = desc[3] & EPATT_Type_Mask;
+			packet = desc[4] | ( (U32) ( desc[5] & 7 ) << 8 );
+
+			if ( ( desc[3] != type ) || ( ! packet ) || ( packet > 1024 ) )
+			{
+				return ( FALSE );
+			}
+
+			if ( ( type == EPATT_Type_Bulk ) && ( address & EPADR_Dir_Mask ) && ( ! reader->BulkIn ) )
+			{
+				reader->BulkIn = address;
+			}
+			else if ( ( type == EPATT_Type_Bulk ) && ( ! ( address & EPADR_Dir_Mask ) ) && ( ! reader->BulkOut ) )
+			{
+				reader->BulkOut = address;
+				out_packet = packet;
+			}
+			else if ( ( type == EPATT_Type_Interrupt ) && ( address & EPADR_Dir_Mask ) &&
+				( ! reader->InterruptIn ) )
+			{
+				reader->InterruptIn = address;
+			}
+			else
+			{
+				return ( FALSE );
+			}
+
+			endpoints++;
 		}
 
 		desc += length;
 		remaining -= length;
 	}
 
-	return ( FALSE );
+	return ( ( found ) && ( ! remaining ) && ( endpoints == expected ) &&
+		( reader->BulkIn ) && ( reader->BulkOut ) && ( reader->Info.MaxMessage >= out_packet ) && ( reader->BulkIn != reader->InterruptIn ) );
 }
 
 // --

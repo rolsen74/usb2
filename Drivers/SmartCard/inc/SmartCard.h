@@ -26,15 +26,16 @@
 #define CCID_IO_US 2000000U
 #define CCID_COMMAND_US 30000000U
 #define CCID_RECOVERY_US 5000000U
-#define CCID_TIME_UNIT_US 1000000U
 #define CCID_EVENT_HISTORY 16U
-#define CCID_OP_PARAMETERS ( USB2SCC_ExchangeExtended + 1U )
+#define CCID_OP_PARAMETERS ( USB2SCC_Secure + 1U )
 
 enum SmartCardReceiveMode
 {
 	CCID_RECEIVE_NORMAL,
 	CCID_RECEIVE_RECOVERY,
-	CCID_RECEIVE_EXTENDED
+	CCID_RECEIVE_ABORT,
+	CCID_RECEIVE_EXTENDED,
+	CCID_RECEIVE_SECURE
 };
 
 struct SmartCardReader
@@ -53,11 +54,19 @@ struct SmartCardReader
 	U8 *Buffer;
 	U32 Instance;
 	U32 ReceiveSize;
+	U32 Protocols;
+	U32 WaitUS[256];
 	uint64_t EventNext;
 	struct USB2SmartCardEvent EventHistory[CCID_EVENT_HISTORY];
 	U32 EventCount;
 	LONG EventResult;
 	U8 EventActive;
+	U8 EventErrors;
+	U8 Voltages;
+	U8 PINSupport;
+	U8 BulkIn;
+	U8 BulkOut;
+	U8 InterruptIn;
 	U8 Interface;
 	U8 Sequence;
 	U8 Stopped;
@@ -77,10 +86,12 @@ struct SmartCardCommand
 	struct Message Message;
 	struct USB2SmartCardReply Reply;
 	U8 Input[USB2SMARTCARD_APDU_MAX];
-	U8 Output[USB2SMARTCARD_APDU_RESPONSE_MAX];
+	U8 Output[USB2SMARTCARD_RAW_MAX];
 	ULONG InputSize;
 	ULONG OutputLimit;
 	ULONG Slot;
+	U8 Voltage;
+	U8 Protocol;
 	ULONG ValueCount;
 	enum USB2SmartCardValueList ValueList;
 	U32 Operation;
@@ -112,6 +123,7 @@ LONG SmartCard_GetCapabilities( struct USB2SmartCardCapabilitiesIFace *Self, ULO
 LONG SmartCard_GetValues( struct USB2SmartCardCapabilitiesIFace *Self, ULONG unit, ULONG instance,
 	enum USB2SmartCardValueList list, ULONG *values, ULONG capacity, ULONG *count );
 LONG SmartCard_QueryValues( struct SmartCardReader *reader, struct SmartCardCommand *command );
+U32 SmartCard_WaitTime( struct SmartCardReader *reader, U8 protocol, const U8 *parameters );
 U32 SmartCard_Now( struct SmartCardReader *reader );
 S32 SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endpoint,
 	U16 operation, U8 *buffer, U32 length, U32 start, U32 budget, U32 timeout, U32 *actual );

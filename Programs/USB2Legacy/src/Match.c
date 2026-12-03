@@ -205,6 +205,7 @@ Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 	card_descriptor = FALSE;
 	endpoints = 0;
 	count = 0;
+	target->InterruptIn = 0;
 	target->ICCDAPDU = FALSE;
 	target->ICCDAPDULimit = 0;
 	target->ICCDBlockLimit = 0;
@@ -256,28 +257,25 @@ Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 		}
 		else if ( ( selected ) && ( desc[1] == 0x21 ) )
 		{
-			// ICCD Table 5.1-1 specifies T=1 with short or extended APDU exchange.
-			target->ICCDAPDU = ( ! card_descriptor ) && ( length == 54 ) &&
-				( desc[6] == 2 ) && ( ! desc[7] ) && ( ! desc[8] ) && ( ! desc[9] ) &&
-				( desc[40] == 0x40 ) && ( desc[41] == 0x08 ) &&
-				( ( desc[42] == 2 ) || ( ( protocol == 2 ) && ( desc[42] == 4 ) ) ) && ( ! desc[43] );
-			target->ICCDAPDULimit = 0;
-			target->ICCDBlockLimit = 0;
-
-			if ( ( target->ICCDAPDU ) && ( protocol == 1 ) && ( ! ( desc[46] | desc[47] ) ) )
+			if ( ( card_descriptor ) || ( length != 54 ) || ( desc[3] != 1 ) || ( desc[2] != 0x10 ) || ( desc[4] ) || ( desc[53] != 1 ) )
 			{
-				target->ICCDAPDULimit = desc[44] | ( (U16) desc[45] << 8 );
-			}
-			else if ( ( target->ICCDAPDU ) && ( protocol == 2 ) && ( desc[42] == 4 ) )
-			{
-				limit = desc[44] | ( (U32) desc[45] << 8 ) | ( (U32) desc[46] << 16 ) | ( (U32) desc[47] << 24 );
-
-				if ( ( limit >= USB2SMARTCARD_APDU_MAX ) && ( limit <= USB2SMARTCARD_EXTENDED_COMMAND_MAX ) )
-				{
-					target->ICCDBlockLimit = limit;
-				}
+				break;
 			}
 
+			limit = desc[44] | ( (U32) desc[45] << 8 ) | ( (U32) desc[46] << 16 ) | ( (U32) desc[47] << 24 );
+
+			if ( ( limit < USB2SMARTCARD_APDU_MAX ) || ( limit > USB2SMARTCARD_EXTENDED_COMMAND_MAX ) ||
+				( desc[7] | desc[8] | desc[9] | desc[43] ) || ( desc[40] != 0x40 ) || ( desc[41] != 0x08 ) ||
+				( desc[48] != 0xff ) || ( desc[49] != 0xff ) ||
+				( ( desc[6] == 2 ) && ( ( desc[28] != 0xfe ) || ( desc[29] | desc[30] | desc[31] ) ) ) ||
+				( desc[6] == 1 ? desc[42] != 0 : ( ( desc[6] != 2 ) || ( ( desc[42] != 2 ) && ( desc[42] != 4 ) ) ) ) )
+			{
+				break;
+			}
+
+			target->ICCDAPDU = desc[6] == 2;
+			target->ICCDAPDULimit = limit;
+			target->ICCDBlockLimit = desc[42] == 4 ? limit : 0;
 			card_descriptor = TRUE;
 		}
 		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
@@ -289,13 +287,14 @@ Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 				break;
 			}
 
+			target->InterruptIn = desc[2];
 			count++;
 		}
 	}
 
 	free( config );
 
-	return ( ( offset == size ) && ( found ) && ( count == endpoints ) );
+	return ( ( offset == size ) && ( found ) && ( card_descriptor ) && ( count == endpoints ) );
 }
 
 // --

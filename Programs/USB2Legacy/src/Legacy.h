@@ -64,7 +64,7 @@ struct LegacyTarget
 	U8 OutputCount;
 	U8 InterruptIn;
 	U8 ICCDAPDU;
-	U16 ICCDAPDULimit;
+	U32 ICCDAPDULimit;
 	U32 ICCDBlockLimit;
 };
 
@@ -129,6 +129,8 @@ S32 Legacy_NCMCapabilities( struct USB2_Register *reg, const struct LegacyTarget
 S32 Legacy_ICCDStatus( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDAtr( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, const char *text );
+S32 Legacy_ICCDAExtended( struct USB2_Register *reg, const struct LegacyTarget *target, const char *path );
+S32 Legacy_ICCDBEvent( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDBAtr( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDBAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, const char *text );
 S32 Legacy_ICCDBExtended( struct USB2_Register *reg, const struct LegacyTarget *target, const char *path );

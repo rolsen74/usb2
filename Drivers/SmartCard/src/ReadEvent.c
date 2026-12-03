@@ -38,8 +38,10 @@ ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uin
 	{
 		result = reader->EventResult;
 
-		if ( result == USB2SC_Okay )
+		if ( ( result == USB2SC_Okay ) || ( ( event ) && ( *cursor < reader->EventNext ) ) )
 		{
+			result = USB2SC_Okay;
+
 			if ( ! event )
 			{
 				*cursor = reader->EventNext;
@@ -66,6 +68,11 @@ ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uin
 					IExec->CopyMem( &reader->EventHistory[*cursor % CCID_EVENT_HISTORY], event, sizeof( *event ) );
 
 					( *cursor )++;
+
+					if ( ! event->Slots )
+					{
+						result = USB2SC_EventOverflow;
+					}
 				}
 			}
 		}

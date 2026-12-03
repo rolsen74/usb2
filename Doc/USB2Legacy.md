@@ -564,6 +564,7 @@ USB2Legacy iccd
 USB2Legacy iccd 0 status
 USB2Legacy iccd 0 atr
 USB2Legacy iccd 0 apdu "00 A4 00 00 02 3F 00"
+USB2Legacy iccd 0 apdu-file RAM:command.bin
 ```
 
 The first command lists unclaimed ICCD Version A interfaces. The second
@@ -577,19 +578,18 @@ Answer to Reset. It attempts to power off
 after activation even if the ATR exchange fails. An unconfirmed power-off
 is reported separately and causes a failing exit status.
 
-`apdu` uses Version A interfaces that advertise T=1 short APDU
-exchange. It activates the card, validates the ATR, and sends one
-unchained short APDU. Pass the hexadecimal command as one argument,
-with optional spaces between bytes. The command displays any response
-data and prints the two card status bytes separately. A complete card
-response counts as a successful exchange even when it reports a card
-error. USB transfer errors, chained or malformed responses, and an
-unconfirmed power-off cause the command to fail. Data-bearing replies
-use the reader's advertised maximum message length for the control
-request. That length must fit the 16-bit USB request field and the
-host controller's control-transfer limit (8,192 bytes on OHCI and
-20,480 bytes on EHCI). A failed exchange can occur after the card
-has already processed the command. Physical reader testing is pending.
+`apdu` accepts one short command as hexadecimal byte pairs with optional
+spaces. It supports T=1 APDU exchange and T=0 short cases 1–3. On T=1
+the tool assembles chained replies. Use `apdu-file` for one binary
+extended APDU on a Version A interface that advertises T=1 extended
+exchange. The tool displays response data, then the two card status
+bytes. A complete card reply can report a card-level error.
+
+Data-bearing T=1 replies use the advertised maximum message length for
+the control read. The tool checks the 16-bit USB length and controller
+limits before sending a command that needs that read. Status-only
+short commands can still use their two-byte status read. USB errors,
+incomplete replies and unconfirmed power-off cause the command to fail.
 [USB-IF ICCD Rev 1.0, §§4.3 and 6.2.1](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=26)
 
 ## ICCD Version B (0B 00 02)
@@ -600,6 +600,7 @@ USB2Legacy iccd-b 0 power-off-status
 USB2Legacy iccd-b 0 atr
 USB2Legacy iccd-b 0 apdu "00 A4 00 00 02 3F 00"
 USB2Legacy iccd-b 0 apdu-file RAM:command.bin
+USB2Legacy iccd-b 0 event
 ```
 
 The first command lists unclaimed Version B interfaces with their own
@@ -616,12 +617,12 @@ state after every activation attempt. It prints a valid ATR if available
 and returns failure if cleanup remains unconfirmed.
 
 `apdu` requires a Version B interface that advertises T=1 APDU exchange.
-It starts with a fresh card activation and exchanges one unchained
-short APDU (4–261 command bytes). Supply hexadecimal byte pairs as one
+It starts with a fresh card activation and sends one short APDU
+(4–261 command bytes), assembling chained responses as needed. Supply hexadecimal byte pairs as one
 argument, either contiguous or separated by spaces. The tool prints any
 response data and shows `SW1` and `SW2` on a separate line. A complete
 response counts as a successful exchange even when the status words report
-a card error. USB transfer errors, chained or malformed responses, and
+a card error. USB transfer errors, incomplete or malformed responses, and
 unconfirmed power-off cause the command to fail. The tool sends the
 command once per invocation. Physical reader testing is pending.
 [USB-IF ICCD Rev 1.0, §6.2.2](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=35)
@@ -634,6 +635,10 @@ chaining. After activation, the tool accepts reply blocks within a
 or the reader's advertised maximum, whichever is smaller. It prints
 the complete response data and status words. Unconfirmed power-off
 causes the command to fail.
+
+`event` arms the optional interrupt endpoint, activates the card, checks
+for the insertion notification, and powers off. Version B T=0 character
+exchanges remain unavailable.
 [USB-IF ICCD Rev 1.0, §§6.2.2.2–6.2.2.6](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=33)
 
 ## VESA Bulk Display

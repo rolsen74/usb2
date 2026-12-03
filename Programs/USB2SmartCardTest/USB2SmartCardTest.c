@@ -17,7 +17,7 @@
 // --
 
 static int
-Probe( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, BOOL atr )
+Probe( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, BOOL atr, UBYTE voltage, BOOL power_off )
 {
 	struct USB2SmartCardReply reply;
 	struct USB2SmartCardInfo info;
@@ -49,12 +49,26 @@ Probe( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, BOOL atr )
 
 	printf( "Unit %lu slot %lu: %s.\n", unit, slot, states[reply.State] );
 
+	if ( power_off )
+	{
+		result = card->CommandInstance( unit, instance, slot, USB2SCC_PowerOff, NULL, 0, NULL, 0, &reply );
+
+		if ( result != USB2SC_Okay )
+		{
+			printf( "Power-off failed (%ld, reader error $%02X).\n", result, (unsigned) reply.ReaderError );
+
+			return ( RETURN_WARN );
+		}
+
+		return ( RETURN_OK );
+	}
+
 	if ( ( ! atr ) || ( reply.State == USB2SC_NoCard ) )
 	{
 		return ( RETURN_OK );
 	}
 
-	result = card->CommandInstance( unit, instance, slot, USB2SCC_PowerOn, NULL, 0, bytes, sizeof( bytes ), & reply );
+	result = card->CommandInstance( unit, instance, slot, USB2SCC_PowerOn, voltage ? &voltage : NULL, voltage ? 1 : 0, bytes, sizeof( bytes ), & reply );
 
 	if ( result != USB2SC_Okay )
 	{
@@ -78,7 +92,7 @@ Probe( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, BOOL atr )
 // --
 
 static int
-ExchangeExtended( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, const char *path )
+ExchangeFile( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, const char *path, BOOL extended )
 {
 	struct USB2SmartCardReply reply;
 	struct USB2SmartCardInfo info;
@@ -89,6 +103,8 @@ ExchangeExtended( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, const
 	ULONG instance;
 	ULONG length;
 	ULONG index;
+	ULONG input_limit;
+	ULONG output_limit;
 	LONG status;
 	int result;
 	int io_error;
@@ -102,21 +118,24 @@ ExchangeExtended( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, const
 		return ( RETURN_WARN );
 	}
 
-	if ( ! ( info.Features & USB2SMARTCARD_EXTENDED_APDU ) )
+	if ( ( extended ) && ( ! ( info.Features & USB2SMARTCARD_EXTENDED_APDU ) ) )
 	{
 		puts( "The reader does not advertise extended APDU exchange." );
 
 		return ( RETURN_WARN );
 	}
 
-	input = IExec->AllocVecTags( USB2SMARTCARD_EXTENDED_COMMAND_MAX + 1, TAG_END );
+	input_limit = extended ? USB2SMARTCARD_EXTENDED_COMMAND_MAX : USB2SMARTCARD_APDU_MAX;
+	output_limit = extended ? USB2SMARTCARD_EXTENDED_RESPONSE_MAX : USB2SMARTCARD_APDU_RESPONSE_MAX;
+
+	input = IExec->AllocVecTags( input_limit + 1, TAG_END );
 
 	if ( ! input )
 	{
 		return ( RETURN_FAIL );
 	}
 
-	output = IExec->AllocVecTags( USB2SMARTCARD_EXTENDED_RESPONSE_MAX, TAG_END );
+	output = IExec->AllocVecTags( output_limit, TAG_END );
 
 	if ( ! output )
 	{
@@ -136,28 +155,28 @@ ExchangeExtended( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot, const
 		goto cleanup;
 	}
 
-	length = fread( input, 1, USB2SMARTCARD_EXTENDED_COMMAND_MAX + 1, file );
+	length = fread( input, 1, input_limit + 1, file );
 
 	io_error = ferror( file );
 
-	if ( ( fclose( file ) ) || ( io_error ) || ( length < 7 ) || ( length > USB2SMARTCARD_EXTENDED_COMMAND_MAX ) )
+	if ( ( fclose( file ) ) || ( io_error ) || ( length < ( extended ? 7U : 4U ) ) || ( length > input_limit ) )
 	{
-		puts( "The APDU file must contain one extended command of 7 to 65544 bytes." );
+		puts( "The file must contain one APDU of the selected format." );
 
 		goto cleanup;
 	}
 
-	status = card->CommandInstance( unit, instance, slot, USB2SCC_ExchangeExtended, input, length,
-		output, USB2SMARTCARD_EXTENDED_RESPONSE_MAX, &reply );
+	status = card->CommandInstance( unit, instance, slot, extended ? USB2SCC_ExchangeExtended : USB2SCC_Exchange, input, length,
+		output, output_limit, &reply );
 
 	if ( status != USB2SC_Okay )
 	{
-		printf( "Extended APDU failed (%ld, reader error $%02X).\n", status, (unsigned) reply.ReaderError );
+		printf( "APDU failed (%ld, reader error $%02X).\n", status, (unsigned) reply.ReaderError );
 
 		goto cleanup;
 	}
 
-	if ( ( reply.Length < 2 ) || ( reply.Length > USB2SMARTCARD_EXTENDED_RESPONSE_MAX ) )
+	if ( ( reply.Length < 2 ) || ( reply.Length > output_limit ) )
 	{
 		puts( "The driver returned an invalid response length." );
 
@@ -452,24 +471,20 @@ main( void )
 	struct USB2SmartCardIFace *card;
 	struct USB2SmartCardInfo info;
 
-	LONG values[7];
+	LONG values[10] = { 0 };
 	LONG unit;
 	LONG slot;
+	LONG voltage;
+	ULONG operations;
+	ULONG index;
 	ULONG found;
 	int result;
 	int status;
 
-	values[0] = 0;
-	values[1] = 0;
-	values[2] = 0;
-	values[3] = 0;
-	values[4] = 0;
-	values[5] = 0;
-	values[6] = 0;
 	found = 0;
 	result = RETURN_OK;
 
-	args = IDOS->ReadArgs( "UNIT/N,SLOT/N,ATR/S,WATCH/S,CAPABILITIES/S,PARAMETERS/S,APDUFILE/K", values, NULL );
+	args = IDOS->ReadArgs( "UNIT/N,SLOT/N,ATR/S,WATCH/S,CAPABILITIES/S,PARAMETERS/S,APDUFILE/K,SHORTFILE/K,POWEROFF/S,VOLTAGE/N", values, NULL );
 
 	if ( ! args )
 	{
@@ -481,15 +496,21 @@ main( void )
 	unit = values[0] ? *(LONG *) values[0] : -1;
 	slot = values[1] ? *(LONG *) values[1] : 0;
 
-	if ( ( ( values[0] ) && ( ( unit < 0 ) || ( unit >= USB2SMARTCARD_UNITS ) ) ) ||
-		( ( values[1] ) && ( ( unit < 0 ) || ( slot < 0 ) || ( slot > 255 ) ) ) ||
-		( ( values[2] ) && ( unit < 0 ) ) ||
-		( ( ( values[3] ) || ( values[4] ) ) && ( ( unit < 0 ) || ( values[1] ) || ( values[2] ) ) ) ||
-		( ( values[3] ) && ( values[4] ) ) ||
-		( ( values[5] ) && ( ( unit < 0 ) || ( values[2] ) || ( values[3] ) || ( values[4] ) ) ) ||
-		( ( values[6] ) && ( ( unit < 0 ) || ( values[2] ) || ( values[3] ) || ( values[4] ) || ( values[5] ) ) ) )
+	voltage = values[9] ? *(LONG *) values[9] : 0;
+	operations = 0;
+
+	for ( index = 2; index < 9; index++ )
 	{
-		puts( "Choose UNIT (0-31) for SLOT (0-255), ATR, WATCH, CAPABILITIES, PARAMETERS, or APDUFILE. Use one operation at a time." );
+		operations += values[index] != 0;
+	}
+
+	if ( ( ( values[0] ) && ( ( unit < 0 ) || ( unit >= USB2SMARTCARD_UNITS ) ) ) ||
+		( ( values[1] ) && ( ( slot < 0 ) || ( slot > 255 ) ) ) ||
+		( ( unit < 0 ) && ( ( operations ) || ( values[1] ) ) ) || ( operations > 1 ) ||
+		( ( values[1] ) && ( ( values[3] ) || ( values[4] ) ) ) ||
+		( ( values[9] ) && ( ( ! values[2] ) || ( voltage < 1 ) || ( voltage > 3 ) ) ) )
+	{
+		puts( "Select UNIT (0-31) and at most one operation. Use VOLTAGE (1-3) with ATR." );
 		result = RETURN_ERROR;
 		goto done;
 	}
@@ -519,11 +540,11 @@ main( void )
 		{
 			result = Parameters( driver, card, unit, slot );
 		}
-		else if ( values[6] )
+		else if ( ( values[6] ) || ( values[7] ) )
 		{
-			if ( LIB_IS_AT_LEAST( driver, 1, USB2SMARTCARD_EXTENDED_REVISION ) )
+			if ( ( values[7] ) || ( LIB_IS_AT_LEAST( driver, 1, USB2SMARTCARD_EXTENDED_REVISION ) ) )
 			{
-				result = ExchangeExtended( card, unit, slot, (const char *) values[6] );
+				result = ExchangeFile( card, unit, slot, (const char *) ( values[6] ? values[6] : values[7] ), values[6] != 0 );
 			}
 			else
 			{
@@ -534,7 +555,15 @@ main( void )
 		}
 		else if ( unit >= 0 )
 		{
-			result = Probe( card, unit, slot, values[2] != 0 );
+			if ( ( voltage ) && ( ! LIB_IS_AT_LEAST( driver, 1, USB2SMARTCARD_CONTROL_REVISION ) ) )
+			{
+				puts( "Explicit voltage requires cls_SmartCard.Driver 1.7." );
+				result = RETURN_WARN;
+			}
+			else
+			{
+				result = Probe( card, unit, slot, values[2] != 0, voltage, values[8] != 0 );
+			}
 		}
 		else
 		{
