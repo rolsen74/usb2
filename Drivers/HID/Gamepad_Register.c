@@ -35,7 +35,7 @@ HID_Gamepad_Register( struct USBBase *usbbase, struct HID_ReportNode *rn )
 	caps = &rn->GamepadCaps;
 	caps->InterfaceID = rn->HIDData->StartMsg->Interface->IFC_ID;
 	caps->Usage = rn->UsageID;
-	caps->Flags = rn->HIDData->GamepadPID;
+	caps->Flags = rn->GamepadPID;
 
 	for ( bn = Header_Head( &rn->BitHeader ); bn; bn = Node_Next( bn ) )
 	{
@@ -75,7 +75,8 @@ HID_Gamepad_Register( struct USBBase *usbbase, struct HID_ReportNode *rn )
 			{
 				caps->AxisMask |= 1U << ( usage - 0x00010030 );
 			}
-			else if ( ( usage == 0x00010039 ) && ( ( span == 7 ) || ( span == 3 ) ) )
+			else if ( ( ( usage == 0x00010039 ) && ( ( span == 7 ) || ( span == 3 ) ) ) ||
+				( ( usage >= 0x00010090 ) && ( usage <= 0x00010093 ) ) )
 			{
 				caps->Flags |= USB2_GAMEPAD_HAS_HAT;
 			}

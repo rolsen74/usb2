@@ -39,6 +39,11 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 	}
 
 #ifdef DRV_HID
+	if ( tag == USB2Tag_Attr_HIDPointerButtons )
+	{
+		return ( HID_Set_Registered_Buttons( usbbase, id, buffer, buffersize ) );
+	}
+
 	if ( tag == USB2Tag_Attr_HIDTouchCalibration )
 	{
 		return ( HID_Touch_Calibration( usbbase, id, buffer, buffersize, TRUE ) );
@@ -132,9 +137,9 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 	}
 
 #ifdef DRV_HID
-	if ( tag == USB2Tag_Attr_PIDTransfer )
+	if ( ( tag == USB2Tag_Attr_PIDTransfer ) || ( tag == USB2Tag_Attr_HIDReportTransfer ) )
 	{
-		return ( HID_PID_Submit( usbbase, id, buffer, buffersize ) );
+		return ( HID_PID_Submit( usbbase, id, buffer, buffersize, tag == USB2Tag_Attr_HIDReportTransfer ) );
 	}
 
 	if ( tag == USB2Tag_Attr_PIDGain )

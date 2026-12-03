@@ -98,7 +98,7 @@ struct USBBase {
     int usb_HID_Semaphore;
 };
 struct HID_ReportNode;
-struct HID_ReportLayout { U8 Keys[32], Media, HasMedia; struct HID_ReportNode *Owner[1]; };
+struct HID_ReportLayout { U8 Keys[32], HasMedia; U16 Media; struct HID_ReportNode *Owner[1]; };
 struct HIDData { struct HID_ReportLayout *Layouts[256]; U8 NumberedInput; };
 struct HID_UsageNode { struct HID_UsageNode *Next; U32 Min,Max; };
 struct HID_BitNode {
@@ -119,11 +119,20 @@ struct HID_ReportNode {
     U32 Timer_Added,Running;
     S16 RawKeys[256],Keyboard_Repeat;
     U16 Keyboard_LEDs;
-    U8 Keys[32], Media, CapsLockTapped;
+    U8 LED_Initialized;
+    U8 Keys[32], CapsLockTapped;
+    U16 Media;
     struct HIDData *HIDData;
     struct HID_BitNode *BitHeader;
 };
 struct RealRequest { struct { void *io_Data; U32 io_Length, io_Actual; } req_Public; };
+static U32 volume_buttons;
+static U32 volume_count;
+static void HID_Media_Volume(struct USBBase *base, U32 pressed) {
+    (void)base;
+    volume_buttons = pressed;
+    volume_count++;
+}
 void HID_Media_Data(struct USBBase *, struct HID_ReportNode *, struct RealRequest *);
 struct USB2_BootKeyboard { U8 Modifier, Reserved, Keycode[6]; };
 static struct InputEvent events[128];
@@ -435,6 +444,13 @@ int main(void) {
         HID_Media_Data(&media_base, &consumer, &request);
         HID_Media_Release(&media_base, &consumer);
         assert(event_count == 4 && events[3].ie_Code == 0xf3);
+        usage.Min = usage.Max = 0xc00e9;
+        payload[1] = 0;
+        HID_Media_Data(&media_base, &consumer, &request);
+        payload[1] = 1;
+        HID_Media_Data(&media_base, &consumer, &request);
+        HID_Media_Data(&media_base, &consumer, &request);
+        assert(volume_count == 1 && volume_buttons == 2 && event_count == 4);
     }
     puts("Boot and numbered HID keyboard and media key checks passed.");
 }

@@ -72,26 +72,42 @@ HID_PID_Control( struct USBBase *usbbase, struct HIDData *hd, U8 id, U8 type, U8
 SEC_CODE U32
 HID_PID_Transfer( struct USBBase *usbbase, struct HIDData *hd, struct HID_PIDCommand *request )
 {
-	struct USB2_PIDTransfer *transfer;
-
 	U32 length;
 	U32 result;
 
-	transfer = request->Transfer;
+	length = request->Raw ?
+		HID_Raw_Length( hd, request->ReportID, request->ReportType, ! request->Read ) :
+		HID_PID_Length( hd, request->ReportID, request->ReportType );
 
-	length = HID_PID_Length( hd, transfer->ReportID, transfer->ReportType );
-
-	if ( ( ! length ) || ( length != request->Size - sizeof( *transfer ) ) ||
-		( ( ! transfer->Read ) && ( transfer->ReportID ) && ( transfer->Data[0] != transfer->ReportID ) ) )
+	if ( ( ! length ) || ( length != request->Size - sizeof( struct USB2_HIDReportTransfer ) ) ||
+		( ( ! request->Read ) && ( request->ReportID ) && ( request->Data[0] != request->ReportID ) ) )
 	{
 		return ( 0 );
 	}
 
-	SEMAPHORE_OBTAIN( &hd->Semaphore );
+	if ( ( request->ReportType == USB2_HID_REPORT_INPUT ) && ( hd->Layouts[request->ReportID]->HasPIDState ) )
+	{
+		if ( ! hd->Layouts[request->ReportID]->PIDStateSample )
+		{
+			return ( 0 );
+		}
 
-	result = HID_PID_Control( usbbase, hd, transfer->ReportID, transfer->ReportType, transfer->Read, transfer->Data, length );
+		MEM_COPY( hd->Layouts[request->ReportID]->PIDStateSample, request->Data, length );
 
-	SEMAPHORE_RELEASE( &hd->Semaphore );
+		result = TRUE;
+	}
+	else if ( ( request->ReportType == USBHID_REPORTTYPE_OUTPUT ) && ( ! request->Read ) )
+	{
+		result = HID_Write_Output( usbbase, hd, NULL, request->ReportID, request->Data, length );
+	}
+	else
+	{
+		SEMAPHORE_OBTAIN( &hd->Semaphore );
+
+		result = HID_PID_Control( usbbase, hd, request->ReportID, request->ReportType, request->Read, request->Data, length );
+
+		SEMAPHORE_RELEASE( &hd->Semaphore );
+	}
 
 	return ( result ? request->Size : 0 );
 }

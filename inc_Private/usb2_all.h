@@ -180,6 +180,7 @@ struct CMD_AddFunctionData
 // --
 // Build Protos
 
+SEC_CODE struct USB2_InterfaceHeader *Interface_LockPublished( struct USBBase *usbbase, const struct USB2_Interface *ifc, const USB2_ID *id );
 SEC_CODE void USB2_DriverWorkerResult( struct USBBase *usbbase, struct USB2_DriverMessage *msg, U32 result );
 SEC_CODE S32 USB2_PromoteWorker( struct USBBase *usbbase, const struct USB2_WorkerHandoff *handoff );
 SEC_CODE void USB2_Bind_Enumerated( struct USBBase *usbbase );
@@ -201,7 +202,10 @@ SEC_CODE void USB2_GetDevicePolicy( struct USBBase *usbbase, const struct USB2Un
 #ifdef DRV_HID
 SEC_CODE U32 HID_PID_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
 SEC_CODE U32 HID_PID_Pools( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
-SEC_CODE U32 HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size );
+SEC_CODE U32 HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size, U32 raw );
+SEC_CODE U32 HID_Set_Registered_Buttons( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size );
+SEC_CODE void HID_Registered_Buttons( struct USBBase *usbbase, struct RealRegister *reg, U32 buttons );
+SEC_CODE U32 HID_Raw_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
 SEC_CODE U32 HID_PID_SubmitGain( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size );
 SEC_CODE void HID_Set_NumLock( struct USBBase *usbbase, U32 mode, S32 live );
 SEC_CODE void HID_Set_CapsLock( struct USBBase *usbbase, U32 mode, S32 live );

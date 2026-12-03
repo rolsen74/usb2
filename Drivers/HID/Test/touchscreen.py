@@ -12,7 +12,7 @@ HID = ROOT / "Drivers/HID"
 SOURCES = (
     "Report_Parse", "Report_Parse_Main", "Report_Parse_Global", "Report_Parse_Local",
     "Report_Read_Item", "Report_Add_Usage", "Report_Get_Usage", "Report_Read_Value",
-    "Report_Read_Axis", "Report_Bind_Drivers", "Touch_Data", "Touch_Calibration", "Touch_Publish", "Touch_Snapshot",
+    "Report_Read_Axis", "Report_Bind_Drivers", "Touch_Data", "Touch_Calibration", "Touch_Publish", "Touch_Snapshot", "TouchPad_Frame", "Tablet_Data", "Gamepad_Data",
     "Node_Bit_Alloc", "Node_Bit_Free", "Node_Global_Alloc", "Node_Global_Free",
     "Node_Report_Alloc", "Node_Report_Free", "Node_Usage_Alloc", "Node_Usage_Free",
 )
@@ -89,8 +89,6 @@ enum TaskReturn { TASK_Return_Okay, TASK_Return_Stack_Okay };
 #define POINTER_STUB(name) \
     void name(struct USBBase *base, struct HID_ReportNode *node, struct RealRequest *req) {}
 POINTER_STUB(__Mouse_Data)
-POINTER_STUB(Tablet_Data)
-POINTER_STUB(HID_Gamepad_Data)
 POINTER_STUB(HID_Media_Data)
 S32 HID_Pointer_Init(struct USBBase *base, PTR data, PTR in) { return 0; }
 void HID_Pointer_Main(struct USBBase *base, PTR data, PTR in) {}
@@ -101,23 +99,40 @@ void __Keyboard_Free(struct USBBase *base, PTR data, PTR in) {}
 
 static U32 positions, presses, releases;
 
+static S32 motion_x, motion_y, scroll_x, scroll_y;
+
+void Input_Mouse_Move(struct USBBase *base, struct HID_ReportNode *node, S32 x, S32 y)
+{
+    motion_x += x;
+    motion_y += y;
+}
+
+void Input_Mouse_Scroll(struct USBBase *base, struct HID_ReportNode *node, S32 value, S32 horizontal)
+{
+    if (horizontal)
+        scroll_x += value;
+    else
+        scroll_y += value;
+}
+
 void Input_Pointer_Position(struct USBBase *base, struct HID_ReportNode *node, U32 tablet, U32 buttons)
 {
-    assert(!tablet);
-    assert(node->Pointer_RangeX == 256 && node->Pointer_RangeY == 256);
+    if (!tablet)
+        assert(node->Pointer_RangeX == 256 && node->Pointer_RangeY == 256);
     positions++;
 }
 
 void HID_Mouse_Button(struct USBBase *base, struct HID_ReportNode *node, U32 index, U32 down)
 {
-    assert(index == 0);
-    if (down && !node->Buttons) {
+    U8 bit = 1U << index;
+
+    if (down && !(node->Buttons & bit)) {
         presses++;
-        node->Buttons = 1;
+        node->Buttons |= bit;
     }
-    if (!down && node->Buttons) {
+    if (!down && (node->Buttons & bit)) {
         releases++;
-        node->Buttons = 0;
+        node->Buttons &= ~bit;
     }
 }
 """
@@ -213,17 +228,131 @@ static void hybrid_touch(struct USBBase *base)
     SEND(1, 1, 8, 80, 90, 0, 3);
     assert(node->Pointer_X == 10 && presses == 1);
     struct USB2_HIDTouchFrame snapshot = {0};
-    assert(HID_Touch_Snapshot(base, 5, &snapshot, sizeof(snapshot) - 1) == sizeof(snapshot));
+    assert(HID_Touch_Snapshot(base, 5, &snapshot, sizeof(snapshot) - 1, FALSE) == sizeof(snapshot));
     assert(snapshot.Sequence == 0);
-    assert(HID_Touch_Snapshot(base, 5, &snapshot, sizeof(snapshot)) == sizeof(snapshot));
+    assert(HID_Touch_Snapshot(base, 5, &snapshot, sizeof(snapshot), FALSE) == sizeof(snapshot));
     assert(snapshot.Sequence == 1 && snapshot.Count == 2 && snapshot.ScanTime == 3);
     assert(snapshot.Contacts[0].ID == 4 && snapshot.Contacts[1].ID == 8);
     SEND(1, 1, 8, 80, 90, 2, 4);
     assert(positions == 1 && releases == 0);
     SEND(1, 1, 4, 20, 30, 0, 4);
     assert(node->Pointer_X == 20 && positions == 2 && releases == 0);
-    SEND(1, 0, 4, 20, 30, 1, 5);
+    SEND(1, 1, 4, 20, 30, 2, 5);
+    SEND(1, 1, 8, 80, 90, 0, 6);
+    SEND(1, 1, 9, 75, 85, 0, 6);
+    SEND(1, 0, 4, 25, 30, 0, 6);
+    assert(positions == 2 && presses == 1 && releases == 0);
+    assert(node->TouchSnapshot.Sequence == 2);
+    SEND(1, 1, 4, 25, 30, 1, 7);
+    assert(node->Pointer_X == 25 && presses == 1 && releases == 0);
+    SEND(1, 0, 4, 20, 30, 1, 8);
     assert(presses == 1 && releases == 1);
+    cleanup(base, &hd);
+}
+
+static void touchpad(struct USBBase *base)
+{
+    U8 descriptor[] = {
+        0x05,0x0d, 0x09,0x05, 0xa1,0x01, FINGER, FINGER, COUNT,
+        0x05,0x09, 0x19,0x01, 0x29,0x03, 0x95,0x03, 0x81,0x02,
+        0x05,0x0d, 0x85,0x02, 0x09,0x55, 0x09,0x59, 0x75,0x04, 0x95,0x02, 0x25,0x0f, 0xb1,0x02,
+        0xc0
+    };
+    struct HIDData hd = {0};
+    struct HID_ReportNode *node = setup(base, &hd, descriptor, sizeof(descriptor));
+    struct USB2_HIDTouchFrame history[HID_TOUCH_HISTORY];
+    node->TouchHistory = calloc(HID_TOUCH_HISTORY, sizeof(*node->TouchHistory));
+    assert(node->TouchHistory);
+    assert(hd.Layouts[2]->TouchMaximumOffset == 8 && hd.Layouts[2]->TouchMaximumSize == 4);
+    motion_x = motion_y = scroll_x = scroll_y = 0;
+
+    SEND(1, 4, 20, 20, 0, 0, 0, 0, 1, 1, 0, 0);
+    assert(node->Buttons == 1 && motion_x == 0);
+    SEND(1, 4, 30, 30, 0, 0, 0, 0, 1, 0, 1, 0);
+    assert(node->Buttons == 1 && releases == 0 && motion_x > 0 && motion_y > 0);
+    SEND(1, 4, 30, 30, 1, 8, 50, 50, 2, 0, 0, 1);
+    assert(node->Buttons == 2 && releases == 1);
+    SEND(1, 8, 50, 80, 1, 4, 30, 60, 2, 0, 0, 0);
+    assert(node->Buttons == 0 && scroll_y > 0 && scroll_x == 0);
+    assert(positions == 0 && node->TouchSnapshot.Sequence == 4);
+    assert(HID_Touch_Snapshot(base, 5, history, sizeof(history), TRUE) == 4 * sizeof(*history));
+    assert(history[0].Sequence == 1 && history[3].Sequence == 4);
+    cleanup(base, &hd);
+}
+
+static void pen_null_axis(struct USBBase *base)
+{
+    U8 descriptor[] = {
+        0x05,0x0d, 0x09,0x02, 0xa1,0x01, BYTE_FIELDS,
+        0x09,0x32, 0x81,0x02,
+        0x05,0x01, 0x09,0x30, 0x15,0x00, 0x25,0x7f, 0x81,0x42,
+        0x09,0x31, 0x27,0xff,0xff,0xff,0xff, 0x75,0x20, 0x81,0x02, 0xc0
+    };
+    struct HIDData hd = { .ReportBuffer = descriptor, .ReportSize = sizeof(descriptor) };
+    struct HID_ReportNode *node;
+    assert(!Report_Parse(base, &hd));
+    node = Header_Head(&hd.Reports);
+    node->Pointer_Data = Tablet_Data;
+    positions = 0;
+    SEND(1, 0xff, 0, 0, 0, 0);
+    assert(node->Tablet_InRange && positions == 0 && !node->Pointer_RangeX);
+    SEND(1, 42, 0xff, 0xff, 0xff, 0xff);
+    assert(positions == 1 && node->Pointer_X == 42);
+    assert(node->Pointer_Y == 0x7fffffff && node->Pointer_RangeY == 0x80000000);
+    SEND(1, 0xff, 0, 0, 0, 0);
+    assert(node->Pointer_X == 42);
+    cleanup(base, &hd);
+}
+
+static void gamepad_samples(struct USBBase *base)
+{
+    U8 descriptor[] = {
+        0x05,0x01, 0x09,0x05, 0xa1,0x01,
+        0x85,0x01, 0x05,0x09, 0x19,0x01, 0x29,0x04, BYTE_FIELDS,
+        0x15,0x01, 0x25,0x04, 0x81,0x40,
+        0x85,0x02, 0x05,0x01, 0x19,0x90, 0x29,0x93, BYTE_FIELDS, 0x95,0x04, 0x81,0x02,
+        0x85,0x03, 0x05,0x0f, 0x09,0x92, 0xa1,0x02, 0x09,0xa0, BYTE_FIELDS, 0x81,0x02,
+        0xc0, 0xc0
+    };
+    struct HIDData hd = { .ReportBuffer = descriptor, .ReportSize = sizeof(descriptor) };
+    struct HID_ReportNode *node;
+    assert(!Report_Parse(base, &hd));
+    node = Header_Head(&hd.Reports);
+    node->Pointer_Data = HID_Gamepad_Data;
+    node->GamepadHat = -1;
+    SEND(1, 0);
+    assert(node->Gamepad.Sequence == 1 && node->Gamepad.Buttons == 0);
+    SEND(1, 4);
+    assert(node->Gamepad.Sequence == 2 && node->Gamepad.Buttons == 8);
+    assert(hd.Layouts[3]->HasPIDState);
+    SEND(3, 1);
+    assert(node->Gamepad.Sequence == 2);
+    SEND(1, 0);
+    SEND(1, 0);
+    assert(node->Gamepad.Sequence == 4 && node->Gamepad.Buttons == 0);
+    SEND(2, 1, 0, 1, 0);
+    assert(node->Gamepad.Hat == 1);
+    SEND(2, 0, 0, 0, 0);
+    assert(node->Gamepad.Hat == -1);
+    cleanup(base, &hd);
+}
+
+static void ignored_collection(struct USBBase *base)
+{
+    U8 descriptor[] = {
+        0x05,0x01, 0x09,0x05, 0xa1,0x01, BYTE_FIELDS,
+        0x09,0x01, 0xa1,0x80, 0x09,0x30, 0x81,0x02, 0xc0,
+        0x09,0x31, 0x81,0x02, 0xc0
+    };
+    struct HIDData hd = { .ReportBuffer = descriptor, .ReportSize = sizeof(descriptor) };
+    struct HID_ReportNode *node;
+    struct HID_BitNode *field;
+    assert(!Report_Parse(base, &hd));
+    node = Header_Head(&hd.Reports);
+    field = Header_Head(&node->BitHeader);
+    assert(field && field->BitOffset == 8 && !Node_Next(field));
+    assert(Report_Get_Usage(field, 0, TRUE) == 0x00010031);
+    assert(hd.Layouts[0]->Bits[HID_Report_Input] == 16);
     cleanup(base, &hd);
 }
 
@@ -259,6 +388,7 @@ static void calibration(struct USBBase *base)
     struct USB2_HIDTouchCalibration reply = {0};
 
     node.TouchSnapshot.InterfaceID = 5;
+    node.UsageID = HID_USAGE_TOUCH_SCREEN;
     node.TouchNode.un_Data = &node;
     base->usb_HID_Touches.uh_Head = &node.TouchNode;
     assert(HID_Touch_Calibration(base,5,&config,sizeof(config),TRUE) == sizeof(config));
@@ -283,6 +413,10 @@ int main(void)
     single_touch(&base);
     parallel_touch(&base);
     hybrid_touch(&base);
+    touchpad(&base);
+    pen_null_axis(&base);
+    gamepad_samples(&base);
+    ignored_collection(&base);
     return 0;
 }
 """
@@ -302,7 +436,7 @@ def main():
         subprocess.run([os.environ.get("CC", "cc"), "-std=c99", "-I", str(tmp),
                         "-I", str(HID), str(harness), "-o", str(binary)], check=True)
         subprocess.run([str(binary)], check=True)
-    print("Single-touch and parallel/hybrid touchscreen pointer checks passed.")
+    print("Touchscreen, touchpad, pen, gamepad, and report parser checks passed.")
 
 
 if __name__ == "__main__":

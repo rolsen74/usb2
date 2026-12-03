@@ -14,7 +14,11 @@
 struct HID_PIDCommand
 {
 	struct Message Message;
-	struct USB2_PIDTransfer *Transfer;
+	U8 *Data;
+	U8 ReportID;
+	U8 ReportType;
+	U8 Read;
+	U32 Raw;
 	struct USB2_PIDGain *Gain;
 	U32 Size;
 	U32 Result;

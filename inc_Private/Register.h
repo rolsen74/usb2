@@ -23,6 +23,7 @@ struct RealRegister
 	U32			  reg_StructID;
 	S32			  reg_Locks;
 	U16			  reg_FreeMe;
+	U8 reg_HIDButtons;
 	struct Task * reg_ClosingTask;
 	//	struct USB2_TaskNode *			reg_Task;
 	struct USB2_ASync * reg_ASync;

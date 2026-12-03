@@ -11,14 +11,12 @@ The driver uses the cached HID class descriptor where it is valid.
 Report mode drops incomplete packets before decoding them, so missing fields
 do not generate false key or button releases.
 
-Experimental USB HID pen tablet support handles absolute X/Y, optional pressure
-and proximity, and tip and barrel buttons in the first input report of a pen
-collection. See [QEMU Wacom PenPartner](Wacom.md) for the external tablet
-driver.
-
-Default and diagnostic AmigaOS cross builds passed. Host tests checked keyboard
-report decoding, mouse movement and buttons, and tablet reports. Tablet testing
-on AmigaOS hardware is pending.
+USB HID pen tablet support handles absolute X/Y, pressure, proximity, tip
+and barrel buttons, tilt and twist across numbered reports. Unavailable
+hover coordinates preserve the last valid position. Eraser contact is
+available as a primary pointer action. See [QEMU Wacom PenPartner](Wacom.md)
+for the external tablet driver, which shares held-button state with the
+built-in HID driver when both come from the current archive.
 
 USB HID touchscreen collections map one finger to the AmigaOS pointer. Touch
 presses the left mouse button, movement while held drags, and lifting releases
@@ -37,6 +35,17 @@ descriptor-relative coordinates. Scan Time and truncation flags indicate
 when the device reported a scan time or the frame exceeded the 32-contact
 snapshot limit.
 
+Query `USB2Tag_Attr_HIDTouchHistory` for the last eight complete frames
+per collection, oldest first within each collection. Poll by sequence and
+detect gaps if frames arrive faster than the reader. Both attributes
+include touchscreen and native touchpad collections.
+
+Native Digitizer Touch Pad collections support relative pointer movement,
+physical clicks, and two-finger horizontal and vertical scrolling. For a
+compatible Precision Touchpad, the stack requests native mode once the
+touchpad worker has started. The compatibility mouse remains usable when
+mode negotiation fails.
+
 Use `USB2Tag_Attr_HIDTouchCalibration` with the interface ID and a
 `USB2_HIDTouchCalibration` structure to read or change the current pointer
 calibration. Crop bounds range from 0 to 65535 on each axis. Rotation is
@@ -46,10 +55,13 @@ detaches. The raw snapshots retain their original coordinates.
 
 Consumer Control reports can emit AmigaOS raw keys for stop, play/pause,
 previous and next track, shuffle, and repeat. Those events can be used by
-applications that handle the corresponding raw keys.
+applications that handle the corresponding raw keys. Volume increment,
+decrement and mute control USB2 AHI playback unit 0. Changes take effect
+when that playback control is available and apply to the current session.
 
 Generic USB HID gamepad and joystick collections expose up to six absolute
-axes, 32 buttons, and an optional hat switch. Run `Tools/USB2Gamepads`
+axes, 32 buttons, and an optional hat switch. Standalone D-pad directions also
+map to the hat. Run `Tools/USB2Gamepads`
 from the archive to see the advertised controls and latest input.
 Controllers are visible before the first report, with a zero sequence
 number until input arrives.
@@ -70,6 +82,22 @@ list after reconnecting.
 
 These attributes provide discovery and polling for a future AmigaInput
 driver. Building that driver needs the AmigaInput driver SDK.
+
+## Raw HID reports
+
+Query `USB2Tag_Attr_HIDReports` with ID zero or an interface ID to enumerate
+report-mode interfaces managed by the built-in driver. Each record gives the
+application collection ordinal, usage, report ID, type, and exact byte length.
+The result is the required buffer size and only whole records are copied.
+
+Use `USB2Tag_Attr_HIDReportTransfer` with the interface ID and a
+`USB2_HIDReportTransfer` header followed by exactly those report bytes.
+Set `Read` to 1 for Input, Output, or Feature reads supported by the device.
+`USB2_HID_REPORT_PID_STATE` records return the latest interrupt sample
+once one arrives. Other reads use control GET_REPORT. A write requires
+`USB2_HID_REPORT_WRITABLE` and the report ID prefix when the descriptor
+uses report IDs. The caller owns the buffer until the synchronous return.
+Success returns the full buffer size. Zero indicates failure.
 
 ## Physical Interface Devices
 
@@ -95,8 +123,10 @@ list again after a controller connects or disconnects.
 Native clients enumerate reports with `USB2Tag_Attr_PIDReports` and
 transfer them with `USB2Tag_Attr_PIDTransfer` on the interface ID.
 The transfer returns the full buffer size on success. A feature read
-fills the transfer's data buffer in place. The stack serializes the
-control requests with the HID worker while input stays available.
+fills the transfer's data buffer in place. PID Output uses interrupt OUT
+when available. EP0 SET_REPORT handles devices without interrupt OUT and
+writes that stall on interrupt OUT. Requests are serialized with the HID
+worker. Input dispatch continues between synchronous transfers.
 
 Use `PID POOL SELECTOR` on a listed PID Pool Feature report to read the
 advertised RAM pool size, simultaneous effect count, and management
@@ -119,8 +149,10 @@ to confirm its state.
 
 The calling application manages effect allocation, timing, and cleanup.
 AmigaInput force-feedback integration and hardware validation are pending.
+Persistent touch calibration, display assignment, and high-resolution
+wheel multiplier support are also pending.
 
-[USB-IF Physical Interface Devices specification](https://www.usb.org/sites/default/files/documents/pid1_01.pdf)
+[USB-IF Physical Interface Devices specification](https://www.usb.org/sites/default/files/pid1_02.pdf)
 
 ## Keyboard regression test
 

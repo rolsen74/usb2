@@ -135,28 +135,33 @@ Submit( struct USBBase *usbbase, USB2_ID id, struct HID_PIDCommand *request )
 // --
 
 SEC_CODE U32
-HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size )
+HID_PID_Submit( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size, U32 raw )
 {
 	struct HID_PIDCommand request;
-	struct USB2_PIDTransfer *transfer;
+	struct USB2_HIDReportTransfer transfer;
 
-	if ( ( ! id ) || ( ! buffer ) || ( size <= sizeof( *transfer ) ) ||
-		( size > sizeof( *transfer ) + HID_MAX_REPORT_BYTES ) )
+	if ( ( ! id ) || ( ! buffer ) || ( size <= sizeof( transfer ) ) ||
+		( size > sizeof( transfer ) + HID_MAX_REPORT_BYTES ) )
 	{
 		return ( 0 );
 	}
 
-	transfer = buffer;
+	MEM_COPY( buffer, &transfer, sizeof( transfer ) );
 
-	if ( ( transfer->Reserved ) || ( transfer->Read > 1 ) ||
-		( ( transfer->Read ) && ( transfer->ReportType != USB2_PID_FEATURE ) ) )
+	if ( ( transfer.Reserved ) || ( transfer.Read > 1 ) ||
+		( ( transfer.ReportType == USB2_HID_REPORT_INPUT ) && ( ( ! raw ) || ( ! transfer.Read ) ) ) ||
+		( ( transfer.ReportType == USB2_HID_REPORT_OUTPUT ) && ( transfer.Read ) && ( ! raw ) ) )
 	{
 		return ( 0 );
 	}
 
 	MEM_SET( &request, 0, sizeof( request ) );
 
-	request.Transfer = transfer;
+	request.Data = (U8 *) buffer + sizeof( transfer );
+	request.ReportID = transfer.ReportID;
+	request.ReportType = transfer.ReportType;
+	request.Read = transfer.Read;
+	request.Raw = raw;
 	request.Size = size;
 
 	return ( Submit( usbbase, id, &request ) );

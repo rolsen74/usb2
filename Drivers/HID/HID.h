@@ -94,6 +94,8 @@ struct HID_CollectionNode
 #define HID_USAGE_DIGITIZER	0x000d0001
 #define HID_USAGE_PEN		0x000d0002
 #define HID_USAGE_TOUCH_SCREEN	0x000d0004
+#define HID_USAGE_TOUCH_PAD	0x000d0005
+#define HID_USAGE_CONFIGURATION	0x000d000e
 #define HID_USAGE_FINGER	0x000d0022
 
 enum HID_ReportType
@@ -111,20 +113,28 @@ struct HID_ReportLayout
 	struct HID_ReportNode *Owner[HID_Report_TypeCount];
 
 	U32 Bits[HID_Report_TypeCount];
+	U8 *PIDStateSample;
 	U32 PIDPoolOffset[HID_PID_POOL_FIELDS];
 	U32 PIDPoolCollection;
 	U32 PIDGainOffset;
 	U32 PIDGainMinimum;
 	U32 PIDGainMaximum;
+	U32 TouchModeOffset;
+	U32 TouchMaximumOffset;
+	U8 TouchModeSize;
+	U8 TouchMaximumSize;
+	U8 TouchFeatureAmbiguous;
+	U8 TouchModeStandalone;
 	U8 PIDPoolSize[HID_PID_POOL_FIELDS];
 	U8 PIDPoolAmbiguous;
 	U8 PIDGainSize;
 	U8 PIDGainAmbiguous;
 	U8 PIDFeatureDataItems;
 	U8 Keys[32];
-	U8 Media;
+	U16 Media;
 	U8 HasMedia;
 	U8 PIDTypes;
+	U8 HasPIDState;
 };
 
 struct HID_TouchContact
@@ -138,6 +148,8 @@ struct HID_TouchContact
 	U8 Down;
 	U8 Confident;
 };
+
+#define HID_TOUCH_HISTORY 8
 
 struct HID_TouchFrame
 {
@@ -189,11 +201,12 @@ struct HID_ReportNode
 	U8 LED_TimerAdded;
 	U8 LED_Tries;
 	U8 LED_Dirty;
+	U8 LED_Initialized;
 	U16 LED_LastWanted;
 	struct TimeRequest LED_Timer;
 	U8								CapsLockTapped;
 	U8								Keys[32];
-	U8								Media;
+	U16								Media;
 	S16								RawKeys[256];
 
 	U32								Pointer_X;
@@ -201,18 +214,36 @@ struct HID_ReportNode
 	U32								Pointer_RangeX;
 	U32								Pointer_RangeY;
 	U32								Tablet_Pressure;
+	S32 TabletAngles[3];
+	U8 TabletAngleMask;
+	U8 TabletEraser;
 	U8								Tablet_Switches;
 	U8								Tablet_InRange;
 	U8								Tablet_HasPressure;
 	U8								Tablet_HasProximity;
 	struct HID_TouchFrame		Touch_Frame;
 	struct USB2_HIDTouchFrame TouchSnapshot;
+	struct USB2_HIDTouchFrame *TouchHistory;
+	U8 TouchHistoryNext;
+	U8 TouchHistoryCount;
 	struct USB2_Node TouchNode;
 	U32								Touch_ID;
 	U8								Touch_Blocked;
+	U8 TouchHybrid;
+	U8 TouchPadCount;
+	U8 TouchPadButtons;
+	U32 TouchPadID[2];
+	U32 TouchContactMaximum;
+	S32 TouchPadX;
+	S32 TouchPadY;
+	S32 TouchPadCarryX;
+	S32 TouchPadCarryY;
 
 	U32 Collection;
+	U8 Ignored;
 	U8 LegacyGamepad;
+	U8 GamepadPID;
+	S8 GamepadHat;
 	struct USB2_Node GamepadNode;
 	struct USB2_GamepadState Gamepad;
 	struct USB2_GamepadCaps GamepadCaps;
@@ -237,6 +268,7 @@ struct HID_BitNode
 	U32							Touch_Finger;
 	U8 Keys[32];
 	U32 PointerButtons;
+	U8 GamepadDPad;
 
 	struct USB2_Header			UsageHeader;
 };
@@ -267,7 +299,9 @@ struct pintern
 	U32 bType;
 	U32 level;
 	U32 finger_depth;
+	U32 ignored_depth;
 	U32 pid_depth;
+	U32 pid_state_depth;
 	U32 pool_depth;
 	U32 gain_depth;
 	U32 pool_nested;
@@ -297,11 +331,13 @@ struct HIDTransferState
 {
 	U32 Errors;
 	S32 Recovery;
+	U8 Cancelling;
 	U8 Active[HID_IOReqCount];
 	U8 Forwarded[HID_IOReqCount];
 };
 
 struct HID_PIDCommand;
+struct MsgPort;
 
 struct HIDData
 {
@@ -342,6 +378,8 @@ struct HIDData
 	struct Task *					TaskAdr;
 };
 
+SEC_CODE U32 HID_Raw_Length( struct HIDData *hd, U8 id, U8 type, U32 write );
+SEC_CODE S32 HID_Write_Output( struct USBBase *usbbase, struct HIDData *hd, struct MsgPort *worker, U8 id, U8 *report, U16 length );
 SEC_CODE void HID_PID_Publish( struct USBBase *usbbase, struct HIDData *hd );
 SEC_CODE void HID_PID_Unpublish( struct USBBase *usbbase, struct HIDData *hd );
 SEC_CODE void HID_PID_Process( struct USBBase *usbbase, struct HIDData *hd );
@@ -352,6 +390,7 @@ SEC_CODE void HID_Gamepad_Data( struct USBBase *usbbase, struct HID_ReportNode *
 SEC_CODE void HID_Gamepad_Register( struct USBBase *usbbase, struct HID_ReportNode *rn );
 SEC_CODE void HID_Gamepad_Release( struct USBBase *usbbase, struct HID_ReportNode *rn );
 SEC_CODE U32 HID_Gamepad_Snapshot( struct USBBase *usbbase, USB2_ID id, U32 tag, PTR buffer, U32 capacity );
+SEC_CODE void HID_Media_Volume( struct USBBase *usbbase, U32 pressed );
 SEC_CODE void HID_Media_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
 SEC_CODE void HID_Media_Release( struct USBBase *usbbase, struct HID_ReportNode *rn );
 
@@ -396,12 +435,14 @@ SEC_CODE void	HID_Pointer_Main(			struct USBBase *usbbase, PTR userdata, PTR in_
 SEC_CODE void	HID_Pointer_Free(			struct USBBase *usbbase, PTR userdata, PTR in_ptr );
 SEC_CODE void	__Mouse_Data(			struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
 SEC_CODE void	Tablet_Data(			struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
+SEC_CODE void HID_Touch_Setup( struct USBBase *usbbase, struct HIDData *hd );
+SEC_CODE void HID_TouchPad_Frame( struct USBBase *usbbase, struct HID_ReportNode *rn );
 SEC_CODE void HID_Touch_Register( struct USBBase *usbbase, struct HID_ReportNode *rn );
 SEC_CODE void HID_Touch_Release( struct USBBase *usbbase, struct HID_ReportNode *rn );
 SEC_CODE U32 HID_Touch_Calibration( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size, S32 write );
 SEC_CODE void HID_Touch_Adjust( struct USBBase *usbbase, struct HID_ReportNode *rn );
 SEC_CODE void HID_Touch_Publish( struct USBBase *usbbase, struct HID_ReportNode *rn );
-SEC_CODE U32 HID_Touch_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
+SEC_CODE U32 HID_Touch_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity, U32 history );
 SEC_CODE void	Touch_Data(				struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq );
 SEC_CODE void	__Mouse_Scroll(			struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequest *ioreq, struct HID_BitNode *bn, U32 idx, U32 id );
 SEC_CODE void	HID_Mouse_Button(		struct USBBase *usbbase, struct HID_ReportNode *rn, U32 index, U32 down );
@@ -418,7 +459,8 @@ SEC_CODE void	__Keyboard_Keys(		struct USBBase *usbbase, struct HID_ReportNode *
 SEC_CODE void	__Keyboard_Timer(		struct USBBase *usbbase, struct HID_ReportNode *rn );
 
 
-SEC_CODE void	Input_Mouse_Button(		struct USBBase *usbbase, struct HID_ReportNode *rn, U16 code );
+SEC_CODE void	Input_Mouse_Button(		struct USBBase *usbbase, struct IOStdReq *ioreq, struct InputEvent *event, U16 code );
+SEC_CODE void HID_Mouse_Update_Button( struct USBBase *usbbase, struct IOStdReq *ioreq, struct InputEvent *event, U8 *buttons, U32 index, U32 down );
 SEC_CODE void	Input_Mouse_Move(		struct USBBase *usbbase, struct HID_ReportNode *rn, S32 x, S32 y );
 SEC_CODE void	Input_Mouse_Scroll(		struct USBBase *usbbase, struct HID_ReportNode *rn, S32 v, S32 horizontal );
 SEC_CODE void	Input_Raw_Key(			struct USBBase *usbbase, struct HID_ReportNode *rn, U16 rawkey, U16 qualifiers );

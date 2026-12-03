@@ -20,9 +20,10 @@ Input_Pointer_Position( struct USBBase *usbbase, struct HID_ReportNode *rn, U32 
 	struct IENewTablet position;
 	struct InputEvent *event;
 	struct IOStdReq *input;
-	struct TagItem tags[4];
+	struct TagItem tags[7];
 
 	U32 count;
+	U32 axis;
 
 	if ( ( ! rn->Pointer_RangeX ) || ( ! rn->Pointer_RangeY ) )
 	{
@@ -48,6 +49,18 @@ Input_Pointer_Position( struct USBBase *usbbase, struct HID_ReportNode *rn, U32 
 	{
 		tags[count].ti_Tag = TABLETA_InProximity;
 		tags[count++].ti_Data = rn->Tablet_InRange;
+	}
+
+	if ( tablet )
+	{
+		for ( axis = 0; axis < 3; axis++ )
+		{
+			if ( rn->TabletAngleMask & ( 1U << axis ) )
+			{
+				tags[count].ti_Tag = TABLETA_AngleX + axis;
+				tags[count++].ti_Data = rn->TabletAngles[axis];
+			}
+		}
 	}
 
 	tags[count].ti_Tag = TABLETA_ButtonBits;

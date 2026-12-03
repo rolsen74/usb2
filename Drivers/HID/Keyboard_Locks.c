@@ -170,8 +170,9 @@ HID_Keyboard_LockLEDs( struct USBBase *usbbase, struct HID_ReportNode *rn )
 
 	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
 
-	if ( leds != previous )
+	if ( ( ! rn->LED_Initialized ) || ( leds != previous ) )
 	{
+		rn->LED_Initialized = TRUE;
 		rn->Keyboard_LEDs = leds;
 
 		USB_Send_LED( usbbase, rn, leds );

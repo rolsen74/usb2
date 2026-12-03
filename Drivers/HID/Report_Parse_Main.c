@@ -154,6 +154,74 @@ AddGainField( struct HID_ReportLayout *layout, struct pintern *pi, U32 offset )
 
 // --
 
+SEC_CODE static void
+AddTouchFeature( struct HID_ReportLayout *layout, struct pintern *pi, U32 offset )
+{
+	struct HID_UsageNode *un;
+
+	U32 target;
+	U32 item;
+	U32 count;
+	U32 index;
+	U32 width;
+
+	width = pi->gn->ReportSize;
+	item = 0;
+
+	if ( pi->rn->UsageID == HID_USAGE_CONFIGURATION )
+	{
+		if ( ( width < 2 ) || ( pi->gn->MinLogical > 3 ) || ( pi->gn->MaxLogical < 3 ) )
+		{
+			return;
+		}
+
+		target = 0x000d0052;
+	}
+	else if ( ( ( pi->rn->UsageID == HID_USAGE_TOUCH_SCREEN ) || ( pi->rn->UsageID == HID_USAGE_TOUCH_PAD ) ) &&
+		( pi->gn->MinLogical >= 0 ) )
+	{
+		target = 0x000d0055;
+	}
+	else
+	{
+		return;
+	}
+
+	for ( un = Header_Head( &pi->usages ); ( un ) && ( item < pi->gn->ReportCount ); un = Node_Next( un ) )
+	{
+		count = MIN( (U64) un->Max - un->Min + 1, pi->gn->ReportCount - item );
+
+		if ( ( target >= un->Min ) && ( target - un->Min < count ) )
+		{
+			index = item + ( target - un->Min );
+
+			if ( ( layout->TouchModeSize ) || ( layout->TouchMaximumSize ) ||
+				( ( target == un->Max ) && ( ! Node_Next( un ) ) && ( item + count < pi->gn->ReportCount ) ) )
+			{
+				layout->TouchFeatureAmbiguous = TRUE;
+
+				return;
+			}
+
+			if ( target == 0x000d0052 )
+			{
+				layout->TouchModeOffset = offset + index * width;
+				layout->TouchModeSize = width;
+				layout->TouchModeStandalone = pi->gn->ReportCount == 1;
+			}
+			else
+			{
+				layout->TouchMaximumOffset = offset + index * width;
+				layout->TouchMaximumSize = width;
+			}
+		}
+
+		item += count;
+	}
+}
+
+// --
+
 SEC_CODE static S32
 AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum HID_ReportType type )
 {
@@ -206,6 +274,26 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 
 	layout->Bits[type] = offset + size;
 
+	if ( ( type == HID_Report_Feature ) && ( ! ( pi->uval & 1 ) ) && ( layout->PIDFeatureDataItems < 2 ) )
+	{
+		layout->PIDFeatureDataItems++;
+	}
+
+	if ( pi->ignored_depth )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( type == HID_Report_Input ) && ( pi->pid_state_depth ) && ( ! ( pi->uval & 1 ) ) )
+	{
+		layout->HasPIDState = TRUE;
+	}
+
+	if ( ( type == HID_Report_Feature ) && ( ( pi->uval & 0x107 ) == 2 ) && ( pi->gn->ReportSize <= 8 ) )
+	{
+		AddTouchFeature( layout, pi, offset );
+	}
+
 	if ( ( type == HID_Report_Feature ) && ( pi->pool_depth ) && ( ! ( pi->uval & 1 ) ) )
 	{
 		AddPoolFields( layout, pi, offset );
@@ -213,11 +301,6 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 
 	if ( ( type == HID_Report_Feature ) && ( ! ( pi->uval & 1 ) ) )
 	{
-		if ( layout->PIDFeatureDataItems < 2 )
-		{
-			layout->PIDFeatureDataItems++;
-		}
-
 		if ( pi->gain_depth )
 		{
 			AddGainField( layout, pi, offset );
@@ -237,7 +320,8 @@ AddField( struct USBBase *usbbase, struct HIDData *hd, struct pintern *pi, enum 
 		if ( ( un ) || ( pi->pid_depth ) || ( pi->pool_depth ) || ( pi->gain_depth ) )
 		{
 			layout->PIDTypes |= 1U << type;
-			hd->GamepadPID |= ( type == HID_Report_Output ) ? USB2_GAMEPAD_PID_OUTPUT : USB2_GAMEPAD_PID_FEATURE;
+			rn->GamepadPID |= ( type == HID_Report_Output ) ? USB2_GAMEPAD_PID_OUTPUT : USB2_GAMEPAD_PID_FEATURE;
+			hd->GamepadPID |= rn->GamepadPID;
 		}
 	}
 
@@ -329,6 +413,20 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 			break;
 
 		case 10: // Collection
+			if ( ( pi->ignored_depth ) || ( pi->uval >= 0x80 ) )
+			{
+				if ( ! pi->ignored_depth )
+				{
+					pi->ignored_depth = pi->level + 1;
+				}
+
+				if ( pi->level )
+				{
+					pi->level++;
+					break;
+				}
+			}
+
 			un = Header_Head( &pi->usages );
 
 			usage = 0;
@@ -359,6 +457,11 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 				}
 			}
 
+			if ( ( ! pi->pid_state_depth ) && ( pi->uval == 2 ) && ( usage == 0x000f0092 ) )
+			{
+				pi->pid_state_depth = pi->level + 1;
+			}
+
 			if ( ( ! pi->pid_depth ) && ( un ) && ( ( un->Min >> 16 ) == 0x0f ) )
 			{
 				pi->pid_depth = pi->level + 1;
@@ -381,12 +484,14 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 				}
 
 				pi->rn->UsageID = un->Min;
+					pi->rn->Ignored = pi->ignored_depth != 0;
 				pi->rn->Collection = ++pi->collection_count;
 				pi->finger_count = 0;
 
 				NODE_ADDTAIL( &pi->reports, pi->rn );
 			}
-			else if ( ( pi->rn->UsageID == HID_USAGE_TOUCH_SCREEN ) && ( ! pi->finger_depth ) )
+			else if ( ( ( pi->rn->UsageID == HID_USAGE_TOUCH_SCREEN ) || ( pi->rn->UsageID == HID_USAGE_TOUCH_PAD ) ) &&
+				( ! pi->finger_depth ) )
 			{
 				un = Header_Head( &pi->usages );
 
@@ -406,9 +511,19 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 				return ( TRUE );
 			}
 
+			if ( pi->level == pi->ignored_depth )
+			{
+				pi->ignored_depth = 0;
+			}
+
 			if ( pi->level == pi->finger_depth )
 			{
 				pi->finger_depth = 0;
+			}
+
+			if ( pi->level == pi->pid_state_depth )
+			{
+				pi->pid_state_depth = 0;
 			}
 
 			if ( pi->level == pi->pid_depth )

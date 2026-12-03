@@ -951,6 +951,20 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_HIDTouchFrames ( USB2Tag_Dummy + 297 )
 // [GS] struct USB2_HIDTouchCalibration, by touchscreen interface ID.
 #define USB2Tag_Attr_HIDTouchCalibration ( USB2Tag_Dummy + 298 )
+// [G.] struct USB2_HIDReport[], ID zero or interface ID.
+#define USB2Tag_Attr_HIDReports ( USB2Tag_Dummy + 299 )
+// [S.] Synchronous struct USB2_HIDReportTransfer, by interface ID.
+#define USB2Tag_Attr_HIDReportTransfer ( USB2Tag_Dummy + 300 )
+// [G.] Oldest to newest completed frames per collection, ID zero or interface ID.
+#define USB2Tag_Attr_HIDTouchHistory ( USB2Tag_Dummy + 301 )
+// [S.] struct USB2_HIDPointerButtons, by claimed interface ID, from the registration's task.
+#define USB2Tag_Attr_HIDPointerButtons ( USB2Tag_Dummy + 302 )
+
+struct USB2_HIDPointerButtons
+{
+	struct USB2_Register *Registration;
+	U32 Buttons; // Bits 0 to 4, complete current state.
+};
 
 enum USB2PortPowerOperation
 {
@@ -1081,6 +1095,32 @@ struct USB2_DFUDetach
 	struct USB2_Register *Registration;
 	USB2_ID FunctionID; // Valid on OK. ID of the function re-enumerated on the same port.
 	U32 Result;
+};
+
+#define USB2_HID_REPORT_INPUT 1
+#define USB2_HID_REPORT_OUTPUT 2
+#define USB2_HID_REPORT_FEATURE 3
+#define USB2_HID_REPORT_WRITABLE ( 1U << 0 )
+#define USB2_HID_REPORT_PID_STATE ( 1U << 1 ) // Read returns the latest interrupt sample.
+
+struct USB2_HIDReport
+{
+	USB2_ID InterfaceID;
+	U32 Collection;
+	U32 Usage;
+	U16 Length; // Includes the report ID prefix when present.
+	U8 ReportID;
+	U8 ReportType;
+	U32 Flags;
+};
+
+struct USB2_HIDReportTransfer
+{
+	U8 ReportID;
+	U8 ReportType;
+	U8 Read;
+	U8 Reserved;
+	U8 Data[];
 };
 
 #define USB2_PID_OUTPUT  2

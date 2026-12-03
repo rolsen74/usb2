@@ -14,17 +14,17 @@
 
 // --
 
-static const U16 MediaUsages[] = { 0xb7, 0xcd, 0xb6, 0xb5, 0xb9, 0xbc };
+static const U16 MediaUsages[] = { 0xb7, 0xcd, 0xb6, 0xb5, 0xb9, 0xbc, 0xe2, 0xe9, 0xea };
 
 // --
 
 SEC_CODE static void
-UpdateMedia( struct USBBase *usbbase, struct HID_ReportNode *rn, U8 media )
+UpdateMedia( struct USBBase *usbbase, struct HID_ReportNode *rn, U16 media )
 {
 	U32 index;
 	U16 raw;
-	U8 changed;
-	U8 mask;
+	U16 changed;
+	U16 mask;
 	U8 down;
 
 	changed = rn->Media ^ media;
@@ -36,7 +36,7 @@ UpdateMedia( struct USBBase *usbbase, struct HID_ReportNode *rn, U8 media )
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
 
-	for( index = 0; index < sizeof( MediaUsages ) / sizeof( MediaUsages[0] ); index++ )
+	for( index = 0; index < 6; index++ )
 	{
 		mask = 1U << index;
 
@@ -55,6 +55,11 @@ UpdateMedia( struct USBBase *usbbase, struct HID_ReportNode *rn, U8 media )
 	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
 
 	rn->Media = media;
+
+	if ( ( changed & media ) >> 6 )
+	{
+		HID_Media_Volume( usbbase, ( changed & media ) >> 6 );
+	}
 }
 
 // --
@@ -74,7 +79,7 @@ HID_Media_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealR
 	U32 key;
 	S32 raw;
 	S64 value;
-	U8 media;
+	U16 media;
 
 	hd = rn->HIDData;
 	data = ioreq->req_Public.io_Data;

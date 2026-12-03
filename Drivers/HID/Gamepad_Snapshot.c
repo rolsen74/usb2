@@ -58,7 +58,13 @@ HID_Gamepad_Snapshot( struct USBBase *usbbase, USB2_ID id, U32 tag, PTR buffer, 
 			}
 			else
 			{
-				record = caps ? (PTR) &rn->GamepadCaps : (PTR) &rn->Gamepad;
+				if ( caps )
+				{
+					collection.Caps = rn->GamepadCaps;
+					collection.Caps.Flags |= rn->HIDData->GamepadPID;
+				}
+
+				record = caps ? (PTR) &collection.Caps : (PTR) &rn->Gamepad;
 			}
 
 			MEM_COPY( record, out, record_size );

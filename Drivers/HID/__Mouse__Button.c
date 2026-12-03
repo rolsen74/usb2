@@ -26,27 +26,35 @@ SEC_RODATA static const U16 ButtonQualifiers[] =
 // --
 
 SEC_CODE void
-HID_Mouse_Button( struct USBBase *usbbase, struct HID_ReportNode *rn, U32 index, U32 down )
+HID_Mouse_Update_Button( struct USBBase *usbbase, struct IOStdReq *ioreq, struct InputEvent *event, U8 *buttons, U32 index, U32 down )
 {
 	U32 bit;
 
 	bit = 1U << index;
 
-	if ( ( ( rn->Buttons & bit ) != 0 ) == ( down != 0 ) )
+	if ( ( ( *buttons & bit ) != 0 ) == ( down != 0 ) )
 	{
 		return;
 	}
 
-	rn->Buttons ^= bit;
+	*buttons ^= bit;
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
 
 	if ( HID_Hold_Input( usbbase, 128 + index, ButtonQualifiers[index], down ) )
 	{
-		Input_Mouse_Button( usbbase, rn, ButtonCodes[index] | ( down ? 0 : IECODE_UP_PREFIX ) );
+		Input_Mouse_Button( usbbase, ioreq, event, ButtonCodes[index] | ( down ? 0 : IECODE_UP_PREFIX ) );
 	}
 
 	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
+}
+
+// --
+
+SEC_CODE void
+HID_Mouse_Button( struct USBBase *usbbase, struct HID_ReportNode *rn, U32 index, U32 down )
+{
+	HID_Mouse_Update_Button( usbbase, &rn->Input_IOReq, &rn->Input_Event, &rn->Buttons, index, down );
 }
 
 // --

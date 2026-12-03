@@ -262,6 +262,7 @@ SRCS		+= Stack/Interface/Group_Valid.c
 SRCS		+= Stack/Interface/Header_Alloc.c
 SRCS		+= Stack/Interface/Header_Free.c
 SRCS		+= Stack/Interface/Header_Lock.c
+SRCS		+= Stack/Interface/LockPublished.c
 SRCS		+= Stack/Interface/Header_Unlock.c
 SRCS		+= Stack/Interface/Header_Valid.c
 SRCS		+= Stack/Interface/Header_Claim.c

@@ -203,6 +203,13 @@ __Register_Free ( struct USBBase * usbbase, struct RealRegister * reg )
 		goto bailout;
 	}
 
+#ifdef DRV_HID
+	if ( reg->reg_HIDButtons )
+	{
+		HID_Registered_Buttons( usbbase, reg, 0 );
+	}
+#endif
+
 	__Release ( usbbase, reg );
 
 	SEMAPHORE_OBTAIN ( &usbbase->usb_LockSemaphore );

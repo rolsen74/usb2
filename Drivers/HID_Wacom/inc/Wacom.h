@@ -22,6 +22,8 @@ struct WacomTablet
 	struct MsgPort *InputPort;
 	struct IOStdReq *Input;
 	struct InputIFace *InputIFace;
+	USB2_ID InterfaceID;
+	U8 StackButtons;
 	U8 Buttons;
 };
 

@@ -36,6 +36,13 @@ HID_Touch_Publish( struct USBBase *usbbase, struct HID_ReportNode *rn )
 
 	MEM_COPY( frame->Contacts, snapshot->Contacts, sizeof( snapshot->Contacts ) );
 
+	if ( rn->TouchHistory )
+	{
+		MEM_COPY( snapshot, &rn->TouchHistory[rn->TouchHistoryNext], sizeof( *snapshot ) );
+		rn->TouchHistoryNext = ( rn->TouchHistoryNext + 1 ) % HID_TOUCH_HISTORY;
+		rn->TouchHistoryCount = MIN( rn->TouchHistoryCount + 1, HID_TOUCH_HISTORY );
+	}
+
 	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );
 }
 

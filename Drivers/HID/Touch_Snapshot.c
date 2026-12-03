@@ -14,13 +14,17 @@
 // --
 
 SEC_CODE U32
-HID_Touch_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity )
+HID_Touch_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity, U32 history )
 {
 	struct HID_ReportNode *rn;
 	struct USB2_Node *node;
+	struct USB2_HIDTouchFrame *frame;
 
 	U8 *out;
 	U32 size;
+	U32 first;
+	U32 count;
+	U32 index;
 
 	out = buffer;
 	size = 0;
@@ -36,15 +40,23 @@ HID_Touch_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacit
 			continue;
 		}
 
-		if ( ( out ) && ( capacity >= sizeof( rn->TouchSnapshot ) ) )
+		count = history ? rn->TouchHistoryCount : 1;
+		first = ( rn->TouchHistoryNext + HID_TOUCH_HISTORY - rn->TouchHistoryCount ) % HID_TOUCH_HISTORY;
+
+		for ( index = 0; index < count; index++ )
 		{
-			MEM_COPY( &rn->TouchSnapshot, out, sizeof( rn->TouchSnapshot ) );
+			if ( ( out ) && ( capacity >= sizeof( *frame ) ) )
+			{
+				frame = history ? &rn->TouchHistory[( first + index ) % HID_TOUCH_HISTORY] : &rn->TouchSnapshot;
 
-			out += sizeof( rn->TouchSnapshot );
-			capacity -= sizeof( rn->TouchSnapshot );
+				MEM_COPY( frame, out, sizeof( *frame ) );
+
+				out += sizeof( *frame );
+				capacity -= sizeof( *frame );
+			}
+
+			size += sizeof( *frame );
 		}
-
-		size += sizeof( rn->TouchSnapshot );
 	}
 
 	SEMAPHORE_RELEASE( &usbbase->usb_HID_Semaphore );

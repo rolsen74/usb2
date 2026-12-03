@@ -13,16 +13,12 @@
 
 // --
 
-SEC_CODE void Input_Mouse_Button( struct USBBase *usbbase, struct HID_ReportNode *rn, U16 code )
+SEC_CODE void
+Input_Mouse_Button( struct USBBase *usbbase, struct IOStdReq *ioreq, struct InputEvent *Event, U16 code )
 {
-struct InputEvent *Event;
-struct IOStdReq *ioreq;
-
 	TASK_NAME_ENTER( "Input_Mouse_Button" );
 
 	// --
-
-	Event = & rn->Input_Event;
 	Event->ie_NextEvent	= NULL;
 	Event->ie_Class		= IECLASS_RAWMOUSE;
 	Event->ie_SubClass	= 0;
@@ -31,7 +27,6 @@ struct IOStdReq *ioreq;
 	Event->ie_X			= 0;
 	Event->ie_Y			= 0;
 
-	ioreq = & rn->Input_IOReq;
 	ioreq->io_Command	= IND_ADDEVENT;
 	ioreq->io_Data		= Event;
 	ioreq->io_Length	= sizeof( struct InputEvent );

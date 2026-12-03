@@ -16,6 +16,13 @@
 SEC_CODE void
 HID_Touch_Register( struct USBBase *usbbase, struct HID_ReportNode *rn )
 {
+	if ( rn->TouchNode.un_Data )
+	{
+		return;
+	}
+
+	rn->TouchHistory = MEM_ALLOCVEC( sizeof( *rn->TouchHistory ) * HID_TOUCH_HISTORY, FALSE );
+
 	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
 
 	if ( ! rn->TouchNode.un_Data )

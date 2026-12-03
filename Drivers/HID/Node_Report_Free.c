@@ -46,6 +46,11 @@ PTR n;
 		Node_Bit_Free( usbbase, n );
 	}
 
+	if ( node->TouchHistory )
+	{
+		MEM_FREEVEC( node->TouchHistory );
+	}
+
 	MEM_FREEVEC( node );
 
 bailout:

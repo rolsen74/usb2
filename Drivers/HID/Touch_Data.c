@@ -135,6 +135,9 @@ Touch_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReque
 	U32 has_tip;
 	U32 interrupted;
 	U32 usage;
+	U32 buttons;
+	U32 button;
+	U32 button_report;
 
 	data = ioreq->req_Public.io_Data;
 	id = ( rn->HIDData->NumberedInput ) ? data[0] : 0;
@@ -145,6 +148,8 @@ Touch_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReque
 	has_scan_time = FALSE;
 	finger = 0;
 	has_tip = FALSE;
+	button_report = FALSE;
+	buttons = rn->TouchPadButtons;
 
 	// Frame fields can follow the finger collections in the report.
 	for ( bn = Header_Head( &rn->BitHeader ); bn; bn = Node_Next( bn ) )
@@ -171,11 +176,43 @@ Touch_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReque
 				has_scan_time = TRUE;
 			}
 
-			has_tip |= ( usage == TOUCH_TIP );
+			if ( usage == TOUCH_TIP )
+			{
+				has_tip = TRUE;
+			}
+			else if ( ( rn->UsageID == HID_USAGE_TOUCH_PAD ) && ( ! bn->Touch_Finger ) &&
+				( usage >= 0x00090001 ) && ( usage <= 0x00090005 ) )
+			{
+				button = 1U << ( usage - 0x00090001 );
+				button_report = TRUE;
+
+				if ( Report_Read_Value( usbbase, ioreq, bn, index, FALSE ) )
+				{
+					buttons |= button;
+				}
+				else
+				{
+					buttons &= ~button;
+				}
+			}
 		}
 	}
 
-	if ( ! has_tip )
+	if ( button_report )
+	{
+		rn->TouchPadButtons = buttons;
+
+		// Native touchpads use Button 1 for the pad and 2/3 for external left/right.
+		HID_Mouse_Button( usbbase, rn, 0, buttons & 3 );
+
+		HID_Mouse_Button( usbbase, rn, 1, buttons & 4 );
+
+		HID_Mouse_Button( usbbase, rn, 3, buttons & 8 );
+
+		HID_Mouse_Button( usbbase, rn, 4, buttons & 16 );
+	}
+
+	if ( ( ! has_tip ) || ( ( rn->TouchContactMaximum ) && ( count > rn->TouchContactMaximum ) ) )
 	{
 		return;
 	}
@@ -185,7 +222,19 @@ Touch_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReque
 		( ( frame->ReportID != id ) ||
 		  ( ( has_scan_time ) && ( frame->HasScanTime ) && ( frame->ScanTime != scan_time ) ) );
 
-	if ( ( ! counted ) || ( count ) || ( ! frame->Remaining ) || ( interrupted ) )
+	if ( interrupted )
+	{
+		MEM_SET( frame, 0, sizeof( *frame ) );
+
+		return;
+	}
+
+	if ( ( counted ) && ( ! count ) && ( rn->TouchHybrid ) && ( ! frame->Remaining ) )
+	{
+		return;
+	}
+
+	if ( ( ! counted ) || ( count ) || ( ! frame->Remaining ) )
 	{
 		MEM_SET( frame, 0, sizeof( *frame ) );
 
@@ -258,14 +307,22 @@ Touch_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReque
 
 	CollectContact( rn, &contact, counted );
 
-	if ( ( ! counted ) || ( ! frame->Remaining ) )
+	if ( ( counted ) && ( frame->Remaining ) )
 	{
-		if ( ! interrupted )
-		{
-			HID_Touch_Publish( usbbase, rn );
-		}
+		rn->TouchHybrid = TRUE;
+	}
+	else
+	{
+		HID_Touch_Publish( usbbase, rn );
 
-		FinishFrame( usbbase, rn );
+		if ( rn->UsageID == HID_USAGE_TOUCH_PAD )
+		{
+			HID_TouchPad_Frame( usbbase, rn );
+		}
+		else
+		{
+			FinishFrame( usbbase, rn );
+		}
 	}
 }
 

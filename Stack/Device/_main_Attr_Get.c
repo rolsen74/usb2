@@ -18,7 +18,7 @@
 static struct RealFunctionNode *Find_Function( struct USBBase *usbbase, USB2_ID id );
 #ifdef DRV_HID
 SEC_CODE U32 HID_Touch_Calibration( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size, S32 write );
-SEC_CODE U32 HID_Touch_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity );
+SEC_CODE U32 HID_Touch_Snapshot( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 capacity, U32 history );
 SEC_CODE U32 HID_Gamepad_Snapshot( struct USBBase *usbbase, USB2_ID id, U32 tag, PTR buffer, U32 capacity );
 #endif
 
@@ -350,6 +350,11 @@ PTR mem;
 			break;
 		}
 
+		case USB2Tag_Attr_HIDReports:
+		{
+			return ( HID_Raw_Snapshot( usbbase, id, buffer, buffersize ) );
+		}
+
 		case USB2Tag_Attr_PIDReports:
 		{
 			return ( HID_PID_Snapshot( usbbase, id, buffer, buffersize ) );
@@ -366,8 +371,9 @@ PTR mem;
 		}
 
 		case USB2Tag_Attr_HIDTouchFrames:
+		case USB2Tag_Attr_HIDTouchHistory:
 		{
-			return ( HID_Touch_Snapshot( usbbase, id, buffer, buffersize ) );
+			return ( HID_Touch_Snapshot( usbbase, id, buffer, buffersize, tag == USB2Tag_Attr_HIDTouchHistory ) );
 		}
 
 		case USB2Tag_Attr_HIDGamepads:

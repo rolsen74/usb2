@@ -83,6 +83,7 @@ HID_Pointer_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 		rn->Tablet_InRange = FALSE;
 		rn->Tablet_Pressure = 0;
 		rn->Tablet_Switches = 0;
+		rn->TabletAngleMask = 0;
 
 		Input_Pointer_Position( usbbase, rn, TRUE, 0 );
 	}

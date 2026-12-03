@@ -22,7 +22,7 @@ Report_Read_Axis( struct USBBase *usbbase, struct RealRequest *ioreq, struct HID
 
 	span = bn->MaxLogical - bn->MinLogical;
 
-	if ( ( span <= 0 ) || ( span >= 0xffffffffLL ) )
+	if ( ( span <= 0 ) || ( span > 0xffffffffLL ) )
 	{
 		*range = 0;
 
@@ -32,9 +32,18 @@ Report_Read_Axis( struct USBBase *usbbase, struct RealRequest *ioreq, struct HID
 	raw = Report_Read_Value( usbbase, ioreq, bn, index, bn->MinLogical < 0 );
 	value = ( bn->MinLogical < 0 ) ? (S64) raw : (S64) (U32) raw;
 	value = MAX( bn->MinLogical, MIN( bn->MaxLogical, value ) );
+	value -= bn->MinLogical;
+
+	if ( span == 0xffffffffLL )
+	{
+		// Keep the full interval representable in the 32-bit sample count.
+		value >>= 1;
+		span >>= 1;
+	}
+
 	*range = (U32) span + 1;
 
-	return ( (U32) ( value - bn->MinLogical ) );
+	return ( (U32) value );
 }
 
 // --

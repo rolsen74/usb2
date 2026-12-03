@@ -24,7 +24,15 @@ Wacom_Entry( struct USB2DriverIFace *Self __attribute__((unused)), struct USB2_D
 		return ( FALSE );
 	}
 
-	tablet = ( struct WacomTablet ){ .USB = msg->IUSB2 };
+	tablet.USB = msg->IUSB2;
+	tablet.Registration = NULL;
+	tablet.Interrupt = NULL;
+	tablet.InputPort = NULL;
+	tablet.Input = NULL;
+	tablet.InputIFace = NULL;
+	tablet.InterfaceID = msg->Interface->IFC_ID;
+	tablet.StackButtons = FALSE;
+	tablet.Buttons = 0;
 	result = FALSE;
 
 	tablet.InputPort = IExec->AllocSysObjectTags( ASOT_PORT, TAG_END );

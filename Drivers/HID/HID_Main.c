@@ -38,7 +38,7 @@ StackDetached( struct USBBase *usbbase, struct HIDData *hd )
 // --
 
 SEC_CODE static struct HID_ReportNode *
-InputWorker( struct HIDData *hd, struct RealRequest *ioreq )
+InputWorker( struct USBBase *usbbase, struct HIDData *hd, struct RealRequest *ioreq )
 {
 	struct HID_ReportLayout *layout;
 
@@ -65,6 +65,21 @@ InputWorker( struct HIDData *hd, struct RealRequest *ioreq )
 	if ( ( ! layout ) || ( (U64) length * 8 < layout->Bits[HID_Report_Input] ) )
 	{
 		return ( NULL );
+	}
+
+	if ( layout->HasPIDState )
+	{
+		length = ( layout->Bits[HID_Report_Input] + 7 ) / 8;
+
+		if ( ! layout->PIDStateSample )
+		{
+			layout->PIDStateSample = MEM_ALLOCVEC( length, FALSE );
+		}
+
+		if ( layout->PIDStateSample )
+		{
+			MEM_COPY( data, layout->PIDStateSample, length );
+		}
 	}
 
 	return ( layout->Owner[HID_Report_Input] );
@@ -126,7 +141,7 @@ HID_Promote( struct USBBase *usbbase, struct HIDData *hd, U32 mask )
 	handoff.Ports[1] = &hd->Return_MsgPort.ump_MsgPort;
 	handoff.Ports[2] = &hd->Timer_MsgPort.ump_MsgPort;
 
-	if ( hd->GamepadPID )
+	if ( hd->Driver_Mode == HID_DMode_Report )
 	{
 		handoff.Ports[3] = &hd->PID_MsgPort.ump_MsgPort;
 	}
@@ -155,6 +170,7 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 	U32 mask;
 	U32 wait;
 	U32 result;
+	U32 pending;
 
 	IExec = usbbase->usb_IExec;
 	transfer = &hd->Transfer;
@@ -169,7 +185,7 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 		wait |= hd->Res_Interrupt->MsgPortBit;
 	}
 
-	if ( hd->GamepadPID )
+	if ( hd->Driver_Mode == HID_DMode_Report )
 	{
 		wait |= hd->PID_MsgPort.ump_Signal.sig_Signal_Mask;
 
@@ -223,13 +239,21 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 
 			if ( ioreq->req_Public.io_Error )
 			{
-				transfer->Recovery = ioreq->req_Public.io_Error;
-				break;
+				if ( ( ! transfer->Recovery ) || ( ioreq->req_Public.io_Error == USB2Err_Device_Detached ) ||
+					( ( transfer->Recovery != USB2Err_Device_Detached ) && ( ioreq->req_Public.io_Error == USB2Err_Host_Stall ) ) )
+				{
+					transfer->Recovery = ioreq->req_Public.io_Error;
+				}
+
+				continue;
 			}
 
-			transfer->Errors = 0;
+			if ( ! transfer->Recovery )
+			{
+				transfer->Errors = 0;
+			}
 
-			rn = InputWorker( hd, ioreq );
+			rn = InputWorker( usbbase, hd, ioreq );
 
 			if ( ( rn ) && ( rn->Running ) )
 			{
@@ -248,8 +272,36 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 		{
 			if ( ! hd->Timer_Added )
 			{
-				StopReads( usbbase, hd, transfer->Active );
+				pending = FALSE;
 
+				for ( index = 0; index < HID_IOReqCount; index++ )
+				{
+					if ( transfer->Active[index] )
+					{
+						request = hd->Res_Interrupt->IORequests[index];
+						pending = TRUE;
+
+						if ( ( ! transfer->Cancelling ) && ( ! IExec->CheckIO( (PTR) request ) ) )
+						{
+							IO_ABORT( request );
+						}
+					}
+				}
+
+				if ( pending )
+				{
+					// Drain all replies on the normal input path, including any successful reads.
+					transfer->Cancelling = TRUE;
+					if ( mask & hd->PID_MsgPort.ump_Signal.sig_Signal_Mask )
+					{
+						HID_PID_Process( usbbase, hd );
+					}
+
+					mask = TASK_WAIT( wait );
+					continue;
+				}
+
+				transfer->Cancelling = FALSE;
 				transfer->Errors++;
 
 				if ( transfer->Errors >= 20 )

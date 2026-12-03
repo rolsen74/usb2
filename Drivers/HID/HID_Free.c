@@ -64,6 +64,11 @@ Report_Free( struct USBBase *usbbase, struct HIDData *hd )
 	{
 		if ( hd->Layouts[id] )
 		{
+			if ( hd->Layouts[id]->PIDStateSample )
+			{
+				MEM_FREEVEC( hd->Layouts[id]->PIDStateSample );
+			}
+
 			MEM_FREEVEC( hd->Layouts[id] );
 
 			hd->Layouts[id] = NULL;

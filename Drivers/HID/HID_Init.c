@@ -203,7 +203,7 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 																						: sizeof ( struct USB2_BootMouse );
 	}
 
-	if ( ( hd->GamepadPID ) && ( ! MSGPORT_INIT ( &hd->PID_MsgPort ) ) )
+	if ( ( hd->Driver_Mode == HID_DMode_Report ) && ( ! MSGPORT_INIT( &hd->PID_MsgPort ) ) )
 	{
 		return ( FALSE );
 	}
@@ -233,6 +233,7 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 		return ( StartBootWorker ( usbbase, hd, ifcdsc->InterfaceProtocol ) );
 	}
 
+	HID_Touch_Setup( usbbase, hd );
 
 	return ( TRUE );
 }

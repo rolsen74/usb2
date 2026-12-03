@@ -49,7 +49,7 @@ HID_Touch_Calibration( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size
 	{
 		rn = node->un_Data;
 
-		if ( rn->TouchSnapshot.InterfaceID != id )
+		if ( ( rn->TouchSnapshot.InterfaceID != id ) || ( rn->UsageID != HID_USAGE_TOUCH_SCREEN ) )
 		{
 			continue;
 		}
