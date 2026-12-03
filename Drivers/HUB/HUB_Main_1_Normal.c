@@ -52,12 +52,14 @@ RecoverPorts( struct USBBase *usbbase, struct intern *in )
 
 	U32 port;
 	U8 recovery;
+	U8 observe;
 
 	hn = in->Function->fkt_HCD;
 
 	for( port = 1; port <= in->Ports; port++ )
 	{
 		recovery = PORT_RECOVERY_NONE;
+		observe = FALSE;
 
 		SEMAPHORE_OBTAIN( & usbbase->usb_LockSemaphore );
 
@@ -67,6 +69,7 @@ RecoverPorts( struct USBBase *usbbase, struct intern *in )
 		  && ( ! in->Function->fkt_FreeMe ) && ( fn->fkt_HCDGeneration == hn->hn_Generation ) )
 		{
 			recovery = fn->fkt_PortRecovery;
+			observe = fn->fkt_ObserveResume;
 
 			if ( ( recovery == PORT_RECOVERY_REQUESTED ) && ( ! fn->fkt_Detach ) && ( ! fn->fkt_FreeMe ) )
 			{
@@ -90,6 +93,10 @@ RecoverPorts( struct USBBase *usbbase, struct intern *in )
 		else if ( recovery == PORT_RECOVERY_READY )
 		{
 			HUB__Port_Chg( usbbase, in, port );
+		}
+		else if ( observe )
+		{
+			HUB_ObservePortResume( usbbase, in, port );
 		}
 
 		if ( in->PortWork )

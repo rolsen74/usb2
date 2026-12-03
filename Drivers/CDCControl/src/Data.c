@@ -135,16 +135,17 @@ ObtainEndpoints( struct CDCInterface *cdc, struct CDCChannel *channel, S32 frame
 			duplex ? USB2Tag_EPRes_NrOfIORequest : TAG_IGNORE, CDC_ISO_QUEUE_DEPTH, TAG_END );
 	}
 
+	if ( ( cdc->Info.SubClass == 0x07 ) && ( channel->In ) &&
+		( isdn_endpoints ) && ( isdn_endpoints->In.Type == EPATT_Type_Bulk ) &&
+		( ( ! channel->In->EndPointMax ) || ( channel->In->EndPointMax > channel->In->BufferSize ) ) )
+	{
+		return ( FALSE );
+	}
+
 	if ( isdn_endpoints )
 	{
 		return ( ( ( ! ( isdn_endpoints->In.Type ) ) || ( channel->In ) ) &&
 			( ( ! ( isdn_endpoints->Out.Type ) ) || ( channel->Out ) ) );
-	}
-
-	if ( ( cdc->Info.SubClass == 0x07 ) && ( channel->In ) &&
-		( ( ! channel->In->EndPointMax ) || ( channel->In->EndPointMax > channel->In->BufferSize ) ) )
-	{
-		return ( FALSE );
 	}
 
 	return ( framed ? ( ( channel->In ) && ( channel->Out ) && ( channel->In->BufferSize ) )
@@ -309,6 +310,7 @@ S32
 CDC_ATMFinishFormat( struct CDCInterface *cdc, U8 format )
 {
 	struct CDCChannel *channel;
+	struct CDCISDNEndpoints endpoints;
 
 	channel = cdc->Channels;
 
@@ -316,8 +318,9 @@ CDC_ATMFinishFormat( struct CDCInterface *cdc, U8 format )
 	{
 		channel->ATMPaused = FALSE;
 
-		if ( ( ! cdc->USB->USB2_Ifc_SetAlt( cdc->Registration, channel->Interface, channel->Alternate ) ) ||
-			( ! ObtainEndpoints( cdc, channel, TRUE, NULL ) ) )
+		if ( ( ! CDC_ATMEndpoints( cdc, channel->Number, channel->Alternate, &endpoints ) ) ||
+			( ! cdc->USB->USB2_Ifc_SetAlt( cdc->Registration, channel->Interface, channel->Alternate ) ) ||
+			( ! ObtainEndpoints( cdc, channel, TRUE, &endpoints ) ) )
 		{
 			CDC_Idle( cdc );
 
@@ -366,7 +369,7 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	duplex = ( command->Operation == USB2_CDC_ISO_DUPLEX ) || ( stream );
 	read = ( command->Operation == USB2_CDC_RECEIVE ) || ( command->Operation == USB2_CDC_ISO_RECEIVE );
 
-	if ( ( ( iso ) || ( iso_info ) || ( duplex ) ) && ( cdc->Info.SubClass != 0x04 ) )
+	if ( ( ( iso ) || ( iso_info ) || ( duplex ) ) && ( cdc->Info.SubClass != 0x04 ) && ( ( ! atm ) || ( duplex ) ) )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -393,9 +396,10 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( USB2_CDC_BAD_ARGUMENT );
 	}
 
-	if ( cdc->Info.SubClass == 0x04 )
+	if ( ( cdc->Info.SubClass == 0x04 ) || ( atm ) )
 	{
-		if ( ! CDC_ISDNEndpoints( cdc, command->DataInterface, command->Alternate, &isdn ) )
+		if ( atm ? ! CDC_ATMEndpoints( cdc, command->DataInterface, command->Alternate, &isdn )
+			: ! CDC_ISDNEndpoints( cdc, command->DataInterface, command->Alternate, &isdn ) )
 		{
 			return ( USB2_CDC_BAD_ARGUMENT );
 		}
@@ -487,8 +491,10 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 		{
 			return ( USB2_CDC_BAD_ARGUMENT );
 		}
+
 	}
-	else if ( cdc->Info.SubClass == 0x05 )
+
+	if ( cdc->Info.SubClass == 0x05 )
 	{
 		if ( cdc->CAPIOutOfSync )
 		{
@@ -519,11 +525,6 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	{
 		if ( command->Operation == USB2_CDC_ACTIVATE )
 		{
-			if ( ! CDC_ATMMember( cdc, command->DataInterface, command->Alternate ) )
-			{
-				return ( USB2_CDC_BAD_ARGUMENT );
-			}
-
 			channel = cdc->Channels;
 
 			if ( ( channel ) && ( channel->Number != command->DataInterface ) && ( ! CDC_Idle( cdc ) ) )
@@ -546,13 +547,13 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 				return ( CDC_ReadATM( cdc, channel, request ) );
 			}
 
-			if ( ! CDC_ATMValidData( cdc, request->Data, request->Length ) )
+			if ( ( ! iso ) && ( ! CDC_ATMValidData( cdc, request->Data, request->Length ) ) )
 			{
 				return ( USB2_CDC_BAD_ARGUMENT );
 			}
 		}
 	}
-	else if ( ! CDC_HasMember( cdc, command->DataInterface ) )
+	else if ( ( cdc->Info.SubClass != 0x04 ) && ( ! CDC_HasMember( cdc, command->DataInterface ) ) )
 	{
 		return ( USB2_CDC_BAD_ARGUMENT );
 	}

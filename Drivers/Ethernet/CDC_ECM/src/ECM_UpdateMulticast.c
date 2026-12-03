@@ -19,7 +19,7 @@
 S32
 ECM_PrepareMulticast( struct devUnit *unit )
 {
-	if ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_ECM ) || ( unit->unit_ECMAllMulticast ) ||
+	if ( ( ! CDC_HAS_PACKET_FILTER( unit ) ) || ( unit->unit_ECMAllMulticast ) ||
 		( __atomic_load_n( & unit->unit_Promiscuous, __ATOMIC_RELAXED ) ) )
 	{
 		return ( TRUE );
@@ -49,7 +49,7 @@ ECM_UpdateMulticast( struct devUnit *unit )
 	S32 range;
 	S32 result;
 
-	if ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_ECM ) ||
+	if ( ( ! CDC_HAS_PACKET_FILTER( unit ) ) ||
 		( __atomic_load_n( & unit->unit_Promiscuous, __ATOMIC_RELAXED ) ) )
 	{
 		return;

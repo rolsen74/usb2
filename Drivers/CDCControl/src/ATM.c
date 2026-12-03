@@ -20,13 +20,15 @@
 // --
 
 S32
-CDC_ATMMember( const struct CDCInterface *cdc, U8 number, U8 alternate )
+CDC_ATMEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struct CDCISDNEndpoints *endpoints )
 {
+	static const struct CDCISDNEndpoints empty;
+	struct CDCISDNEndpoint *endpoint;
+
 	const U8 *desc;
 	U32 offset;
 	U32 length;
-	U8 address;
-	U8 directions;
+	U8 type;
 	S32 idle;
 	S32 selected;
 	S32 found;
@@ -36,7 +38,7 @@ CDC_ATMMember( const struct CDCInterface *cdc, U8 number, U8 alternate )
 		return ( FALSE );
 	}
 
-	directions = 0;
+	*endpoints = empty;
 	idle = FALSE;
 	selected = FALSE;
 	found = FALSE;
@@ -73,25 +75,33 @@ CDC_ATMMember( const struct CDCInterface *cdc, U8 number, U8 alternate )
 		}
 		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
 		{
-			if ( ( length < 7 ) || ( ( desc[3] & EPATT_Type_Mask ) != EPATT_Type_Bulk ) ||
+			if ( ( length < 7 ) ||
 				( ! ( desc[2] & EPADR_EndPoint_Mask ) ) || ( desc[2] & 0x70 ) ||
 				( ! ( ( desc[4] | ( (U32) desc[5] << 8 ) ) & 0x7ff ) ) )
 			{
 				return ( FALSE );
 			}
 
-			address = desc[2] & EPADR_Dir_In ? 1 : 2;
+			type = desc[3] & EPATT_Type_Mask;
+			endpoint = ( desc[2] & EPADR_Dir_In ) ? &endpoints->In : &endpoints->Out;
 
-			if ( directions & address )
+			if ( ( endpoint->Type ) ||
+				( ( type != EPATT_Type_Bulk ) && ( type != EPATT_Type_Isochronous ) ) )
 			{
 				return ( FALSE );
 			}
 
-			directions |= address;
+			if ( ( type == EPATT_Type_Isochronous ) &&
+				( ! CDC_ISOEndpointSize( cdc, desc, cdc->ConfigSize - offset, endpoint ) ) )
+			{
+				return ( FALSE );
+			}
+
+			endpoint->Type = type;
 		}
 	}
 
-	return ( ( idle ) && ( found ) && ( directions == 3 ) );
+	return ( ( idle ) && ( found ) && ( endpoints->In.Type ) && ( endpoints->Out.Type ) );
 }
 
 // --
@@ -99,6 +109,8 @@ CDC_ATMMember( const struct CDCInterface *cdc, U8 number, U8 alternate )
 S32
 CDC_ATMConfig( struct CDCInterface *cdc )
 {
+	struct CDCISDNEndpoints endpoints;
+
 	const U8 *desc;
 	const U8 *members;
 	U32 offset;
@@ -155,7 +167,7 @@ CDC_ATMConfig( struct CDCInterface *cdc )
 		}
 
 		if ( ( desc[1] == DSCTYPE_Interface ) && ( length >= 9 ) && ( desc[3] ) &&
-			( desc[5] == USBCLASS_CDC_Data ) && ( desc[4] == 2 ) && ( CDC_ATMMember( cdc, desc[2], desc[3] ) ) )
+			( desc[5] == USBCLASS_CDC_Data ) && ( desc[4] == 2 ) && ( CDC_ATMEndpoints( cdc, desc[2], desc[3], &endpoints ) ) )
 		{
 			return ( TRUE );
 		}

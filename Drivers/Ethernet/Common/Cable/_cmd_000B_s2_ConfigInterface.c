@@ -33,6 +33,16 @@ s2_ConfigInterface( struct devUnit *unit, struct IOSana2Req *ioreq )
 	    goto bailout;
     }
 
+#ifdef WIRED_PREPARE_RECONFIGURE
+	if ( ! WIRED_PREPARE_RECONFIGURE( unit ) )
+	{
+		ioreq->ios2_Req.io_Error = S2ERR_OUTOFSERVICE;
+		ioreq->ios2_WireError = S2WERR_GENERIC_ERROR;
+
+		goto bailout;
+	}
+#endif
+
 	if ( ( ( unit->unit_ControlNeedsSetup ) && ( ! Driver_Setup( unit ) ) ) ||
 		( ! Wired_SetMacAddress( unit, ioreq->ios2_SrcAddr ) ) )
 	{

@@ -36,7 +36,7 @@ CDC_ClassCommand( struct devUnit *unit, struct IOSana2Req *request )
 
 		case USB2_ETH_CMD_ECM_CONTROL:
 		{
-			if ( unit->unit_CDCSubclass != CDC_SUBCLASS_ECM )
+			if ( ! CDC_ETHERNET( unit ) )
 			{
 				return ( FALSE );
 			}
@@ -58,16 +58,47 @@ CDC_ClassCommand( struct devUnit *unit, struct IOSana2Req *request )
 			break;
 		}
 
-		case USB2_ETH_CMD_NCM_PRESENCE:
-		case USB2_ETH_CMD_NCM_POWER:
+		case USB2_ETH_CMD_NCM_WAKE_CONTROL:
 		{
 			if ( unit->unit_CDCSubclass != CDC_SUBCLASS_NCM )
 			{
 				return ( FALSE );
 			}
 
-			error = request->ios2_Req.io_Command == USB2_ETH_CMD_NCM_PRESENCE ?
-				NCM_PresenceCommand( unit, request ) : NCM_PowerCommand( unit, request );
+			error = NCM_WakeControl( unit, request );
+			break;
+		}
+
+		case USB2_ETH_CMD_NCM_EXTERNAL:
+		{
+			if ( ! unit->unit_NCMExternal )
+			{
+				return ( FALSE );
+			}
+
+			error = NCM_ExternalCommand( unit, request );
+			break;
+		}
+
+		case USB2_ETH_CMD_NCM_PRESENCE:
+		{
+			if ( unit->unit_CDCSubclass != CDC_SUBCLASS_NCM )
+			{
+				return ( FALSE );
+			}
+
+			error = NCM_PresenceCommand( unit, request );
+			break;
+		}
+
+		case USB2_ETH_CMD_NCM_POWER:
+		{
+			if ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_NCM ) && ( unit->unit_CDCSubclass != CDC_SUBCLASS_ECM ) )
+			{
+				return ( FALSE );
+			}
+
+			error = CDC_PowerCommand( unit, request );
 			break;
 		}
 

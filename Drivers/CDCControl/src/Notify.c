@@ -59,7 +59,7 @@ CDC_NoticeEndpoint( const struct CDCInterface *cdc, U16 *endpoint, S32 interrupt
 				continue;
 			}
 
-			if ( ( ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x04 ) ||
+			if ( ( ( cdc->Info.SubClass == 0x01 ) || ( cdc->Info.SubClass == 0x03 ) || ( cdc->Info.SubClass == 0x04 ) ||
 				( cdc->Info.SubClass == 0x07 ) || ( cdc->Info.SubClass == 0x0a ) ) &&
 				( ( desc[2] < 0x81 ) || ( desc[2] > 0x8f ) ||
 				( ! ( desc[4] | ( desc[5] & 7 ) ) ) ) )
@@ -174,7 +174,12 @@ CDC_Notify( struct CDCInterface *cdc, struct CDCRequest *request )
 
 	if ( ( isdn ) || ( cdc->Info.SubClass == 0x0a ) )
 	{
-		type = CDC_NoticeEndpoint( cdc, &endpoint, TRUE, TRUE );
+		type = CDC_NoticeEndpoint( cdc, &endpoint, ( ! isdn ) || ( ! endpoint ), TRUE );
+
+		if ( ( type < 0 ) && ( isdn ) && ( ! endpoint ) )
+		{
+			type = CDC_NoticeEndpoint( cdc, &endpoint, FALSE, TRUE );
+		}
 
 		if ( type < 0 )
 		{

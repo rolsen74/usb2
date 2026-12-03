@@ -16,6 +16,15 @@
 
 #define NCM_PRESENCE_TYPES 3U
 
+struct NCMWakeCaps
+{
+	U16 Patterns;
+	U16 PatternBytes;
+	U16 PacketTypes;
+	U8 TCPPorts;
+	U8 UDPPorts;
+};
+
 struct NCMPresenceCaps
 {
 	U16 Entries;
@@ -120,7 +129,10 @@ struct NCMRxOffloads
 	U8 unit_NCMRxChecksum; \
 	struct NCMRxOffloads unit_NCMRx; \
 	U8 unit_NCMWake; \
-	U32 unit_NCMPowerState; \
+	U32 unit_CDCPowerState; \
+	U32 unit_NCMResponseCount; \
+	U8 unit_NCMExternal; \
+	struct NCMWakeCaps unit_NCMWakeCaps; \
 	struct NCMPresenceCaps unit_NCMPresence[NCM_PRESENCE_TYPES]; \
 	U8 unit_NCMNotifyLength; \
 	U8 unit_NCMNotification[NCM_MEDIUM_NOTIFICATION_SIZE]; \
@@ -198,7 +210,7 @@ struct NCMRxOffloads
 #define WIRED_LOCAL_TX ECM_LocalTX
 #define WIRED_PREPARE_MULTICAST ECM_PrepareMulticast
 #define WIRED_UPDATE_MULTICAST ECM_UpdateMulticast
-#define WIRED_CAN_PROMISCUOUS(unit) ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_ECM )
+#define WIRED_CAN_PROMISCUOUS(unit) CDC_HAS_PACKET_FILTER( unit )
 #define WIRED_ENABLE_PROMISCUOUS ECM_EnablePromiscuous
 #define WIRED_REFRESH_FILTER ECM_RefreshFilter
 #define WIRED_SHUTDOWN_FILTER ECM_ShutdownFilter
@@ -208,19 +220,22 @@ struct NCMRxOffloads
 #define WIRED_SAMPLE_STATS ECM_SampleStats
 #define WIRED_UNIT_REGISTERED MBIM_Publish
 #define WIRED_PREPARE_ONLINE CDC_PrepareOnline
+#define WIRED_PREPARE_RECONFIGURE CDC_ResumePower
+#define WIRED_POWER_PAUSED CDC_PowerPaused
+#define WIRED_LINK_UNCONFIGURED( u ) ( (u)->unit_NCMExternal )
 #define WIRED_UNIT_UNREGISTERING MBIM_Unpublish
 #define WIRED_ABORT_EXTRA_READ(unit, request) MBIM_AbortStreamRead( unit, request )
 #define WIRED_FLUSH_EXTRA_READS(unit, owner, wire) MBIM_FlushStreamReads( unit, owner, wire )
 #define WIRED_CLASS_COMPLETE(unit, request) MBIM_StreamComplete( unit, request )
 #define WIRED_CLASS_COMMAND(unit, request) CDC_ClassCommand( unit, request )
-#define WIRED_CLASS_COMMANDS USB2_ETH_CMD_MBIM_STREAM, USB2_ETH_CMD_ECM_CONTROL, USB2_ETH_CMD_NCM_FEATURES, USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM, USB2_ETH_CMD_NCM_TX_TRANSPORT_CHECKSUM, USB2_ETH_CMD_NCM_TX_SEGMENT, USB2_ETH_CMD_NCM_RX_OFFLOADS, USB2_ETH_CMD_NCM_RX_FRAME, USB2_ETH_CMD_NCM_PRESENCE, USB2_ETH_CMD_NCM_POWER, USB2_ETH_CMD_NCM_TX_CAPABILITIES,
+#define WIRED_CLASS_COMMANDS USB2_ETH_CMD_MBIM_STREAM, USB2_ETH_CMD_ECM_CONTROL, USB2_ETH_CMD_NCM_FEATURES, USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM, USB2_ETH_CMD_NCM_TX_TRANSPORT_CHECKSUM, USB2_ETH_CMD_NCM_TX_SEGMENT, USB2_ETH_CMD_NCM_RX_OFFLOADS, USB2_ETH_CMD_NCM_RX_FRAME, USB2_ETH_CMD_NCM_PRESENCE, USB2_ETH_CMD_NCM_POWER, USB2_ETH_CMD_NCM_TX_CAPABILITIES, USB2_ETH_CMD_NCM_EXTERNAL, USB2_ETH_CMD_NCM_WAKE_CONTROL,
 #define WIRED_ALLOW_ORDINARY_RX(unit) ( ( ! (unit)->unit_NCMRx.Coalesce ) && ( ! (unit)->unit_NCMRx.Unknown ) )
 #define WIRED_ALLOW_RX_IO(unit) ( ! (unit)->unit_NCMRx.Unknown )
 #define WIRED_SET_RX_OWNER NCM_SetRXOwner
 #define WIRED_RELEASE_RX_OWNER NCM_ReleaseRXOwner
 #define WIRED_SERVICE_RX_OWNER NCM_ServiceRXOwner
 #define WIRED_ACCOUNT_TX(entry) ( (entry)->Request->ios2_Req.io_Command != USB2_ETH_CMD_MBIM_STREAM )
-#define WIRED_LINK_NOTIFY_SIGNAL(unit) ( ( ( unit )->unit_MBIMRecovery.Step || ( unit )->unit_MBIMStreamControl ) && ( unit )->unit_ECMNotify ? \
+#define WIRED_LINK_NOTIFY_SIGNAL(unit) ( ( (unit)->unit_NCMExternal || (unit)->unit_MBIMRecovery.Step || (unit)->unit_MBIMStreamControl ) && (unit)->unit_ECMNotify ? \
 	( unit )->unit_ECMNotify->MsgPortBit : 0 )
 #define WIRED_PAYLOAD_MTU(unit) ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_MBIM ? \
 	( unit )->unit_MBIMMTU : ETHERNET_PAYLOAD_MTU )
@@ -233,6 +248,9 @@ struct NCMRxOffloads
 #define CDC_SUBCLASS_NCM 0x0d
 #define CDC_SUBCLASS_MBIM 0x0e
 #define CDC_SUBCLASS_RNDIS 0xff
+#define CDC_ETHERNET( u ) ( ( (u)->unit_CDCSubclass == CDC_SUBCLASS_ECM ) || ( (u)->unit_CDCSubclass == CDC_SUBCLASS_NCM ) )
+#define CDC_HAS_PACKET_FILTER( u ) ( ( (u)->unit_CDCSubclass == CDC_SUBCLASS_ECM ) || \
+	( ( (u)->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && ( (u)->unit_NCMCapabilities & 1 ) ) )
 #define RNDIS_HEADER 44
 #define RNDIS_RECEIVE_MAX 16384
 #define NCM_RECEIVE_MAX 16384U
@@ -329,8 +347,12 @@ void NCM_ServiceRXOwner( struct devUnit *unit );
 S32 NCM_ValidateCoalescing( const struct devUnit *unit, struct USB2NCMRxFrame *meta, const U8 *ndp, const U8 *packet, U32 length );
 void NCM_DeliverRxFrame( struct devUnit *unit, struct USB2NCMRxFrame *metadata, const U8 *packet, U32 length, const U8 *tag );
 S32 NCM_PresenceCommand( struct devUnit *unit, struct IOSana2Req *request );
-S32 NCM_PowerCommand( struct devUnit *unit, struct IOSana2Req *request );
-S32 NCM_PowerPaused( struct devUnit *unit );
+S32 NCM_WakeControl( struct devUnit *unit, struct IOSana2Req *request );
+S32 NCM_ExternalDescriptors( const U8 *config, U32 size, U8 interface, U8 *output, U32 capacity, U32 *actual );
+S32 NCM_ExternalCommand( struct devUnit *unit, struct IOSana2Req *request );
+S32 CDC_PowerCommand( struct devUnit *unit, struct IOSana2Req *request );
+S32 CDC_PowerPaused( struct devUnit *unit );
+S32 CDC_ResumePower( struct devUnit *unit );
 S32 CDC_PrepareOnline( struct devUnit *unit );
 S32 NCM_ReadPresenceCaps( struct NCMPresenceCaps *caps, const U8 *descriptor, U32 size );
 S32 NCM_QueryTxCapabilities( const struct devUnit *unit, struct IOSana2Req *request );

@@ -113,13 +113,6 @@ Open_Adapter( APTR adapter, struct IOSana2Req *request, ULONG flags )
 		{
 			unit->unit_Base.unit_OpenCnt++;
 			unit->unit_Exclusive = ( flags & SANA2OPF_MINE ) != 0;
-
-#ifdef WIRED_SET_RX_OWNER
-			if ( unit->unit_Exclusive )
-			{
-				WIRED_SET_RX_OWNER( unit, opener );
-			}
-#endif
 		}
 	}
 
@@ -154,6 +147,17 @@ Open_Adapter( APTR adapter, struct IOSana2Req *request, ULONG flags )
 
 		opener->bm_PacketHook = (PTR) IUtility->GetTagData( S2_PacketFilter, 0, tags );
 	}
+
+#ifdef WIRED_SET_RX_OWNER
+	if ( flags & SANA2OPF_MINE )
+	{
+		IExec->ObtainSemaphore( &unit->unit_DispatchLock );
+
+		WIRED_SET_RX_OWNER( unit, opener );
+
+		IExec->ReleaseSemaphore( &unit->unit_DispatchLock );
+	}
+#endif
 
 	request->ios2_BufferManagement = opener;
 

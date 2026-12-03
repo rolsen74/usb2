@@ -1,5 +1,5 @@
 TYPE Interface
-TITLE "CDC NCM/MBIM Mobile Broadband"
+TITLE "CDC NCM External Command Set / MBIM"
 DRIVER "eth_CDC_ECM.Driver"
 CLASS 0x02
 SUBCLASS 0x0d

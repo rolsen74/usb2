@@ -115,7 +115,7 @@ ECM_ClassCommand( struct devUnit *unit, struct IOSana2Req *request )
 
 	control.Statistics = unit->unit_ECMStatistics;
 	control.MulticastFilters = unit->unit_ECMMulticastFilters;
-	control.PowerFilters = unit->unit_ECMPowerFilters;
+	control.PowerFilters = unit->unit_NCMExtended ? 0 : unit->unit_ECMPowerFilters;
 	control.Value = 0;
 
 	switch( control.Operation )
@@ -160,6 +160,11 @@ ECM_ClassCommand( struct devUnit *unit, struct IOSana2Req *request )
 		case USB2_ECM_SET_POWER_FILTER:
 		case USB2_ECM_CLEAR_POWER_FILTER:
 		{
+			if ( ! control.PowerFilters )
+			{
+				return ( S2ERR_NOT_SUPPORTED );
+			}
+
 			error = PowerFilter( unit, & control, request );
 
 			if ( error )

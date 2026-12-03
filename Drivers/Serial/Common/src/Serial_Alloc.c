@@ -210,6 +210,13 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 											  EPATT_Type_Interrupt, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
 											  USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize, TAG_END );
 
+	if ( ( ! unit->Interrupt ) && ( binding == SERIAL_BIND_ACM ) )
+	{
+		unit->Interrupt = USB2_EPRes_ObtainTags( unit->Register, USB2Tag_EPRes_InterfaceNr, control_nr,
+			USB2Tag_EPRes_EPType, EPATT_Type_Bulk, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
+			USB2Tag_EPRes_AllowShortPackets, TRUE, USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize, TAG_END );
+	}
+
 	if ( ( ! unit->Interrupt ) && ( binding == SERIAL_BIND_PL2303 ) && ( control_nr == 1 ) )
 	{
 		// Some 067b:2303 adapters use interface 0 for status.

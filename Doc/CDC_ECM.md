@@ -43,8 +43,10 @@ It reports the descriptor's filter counts and statistics bitmap, reads a raw
 device statistic, and queries, sets or clears a numbered power pattern filter.
 Raw statistics retain the adapter's own 32-bit count. Power filter writes report
 the adapter's active status after the operation. Set patterns remain until
-cleared or reset. This command programs device patterns. Host suspend and USB
-remote wake signalling require separate system support.
+cleared or reset. Program the pattern before taking the SANA-II unit
+offline. Use the same `USB2_ETH_CMD_NCM_POWER` request and
+`USB2NCMPower` structure described below to suspend an ECM unit
+and arm USB remote wake.
 [USB-IF CDC ECM 1.2, §§5.4 and 6.2](https://www.usb.org/document-library/class-definitions-communication-devices-12)
 
 ## CDC NCM, EEM, and RNDIS
@@ -72,7 +74,11 @@ Each class registers an Ethernet unit on `usb2ethernet.device`.
   be transmitted. A short USB write fails the whole block.
   The driver requires an Ethernet functional descriptor, a valid MAC address string and the
   associated CDC Data interface, located through the Union descriptor or
-  the NCM Interface Association Descriptor.
+  the NCM Interface Association Descriptor. Where advertised, the live
+  unit configures the hardware multicast list and packet filter, and
+  reports device statistics.
+  `USB2_ETH_CMD_ECM_CONTROL` also exposes NCM statistics and legacy-mode
+  pattern filters.
 - `eth_CDC_EEM.Class` uses EEM packet framing on the interface's bulk pipes.
   It checks CRCs, reads packet bundles across consecutive USB reads, responds
   to echo commands, and assigns a locally administered MAC address based on the USB port path when available.
@@ -87,6 +93,18 @@ assigned MAC in SANA-II. Host fixtures cover packet framing for NCM, EEM,
 and RNDIS. AmigaOS 4.1 in QEMU initialized an RNDIS adapter and registered
 its SANA-II unit. An end-to-end packet exchange in the guest and physical
 adapter testing are pending.
+
+### NCM external command set
+
+Native `02/0D/FE` devices use the NCM Ethernet data path. A compatible
+dual-mode modem can still select MBIM when configured with an APN.
+On a bound native NCM unit, use `USB2_ETH_CMD_NCM_EXTERNAL` with
+`USB2NCMExternal` for the Command Set GUID and Detail descriptors, opaque
+encapsulated sends and replies, and a wrapping Response Available count.
+The device signals `S2EVENT_CONFIGCHANGED` on response-ready notices.
+Send and receive require the advertised encapsulated request capability
+and an exclusive SANA-II open. The client interprets the command set
+identified by the GUID.
 
 ### NCM 1.1 optional features
 
@@ -145,6 +163,11 @@ NCM reports a zero protocol mask and zero sizes.
 header on the active SANA-II NCM unit. It reports advertised media-connect,
 media-disconnect and magic-packet filters and allows an application to
 query or explicitly enable or disable those filters on the adapter.
+Use `USB2_ETH_CMD_NCM_WAKE_CONTROL` with `USB2NCMWakeControl` for the
+advertised pattern, packet-type, destination-port and mDNS responder
+filters. The buffer uses the NCM 1.1 wire layout. A GET for
+`USB2_NCM_WAKE_REASON` reports the last wake reason and the triggering
+packet when available.
 
 ### Presence and remote wake
 
@@ -199,6 +222,8 @@ and assign its own workers to consume them.
 When the adapter supplies segment metadata, coalesced reads report the
 segment count and either the TCP duplicate ACK count or the UDP segment
 payload size. `CountsValid` indicates that these fields are available.
+TCP aggregates may omit them. The driver counts and discards UDP
+aggregates whose original datagram boundaries cannot be determined.
 The application processes the aggregate directly. The driver gates ordinary SANA-II reads while
 coalescing is active. To switch back, take the unit offline, let pending
 receives retire, and clear the coalescing mask. Closing the exclusive

@@ -47,6 +47,7 @@
 SEC_CODE void HUB_Handle_Stack( struct USBBase *usbbase, struct intern *in )
 {
 	struct USB2_NotifyMessage *msg;
+	struct USB2_PortPowerRequest *power;
 
 	while ( ( msg = MSGPORT_GETMSG( &in->Register->reg_MsgPort ) ) )
 	{
@@ -59,10 +60,22 @@ SEC_CODE void HUB_Handle_Stack( struct USBBase *usbbase, struct intern *in )
 		{
 			HUB_DFUDetach( usbbase, in, (PTR) msg );
 		}
-		else if ( ( in->Running ) && ( msg->nm_Type == USBNT_Function ) && ( msg->nm_Command == USBNC_PortPower ) &&
+		else if ( ( msg->nm_Type == USBNT_Function ) && ( msg->nm_Command == USBNC_PortPower ) &&
 			( msg->nm_Message.mn_Length == sizeof( struct USB2_PortPowerRequest ) ) )
 		{
-			HUB_PortPower( usbbase, in, (PTR) msg );
+			power = (PTR) msg;
+
+			if ( in->Running )
+			{
+				HUB_PortPower( usbbase, in, power );
+			}
+
+			SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+			power->State = power->Function->fkt_PowerState;
+			power->Function->fkt_PowerRequest = NULL;
+
+			SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
 		}
 
 		MSGPORT_REPLYMSG( msg );

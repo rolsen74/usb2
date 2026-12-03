@@ -21,7 +21,7 @@ SetPower( struct devUnit *unit, U32 operation, U32 flags )
 	U32 previous;
 
 	usb2 = unit->unit_IUSB2;
-	previous = unit->unit_NCMPowerState;
+	previous = unit->unit_CDCPowerState;
 	power.Registration = unit->unit_USBRegister;
 	power.Operation = operation;
 	power.Flags = flags;
@@ -32,7 +32,7 @@ SetPower( struct devUnit *unit, U32 operation, U32 flags )
 		return ( USB2Err_Stack_UnknownCommand );
 	}
 
-	unit->unit_NCMPowerState = power.State;
+	unit->unit_CDCPowerState = power.State;
 
 	if ( ( previous & USB2_PORT_POWER_BLOCKED ) && ( ! ( power.State & USB2_PORT_POWER_BLOCKED ) ) )
 	{
@@ -45,7 +45,7 @@ SetPower( struct devUnit *unit, U32 operation, U32 flags )
 // --
 
 S32
-NCM_PowerCommand( struct devUnit *unit, struct IOSana2Req *request )
+CDC_PowerCommand( struct devUnit *unit, struct IOSana2Req *request )
 {
 	struct USB2NCMPower power;
 
@@ -76,7 +76,7 @@ NCM_PowerCommand( struct devUnit *unit, struct IOSana2Req *request )
 
 	error = SetPower( unit, power.Operation, power.Flags );
 
-	power.State = unit->unit_NCMPowerState;
+	power.State = unit->unit_CDCPowerState;
 	power.Result = error;
 
 	memcpy( request->ios2_Data, &power, sizeof( power ) );
@@ -109,13 +109,13 @@ NCM_PowerCommand( struct devUnit *unit, struct IOSana2Req *request )
 // --
 
 S32
-NCM_PowerPaused( struct devUnit *unit )
+CDC_PowerPaused( struct devUnit *unit )
 {
 	struct USB2IFace *usb2;
 
 	U32 state;
 
-	if ( ! ( unit->unit_NCMPowerState & USB2_PORT_POWER_BLOCKED ) )
+	if ( ! ( unit->unit_CDCPowerState & USB2_PORT_POWER_BLOCKED ) )
 	{
 		return ( FALSE );
 	}
@@ -128,7 +128,7 @@ NCM_PowerPaused( struct devUnit *unit )
 		return ( TRUE );
 	}
 
-	unit->unit_NCMPowerState = state;
+	unit->unit_CDCPowerState = state;
 
 	SignalSanaEvent( unit, S2EVENT_CONFIGCHANGED );
 
@@ -138,17 +138,22 @@ NCM_PowerPaused( struct devUnit *unit )
 // --
 
 S32
-CDC_PrepareOnline( struct devUnit *unit )
+CDC_ResumePower( struct devUnit *unit )
 {
-	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM )
+	if ( unit->unit_CDCPowerState & ( USB2_PORT_POWER_BLOCKED | USB2_PORT_POWER_WAKE_PENDING ) )
 	{
-		if ( unit->unit_NCMPowerState & ( USB2_PORT_POWER_BLOCKED | USB2_PORT_POWER_WAKE_PENDING ) )
-		{
-			return ( ! SetPower( unit, USB2_PORT_POWER_RESUME, 0 ) );
-		}
+		return ( ! SetPower( unit, USB2_PORT_POWER_RESUME, 0 ) );
 	}
 
-	return ( MBIM_Reconnect( unit ) );
+	return ( TRUE );
+}
+
+// --
+
+S32
+CDC_PrepareOnline( struct devUnit *unit )
+{
+	return ( CDC_ResumePower( unit ) && MBIM_Reconnect( unit ) );
 }
 
 // --

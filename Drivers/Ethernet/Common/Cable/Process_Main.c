@@ -80,19 +80,32 @@ U32 notify_signal;
 			WIRED_SERVICE_RX_OWNER( unit );
 #endif
 
+#ifdef WIRED_POWER_PAUSED
+			if ( ! WIRED_POWER_PAUSED( unit ) )
+#endif
+			{
 #ifdef WIRED_REFRESH_FILTER
-			WIRED_REFRESH_FILTER( unit );
+				WIRED_REFRESH_FILTER( unit );
 #endif
 
-			if ( unit->unit_Configured )
-			{
-				Wired_UpdateLink( unit );
+				if ( ( unit->unit_Configured )
+#ifdef WIRED_LINK_UNCONFIGURED
+					|| WIRED_LINK_UNCONFIGURED( unit )
+#endif
+				)
+				{
+					Wired_UpdateLink( unit );
+				}
 			}
 
 			Wired_ArmLinkTimer( unit );
 		}
 #ifdef WIRED_LINK_NOTIFY_SIGNAL
-		else if ( ( mask & notify_signal ) && ( unit->unit_Configured ) )
+		else if ( ( mask & notify_signal ) && ( ( unit->unit_Configured )
+#ifdef WIRED_LINK_UNCONFIGURED
+		|| WIRED_LINK_UNCONFIGURED( unit )
+#endif
+		) )
 		{
 			Wired_UpdateLink( unit );
 		}

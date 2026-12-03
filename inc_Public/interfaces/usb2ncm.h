@@ -65,6 +65,31 @@ struct USB2NCMPresence
 	ULONG MaximumPayload;
 };
 
+#define USB2_ETH_CMD_NCM_EXTERNAL 0x801d
+#define USB2_NCM_EXTERNAL_VERSION 1
+
+enum USB2NCMExternalOperation
+{
+	USB2_NCM_EXTERNAL_DESCRIPTORS,
+	USB2_NCM_EXTERNAL_STATUS,
+	USB2_NCM_EXTERNAL_SEND,
+	USB2_NCM_EXTERNAL_RECEIVE,
+};
+
+/* Pass through ios2_Data. DESCRIPTORS returns the wire-order Command Set
+ * and Detail descriptors. STATUS returns a wrapping Response Available
+ * count. SEND and RECEIVE require an exclusive SANA-II open.
+ */
+struct USB2NCMExternal
+{
+	ULONG Version;
+	ULONG Operation;
+	APTR Buffer;
+	ULONG Length;
+	ULONG Actual;
+	ULONG ResponseCount;
+};
+
 #define USB2_ETH_CMD_NCM_FEATURES 0x8014
 #define USB2_NCM_FEATURES_VERSION 1
 
@@ -139,7 +164,8 @@ struct USB2NCMRxOffloads
  * CoalesceType is zero for an individual frame. For a coalesced frame,
  * SegmentCount, DuplicateAcks (TCP) or UDPSegmentSize (UDP) describe the
  * aggregate handed directly to the consumer for protocol processing.
- * CountsValid is zero when the device did not supply these values.
+ * TCP aggregates can have CountsValid zero. UDP aggregates lacking
+ * segment boundary metadata are discarded.
  */
 struct USB2NCMRxFrame
 {
@@ -195,6 +221,38 @@ struct USB2NCMTxCapabilities
 #define USB2_NCM_WAKE_MEDIA_CONNECT 0
 #define USB2_NCM_WAKE_MEDIA_DISCONNECT 1
 #define USB2_NCM_WAKE_MAGIC_PACKET 2
+
+#define USB2_ETH_CMD_NCM_WAKE_CONTROL 0x801e
+#define USB2_NCM_WAKE_CONTROL_VERSION 1
+#define USB2_NCM_WAKE_PATTERN 3
+#define USB2_NCM_WAKE_ANY_PACKET 4
+#define USB2_NCM_WAKE_TCP_UDP_PORT 5
+#define USB2_NCM_WAKE_MDNS_RESPONDER 6
+#define USB2_NCM_WAKE_REASON 255
+
+/* Set ios2_Data to this structure, ios2_DataLength to its size, and Version
+ * to USB2_NCM_WAKE_CONTROL_VERSION. Buffer holds the NCM 1.1 wire payload.
+ * For a numbered
+ * pattern use Filter and place the same number in the SET payload.
+ * GET_SUPPORTED returns the mask and per-type limits. GET also supports
+ * WAKE_REASON. Actual is the required length if the GET buffer is short.
+ */
+struct USB2NCMWakeControl
+{
+	ULONG Version;
+	ULONG Operation;
+	ULONG WakeType;
+	ULONG Filter;
+	APTR Buffer;
+	ULONG Length;
+	ULONG Actual;
+	ULONG Supported;
+	ULONG MaximumPatterns;
+	ULONG MaximumPatternBytes;
+	ULONG PacketTypes;
+	ULONG MaximumTCPPorts;
+	ULONG MaximumUDPPorts;
+};
 
 /* Pass this structure through ios2_Data and its size through ios2_DataLength.
  * The request operates on device wake filters. USB wake signalling and host

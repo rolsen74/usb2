@@ -99,6 +99,13 @@ A read with insufficient capacity reports the required length and discards
 that datagram. The Ethernet backend keeps the session-zero IP path
 independent from these raw queues and routes by the MBIM session byte.
 
+An additional IP stream opens with an MTU of zero until the modem replies
+to an IP configuration query or sends a valid configuration indication.
+Read and write requests return `S2ERR_BAD_STATE` while the MTU is zero.
+Packet limits are enforced separately per IP version, and a version
+without a reported MTU cannot transfer packets. DSS streams can
+transfer immediately.
+
 The configuration command returns the validated
 `MBIM_IP_CONFIGURATION_INFO` payload in USB byte order. Applications
 configure addressing and routes for additional IP sessions. When the driver

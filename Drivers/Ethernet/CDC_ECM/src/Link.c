@@ -42,6 +42,7 @@ CDC_LinkNotify( struct devUnit *unit, const U8 *packet, U32 size, U32 packet_max
 		if ( ( notification[0] != 0xa1 ) ||
 			( CDC_Get16( notification + 4 ) != unit->unit_USBInterface->IFC_Num ) ||
 			( ( ( code != 0 ) || ( payload != 0 ) ) &&
+			  ( ( code != 1 ) || ( payload != 0 ) || ( ! unit->unit_NCMExternal ) ) &&
 			  ( ( code != 0x2a ) || ( payload != 8 ) ) &&
 			  ( ( code != 0x2b ) || ( payload != 10 ) ) ) )
 		{
@@ -63,6 +64,12 @@ CDC_LinkNotify( struct devUnit *unit, const U8 *packet, U32 size, U32 packet_max
 			{
 				unit->unit_NCMLinkBPS = 0;
 			}
+		}
+		else if ( ( code == 1 ) && ( ! CDC_Get16( notification + 2 ) ) )
+		{
+			unit->unit_NCMResponseCount++;
+
+			SignalSanaEvent( unit, S2EVENT_CONFIGCHANGED );
 		}
 		else if ( ( code == 0x2a ) && ( ! CDC_Get16( notification + 2 ) ) )
 		{
@@ -158,7 +165,7 @@ Wired_PHYLink( struct devUnit *unit )
 
 	mbim_notified = FALSE;
 
-	if ( NCM_PowerPaused( unit ) )
+	if ( CDC_PowerPaused( unit ) )
 	{
 		return ( FALSE );
 	}

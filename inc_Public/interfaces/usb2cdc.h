@@ -32,7 +32,7 @@ enum USB2_CDCOperation
 	USB2_CDC_IDLE,
 	USB2_CDC_ACTIVATE,
 	USB2_CDC_NOTIFY_ENDPOINT, // Direct Line, Telephone, ISDN and ATM. Value is the IN endpoint address.
-	// ISDN only. Value is the number of service intervals. Data contains
+	// ISDN and ATM. Value is the number of service intervals. Data contains
 	// Value little-endian U16 lengths, then Value fixed-stride packet slots.
 	// Length is Value * (2 + stride). Send requires positive lengths at
 	// most equal to the endpoint's payload capacity and leaves Data unchanged.

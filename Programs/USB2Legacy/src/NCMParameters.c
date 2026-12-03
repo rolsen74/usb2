@@ -115,7 +115,7 @@ Legacy_NCMControl( struct USB2_Register *reg, const struct LegacyTarget *target,
 			}
 
 			selected = ( desc[2] == target->Interface.IFC_Num ) && ( ! desc[3] ) &&
-				( desc[5] == USBCLASS_CDC_Control ) && ( desc[6] == 0x0d ) && ( ! desc[7] );
+				( desc[5] == USBCLASS_CDC_Control ) && ( desc[6] == 0x0d ) && ( ! desc[7] || desc[7] == 0xfe );
 		}
 		else if ( ( selected ) && ( desc[1] == NCM_CS_INTERFACE ) )
 		{

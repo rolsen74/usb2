@@ -30,6 +30,8 @@ struct MBIMStream
 	U8 Uncertain;
 	U8 Service[16];
 	U16 MTU;
+	U16 IPv4MTU;
+	U16 IPv6MTU;
 };
 
 // --
@@ -222,7 +224,9 @@ OpenStream( struct devUnit *unit, struct MBIMStream *stream, struct IOSana2Req *
 	}
 
 	stream->IPType = io->IPType;
-	stream->MTU = unit->unit_MBIMMaxMTU;
+	stream->MTU = stream->Kind == USB2_MBIM_DSS ? unit->unit_MBIMMaxMTU : 0;
+	stream->IPv4MTU = 0;
+	stream->IPv6MTU = 0;
 
 	memcpy( stream->Service, io->Service, sizeof( stream->Service ) );
 
@@ -382,14 +386,16 @@ static S32
 UpdateStreamConfig( struct devUnit *unit, struct MBIMStream *stream, const U8 *reply, U32 length )
 {
 	U32 flags;
-	U32 mtu;
+	U32 ipv4;
+	U32 ipv6;
 
 	if ( ( length < MBIM_IP_INFO_SIZE ) || ( CDC_Get32( reply ) != stream->Session ) || ( ! stream->Active ) )
 	{
 		return ( FALSE );
 	}
 
-	mtu = unit->unit_MBIMMaxMTU;
+	ipv4 = stream->IPv4MTU;
+	ipv6 = stream->IPv6MTU;
 	flags = CDC_Get32( reply + 4 );
 
 	if ( ( ! ValidateAddresses( reply, length, flags, 12, 28, 36, 4 ) ) ||
@@ -400,7 +406,7 @@ UpdateStreamConfig( struct devUnit *unit, struct MBIMStream *stream, const U8 *r
 
 	if ( ( flags & 8 ) && ( stream->IPType & MBIM_IPV4 ) )
 	{
-		mtu = MIN( mtu, CDC_Get32( reply + 52 ) );
+		ipv4 = MIN( unit->unit_MBIMMaxMTU, CDC_Get32( reply + 52 ) );
 	}
 
 	flags = CDC_Get32( reply + 8 );
@@ -413,15 +419,12 @@ UpdateStreamConfig( struct devUnit *unit, struct MBIMStream *stream, const U8 *r
 
 	if ( ( flags & 8 ) && ( stream->IPType & MBIM_IPV6 ) )
 	{
-		mtu = MIN( mtu, CDC_Get32( reply + 56 ) );
+		ipv6 = MIN( unit->unit_MBIMMaxMTU, CDC_Get32( reply + 56 ) );
 	}
 
-	if ( ( stream->IPType & MBIM_IPV6 ) && ( mtu < MBIM_IPV6_MIN_MTU ) )
-	{
-		return ( FALSE );
-	}
-
-	stream->MTU = mtu;
+	stream->IPv4MTU = ipv4;
+	stream->IPv6MTU = ipv6;
+	stream->MTU = ( ipv4 && ipv6 ) ? MIN( ipv4, ipv6 ) : MAX( ipv4, ipv6 );
 
 	return ( TRUE );
 }
@@ -473,18 +476,22 @@ ApplyStreamConfig( struct devUnit *unit, struct MBIMStream *stream, struct USB2M
 static S32
 ValidDatagram( const struct MBIMStream *stream, const U8 *data, U32 length )
 {
-	if ( ( ! length ) || ( length > stream->MTU ) )
+	if ( ! length )
 	{
 		return ( FALSE );
 	}
 
 	if ( stream->Kind == USB2_MBIM_DSS )
 	{
-		return ( TRUE );
+		return ( length <= stream->MTU );
 	}
 
-	return ( ( MBIM_IPLength( data, length ) == length ) &&
-		( stream->IPType & ( ( data[0] >> 4 ) == 6 ? MBIM_IPV6 : MBIM_IPV4 ) ) );
+	if ( MBIM_IPLength( data, length ) != length )
+	{
+		return ( FALSE );
+	}
+
+	return ( ( data[0] >> 4 ) == 6 ? length <= stream->IPv6MTU : length <= stream->IPv4MTU );
 }
 
 // --
@@ -610,6 +617,14 @@ MBIM_StreamCommand( struct devUnit *unit, struct IOSana2Req *request )
 	}
 
 	io->MTU = stream->MTU;
+
+	if ( ( ! stream->MTU ) &&
+		( ( io->Operation == USB2_MBIM_STREAM_READ ) || ( io->Operation == USB2_MBIM_STREAM_WRITE ) ) )
+	{
+		error = S2ERR_BAD_STATE;
+
+		goto done;
+	}
 
 	switch( io->Operation )
 	{

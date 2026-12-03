@@ -56,8 +56,8 @@ CDC_HasMember( const struct CDCInterface *cdc, U8 number )
 
 // --
 
-static S32
-SetISOSize( const struct CDCInterface *cdc, const U8 *desc, U32 remaining, struct CDCISDNEndpoint *endpoint )
+S32
+CDC_ISOEndpointSize( const struct CDCInterface *cdc, const U8 *desc, U32 remaining, struct CDCISDNEndpoint *endpoint )
 {
 	U32 speed;
 	U32 packet;
@@ -175,7 +175,7 @@ CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, stru
 				return ( FALSE );
 			}
 
-			if ( ( type == EPATT_Type_Isochronous ) && ( ! SetISOSize( cdc, desc, cdc->ConfigSize - offset, endpoint ) ) )
+			if ( ( type == EPATT_Type_Isochronous ) && ( ! CDC_ISOEndpointSize( cdc, desc, cdc->ConfigSize - offset, endpoint ) ) )
 			{
 				return ( FALSE );
 			}

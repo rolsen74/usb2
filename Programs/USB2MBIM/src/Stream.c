@@ -345,7 +345,15 @@ MBIM_StreamTool( int argc, char **argv )
 	}
 	else if ( io.Operation == USB2_MBIM_STREAM_OPEN )
 	{
-		Printf( "MBIM stream %lu open on unit %lu, MTU %lu.\n", io.Session, unit, io.MTU );
+		if ( io.MTU )
+		{
+			Printf( "MBIM stream %lu open on unit %lu, MTU %lu.\n", io.Session, unit, io.MTU );
+		}
+		else
+		{
+			Printf( "MBIM stream %lu open on unit %lu. Fetch the IP configuration before transferring packets.\n",
+				io.Session, unit );
+		}
 	}
 
 	result = RETURN_OK;

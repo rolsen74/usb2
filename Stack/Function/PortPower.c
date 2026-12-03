@@ -167,13 +167,8 @@ USB2_PortPower( struct USBBase *usbbase, USB2_ID id, struct USB2_PortPower *powe
 			TASK_WAIT( reply.ump_Signal.sig_Signal_Mask );
 		}
 
-		SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
-
-		power->State = fn->fkt_PowerState;
+		power->State = request.State;
 		power->Result = request.Result;
-		fn->fkt_PowerRequest = NULL;
-
-		SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
 	}
 
 	MSGPORT_FREE( &reply );

@@ -111,7 +111,7 @@ Driver_Setup( struct devUnit *unit )
 
 	memcpy( unit->unit_CurrentAddress, unit->unit_DefaultAddress, 6 );
 
-	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_ECM )
+	if ( CDC_HAS_PACKET_FILTER( unit ) )
 	{
 		unit->unit_ECMAllMulticast = FALSE;
 
@@ -121,10 +121,6 @@ Driver_Setup( struct devUnit *unit )
 		}
 
 		ECM_UpdateMulticast( unit );
-	}
-	else if ( ( unit->unit_NCMCapabilities & 1 ) && ( ! ECM_SetPacketFilter( unit, ECM_FILTER_ALL_MULTICAST ) ) )
-	{
-		return ( FALSE );
 	}
 
 	if ( unit->unit_NCMExtended )

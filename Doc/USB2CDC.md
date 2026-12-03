@@ -257,8 +257,13 @@ and ISDN call control. Physical testing is pending.
 
 Run `USB2CDC members DEVICE` to see the formats, statistics, and segment
 limits. Format bits `0x02`, `0x04`, and `0x08` represent Types 1, 2, and 3.
-Select a nonzero CDC Data alternate with Bulk IN and OUT. The interface
-must also have an endpoint-free alternate 0. For selector `219:3`, data
+Select a nonzero CDC Data alternate with IN and OUT endpoints. The
+interface must also have an endpoint-free alternate 0. For a bulk
+endpoint, use `send` or `receive`. For an isochronous endpoint, select
+the ATM format in the same way, then use `iso-info`, `send-iso` or
+`receive-iso`. The latter commands transfer raw service-interval records.
+Applications handle ATM segment boundaries, including cases that require
+an empty OUT interval, which the current host controllers reject. For selector `219:3`, data
 interface 5, and alternate 1, a Type 1 exchange could use these commands.
 
 ```text

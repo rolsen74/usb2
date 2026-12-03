@@ -63,7 +63,7 @@ ECM_StartStats( struct devUnit *unit, S32 reset )
 	struct ECMStatistic *rx;
 	struct ECMStatistic *tx;
 
-	if ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_ECM ) || ( ! unit->unit_ECMStatistics ) )
+	if ( ( ! CDC_ETHERNET( unit ) ) || ( ! unit->unit_ECMStatistics ) )
 	{
 		return;
 	}
@@ -122,7 +122,7 @@ ReadCounter( struct devUnit *unit, struct ECMStatistic *counter, U64 software, S
 void
 ECM_StopStats( struct devUnit *unit )
 {
-	if ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_ECM ) || ( ! unit->unit_ECMStatistics ) )
+	if ( ( ! CDC_ETHERNET( unit ) ) || ( ! unit->unit_ECMStatistics ) )
 	{
 		return;
 	}
@@ -141,7 +141,7 @@ ECM_StopStats( struct devUnit *unit )
 void
 ECM_SampleStats( struct devUnit *unit, struct WiredPacketStats *stats )
 {
-	if ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_ECM ) || ( ! unit->unit_ECMStatistics ) )
+	if ( ( ! CDC_ETHERNET( unit ) ) || ( ! unit->unit_ECMStatistics ) )
 	{
 		return;
 	}

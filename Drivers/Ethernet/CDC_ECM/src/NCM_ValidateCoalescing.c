@@ -154,15 +154,15 @@ NCM_ValidateCoalescing( const struct devUnit *unit, struct USB2NCMRxFrame *meta,
 	}
 	else if ( ( protocol == NCM_IPPROTO_UDP ) && ( ( flags & 3 ) == NCM_RX_FLAGS_UDP ) )
 	{
-		if ( ( payload <= 8 ) || ( NCM_GetNetwork16( ip + header + 4 ) != payload ) )
+		if ( ( ! meta->CountsValid ) || ( payload <= 8 ) || ( NCM_GetNetwork16( ip + header + 4 ) != payload ) )
 		{
 			return ( FALSE );
 		}
 
-		if ( ( meta->CountsValid ) && ( ( count < 2 ) || ( ! segment ) ||
+		if ( ( count < 2 ) || ( ! segment ) ||
 			( ethernet + header + 8 >= ETHERNET_MTU ) ||
 			( segment > ETHERNET_MTU - ( ethernet + header + 8 ) ) ||
-			( payload - 8 <= segment * ( count - 1 ) ) || ( payload - 8 > segment * count ) ) )
+			( payload - 8 <= segment * ( count - 1 ) ) || ( payload - 8 > segment * count ) )
 		{
 			return ( FALSE );
 		}

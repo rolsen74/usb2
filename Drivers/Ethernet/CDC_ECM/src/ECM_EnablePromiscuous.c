@@ -16,7 +16,7 @@ void
 ECM_RefreshFilter( struct devUnit *unit )
 {
 	if ( ( ! unit->unit_ECMFilterRestoreTries ) ||
-		( __atomic_load_n( & unit->unit_Promiscuous, __ATOMIC_RELAXED ) ) )
+		( __atomic_load_n( & unit->unit_Promiscuous, __ATOMIC_RELAXED ) ) || ( CDC_PowerPaused( unit ) ) )
 	{
 		return;
 	}
@@ -34,7 +34,7 @@ ECM_RefreshFilter( struct devUnit *unit )
 void
 ECM_ShutdownFilter( struct devUnit *unit )
 {
-	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_ECM )
+	if ( CDC_HAS_PACKET_FILTER( unit ) )
 	{
 		__atomic_store_n( & unit->unit_Promiscuous, FALSE, __ATOMIC_RELAXED );
 

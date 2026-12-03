@@ -80,7 +80,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_GDB] = { "USB GNU Remote Debug", 0xdc, 2, 1 },
 		[LEGACY_RNDIS] = { "RNDIS Control", USBCLASS_Miscellaneous, 4, -1 },
 		[LEGACY_IPP] = { "IPP over USB", USBCLASS_Printer, 1, 4 },
-		[LEGACY_NCM] = { "CDC NCM", USBCLASS_CDC_Control, 0x0d, 0 },
+		[LEGACY_NCM] = { "CDC NCM", USBCLASS_CDC_Control, 0x0d, -1 },
 		[LEGACY_BULK_DISPLAY] = { "VESA Bulk Display", USBCLASS_Bulk_Display, 0, 0 }
 	};
 
@@ -145,6 +145,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		}
 
 		if ( ( ! matched ) ||
+			( ( mode == LEGACY_NCM ) && ( target.Protocol ) && ( target.Protocol != 0xfe ) ) ||
 			( ( subclass == 1 ) && ( mode != LEGACY_UVC ) && ( ( ! target.InputCount ) || ( ! target.OutputCount ) ) ) ||
 			( ( ( mode == LEGACY_IRDA ) ||
 				( mode == LEGACY_OBMF ) || ( mode == LEGACY_VISION ) || ( mode == LEGACY_GDB ) || ( mode == LEGACY_IPP ) ) &&

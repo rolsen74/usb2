@@ -42,7 +42,8 @@ enum USB2MBIMStreamIPType
  * Keep the structure and buffer valid until the request is replied.
  * IP_CONFIG returns the MBIM_IP_CONFIGURATION_INFO payload in USB byte order.
  * Actual is the number of bytes processed, or the required read buffer size
- * on S2ERR_MTU_EXCEEDED.
+ * on S2ERR_MTU_EXCEEDED. IP streams report MTU zero until a session MTU
+ * is known. Each IP version needs its own reported MTU before data I/O.
  */
 struct USB2MBIMStreamIO
 {

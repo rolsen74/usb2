@@ -646,7 +646,7 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 				printf( "Device Management encapsulated command limit %u bytes\n",
 					(unsigned) ( desc[5] | ( desc[6] << 8 ) ) );
 			}
-			else if ( ( target->SubClass == 0x09 ) && ( target->Protocol == 0xfe ) &&
+			else if ( ( ( target->SubClass == 0x03 ) || ( target->SubClass == 0x09 ) ) && ( target->Protocol == 0xfe ) &&
 				( desc[2] == 0x16 ) && ( length == 22 ) )
 			{
 				fputs( "External command set ", stdout );

@@ -76,6 +76,7 @@ struct RealFunctionNode
 	U8 fkt_SelfPowered;
 	U8 fkt_Initialized;
 	U8 fkt_PortRecovery;
+	U8 fkt_ObserveResume;
 	U8 fkt_EnumFenced;
 	U8 fkt_AudioHRLRetry;
 

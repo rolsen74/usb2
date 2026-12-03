@@ -99,7 +99,7 @@ NCM_IsRXOwner( const struct devUnit *unit, const struct IOSana2Req *request )
 void
 NCM_SetRXOwner( struct devUnit *unit, PTR owner )
 {
-	if ( unit->unit_NCMExtended )
+	if ( ( unit->unit_NCMExtended ) || ( unit->unit_NCMExternal ) )
 	{
 		__atomic_store_n( & unit->unit_NCMRx.Owner, owner, __ATOMIC_RELEASE );
 	}

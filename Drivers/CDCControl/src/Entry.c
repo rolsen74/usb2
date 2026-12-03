@@ -39,12 +39,127 @@ CDC_CheckStop( struct CDCInterface *cdc )
 // --
 
 static S32
-ValidConfig( struct CDCInterface *cdc )
+ValidMembers( const struct CDCInterface *cdc, const U8 *members )
 {
 	const U8 *desc;
 
+	U8 present[256];
+	U32 offset;
+	U32 length;
+	U32 index;
+	U8 number;
+	S32 selected;
+	S32 model;
+	S32 obex;
+
+	for( index = 0; index < sizeof( present ); index++ )
+	{
+		present[index] = FALSE;
+	}
+
+	selected = FALSE;
+	model = FALSE;
+	obex = FALSE;
+
+	for( offset = 0; offset + 2 <= cdc->ConfigSize; offset += length )
+	{
+		desc = cdc->Config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > cdc->ConfigSize - offset ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			if ( length < 9 )
+			{
+				return ( FALSE );
+			}
+
+			selected = ( desc[2] == cdc->Info.InterfaceNumber ) && ( ! desc[3] );
+
+			if ( ( cdc->Info.SubClass == 0x08 ) && ( selected ) && ( desc[4] ) )
+			{
+				return ( FALSE );
+			}
+
+			if ( ( ! desc[3] ) &&
+				( ( cdc->Info.SubClass != 0x0a ) || ( desc[5] == USBCLASS_CDC_Data ) ) )
+			{
+				present[desc[2]] = TRUE;
+			}
+
+			if ( ( cdc->Info.SubClass == 0x0b ) && ( desc[2] == members[4] ) && ( desc[3] ) &&
+				( CDC_OBEXMember( cdc, desc[2], desc[3] ) ) )
+			{
+				obex = TRUE;
+			}
+		}
+		else if ( selected )
+		{
+			if ( ( cdc->Info.SubClass == 0x08 ) && ( desc[1] == DSCTYPE_EndPoint ) )
+			{
+				return ( FALSE );
+			}
+
+			if ( ( cdc->Info.SubClass == 0x0a ) && ( desc[1] == 0x24 ) && ( length >= 3 ) )
+			{
+				if ( desc[2] == 0x12 )
+				{
+					if ( ( model ) || ( length != 21 ) )
+					{
+						return ( FALSE );
+					}
+
+					model = TRUE;
+				}
+				else if ( ( desc[2] == 0x13 ) && ( ( ! model ) || ( length < 4 ) ) )
+				{
+					return ( FALSE );
+				}
+			}
+		}
+	}
+
+	if ( ( offset != cdc->ConfigSize ) || ( ( cdc->Info.SubClass == 0x0b ) && ( ! obex ) ) )
+	{
+		return ( FALSE );
+	}
+
+	for( index = 4; index < members[0]; index++ )
+	{
+		number = members[index];
+
+		if ( ( number == cdc->Info.InterfaceNumber ) || ( ! present[number] ) )
+		{
+			return ( FALSE );
+		}
+
+		present[number] = FALSE;
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ValidConfig( struct CDCInterface *cdc )
+{
+	const U8 *desc;
+	U16 endpoint;
+
 	switch ( cdc->Info.SubClass )
 	{
+		case 0x01:
+		{
+			endpoint = 0;
+
+			return ( CDC_NoticeEndpoint( cdc, &endpoint, FALSE, FALSE ) >= 0 );
+		}
+
 		case 0x03:
 		{
 			return ( CDC_TelephoneConfig( cdc ) );
@@ -68,6 +183,12 @@ ValidConfig( struct CDCInterface *cdc )
 		case 0x08:
 		{
 			desc = CDC_FindFunctional( cdc, 0x11, 5 );
+
+			if ( ( desc ) && ( desc[0] != 5 ) )
+			{
+				return ( FALSE );
+			}
+
 			break;
 		}
 
@@ -107,7 +228,7 @@ ValidConfig( struct CDCInterface *cdc )
 
 	desc = CDC_FindFunctional( cdc, 0x06, 5 );
 
-	return ( ( desc ) && ( desc[3] == cdc->Info.InterfaceNumber ) );
+	return ( ( desc ) && ( desc[3] == cdc->Info.InterfaceNumber ) && ( ValidMembers( cdc, desc ) ) );
 }
 
 // --

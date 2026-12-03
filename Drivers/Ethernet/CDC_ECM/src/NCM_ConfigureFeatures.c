@@ -24,6 +24,7 @@ struct NCMFeatures
 	U16 Coalesce;
 	U16 RSS;
 	U8 Wake;
+	struct NCMWakeCaps WakeCaps;
 	U8 RXChecksum;
 	U8 RXVLAN;
 	U8 TXVLAN;
@@ -67,8 +68,44 @@ NCM_ParseFeatures( struct NCMFeatures *features, const U8 *data, U32 length )
 
 			features->Medium = descriptor[4];
 		}
-		else if ( ( descriptor[3] == 2 ) && ( size == 5 ) && ( descriptor[4] <= USB2_NCM_WAKE_MAGIC_PACKET ) )
+		else if ( ( descriptor[3] == 2 ) && ( size >= 5 ) && ( descriptor[4] <= USB2_NCM_WAKE_MDNS_RESPONDER ) )
 		{
+			switch ( descriptor[4] )
+			{
+				case USB2_NCM_WAKE_PATTERN:
+					if ( size != 9 )
+					{
+						return ( FALSE );
+					}
+					features->WakeCaps.Patterns = MIN( CDC_Get16( descriptor + 5 ), 256 );
+					features->WakeCaps.PatternBytes = MIN( CDC_Get16( descriptor + 7 ), ( 65535U - 6 ) * 8 / 9 );
+					break;
+
+				case USB2_NCM_WAKE_ANY_PACKET:
+					if ( size != 7 )
+					{
+						return ( FALSE );
+					}
+					features->WakeCaps.PacketTypes = CDC_Get16( descriptor + 5 ) & 0x1f;
+					break;
+
+				case USB2_NCM_WAKE_TCP_UDP_PORT:
+					if ( size != 7 )
+					{
+						return ( FALSE );
+					}
+					features->WakeCaps.TCPPorts = descriptor[5];
+					features->WakeCaps.UDPPorts = descriptor[6];
+					break;
+
+				default:
+					if ( size != 5 )
+					{
+						return ( FALSE );
+					}
+					break;
+			}
+
 			features->Wake |= 1U << descriptor[4];
 		}
 		else if ( descriptor[3] == 3 )
@@ -184,6 +221,7 @@ NCM_ConfigureFeatures( struct devUnit *unit )
 	}
 
 	unit->unit_NCMWake = features.Wake;
+	unit->unit_NCMWakeCaps = features.WakeCaps;
 	unit->unit_NCMRx.RSSSupported = features.RSS;
 	unit->unit_NCMRx.MaximumCoalesced = MIN( features.MaximumCoalesced, unit->unit_NCMRx.MaximumCoalesced );
 	unit->unit_NCMRx.CoalesceSupported = unit->unit_NCMRx.MaximumCoalesced ? features.Coalesce : 0;

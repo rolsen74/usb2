@@ -45,7 +45,7 @@ NCM_ClassCommand( struct devUnit *unit, struct IOSana2Req *request )
 		return ( S2ERR_BAD_ARGUMENT );
 	}
 
-	features.WakeSupported = unit->unit_NCMWake;
+	features.WakeSupported = unit->unit_NCMWake & 7;
 
 	if ( features.Operation == USB2_NCM_WAKE_GET_SUPPORTED )
 	{

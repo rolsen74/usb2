@@ -15,7 +15,11 @@
 static S32
 ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 {
+	const U8 *start;
+
 	U32 length;
+	U32 config_size;
+	U32 external_size;
 	U32 control;
 	U32 member;
 	U32 mbim_member;
@@ -25,6 +29,8 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 	S32 active;
 	S32 mbim_alternate;
 
+	start = config;
+	config_size = size;
 	control = unit->unit_USBInterface->IFC_Num;
 	member = 256;
 	mbim_member = 256;
@@ -117,7 +123,7 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 		return ( TRUE );
 	}
 
-	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && ( ! protocol ) && ( iad_member < 256 ) )
+	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && ( iad_member < 256 ) )
 	{
 		if ( ( member < 256 ) && ( member != iad_member ) )
 		{
@@ -144,6 +150,16 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 		{
 			return ( FALSE );
 		}
+	}
+	else if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) && ( protocol == 0xfe ) )
+	{
+		if ( ( ! unit->unit_ECMMAC ) || ( segment < ETHERNET_MTU ) ||
+			( ! NCM_ExternalDescriptors( start, config_size, control, NULL, 0, &external_size ) ) )
+		{
+			return ( FALSE );
+		}
+
+		unit->unit_NCMExternal = TRUE;
 	}
 	else if ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_RNDIS ) &&
 		( ( ! unit->unit_ECMMAC ) || ( segment < ETHERNET_MTU ) ||
@@ -292,7 +308,7 @@ ECM_Prepare( struct devUnit *unit, U32 *number )
 	unit->unit_ECMLink = ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) ||
 		( ( unit->unit_CDCSubclass != CDC_SUBCLASS_MBIM ) && ( ! unit->unit_ECMNotify ) );
 
-	return ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_MBIM ) || ( unit->unit_ECMNotify ) );
+	return ( ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_MBIM ) && ( ! unit->unit_NCMExternal ) ) || ( unit->unit_ECMNotify ) );
 }
 
 // --

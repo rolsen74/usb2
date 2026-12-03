@@ -362,6 +362,7 @@ HUB_ObservePortResume( struct USBBase *usbbase, struct intern *in, U32 port )
 
 	U64 deadline;
 	U32 epoch;
+	S32 error;
 
 	fn = in->PortFunctions[port];
 
@@ -376,9 +377,21 @@ HUB_ObservePortResume( struct USBBase *usbbase, struct intern *in, U32 port )
 
 	request.State = fn->fkt_PowerState;
 
-	if ( ( fn->fkt_PowerRequest ) || ( fn->fkt_Detach ) || ( fn->fkt_FreeMe ) ||
+	if ( ( fn->fkt_Detach ) || ( fn->fkt_FreeMe ) ||
 		( fn->fkt_HCDGeneration != in->HCDNode->hn_Generation ) ||
 		( ! ( request.State & USB2_PORT_POWER_BLOCKED ) ) )
+	{
+		fn->fkt_ObserveResume = FALSE;
+
+		SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
+
+		return;
+	}
+
+	// The port change has already been acknowledged. Keep a retry if needed.
+	fn->fkt_ObserveResume = TRUE;
+
+	if ( fn->fkt_PowerRequest )
 	{
 		SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
 
@@ -396,9 +409,11 @@ HUB_ObservePortResume( struct USBBase *usbbase, struct intern *in, U32 port )
 	in->EnumEpoch = in->HCDNode->hn_IOEpoch;
 	in->ControlDeadline = HUB_Uptime( usbbase ) + PORT_POWER_TIMEOUT;
 
-	if ( ( ! Status( usbbase, in, port, &status ) ) && ( ! ( status.wPortStatus & PORTSTATF_Suspend ) ) )
+	error = Status( usbbase, in, port, &status );
+
+	if ( ( ! error ) && ( ! ( status.wPortStatus & PORTSTATF_Suspend ) ) )
 	{
-		Resume( usbbase, in, &request, FALSE );
+		error = Resume( usbbase, in, &request, FALSE );
 	}
 
 	in->ControlDeadline = deadline;
@@ -407,6 +422,8 @@ HUB_ObservePortResume( struct USBBase *usbbase, struct intern *in, U32 port )
 	SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
 
 	fn->fkt_PowerRequest = NULL;
+	fn->fkt_ObserveResume = ( error ) && ( error != USB2Err_Device_Detached ) &&
+		( fn->fkt_PowerState & USB2_PORT_POWER_BLOCKED );
 
 	SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
 }
