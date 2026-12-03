@@ -34,6 +34,16 @@ Cmd_Read( struct devUnit *unit, struct IOSana2Req *ioreq )
 		goto bailout;
 	}
 
+#ifdef WIRED_ALLOW_ORDINARY_RX
+	if ( ! WIRED_ALLOW_ORDINARY_RX( unit ) )
+	{
+		ioreq->ios2_Req.io_Error = S2ERR_BAD_STATE;
+		ioreq->ios2_WireError = S2WERR_GENERIC_ERROR;
+
+		goto bailout;
+	}
+#endif
+
 	// Reads always go on a list and are never IOF_QUICK as they get replied upon reception.
 	// Broadcast or multicast is also unknown at this point.
 	ioreq->ios2_Req.io_Flags &= ~( SANA2IOF_BCAST | SANA2IOF_MCAST );

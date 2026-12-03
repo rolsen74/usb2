@@ -345,6 +345,8 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 	const struct CDCISDNEndpoint *endpoint;
 	struct USB2_ISOContinuation continuation;
 
+	U32 limit_size;
+	U32 batch_usecs;
 	U8 type;
 	S32 iso;
 	S32 iso_info;
@@ -447,8 +449,13 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 					return ( USB2_CDC_BAD_ARGUMENT );
 				}
 
-				if ( ( cdc->USB->USB2_Attr_Get( cdc->Info.FunctionID, USB2Tag_Attr_ISOContinuation,
-					&continuation, sizeof( continuation ) ) != sizeof( continuation ) ) ||
+				continuation.MaxBatchPackets = 0;
+				continuation.MinBatchUsecs = 0;
+
+				limit_size = cdc->USB->USB2_Attr_Get( cdc->Info.FunctionID, USB2Tag_Attr_ISOContinuation,
+					&continuation, sizeof( continuation ) );
+
+				if ( ( ( limit_size != sizeof( continuation ) ) && ( limit_size != 8 ) ) ||
 					( isdn.In.Capacity > continuation.MaxInCapacity ) ||
 					( isdn.Out.Capacity > continuation.MaxOutCapacity ) ||
 					( isdn.In.Period > continuation.MaxPairUsecs / 2 ) )
@@ -456,7 +463,11 @@ CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request )
 					return ( USB2_CDC_UNSUPPORTED );
 				}
 
-				if ( command->Value > continuation.MaxPairUsecs / 2 / isdn.In.Period )
+				batch_usecs = command->Value * isdn.In.Period;
+
+				if ( ( batch_usecs < continuation.MinBatchUsecs ) ||
+					( batch_usecs > continuation.MaxPairUsecs / 2 ) ||
+					( ( continuation.MaxBatchPackets ) && ( command->Value > continuation.MaxBatchPackets ) ) )
 				{
 					return ( USB2_CDC_BAD_ARGUMENT );
 				}

@@ -36,7 +36,7 @@ __Interface_ClaimHeader ( struct USBBase * usbbase, struct RealRegister * reg, s
 			while ( TRUE )
 			{
 				if ( ( fn != reg->reg_Function ) || ( reg->reg_FreeMe ) || ( fn->fkt_Detach )
-				  || ( fn->fkt_FreeMe ) || ( fn->fkt_PortRecovery ) )
+				  || ( fn->fkt_FreeMe ) || ( fn->fkt_PortRecovery ) || ( fn->fkt_PowerRequest ) || ( fn->fkt_PowerState & ( USB2_PORT_POWER_BLOCKED | USB2_PORT_POWER_WAKE_PENDING ) ) )
 				{
 					USBERROR ( "__Interface_ClaimHeader : Wrong or detached function : FN    %p", fn );
 					break;

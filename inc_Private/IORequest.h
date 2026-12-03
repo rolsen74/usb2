@@ -59,6 +59,14 @@ struct __xhci
 	U32					 Finished;
 	U32					 Short_Packet;
 	U32					 Iso_Lost;
+	U32					 Iso_First_Microframe;
+	U32					 Iso_Last_Microframe;
+	U32					 Iso_Next_Microframe;
+	U32					 Iso_Enqueue_Cycle;
+	U32					 Iso_Completed;
+	U8					 Iso_Scheduled;
+	U8					 Iso_Published;
+	U8					 Iso_Quiesced;
 	struct XHCI_Buffer * Buffers;
 };
 

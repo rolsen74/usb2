@@ -12,6 +12,40 @@
 
 // --
 
+SEC_CODE static void
+RetireIsochronous( struct USB2_HCDNode *hn, struct RealRequest *req )
+{
+	struct USBBase *usbbase;
+	struct XHCI_State *state;
+	struct USB2_EndPointNode *ep;
+	struct RealRequest *peer;
+
+	usbbase = hn->hn_USBBase;
+	state = hn->hn_HCD.XHCI.State;
+	ep = req->req_EndPoint;
+	peer = ep->ep_Request_Active == req ? ep->ep_Request_ActiveNext : ep->ep_Request_Active;
+	req->req_HCD.XHCI.Iso_Quiesced = TRUE;
+
+	if ( ( peer ) && ( peer->req_HCD.XHCI.Iso_Published ) )
+	{
+		// Stop Endpoint and Set TR Dequeue affect both batches on this ring.
+		peer->req_HCD.XHCI.Iso_Quiesced = TRUE;
+
+		if ( ( ( ! peer->req_HCD.XHCI.Finished ) || ( peer->req_HCD.XHCI.Completion != XHCI_CC_SUCCESS ) ) &&
+			( ! peer->req_Public.io_Error ) )
+		{
+			peer->req_Public.io_Error = req->req_Function->fkt_Detach ?
+				USB2Err_Device_Detached : USB2Err_Host_IsoDiscontinuity;
+		}
+
+		peer->req_HCD.XHCI.Finished = TRUE;
+
+		TASK_SIGNAL( hn->hn_Task->tn_TaskAdr, state->Signal_Event.sig_Signal_Mask );
+	}
+}
+
+// --
+
 SEC_CODE void
 XHCI_Endpoint_Recover ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 completion )
 {
@@ -58,6 +92,18 @@ XHCI_Endpoint_Recover ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 
 	}
 	else if ( state == XHCI_EP_DISABLED )
 	{
+		if ( req->req_EndPoint->ep_Type == EPATT_Type_Isochronous )
+		{
+			if ( req->req_Function->fkt_Detach )
+			{
+				RetireIsochronous( hn, req );
+			}
+			else
+			{
+				USB2_HCD_RequestReset( hn );
+			}
+		}
+
 		return;
 	}
 	else if ( ( state != XHCI_EP_STOPPED ) && ( state != XHCI_EP_ERROR ) )
@@ -78,6 +124,13 @@ XHCI_Endpoint_Recover ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 
 		0, 0, XHCI_TRB_TYPE ( XHCI_TRB_SET_DEQUEUE ) | control, NULL ) )
 	{
 		USB2_HCD_RequestReset ( hn );
+
+		return;
+	}
+
+	if ( req->req_EndPoint->ep_Type == EPATT_Type_Isochronous )
+	{
+		RetireIsochronous( hn, req );
 	}
 }
 

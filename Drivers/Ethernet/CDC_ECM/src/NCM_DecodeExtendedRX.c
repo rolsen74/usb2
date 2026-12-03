@@ -37,9 +37,68 @@ NCM_CopyVLAN( U8 *tagged, const U8 *frame, U32 length, U16 tci )
 
 // --
 
+static void
+NCM_DecodeRSS( const struct devUnit *unit, struct USB2NCMRxFrame *meta, const U8 *ndp )
+{
+	U8 type;
+
+	type = ( ndp[14] >> 4 );
+
+	if ( ( type ) && ( type <= USB2_NCM_RSS_UDP6_EXTENSIONS ) && ( unit->unit_NCMRx.Queues ) &&
+		( unit->unit_NCMRx.RSS & ( 1U << ( type - 1 ) ) ) )
+	{
+		meta->RSSType = type;
+		meta->RSSHash = CDC_Get32( ndp + 24 );
+		meta->Queue = meta->RSSHash % unit->unit_NCMRx.Queues;
+	}
+}
+
+// --
+
+static void
+NCM_ReceiveCoalesced( struct devUnit *unit, const U8 *ndp, const U8 *packet, U32 length, U32 vlan )
+{
+	struct USB2NCMRxFrame meta;
+
+	U8 tag[4];
+	U16 tci;
+
+	memset( & meta, 0, sizeof( meta ) );
+
+	if ( ( ! unit->unit_NCMRx.Coalesce ) || ( length + vlan > unit->unit_NCMRx.MaximumCoalesced ) ||
+		( ! NCM_ValidateCoalescing( unit, & meta, ndp, packet, length ) ) )
+	{
+		unit->unit_BadData++;
+
+		return;
+	}
+
+	NCM_DecodeRSS( unit, & meta, ndp );
+
+	if ( vlan )
+	{
+		tci = CDC_Get16( ndp + 20 );
+
+		tag[0] = 0x81;
+		tag[1] = 0;
+		tag[2] = tci >> 8;
+		tag[3] = tci;
+	}
+
+	unit->unit_PacketsReceived++;
+
+	UpdateThroughput( unit, 0, length + vlan );
+
+	NCM_DeliverRxFrame( unit, & meta, packet, length, vlan ? tag : NULL );
+}
+
+// --
+
 static S32
 NCM_ExtendedPackets( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *used )
 {
+	struct USB2NCMRxFrame meta;
+
 	U8 tagged[ETHERNET_MTU];
 	U8 *packet;
 	U32 next;
@@ -76,15 +135,23 @@ NCM_ExtendedPackets( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *
 		{
 			if ( ( offset <= NCM_NDPX_SIZE ) || ( offset > block - ndp ) || ( length > block - frame ) ||
 				( ( next ) && ( ( offset > next ) || ( length > next - offset ) ) ) ||
-				( length < 14 + fcs ) || ( ( fcs ) && ( length + vlan < 64 ) ) ||
-				( length + vlan > ETHERNET_MTU + fcs ) || ( status & NCM_RX_COALESCED ) ||
+				( length < 14 ) ||
+				( ( ! ( status & NCM_RX_COALESCED ) ) && ( ( length < 14 + fcs ) ||
+					( ( fcs ) && ( length + vlan < 64 ) ) || ( length + vlan > ETHERNET_MTU + fcs ) ) ) ||
 				( ! NCM_ReserveRX( used, frame, length ) ) )
 			{
 				return ( FALSE );
 			}
 		}
 
-		if ( ! ( errors & NCM_RX_FCS_ERROR ) )
+		if ( status & NCM_RX_COALESCED )
+		{
+			if ( ! used )
+			{
+				NCM_ReceiveCoalesced( unit, buffer + ndp, buffer + frame, length, vlan );
+			}
+		}
+		else if ( ! ( errors & NCM_RX_FCS_ERROR ) )
 		{
 			packet = buffer + frame;
 
@@ -110,6 +177,15 @@ NCM_ExtendedPackets( struct devUnit *unit, U8 *buffer, U32 block, U32 ndp, U32 *
 			}
 			else
 			{
+				if ( unit->unit_NCMRx.RawReader )
+				{
+					memset( & meta, 0, sizeof( meta ) );
+
+					NCM_DecodeRSS( unit, & meta, buffer + ndp );
+
+					NCM_DeliverRxFrame( unit, & meta, packet, length + vlan - fcs, NULL );
+				}
+
 				ReadPacket( unit, packet, length + vlan - fcs );
 			}
 		}

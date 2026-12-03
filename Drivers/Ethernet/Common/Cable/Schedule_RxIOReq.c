@@ -18,6 +18,13 @@ Schedule_RxIOReq( struct devUnit *unit )
 struct USB2_IORequest *usbio;
 struct IONode *node;
 
+#ifdef WIRED_ALLOW_RX_IO
+	if ( ! WIRED_ALLOW_RX_IO( unit ) )
+	{
+		return;
+	}
+#endif
+
 	if ( ( ! unit->unit_Running ) || ( ! unit->unit_Online ) || ( ! unit->unit_LinkUp ) || ( unit->unit_RxHalted ) )
 	{
 		goto bailout;

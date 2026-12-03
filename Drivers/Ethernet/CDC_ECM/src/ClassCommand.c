@@ -46,25 +46,60 @@ CDC_ClassCommand( struct devUnit *unit, struct IOSana2Req *request )
 		}
 
 		case USB2_ETH_CMD_NCM_FEATURES:
+		case USB2_ETH_CMD_NCM_TX_CAPABILITIES:
 		{
 			if ( unit->unit_CDCSubclass != CDC_SUBCLASS_NCM )
 			{
 				return ( FALSE );
 			}
 
-			error = NCM_ClassCommand( unit, request );
+			error = request->ios2_Req.io_Command == USB2_ETH_CMD_NCM_FEATURES ?
+				NCM_ClassCommand( unit, request ) : NCM_QueryTxCapabilities( unit, request );
+			break;
+		}
+
+		case USB2_ETH_CMD_NCM_PRESENCE:
+		case USB2_ETH_CMD_NCM_POWER:
+		{
+			if ( unit->unit_CDCSubclass != CDC_SUBCLASS_NCM )
+			{
+				return ( FALSE );
+			}
+
+			error = request->ios2_Req.io_Command == USB2_ETH_CMD_NCM_PRESENCE ?
+				NCM_PresenceCommand( unit, request ) : NCM_PowerCommand( unit, request );
+			break;
+		}
+
+		case USB2_ETH_CMD_NCM_RX_OFFLOADS:
+		case USB2_ETH_CMD_NCM_RX_FRAME:
+		{
+			if ( unit->unit_CDCSubclass != CDC_SUBCLASS_NCM )
+			{
+				return ( FALSE );
+			}
+
+			if ( request->ios2_Req.io_Command == USB2_ETH_CMD_NCM_RX_FRAME )
+			{
+				NCM_QueueRxFrame( unit, request );
+
+				return ( TRUE );
+			}
+
+			error = NCM_ConfigureRxOffload( unit, request );
 			break;
 		}
 
 		case USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM:
 		case USB2_ETH_CMD_NCM_TX_TRANSPORT_CHECKSUM:
+		case USB2_ETH_CMD_NCM_TX_SEGMENT:
 		{
 			if ( unit->unit_CDCSubclass != CDC_SUBCLASS_NCM )
 			{
 				return ( FALSE );
 			}
 
-			NCM_QueueChecksum( unit, request );
+			NCM_QueueOffload( unit, request );
 
 			return ( TRUE );
 		}

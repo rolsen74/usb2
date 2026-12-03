@@ -116,6 +116,7 @@ void Wired_ArmLinkTimer( struct devUnit *unit );
 void Wired_UpdateLink( struct devUnit *unit );
 
 S32 Wired_ControlRequest( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length );
+S32 Wired_ControlRead( struct devUnit *unit, U8 request, U16 value, U16 index, U8 *data, U16 length, U32 *actual );
 S32 Wired_SetMacAddress( struct devUnit *unit, const U8 *address );
 void Wired_SetMulticast( struct devUnit *unit, struct IOSana2Req *ioreq, S32 range );
 
@@ -166,7 +167,7 @@ S32 AbortReqOnList( struct devUnit *unit, struct List *list, struct IOSana2Req *
 void ReadPacket( struct devUnit *unit, U8 *data, U32 length );
 int Copy_To_Buffer( struct devUnit *unit, struct IOSana2Req *ioreq, APTR buffer );
 U32 TXFrameSize( const struct IOSana2Req *request );
-S32 PrepareTXFrame( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, struct TxFrame *entry );
+S32 PrepareTXFrame( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, U32 capacity, struct TxFrame *entry );
 void SubmitTX( struct devUnit *unit, struct IONode *node, U32 length );
 int SendPacket( struct devUnit *unit, struct IONode *node, struct IOSana2Req *request );
 int Copy_From_Buffer( struct devUnit *unit, struct IOSana2Req *ioreq, APTR buffer );

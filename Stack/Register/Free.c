@@ -91,6 +91,14 @@ __Release ( struct USBBase * usbbase, struct RealRegister * reg )
 
 		SEMAPHORE_OBTAIN ( &usbbase->usb_LockSemaphore );
 
+		// Recover a still-attached device before it can be bound again.
+		if ( ( ( fn->fkt_Owner == reg ) || ( ( reg->reg_Interface ) && ( reg->reg_Interface->ih_Owner == reg ) ) ) &&
+			( ! fn->fkt_Detach ) && ( ! fn->fkt_FreeMe ) && ( ! fn->fkt_PortRecovery ) &&
+			( fn->fkt_PowerState & ( USB2_PORT_POWER_BLOCKED | USB2_PORT_POWER_WAKE_PENDING ) ) )
+		{
+			fn->fkt_PortRecovery = PORT_RECOVERY_REQUESTED;
+		}
+
 		// A detached configuration can still contain claimed interfaces.
 		for ( cn = fn->fkt_Configs.uh_Head; cn; cn = Node_Next ( cn ) )
 		{

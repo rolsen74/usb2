@@ -185,16 +185,19 @@ Already written records stay in the receive file, and OUT records already
 on the bus can reach the device.
 
 The streaming alternate must have isochronous IN and OUT endpoints with
-the same service interval. Continuous scheduling currently requires the
-stack's EHCI, OHCI or UHCI controller. Each direction chains batches at
-its own service interval. The controller picks the starting phase of
-each endpoint. Controller limits depend on device speed, endpoint capacity
+the same service interval. Continuous scheduling uses EHCI, OHCI, UHCI,
+or xHCI with Contiguous Frame ID capability. xHCI accepts up to 127
+intervals per batch to keep two batches in each endpoint's transfer ring.
+It also requires each batch to cover at least the controller's isochronous
+scheduling threshold, rounded up to milliseconds, plus one millisecond.
+Each direction starts independently and chains batches at its own
+service interval. Controller limits depend on device speed, endpoint capacity
 and the service interval span of two batches. For example, an EHCI
 full-speed IN endpoint must fit within four 188-byte splits. The driver
 checks these fixed limits before calling the application. A missed
 continuation ends the stream with a scheduling error. If the controller
-cannot schedule two batches or the application
-cannot keep up, adjust `PACKETS` to fit the controller and application
+cannot schedule two batches or the application cannot keep up, adjust
+`PACKETS` to fit the controller and application
 latency. Individual IN interval failures still appear as `0xFFFF` length
 entries in the incoming records.
 

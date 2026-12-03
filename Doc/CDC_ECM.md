@@ -112,14 +112,100 @@ NCM aligns its transmit payload after up to two VLAN tags retained in the
 NTB. With the 1,514-byte frame limit, a single VLAN tag leaves 1,496 bytes
 for the Ethernet payload.
 
+`USB2_ETH_CMD_NCM_TX_SEGMENT` takes one complete raw Ethernet frame through
+`ios2_Data` and `ios2_DataLength`. Set `ios2_PacketType` to the maximum
+transport payload per segment in bytes (MSS). Set the IPv4 or IPv6 length and,
+for UDP, the UDP length to describe the entire pre-segmentation datagram.
+The adapter supplies the TCP or UDP checksum, IPv4 header checksum and
+Ethernet FCS. The driver accepts the four TCP and UDP combinations over
+unfragmented IPv4 without options or IPv6 without extension headers.
+TCP frames bearing SYN, RST, URG or CWR are rejected for segmentation.
+
+The adapter must advertise the requested segmentation mode. Each segment,
+including its Ethernet header and VLAN tags, must fit in 1,514 bytes before
+the FCS. The input must contain more than one segment's worth of transport
+payload and fit the adapter's advertised offload length and one NTB of at
+most 16 KiB, including its framing and alignment. The SANA-II request
+completes when the USB transfer completes. [USB-IF NCM 1.1 specification,
+§4.4.2, §4.7 and §8.3.4](https://www.usb.org/document-library/usb-communications-class-subclass-specifications-network-control-model-devices-v11)
+
+Before sending, query `USB2_ETH_CMD_NCM_TX_CAPABILITIES` with
+`struct USB2NCMTxCapabilities` in `ios2_Data` and its size in
+`ios2_DataLength`. Set `Version` to `USB2_NCM_TX_CAPABILITIES_VERSION`.
+`SegmentationMask` identifies the supported protocols. `MaximumFrameSize`
+is the input byte limit for untagged frames or frames whose VLAN tags stay
+in the NTB. Use `MaximumFrameSizeWithVLANInsertion` when the function inserts
+the supplied outer 802.1Q tag. Zero means that this insertion is unavailable.
+Both limits account for the configured USB transfer size, allocated buffers
+and worst-case NTB alignment. Subtract the Ethernet, IP and transport header
+lengths from `MaximumSegmentSize` to get the network limit on MSS. Legacy
+NCM reports a zero protocol mask and zero sizes.
+
 `USB2_ETH_CMD_NCM_FEATURES` uses `struct USB2NCMFeatures` from the same
 header on the active SANA-II NCM unit. It reports advertised media-connect,
 media-disconnect and magic-packet filters and allows an application to
 query or explicitly enable or disable those filters on the adapter.
-The host stack still needs suspend/resume and USB remote-wake integration
-to wake the system. Presence offloads need a source of local address and
-service state. Transmit segmentation, receive coalescing and receive-side
-scaling remain open.
+
+### Presence and remote wake
+
+Use `USB2_ETH_CMD_NCM_PRESENCE` with `struct USB2NCMPresence` from
+`<interfaces/usb2ncm.h>`. Send `CAPABILITIES` for ARP, IPv6 Neighbor
+Solicitation or mDNS before sending `SET`, `GET` or `CLEAR` for that
+type. ARP and NS use the adapter's advertised per-MAC indices. mDNS uses
+index zero. `Buffer` holds the corresponding NCM 1.1 wire payload,
+including its feature header. `MaximumPayload` gives the required full
+read buffer size. If a valid response exceeds the supplied buffer,
+`Actual` reports its size and the command returns `S2ERR_MTU_EXCEEDED`.
+The application supplies the local addresses and DNS resource records
+and updates or clears them when configuration changes.
+
+Configure the desired wake filters and presence records while the link
+is awake. Take the SANA-II unit offline and wait for bulk requests to
+drain. Then send `USB2_ETH_CMD_NCM_POWER` with `struct USB2NCMPower`
+and `USB2_PORT_POWER_SUSPEND`. Set `USB2_PORT_POWER_ARM_WAKE` to allow a
+device with USB remote-wake support to signal resume. A busy interface
+returns `S2ERR_BAD_STATE`. Use `USB2_PORT_POWER_STATUS` to read the
+power state, or `USB2_PORT_POWER_RESUME` to resume explicitly. Inspect
+`Result` for the underlying USB result. Unplugging can terminate the
+operation with `S2ERR_OUTOFSERVICE`.
+
+The hub worker checks resume and attempts to disarm remote wake before
+reopening the I/O path. The unit stays offline and posts
+`S2EVENT_CONFIGCHANGED` when it observes the port awake. Check the
+`USB2_PORT_POWER_REMOTE_RESUME` state bit and bring the unit online
+when ready. If a power transition could not be verified, the stack
+holds I/O until an explicit status or resume operation verifies the
+port. If wake disarm failed, status, resume, or bringing the unit
+online retries it. Releasing the last driver registration while the
+port is blocked or wake is pending schedules port recovery.
+
+Selective suspend applies to USB 2.0 leaf devices on OHCI, UHCI and
+EHCI, including compatible USB 2.0 hubs. xHCI port suspend,
+SuperSpeed function suspend and AmigaOS system wake need separate
+controller or platform support. [NCM 1.1 §8.3.3 and §8.3.6](https://www.usb.org/document-library/usb-communications-class-subclass-specifications-network-control-model-devices-v11)
+
+### Receive offloads
+
+With an exclusive `SANA2OPF_MINE` open, an application can use
+`USB2_ETH_CMD_NCM_RX_OFFLOADS` to select advertised TCP or UDP coalescing,
+RSS hash types and an RSS key. Configure the device while offline, after all
+pending USB receives have retired, then bring it online and queue
+`USB2_ETH_CMD_NCM_RX_FRAME` reads. The read returns the raw Ethernet
+frame, the RSS hash and type when available, and coalescing metadata.
+Packets with a hash go to `hash % RSSQueues`. Unhashed packets use queue
+zero. An application can queue independent buffers for each receive queue
+and assign its own workers to consume them.
+
+When the adapter supplies segment metadata, coalesced reads report the
+segment count and either the TCP duplicate ACK count or the UDP segment
+payload size. `CountsValid` indicates that these fields are available.
+The application processes the aggregate directly. The driver gates ordinary SANA-II reads while
+coalescing is active. To switch back, take the unit offline, let pending
+receives retire, and clear the coalescing mask. Closing the exclusive
+opener also requests that both receive offloads be disabled. If a failed
+control exchange leaves the active configuration uncertain, the driver
+pauses reception until a retry confirms a configuration. Both offloads
+start disabled.
 
 SANA-II device queries report negotiated ECM and native NCM Ethernet rates
 when supplied by a standard or unified notification. With different

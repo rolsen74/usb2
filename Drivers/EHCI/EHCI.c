@@ -80,6 +80,9 @@ SEC_RODATA const struct HCDFunctions EHCIFunctions =
 	.Port_Clr_Connection_Chg = EHCI_Port_Clr_Connect_Chg,
 	.Port_Clr_Reset_Chg		= EHCI_Port_Clr_Reset_Chg,
 	.Port_Clr_Enable		= EHCI_Port_Clr_Enable,
+	.Port_Set_Suspend		= EHCI_Port_Set_Suspend,
+	.Port_Clr_Suspend		= EHCI_Port_Clr_Suspend,
+	.Port_Clr_Suspend_Chg	= EHCI_Port_Clr_Suspend_Chg,
 	.Port_Clr_Enable_Chg	= EHCI_Port_Clr_Enable_Chg,
 	.Port_Clr_OverCurrent_Chg = EHCI_Port_Clr_OverCurrent_Chg,
 

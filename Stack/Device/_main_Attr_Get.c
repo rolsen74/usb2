@@ -123,6 +123,31 @@ ISOContinuation( struct RealFunctionNode *fn, struct USB2_ISOContinuation *limit
 		return ( FALSE );
 	}
 
+	limits->MaxBatchPackets = 0;
+	limits->MinBatchUsecs = 0;
+
+#ifdef DRV_XHCI
+	if ( ( hn->hn_HCDType == HCDTYPE_XHCI ) && ( hn->hn_HCD.XHCI.State ) &&
+		( hn->hn_HCD.XHCI.State->Contiguous_Frame_ID ) && ( fn->fkt_Speed >= USBSPEED_Full ) )
+	{
+		limits->MaxPairUsecs = ( XHCI_ISO_FRAME_WINDOW - hn->hn_HCD.XHCI.State->ISO_Lead_Frames - 2 ) * 1000;
+		limits->MaxBatchPackets = XHCI_ISO_PAIR_TRBS / 2;
+		limits->MinBatchUsecs = ( hn->hn_HCD.XHCI.State->ISO_Lead_Frames + 1U ) * 1000;
+
+		switch ( fn->fkt_Speed )
+		{
+			case USBSPEED_Full: limits->MaxInCapacity = 1023; break;
+			case USBSPEED_High: limits->MaxInCapacity = 3 * 1024; break;
+			case USBSPEED_Super: limits->MaxInCapacity = 48 * 1024; break;
+			default: return ( FALSE );
+		}
+
+		limits->MaxOutCapacity = limits->MaxInCapacity;
+
+		return ( TRUE );
+	}
+#endif
+
 #ifdef DRV_EHCI
 	if ( ( hn->hn_IsEHCI ) && ( hn->hn_HCD.EHCI.FrameList_Size > 5 ) )
 	{
@@ -486,7 +511,8 @@ PTR mem;
 		{
 			fn = Find_Function( usbbase, id );
 
-			if ( ( fn ) && ( ISOContinuation( fn, &iso_continuation ) ) )
+			if ( ( fn ) && ( ISOContinuation( fn, &iso_continuation ) ) &&
+				( ( ! iso_continuation.MaxBatchPackets ) || ( buffersize >= sizeof( iso_continuation ) ) ) )
 			{
 				len = sizeof( iso_continuation );
 				mem = &iso_continuation;
@@ -506,6 +532,24 @@ PTR mem;
 				len = sizeof( path );
 				mem = & path;
 			}
+			break;
+		}
+
+		case USB2Tag_Attr_PortPower:
+		{
+			fn = Find_Function( usbbase, id );
+
+			SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+			if ( ( fn ) && ( ! fn->fkt_Detach ) && ( ! fn->fkt_FreeMe ) )
+			{
+				value = fn->fkt_PowerState | ( fn->fkt_PowerRequest ? USB2_PORT_POWER_TRANSITION : 0 );
+				len = sizeof( value );
+				mem = &value;
+			}
+
+			SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
+
 			break;
 		}
 

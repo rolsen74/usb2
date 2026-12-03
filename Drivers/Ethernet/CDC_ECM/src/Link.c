@@ -158,6 +158,11 @@ Wired_PHYLink( struct devUnit *unit )
 
 	mbim_notified = FALSE;
 
+	if ( NCM_PowerPaused( unit ) )
+	{
+		return ( FALSE );
+	}
+
 	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS )
 	{
 		RNDIS_Keepalive( unit );

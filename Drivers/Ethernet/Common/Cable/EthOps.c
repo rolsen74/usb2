@@ -113,6 +113,13 @@ Open_Adapter( APTR adapter, struct IOSana2Req *request, ULONG flags )
 		{
 			unit->unit_Base.unit_OpenCnt++;
 			unit->unit_Exclusive = ( flags & SANA2OPF_MINE ) != 0;
+
+#ifdef WIRED_SET_RX_OWNER
+			if ( unit->unit_Exclusive )
+			{
+				WIRED_SET_RX_OWNER( unit, opener );
+			}
+#endif
 		}
 	}
 
@@ -163,6 +170,10 @@ Close_Adapter( APTR adapter, struct IOSana2Req *request )
 	unit = adapter;
 
 	IExec->ObtainSemaphore( & unit->unit_DispatchLock );
+
+#ifdef WIRED_RELEASE_RX_OWNER
+	WIRED_RELEASE_RX_OWNER( unit, request->ios2_BufferManagement );
+#endif
 
 	if ( ! --unit->unit_Base.unit_OpenCnt )
 	{

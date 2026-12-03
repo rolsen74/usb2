@@ -40,53 +40,67 @@ ValidateIPv4Checksum( struct devUnit *unit, const U8 *ip, U32 length )
 // --
 
 static S32
-PrepareTransportChecksum( struct devUnit *unit, U8 *ip, U32 length, U16 type )
+PrepareTransportChecksum( struct devUnit *unit, U8 *frame, U32 length, U32 l2, U32 mss )
 {
 	const U8 *addresses;
+	U8 *ip;
 	U8 *transport;
+	U32 ip_size;
+	U32 l3;
+	U32 l4;
 	U32 address_size;
 	U32 payload;
 	U32 checksum;
 	U32 offset;
+	U32 datagram_size;
+	U16 type;
 	U8 protocol;
 	U8 capability;
+	U8 segmentation;
+
+	ip = frame + l2;
+	ip_size = length - l2;
+
+	type = NCM_GetNetwork16( frame + l2 - 2 );
 
 	if ( type == NCM_ETHERTYPE_IPV4 )
 	{
-		if ( ( length < 20 ) || ( ip[0] != 0x45 ) || ( NCM_GetNetwork16( ip + 6 ) & 0xbfff ) )
+		l3 = 20;
+
+		if ( ( ip_size < l3 ) || ( ip[0] != 0x45 ) || ( NCM_GetNetwork16( ip + 6 ) & 0xbfff ) )
 		{
 			return ( S2ERR_BAD_ARGUMENT );
 		}
 
 		payload = NCM_GetNetwork16( ip + 2 );
 
-		if ( ( payload < 20 ) || ( payload > length ) )
+		if ( ( payload < l3 ) || ( payload > ip_size ) )
 		{
 			return ( S2ERR_BAD_ARGUMENT );
 		}
 
-		payload -= 20;
+		payload -= l3;
 		protocol = ip[9];
-		transport = ip + 20;
 		addresses = ip + 12;
 		address_size = 8;
 	}
 	else if ( type == NCM_ETHERTYPE_IPV6 )
 	{
-		if ( ( length < 40 ) || ( ( ip[0] >> 4 ) != 6 ) )
+		l3 = 40;
+
+		if ( ( ip_size < l3 ) || ( ( ip[0] >> 4 ) != 6 ) )
 		{
 			return ( S2ERR_BAD_ARGUMENT );
 		}
 
 		payload = NCM_GetNetwork16( ip + 4 );
 
-		if ( payload > length - 40 )
+		if ( payload > ip_size - l3 )
 		{
 			return ( S2ERR_BAD_ARGUMENT );
 		}
 
 		protocol = ip[6];
-		transport = ip + 40;
 		addresses = ip + 8;
 		address_size = 32;
 	}
@@ -95,33 +109,70 @@ PrepareTransportChecksum( struct devUnit *unit, U8 *ip, U32 length, U16 type )
 		return ( S2ERR_BAD_ARGUMENT );
 	}
 
+	transport = ip + l3;
+
 	if ( protocol == NCM_IPPROTO_TCP )
 	{
-		if ( ( payload < 20 ) || ( ( transport[12] >> 4 ) < 5 ) ||
-			( ( (U32) ( transport[12] >> 4 ) * 4 ) > payload ) )
+		if ( payload < 20 )
+		{
+			return ( S2ERR_BAD_ARGUMENT );
+		}
+
+		l4 = ( transport[12] >> 4 ) * 4;
+
+		// SYN, RST, URG and CWR require special segmentation handling.
+		if ( ( l4 < 20 ) || ( l4 > payload ) || ( ( mss ) && ( transport[13] & 0xa6 ) ) )
 		{
 			return ( S2ERR_BAD_ARGUMENT );
 		}
 
 		offset = 16;
 		capability = NCM_TX_CAP_TCP;
+		segmentation = ( type == NCM_ETHERTYPE_IPV4 ) ? USB2_NCM_SEGMENT_TCP4 : USB2_NCM_SEGMENT_TCP6;
 	}
 	else if ( protocol == NCM_IPPROTO_UDP )
 	{
-		if ( ( payload < 8 ) || ( NCM_GetNetwork16( transport + 4 ) != payload ) )
+		l4 = 8;
+
+		if ( ( payload < l4 ) || ( NCM_GetNetwork16( transport + 4 ) != payload ) )
 		{
 			return ( S2ERR_BAD_ARGUMENT );
 		}
 
 		offset = 6;
 		capability = NCM_TX_CAP_UDP;
+		segmentation = ( type == NCM_ETHERTYPE_IPV4 ) ? USB2_NCM_SEGMENT_UDP4 : USB2_NCM_SEGMENT_UDP6;
 	}
 	else
 	{
 		return ( S2ERR_BAD_ARGUMENT );
 	}
 
-	if ( ! ( unit->unit_NCMTxChecksum & capability ) )
+	if ( mss )
+	{
+		if ( ! ( unit->unit_NCMTxLSO & segmentation ) )
+		{
+			return ( S2ERR_NOT_SUPPORTED );
+		}
+
+		if ( ( payload != ip_size - l3 ) || ( mss >= payload - l4 ) )
+		{
+			return ( S2ERR_BAD_ARGUMENT );
+		}
+
+		datagram_size = length;
+
+		if ( NCM_InsertTxVLAN( unit, frame, USB2_ETH_CMD_NCM_TX_SEGMENT ) )
+		{
+			datagram_size -= NCM_VLAN_SIZE;
+		}
+
+		if ( ( datagram_size > unit->unit_NCMTxLSOMax ) || ( mss > ETHERNET_MTU - l2 - l3 - l4 ) )
+		{
+			return ( S2ERR_MTU_EXCEEDED );
+		}
+	}
+	else if ( ! ( unit->unit_NCMTxChecksum & capability ) )
 	{
 		return ( S2ERR_NOT_SUPPORTED );
 	}
@@ -151,6 +202,7 @@ S32
 NCM_ValidateTX( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, U32 length )
 {
 	U32 header;
+	U32 mss;
 	U16 command;
 	U16 type;
 	S32 error;
@@ -176,11 +228,18 @@ NCM_ValidateTX( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, U32
 		error = ( type == NCM_ETHERTYPE_IPV4 ) ?
 			ValidateIPv4Checksum( unit, frame + header, length - header ) : S2ERR_BAD_ARGUMENT;
 	}
-	else if ( command == USB2_ETH_CMD_NCM_TX_TRANSPORT_CHECKSUM )
+	else if ( NCM_TX_TRANSPORT_COMMAND( command ) )
 	{
-		type = NCM_GetNetwork16( frame + header - 2 );
+		mss = ( command == USB2_ETH_CMD_NCM_TX_SEGMENT ) ? request->ios2_PacketType : 0;
 
-		error = PrepareTransportChecksum( unit, frame + header, length - header, type );
+		if ( ( command == USB2_ETH_CMD_NCM_TX_SEGMENT ) && ( ! mss ) )
+		{
+			error = S2ERR_BAD_ARGUMENT;
+		}
+		else
+		{
+			error = PrepareTransportChecksum( unit, frame, length, header, mss );
+		}
 	}
 
 	if ( error )

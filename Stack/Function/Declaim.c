@@ -40,6 +40,12 @@ SEC_CODE void __Function_Declaim( struct USBBase *usbbase, struct RealRegister *
 					break;
 				}
 
+				if ( ( ! reg->reg_FreeMe ) && ( ( fn->fkt_PowerRequest ) ||
+					( fn->fkt_PowerState & ( USB2_PORT_POWER_BLOCKED | USB2_PORT_POWER_WAKE_PENDING ) ) ) )
+				{
+					break;
+				}
+
 				fn->fkt_Owner = NULL;
 				// hmm should I not Lock Reg instead?
 				FUNCTION_UNLOCK( fn );

@@ -30,7 +30,7 @@ TXFrameSize( const struct IOSana2Req *request )
 // --
 
 S32
-PrepareTXFrame( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, struct TxFrame *entry )
+PrepareTXFrame( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, U32 capacity, struct TxFrame *entry )
 {
 	struct SanaRequest *submission;
 
@@ -52,10 +52,14 @@ PrepareTXFrame( struct devUnit *unit, struct IOSana2Req *request, U8 *frame, str
 		return ( FALSE );
 	}
 
+#ifdef WIRED_TX_FRAME_SIZE
+	length = WIRED_TX_FRAME_SIZE( unit, request, capacity );
+#else
 	length = TXFrameSize( request );
+#endif
 	header = ( request->ios2_Req.io_Flags & SANA2IOF_RAW ) ? 0 : 14;
 
-	if ( ! length )
+	if ( ( ! length ) || ( length > capacity ) )
 	{
 		request->ios2_Req.io_Error = S2ERR_MTU_EXCEEDED;
 		request->ios2_WireError = S2WERR_GENERIC_ERROR;
@@ -136,7 +140,8 @@ SendPacket( struct devUnit *unit, struct IONode *node, struct IOSana2Req *reques
 {
 	U32 length;
 
-	if ( ! PrepareTXFrame( unit, request, node->Buffer + WIRED_TX_HEADER_SIZE, &node->TxFrames[0] ) )
+	if ( ! PrepareTXFrame( unit, request, node->Buffer + WIRED_TX_HEADER_SIZE,
+		node->BufferSize - WIRED_TX_HEADER_SIZE, &node->TxFrames[0] ) )
 	{
 		return ( FALSE );
 	}

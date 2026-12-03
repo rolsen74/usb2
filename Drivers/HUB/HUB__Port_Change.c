@@ -279,6 +279,8 @@ S32 draining;
 			USBDEBUG( "Error clearing Port Suspend (%ld)", err );
 			goto bailout;
 		}
+
+		HUB_ObservePortResume( usbbase, in, port );
 	}
 
 	// -- Handle Port Over Current

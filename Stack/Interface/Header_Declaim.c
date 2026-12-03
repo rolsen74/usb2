@@ -23,7 +23,8 @@ InterfaceBusy( struct USBBase *usbbase, struct RealRegister *reg, struct USB2_In
 
 	S32 last_claim;
 
-	if ( ih->ih_Changing )
+	if ( ( ih->ih_Changing ) || ( ih->ih_Function->fkt_PowerRequest ) ||
+		( ih->ih_Function->fkt_PowerState & ( USB2_PORT_POWER_BLOCKED | USB2_PORT_POWER_WAKE_PENDING ) ) )
 	{
 		return ( TRUE );
 	}

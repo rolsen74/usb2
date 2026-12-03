@@ -66,6 +66,7 @@ TransferEvent ( struct RealRequest * req, U32 physical, U32 completion, U32 resi
 		}
 
 		buffer->Done = TRUE;
+		req->req_HCD.XHCI.Iso_Completed++;
 
 		switch ( completion )
 		{
@@ -75,8 +76,14 @@ TransferEvent ( struct RealRequest * req, U32 physical, U32 completion, U32 resi
 				req->req_HCD.XHCI.Actual += buffer->Actual;
 				break;
 
-			case XHCI_CC_USB_TRANSACTION:
 			case XHCI_CC_MISSED_SERVICE:
+				if ( ( req->req_HCD.XHCI.Iso_Scheduled ) && ( ! req->req_Public.io_Error ) )
+				{
+					req->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
+				}
+
+				/* fall through */
+			case XHCI_CC_USB_TRANSACTION:
 			case XHCI_CC_ISOCH_BUFFER_OVERRUN:
 			case XHCI_CC_SPLIT_TRANSACTION:
 				buffer->Failed = TRUE;
@@ -101,6 +108,12 @@ TransferEvent ( struct RealRequest * req, U32 physical, U32 completion, U32 resi
 
 		if ( last )
 		{
+			if ( ( req->req_HCD.XHCI.Iso_Scheduled ) && ( ! req->req_Public.io_Error ) &&
+				( req->req_HCD.XHCI.Iso_Completed != req->req_Public.io_IsoPacketCount ) )
+			{
+				req->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
+			}
+
 			req->req_HCD.XHCI.Completion = XHCI_CC_SUCCESS;
 			req->req_HCD.XHCI.Finished = TRUE;
 		}
@@ -198,23 +211,31 @@ XHCI_Event_Poll ( struct USB2_HCDNode * hn )
 			{
 				state->Iso_Empty_Ring++;
 			}
-			else
+			else if ( completion == XHCI_CC_MISSED_SERVICE )
 			{
-				if ( completion == XHCI_CC_MISSED_SERVICE )
-				{
-					state->Iso_Missed_Service++;
-				}
+				state->Iso_Missed_Service++;
+			}
 
-				for ( req = hn->hn_Active_Transfer_List.uh_Head; req; req = Node_Next ( req ) )
+			for ( req = hn->hn_Active_Transfer_List.uh_Head; req; req = Node_Next ( req ) )
+			{
+				if ( ( req->req_HCD.XHCI.Slot ) && ( ! req->req_HCD.XHCI.Finished ) &&
+					( ( req->req_EndPoint->ep_Type != EPATT_Type_Isochronous ) || ( req->req_HCD.XHCI.Iso_Published ) ) &&
+					( req->req_HCD.XHCI.Slot->Slot_ID == slot ) &&
+					( req->req_HCD.XHCI.EndPoint == endpoint ) && ( OwnsTRB ( req, physical ) ) )
 				{
-					if ( ( req->req_HCD.XHCI.Slot ) && ( ! req->req_HCD.XHCI.Finished ) &&
-						( req->req_HCD.XHCI.Slot->Slot_ID == slot ) &&
-						( req->req_HCD.XHCI.EndPoint == endpoint ) && ( OwnsTRB ( req, physical ) ) )
+					if ( ( completion != XHCI_CC_RING_UNDERRUN ) && ( completion != XHCI_CC_RING_OVERRUN ) )
 					{
 						TransferEvent ( req, physical, completion, residual );
-
-						break;
 					}
+					else if ( ( req->req_HCD.XHCI.Iso_Published ) && ( req->req_HCD.XHCI.Iso_Scheduled ) &&
+						( req->req_Public.io_IsoFlags & USB2_ISO_CONTINUE ) && ( ! req->req_Public.io_Error ) )
+					{
+						// xHCI 1.1+ reports the empty dequeue slot. Ignore idle notifications
+						// that precede a newly scheduled stream or follow its final batch.
+						req->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
+					}
+
+					break;
 				}
 			}
 		}

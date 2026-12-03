@@ -245,6 +245,11 @@ _manager_BeginIO ( struct DeviceManagerInterface * Self, struct IORequest * requ
 			{
 				request->io_Error = USB2Err_Device_Nak;
 			}
+			else if ( ( fn->fkt_PowerRequest ? fn->fkt_PowerRequest->Transfer != ioreq :
+				( fn->fkt_PowerState & USB2_PORT_POWER_BLOCKED ) != 0 ) )
+			{
+				request->io_Error = USB2Err_Device_Nak;
+			}
 			else if ( ( ! in ) && ( resource ) && ( ! Register_HasControlClaim ( resource->epr_Register, NULL ) ) )
 			{
 				request->io_Error = USB2Err_Stack_EndPointNotFound;

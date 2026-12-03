@@ -59,6 +59,11 @@ SEC_CODE void HUB_Handle_Stack( struct USBBase *usbbase, struct intern *in )
 		{
 			HUB_DFUDetach( usbbase, in, (PTR) msg );
 		}
+		else if ( ( in->Running ) && ( msg->nm_Type == USBNT_Function ) && ( msg->nm_Command == USBNC_PortPower ) &&
+			( msg->nm_Message.mn_Length == sizeof( struct USB2_PortPowerRequest ) ) )
+		{
+			HUB_PortPower( usbbase, in, (PTR) msg );
+		}
 
 		MSGPORT_REPLYMSG( msg );
 	}

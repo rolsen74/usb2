@@ -76,6 +76,10 @@ U32 notify_signal;
 
 			unit->unit_LinkTimerPending = FALSE;
 
+#ifdef WIRED_SERVICE_RX_OWNER
+			WIRED_SERVICE_RX_OWNER( unit );
+#endif
+
 #ifdef WIRED_REFRESH_FILTER
 			WIRED_REFRESH_FILTER( unit );
 #endif
@@ -97,6 +101,10 @@ U32 notify_signal;
 		/* Handle Messages from Network Stack */
 		if ( mask & unit->unit_BeginIOMsgPortBit )
 		{
+#ifdef WIRED_SERVICE_RX_OWNER
+			WIRED_SERVICE_RX_OWNER( unit );
+#endif
+
 			Handle_BeginIOMessages( unit );
 			Handle_AbortIOMessages( unit );
 

@@ -82,6 +82,7 @@ _main_Ifc_SetAlt ( struct USB2IFace * Self, struct USB2_Register * pubreg, struc
 	SEMAPHORE_OBTAIN ( &usbbase->usb_LockSemaphore );
 
 	if ( ( fn->fkt_Detach ) || ( fn->fkt_FreeMe ) || ( fn->fkt_PortRecovery ) || ( fn->fkt_DFUDetach ) || ( reg->reg_FreeMe )
+		 || ( fn->fkt_PowerRequest ) || ( fn->fkt_PowerState & USB2_PORT_POWER_BLOCKED )
 		 || ( ih->ih_Owner != reg ) || ( ih->ih_Changing ) || ( ! hn->hn_AcceptIO )
 		 || ( ( fn->fkt_Tier ) && ( fn->fkt_HCDGeneration != hn->hn_Generation ) ) )
 	{

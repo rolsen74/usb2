@@ -23,6 +23,8 @@ struct _XHCI
 };
 
 #define XHCI_RING_TRBS 256
+#define XHCI_ISO_PAIR_TRBS ( XHCI_RING_TRBS - 2 )
+#define XHCI_ISO_FRAME_WINDOW 895U
 
 struct XHCI_TRB
 {
@@ -85,6 +87,8 @@ struct XHCI_State
 {
 	U32 Capability_Length;
 	U8 Large_ESIT;
+	U8 Contiguous_Frame_ID;
+	U8 ISO_Lead_Frames;
 	U32 Operational;
 	U32 Runtime;
 	U32 Doorbells;

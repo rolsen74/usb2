@@ -32,13 +32,13 @@ S32 retval;
 
 			while( TRUE )
 			{
-				if (( fn->fkt_Detach ) || ( fn->fkt_FreeMe ))
+				if (( fn->fkt_Detach ) || ( fn->fkt_FreeMe ) || ( fn->fkt_PortRecovery ))
 				{
 					USBDEBUG( "__Function_Claim : Function Detached" );
 					break;
 				}
 
-				if ( fn->fkt_Owner )
+				if ( ( fn->fkt_Owner ) || ( fn->fkt_PowerRequest ) || ( fn->fkt_PowerState & ( USB2_PORT_POWER_BLOCKED | USB2_PORT_POWER_WAKE_PENDING ) ) )
 				{
 					USBDEBUG( "__Function_Claim : Function allready claimed" );
 					break;

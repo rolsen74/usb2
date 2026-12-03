@@ -101,9 +101,15 @@ NCM_SendBatch( struct devUnit *unit, struct IONode *node )
 			break;
 		}
 
+		command = request->ios2_Req.io_Command;
+
+		if ( command == USB2_ETH_CMD_NCM_TX_SEGMENT )
+		{
+			break;
+		}
+
 		length = TXFrameSize( request );
 
-		command = request->ios2_Req.io_Command;
 		table = 0;
 		wire = length;
 		size = base + entry * ( node->TxCount + 2 );
@@ -132,7 +138,8 @@ NCM_SendBatch( struct devUnit *unit, struct IONode *node )
 
 		request = (PTR) IExec->RemHead( &unit->unit_TxList );
 
-		if ( ! PrepareTXFrame( unit, request, length ? buffer + start : NULL, &node->TxFrames[node->TxCount] ) )
+		if ( ! PrepareTXFrame( unit, request, length ? buffer + start : NULL,
+			length ? limit - start : 0, &node->TxFrames[node->TxCount] ) )
 		{
 			ReplySanaRequest( unit, request );
 
@@ -154,7 +161,7 @@ NCM_SendBatch( struct devUnit *unit, struct IONode *node )
 
 		if ( extended )
 		{
-			wire = NCM_WriteExtendedDatagram( unit, buffer + table, buffer + frame, length, command );
+			wire = NCM_WriteExtendedDatagram( unit, buffer + table, buffer + frame, length, command, 0 );
 
 			if ( previous )
 			{

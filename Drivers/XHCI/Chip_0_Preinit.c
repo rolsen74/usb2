@@ -49,13 +49,18 @@ XHCI_Chip_Preinit ( struct USB2_HCDNode * hn )
 	hcs1 = PCI_READLONG ( XHCI_HCSPARAMS1 );
 	hcs2 = PCI_READLONG ( XHCI_HCSPARAMS2 );
 	hcc1 = PCI_READLONG ( XHCI_HCCPARAMS1 );
+	state->Contiguous_Frame_ID = !! ( hcc1 & ( 1U << 11 ) );
 	state->Capability_Length = cap & 0xff;
 	state->Operational = state->Capability_Length;
 
 	if ( ( cap >> 16 ) >= 0x0110 )
 	{
-		state->Large_ESIT = !! ( PCI_READLONG ( 0x1c ) & ( 1U << 4 ) );
+		value = PCI_READLONG ( XHCI_HCCPARAMS2 );
+		state->Large_ESIT = !! ( value & ( 1U << 4 ) );
 	}
+
+	value = hcs2 & 7;
+	state->ISO_Lead_Frames = ( hcs2 & 8 ) ? value : ( value + 7 ) / 8;
 
 	state->Runtime = PCI_READLONG ( XHCI_RTSOFF ) & ~0x1fUL;
 	state->Doorbells = PCI_READLONG ( XHCI_DBOFF ) & ~0x3UL;

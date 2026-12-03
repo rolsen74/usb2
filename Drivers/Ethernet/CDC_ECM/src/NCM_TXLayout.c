@@ -82,3 +82,50 @@ NCM_WorstFrameOffset( U32 divisor, U32 remainder, U32 start, U32 max_header )
 }
 
 // --
+
+U32
+NCM_MaxSegmentedFrame( const struct devUnit *unit, U32 capacity, S32 insert_vlan )
+{
+	U32 limit;
+
+	capacity = MIN( capacity, unit->unit_NCMOutMax );
+
+	if ( ( ! unit->unit_NCMExtended ) || ( ! unit->unit_NCMTxLSO ) || ( ! unit->unit_NCMTxLSOMax ) ||
+		( capacity <= unit->unit_NCMFrame ) || ( ( insert_vlan ) && ( ! unit->unit_NCMTxVLAN ) ) )
+	{
+		return ( 0 );
+	}
+
+	// unit_NCMFrame is the worst-case aligned offset for a single NTBX.
+	capacity -= unit->unit_NCMFrame;
+	limit = unit->unit_NCMTxLSOMax + ( insert_vlan ? NCM_VLAN_SIZE : 0 );
+
+	return ( MIN( limit, capacity ) );
+}
+
+// --
+
+U32
+NCM_TxFrameSize( const struct devUnit *unit, const struct IOSana2Req *request, U32 capacity )
+{
+	U32 limit;
+	U32 length;
+
+	if ( request->ios2_Req.io_Command != USB2_ETH_CMD_NCM_TX_SEGMENT )
+	{
+		return ( TXFrameSize( request ) );
+	}
+
+	if ( ! ( request->ios2_Req.io_Flags & SANA2IOF_RAW ) )
+	{
+		return ( 0 );
+	}
+
+	limit = NCM_MaxSegmentedFrame( unit, capacity, unit->unit_NCMTxVLAN );
+
+	length = request->ios2_DataLength;
+
+	return ( ( ( length >= NCM_ETH_HEADER ) && ( length <= limit ) ) ? length : 0 );
+}
+
+// --

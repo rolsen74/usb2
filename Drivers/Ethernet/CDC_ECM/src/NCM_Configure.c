@@ -323,7 +323,7 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	unit->unit_CDCSendSize = MAX( ETHERNET_MTU, tx_size );
 	unit->unit_NCMTxDatagrams = datagrams ? MIN( datagrams, WIRED_MAX_TX_FRAMES ) : WIRED_MAX_TX_FRAMES;
 
-	if ( WIRED_TX_BATCH_ENABLED( unit ) )
+	if ( ( extended ) || ( WIRED_TX_BATCH_ENABLED( unit ) ) )
 	{
 		unit->unit_CDCSendSize = MIN( tx, NCM_SEND_MAX );
 	}
@@ -337,6 +337,13 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	unit->unit_NCMTxDivisor = out.Divisor;
 	unit->unit_NCMTxRemainder = out.Remainder;
 	unit->unit_NCMRxAlignment = in.Alignment;
+
+	if ( extended )
+	{
+		rx = NCM_WorstFrameOffset( in.Divisor, in.Remainder, in.NDP + NCM_NDPX_SIZE + 1, NCM_MAX_ETH_HEADER );
+
+		unit->unit_NCMRx.MaximumCoalesced = rx < unit->unit_CDCReceiveSize ? unit->unit_CDCReceiveSize - rx : 0;
+	}
 
 	return ( TRUE );
 }

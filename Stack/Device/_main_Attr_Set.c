@@ -33,6 +33,13 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 	}
 
 #ifdef DRV_HUB
+	if ( ( tag == USB2Tag_Attr_PortPower ) && ( buffer ) && ( buffersize == sizeof( struct USB2_PortPower ) ) )
+	{
+		USB2_PortPower( usbbase, id, buffer );
+
+		return ( buffersize );
+	}
+
 	if ( ( tag == USB2Tag_Attr_DFUDetach ) && ( buffer ) && ( buffersize == sizeof( struct USB2_DFUDetach ) ) )
 	{
 		USB2_DFUDetach( usbbase, id, buffer );

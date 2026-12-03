@@ -452,9 +452,11 @@ struct USB2_IORequest
 
 #define USB2_ISO_PACKET_ERROR 0xffffU
 // Set in io_IsoFlags with an io_IsoPacketLengths array. The batch must start
-// at the active batch's next service interval on this endpoint. The first
-// batch uses zero flags. Check USB2Tag_Attr_ISOContinuation before using this.
+// at the active batch's next service interval on this endpoint.
 #define USB2_ISO_CONTINUE 0x01U
+// Start an explicitly scheduled xHCI stream. Use USB2_ISO_CONTINUE for its
+// following batches. Check USB2Tag_Attr_ISOContinuation before streaming.
+#define USB2_ISO_STREAM_START 0x02U
 
 enum USB2Error
 {
@@ -941,6 +943,34 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_DFUDetach ( USB2Tag_Dummy + 286 )
 // [G.] struct USB2_PIDPool[], filtered by interface ID. Copies whole records.
 #define USB2Tag_Attr_PIDPools ( USB2Tag_Dummy + 287 )
+// [S.] Synchronous selective USB power request on a claimed interface.
+#define USB2Tag_Attr_PortPower ( USB2Tag_Dummy + 295 )
+
+enum USB2PortPowerOperation
+{
+	USB2_PORT_POWER_STATUS,
+	USB2_PORT_POWER_SUSPEND,
+	USB2_PORT_POWER_RESUME,
+};
+
+#define USB2_PORT_POWER_ARM_WAKE 0x0001U
+#define USB2_PORT_POWER_SUSPENDED 0x0001U
+#define USB2_PORT_POWER_WAKE_ARMED 0x0002U
+#define USB2_PORT_POWER_REMOTE_RESUME 0x0004U
+#define USB2_PORT_POWER_UNKNOWN 0x0008U // Port transition could not be verified.
+#define USB2_PORT_POWER_WAKE_UNKNOWN 0x0010U // Device wake setting could not be verified.
+#define USB2_PORT_POWER_TRANSITION 0x0020U // Attr_Get only, while a request holds the I/O fence.
+#define USB2_PORT_POWER_BLOCKED ( USB2_PORT_POWER_SUSPENDED | USB2_PORT_POWER_UNKNOWN )
+#define USB2_PORT_POWER_WAKE_PENDING ( USB2_PORT_POWER_WAKE_ARMED | USB2_PORT_POWER_WAKE_UNKNOWN )
+
+struct USB2_PortPower
+{
+	struct USB2_Register *Registration;
+	U32 Operation;
+	U32 Flags;
+	U32 State;
+	S32 Result;
+};
 // [S.] Synchronous struct USB2_PIDGain, by interface ID. Returns the struct size on success.
 #define USB2Tag_Attr_PIDGain ( USB2Tag_Dummy + 288 )
 // Stack-wide USB2 AHI playback trim. Get returns a U32 percentage. Set takes USB2_AHIPlaybackVolume.
@@ -999,6 +1029,8 @@ struct USB2_ISOContinuation
 	U32 MaxPairUsecs; // Allowance for two batches, each using count * service interval.
 	U16 MaxInCapacity;
 	U16 MaxOutCapacity;
+	U16 MaxBatchPackets; // Zero if the controller imposes no additional packet limit.
+	U16 MinBatchUsecs; // Minimum duration for a batch in a two-batch stream.
 };
 
 // Function ID. USB2_ISOContinuation limits for this device and its controller.

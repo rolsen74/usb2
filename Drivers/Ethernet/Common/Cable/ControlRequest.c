@@ -12,11 +12,14 @@
 
 // --
 
-S32
-Wired_ControlRequest( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length )
+static S32
+ControlTransfer( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length, U32 *actual )
 {
 	struct USB2_SetupData *setup;
 	struct USB2_IORequest *ioreq;
+
+	U8 shorts;
+	S32 error;
 
 	ioreq = unit->unit_USBControlIOReq;
 	setup = unit->unit_USBRegister->Res_Control->SetupData;
@@ -31,13 +34,50 @@ Wired_ControlRequest( struct devUnit *unit, U8 type, U8 request, U16 value, U16 
 	ioreq->io_SetupData = setup;
 	ioreq->io_SetupLength = sizeof( *setup );
 	ioreq->io_TimeOut = 1000000;
+	shorts = ioreq->io_AllowShortPackets;
+
+	if ( actual )
+	{
+		*actual = 0;
+		ioreq->io_AllowShortPackets = TRUE;
+	}
 
 	IExec->DoIO( (PTR) ioreq );
 
 	ioreq->io_Data = NULL;
+	ioreq->io_AllowShortPackets = shorts;
+	error = ioreq->io_Error;
 
-	return ( ioreq->io_Error ? ioreq->io_Error :
-		( ioreq->io_Actual == length ? 0 : IOERR_BADLENGTH ) );
+	if ( ! error )
+	{
+		if ( ( ioreq->io_Actual > length ) || ( ( ! actual ) && ( ioreq->io_Actual != length ) ) )
+		{
+			error = IOERR_BADLENGTH;
+		}
+		else if ( actual )
+		{
+			*actual = ioreq->io_Actual;
+		}
+	}
+
+	return ( error );
+}
+
+// --
+
+S32
+Wired_ControlRequest( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length )
+{
+	return ( ControlTransfer( unit, type, request, value, index, data, length, NULL ) );
+}
+
+// --
+
+S32
+Wired_ControlRead( struct devUnit *unit, U8 request, U16 value, U16 index, U8 *data, U16 length, U32 *actual )
+{
+	return ( ControlTransfer( unit, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
+		request, value, index, data, length, actual ) );
 }
 
 // --

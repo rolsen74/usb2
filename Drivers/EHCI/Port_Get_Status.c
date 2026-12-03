@@ -93,11 +93,12 @@ U32 retval;
 			( ( status & EHCI_PS_CSC ) ? HUBF_Chg_Connection : 0 ) |
 			( ( status & EHCI_PS_PEC ) ? HUBF_Chg_Enable : 0 ) |
 			( ( status & EHCI_PS_OCC ) ? HUBF_Chg_Over_Current : 0 ) |
+			( ( status & EHCI_PS_FPR ) ? HUBF_Chg_Suspend : 0 ) |
 			( hn->hn_HCD.EHCI.PortResetChange[port] ? HUBF_Chg_Reset : 0 ) |
 			( ( status & EHCI_PS_CCS ) ? HUBF_Status_Connection : 0 ) |
 			( ( status & EHCI_PS_PE ) ? HUBF_Status_Enable : 0 ) |
 			( ( status & 0x00000010 ) ? HUBF_Status_Over_Current : 0 ) |
-			( ( status & 0x00000080 ) ? HUBF_Status_Suspend : 0 ) |
+			( ( status & ( EHCI_PS_SUSP | EHCI_PS_FPR ) ) ? HUBF_Status_Suspend : 0 ) |
 			( ( status & EHCI_PS_PR ) ? HUBF_Status_Reset : 0 ) |
 			( ( status & EHCI_PS_PP ) ? HUBF_Status_Power : 0 );
 

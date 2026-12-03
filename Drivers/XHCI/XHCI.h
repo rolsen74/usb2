@@ -20,6 +20,7 @@
 #define XHCI_HCSPARAMS1		  0x04
 #define XHCI_HCSPARAMS2		  0x08
 #define XHCI_HCCPARAMS1		  0x10
+#define XHCI_HCCPARAMS2		  0x1c
 #define XHCI_DBOFF			  0x14
 #define XHCI_RTSOFF			  0x18
 
@@ -32,6 +33,9 @@
 #define XHCI_PORTSC( port )	  ( 0x400 + ( ( ( port ) - 1 ) * 0x10 ) )
 
 #define XHCI_IMAN			  0x20
+#define XHCI_MFINDEX		  0x00
+#define XHCI_MFINDEX_MASK	  0x3fffU
+#define XHCI_ISO_FRAME_MASK	  0x7ffU
 #define XHCI_IMOD			  0x24
 #define XHCI_ERSTSZ			  0x28
 #define XHCI_ERSTBA			  0x30
@@ -118,6 +122,7 @@
 #define XHCI_CC_STOPPED_LENGTH_INVALID 27
 #define XHCI_CC_STOPPED_SHORT_PACKET 28
 #define XHCI_TRB_SIA			  0x80000000UL
+#define XHCI_TRB_FRAME_ID( microframe ) ( ( ( ( microframe ) >> 3 ) & XHCI_ISO_FRAME_MASK ) << 20 )
 
 static inline void
 XHCI_Sync ( void )
@@ -187,6 +192,7 @@ SEC_CODE void XHCI_Interrupt_Add ( struct USB2_HCDNode * hn, struct RealRequest 
 SEC_CODE void XHCI_Interrupt_Remove ( struct USB2_HCDNode * hn, struct RealRequest * req );
 SEC_CODE U32  XHCI_Interrupt_Length ( struct USB2_HCDNode * hn, struct RealRequest * req );
 SEC_CODE S32  XHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req );
+SEC_CODE S32  XHCI_Isochronous_Window ( struct USB2_HCDNode * hn, U32 first, U32 last );
 SEC_CODE void XHCI_Isochronous_Add ( struct USB2_HCDNode * hn, struct RealRequest * req );
 SEC_CODE void XHCI_Isochronous_Remove ( struct USB2_HCDNode * hn, struct RealRequest * req );
 SEC_CODE U32  XHCI_Isochronous_Length ( struct USB2_HCDNode * hn, struct RealRequest * req );

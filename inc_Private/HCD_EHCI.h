@@ -155,6 +155,8 @@
 #define EHCI_PS_PE					0x00000004UL	// RW  : Port enable
 #define EHCI_PS_PEC					0x00000008UL	// RWC : Port enable change
 #define EHCI_PS_OCC					0x00000020UL	// RWC : Over current change
+#define EHCI_PS_FPR					0x00000040UL	// RW  : Force port resume
+#define EHCI_PS_SUSP				0x00000080UL	// RW  : Port suspend
 #define EHCI_PS_PR					0x00000100UL	// RW  : Port reset
 #define EHCI_PS_LS					0x00000c00UL	// RO  : Line Status
 #define EHCI_PS_PP					0x00001000UL	// RW,RO : Port power

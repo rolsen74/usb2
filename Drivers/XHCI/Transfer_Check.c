@@ -21,6 +21,19 @@ XHCI_Transfer_Check ( struct USB2_HCDNode * hn, struct RealRequest * req )
 
 	ep = req->req_EndPoint;
 
+	if ( ep->ep_Type == EPATT_Type_Isochronous )
+	{
+		if ( ( ! req->req_HCD.XHCI.Finished ) && ( ! req->req_TimerAdded ) && ( req->req_Public.io_TimeOut ) )
+		{
+			XHCI_Event_Poll( hn );
+		}
+
+		if ( ( req->req_HCD.XHCI.Iso_Quiesced ) || ( req->req_Public.io_Error == USB2Err_Host_IsoDiscontinuity ) )
+		{
+			return ( TRUE );
+		}
+	}
+
 	// Before the watchdog forces a timeout, look for a completion already on the event ring.
 	if ( ( ! req->req_HCD.XHCI.Finished ) && ( ! req->req_TimerAdded ) && ( req->req_Public.io_TimeOut ) &&
 		 ( req->req_Public.io_Command == CMD_READ ) && ( req->req_Public.io_Length <= ep->ep_MaxPacketSize ) &&
@@ -64,7 +77,10 @@ XHCI_Transfer_Check ( struct USB2_HCDNode * hn, struct RealRequest * req )
 		req->req_Public.io_Error = USB2Err_Host_HostError;
 	}
 
-	XHCI_Endpoint_Recover ( hn, req, completion );
+	if ( ep->ep_Type != EPATT_Type_Isochronous )
+	{
+		XHCI_Endpoint_Recover ( hn, req, completion );
+	}
 
 	return ( TRUE );
 }

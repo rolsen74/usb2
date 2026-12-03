@@ -94,7 +94,7 @@ NCM_FrameTX( struct devUnit *unit, U8 *buffer, U32 length )
 
 	if ( unit->unit_NCMExtended )
 	{
-		return ( NCM_FrameExtendedTX( unit, buffer, length, 0 ) );
+		return ( NCM_FrameExtendedTX( unit, buffer, length, 0, 0 ) );
 	}
 
 	frame = unit->unit_NCMFrame;

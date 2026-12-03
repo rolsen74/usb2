@@ -155,7 +155,8 @@ USB2_DFUDetach( struct USBBase *usbbase, USB2_ID id, struct USB2_DFUDetach *deta
 
 			if ( request.Timeout )
 			{
-				if ( ( fn->fkt_DFUDetach ) || ( fn->fkt_PortRecovery ) )
+				if ( ( fn->fkt_DFUDetach ) || ( fn->fkt_PortRecovery ) || ( fn->fkt_PowerRequest ) ||
+					( fn->fkt_PowerState & USB2_PORT_POWER_BLOCKED ) )
 				{
 					detach->Result = USB2_DFU_DETACH_BUSY;
 				}

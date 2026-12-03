@@ -67,7 +67,8 @@ __myHandle_WatchDog ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 			&& ( ( ep->ep_Type == EPATT_Type_Bulk ) || ( ep->ep_Type == EPATT_Type_Interrupt ) );
 
 		// Preserve a completed short packet or ZLP if the timer ran first.
-		if ( ( ( single_packet ) || ( ( ( hn->hn_IsEHCI ) || ( hn->hn_HCDType == HCDTYPE_UHCI ) )
+		if ( ( ( single_packet ) || ( ( ( hn->hn_IsEHCI ) || ( hn->hn_HCDType == HCDTYPE_UHCI ) ||
+					( hn->hn_HCDType == HCDTYPE_XHCI ) )
 				 && ( ep->ep_Type == EPATT_Type_Isochronous ) ) ) && ( HCD_TRANSFER_CHECK ( hn, ioreq, FALSE ) ) )
 		{
 			SEMAPHORE_RELEASE ( &fn->fkt_Semaphore );

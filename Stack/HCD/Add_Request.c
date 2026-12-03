@@ -50,7 +50,7 @@ myAdd_Request ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struct RealR
 	if ( ( ep->ep_Type == EPATT_Type_Isochronous ) && ( ioreq->req_Public.io_IsoPacketLengths ) &&
 		( ioreq->req_Public.io_IsoFlags & USB2_ISO_CONTINUE ) &&
 		( ( ! ep->ep_Request_Active ) || ( ( ! hn->hn_IsEHCI ) && ( ! hn->hn_IsOHCI ) &&
-			( hn->hn_HCDType != HCDTYPE_UHCI ) ) ) )
+			( hn->hn_HCDType != HCDTYPE_UHCI ) && ( hn->hn_HCDType != HCDTYPE_XHCI ) ) ) )
 	{
 		ioreq->req_Public.io_Error = USB2Err_Host_IsoDiscontinuity;
 
@@ -397,6 +397,17 @@ __HCD_Request_CanStart ( struct USB2_HCDNode * hn, struct RealRequest * ioreq )
 
 		return ( ( speed == USBSPEED_Full ) && ( count ) && ( count <= budget ) &&
 			( active->req_Public.io_IsoPacketCount <= budget - count ) );
+	}
+#endif
+
+#ifdef DRV_XHCI
+	if ( hn->hn_HCDType == HCDTYPE_XHCI )
+	{
+		count = ioreq->req_Public.io_IsoPacketCount;
+
+		return ( ( ioreq->req_Public.io_IsoFlags & USB2_ISO_CONTINUE ) &&
+			( active->req_HCD.XHCI.Iso_Scheduled ) && ( count ) && ( count <= XHCI_ISO_PAIR_TRBS ) &&
+			( active->req_Public.io_IsoPacketCount <= XHCI_ISO_PAIR_TRBS - count ) );
 	}
 #endif
 

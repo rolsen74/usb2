@@ -16,10 +16,12 @@
 #define NCM_TX_IP4_CHECKSUM 0x0002
 #define NCM_TX_TRANSPORT_CHECKSUM 0x0004
 #define NCM_TX_INSERT_VLAN 0x0008
+#define NCM_TX_SEGMENT 0x0010
 #define NCM_TX_FLAG_TCP 0x02
 #define NCM_TX_FLAG_UDP 0x03
 #define NCM_TX_FLAG_IP4 0x08
 #define NCM_TX_FLAG_IP6 0x0c
+#define NCM_TX_FLAG_IP_MASK 0x0c
 
 // --
 
@@ -39,12 +41,13 @@ WriteChecksum( U8 *ndp, U8 *ip, U32 l2, U32 length, U16 command )
 		flags = NCM_TX_FLAG_IP4;
 		protocol = ip[9];
 
-		if ( command == USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM )
+		if ( ( command == USB2_ETH_CMD_NCM_TX_IP4_CHECKSUM ) || ( command == USB2_ETH_CMD_NCM_TX_SEGMENT ) )
 		{
 			ip[10] = 0;
 			ip[11] = 0;
 		}
-		else
+
+		if ( NCM_TX_TRANSPORT_COMMAND( command ) )
 		{
 			length = l2 + NCM_GetNetwork16( ip + 2 );
 		}
@@ -57,7 +60,7 @@ WriteChecksum( U8 *ndp, U8 *ip, U32 l2, U32 length, U16 command )
 		length = l2 + l3 + NCM_GetNetwork16( ip + 4 );
 	}
 
-	if ( command == USB2_ETH_CMD_NCM_TX_TRANSPORT_CHECKSUM )
+	if ( NCM_TX_TRANSPORT_COMMAND( command ) )
 	{
 		transport = ip + l3;
 
@@ -85,7 +88,7 @@ WriteChecksum( U8 *ndp, U8 *ip, U32 l2, U32 length, U16 command )
 // --
 
 U32
-NCM_WriteExtendedDatagram( struct devUnit *unit, U8 *ndp, U8 *frame, U32 length, U16 command )
+NCM_WriteExtendedDatagram( struct devUnit *unit, U8 *ndp, U8 *frame, U32 length, U16 command, U16 mss )
 {
 	U32 padded;
 	U32 crc;
@@ -123,7 +126,24 @@ NCM_WriteExtendedDatagram( struct devUnit *unit, U8 *ndp, U8 *frame, U32 length,
 			NCM_TX_IP4_CHECKSUM : NCM_TX_TRANSPORT_CHECKSUM;
 	}
 
-	padded = MAX( length, ( requests & NCM_TX_INSERT_VLAN ) ? 60 - NCM_VLAN_SIZE : 60 );
+	if ( mss )
+	{
+		requests |= NCM_TX_SEGMENT;
+
+		if ( ( ndp[15] & NCM_TX_FLAG_IP_MASK ) == NCM_TX_FLAG_IP4 )
+		{
+			requests |= NCM_TX_IP4_CHECKSUM;
+		}
+
+		CDC_Put16( ndp + 18, mss );
+
+		// The adapter pads each segment. NDPX describes the full datagram.
+		padded = length;
+	}
+	else
+	{
+		padded = MAX( length, ( requests & NCM_TX_INSERT_VLAN ) ? 60 - NCM_VLAN_SIZE : 60 );
+	}
 
 	memset( frame + length, 0, padded - length );
 
@@ -150,7 +170,7 @@ NCM_WriteExtendedDatagram( struct devUnit *unit, U8 *ndp, U8 *frame, U32 length,
 // --
 
 U32
-NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length, U16 command )
+NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length, U16 command, U16 mss )
 {
 	U32 start;
 	U32 header;
@@ -173,7 +193,7 @@ NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length, U16 command )
 
 	memset( buffer, 0, frame );
 
-	padded = NCM_WriteExtendedDatagram( unit, buffer + unit->unit_NCMNDP, buffer + frame, length, command );
+	padded = NCM_WriteExtendedDatagram( unit, buffer + unit->unit_NCMNDP, buffer + frame, length, command, mss );
 
 	block = frame + padded;
 
@@ -195,9 +215,16 @@ NCM_FrameExtendedTX( struct devUnit *unit, U8 *buffer, U32 length, U16 command )
 U32
 NCM_FrameRequestTX( struct devUnit *unit, struct IOSana2Req *request, U8 *buffer, U32 length )
 {
-	if ( NCM_TX_CHECKSUM_COMMAND( request->ios2_Req.io_Command ) )
+	U16 command;
+	U16 mss;
+
+	command = request->ios2_Req.io_Command;
+
+	if ( NCM_TX_CHECKSUM_COMMAND( command ) )
 	{
-		return ( NCM_FrameExtendedTX( unit, buffer, length, request->ios2_Req.io_Command ) );
+		mss = ( command == USB2_ETH_CMD_NCM_TX_SEGMENT ) ? request->ios2_PacketType : 0;
+
+		return ( NCM_FrameExtendedTX( unit, buffer, length, command, mss ) );
 	}
 
 	return ( Wired_FrameTX( unit, buffer, length ) );

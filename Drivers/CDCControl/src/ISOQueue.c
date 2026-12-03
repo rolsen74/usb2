@@ -50,9 +50,9 @@ CDC_ISOQueueSubmit( struct CDCISOQueue *queue, U8 *record, U32 count, S32 contin
 		transfer->IO->io_TimeOut += count * queue->Endpoint->Period;
 	}
 
-	if ( ( continuous ) && ( queue->Next ) )
+	if ( continuous )
 	{
-		transfer->IO->io_IsoFlags = USB2_ISO_CONTINUE;
+		transfer->IO->io_IsoFlags = queue->Next ? USB2_ISO_CONTINUE : USB2_ISO_STREAM_START;
 	}
 
 	queue->Next++;

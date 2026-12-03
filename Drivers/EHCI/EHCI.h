@@ -81,6 +81,9 @@ SEC_CODE void	EHCI_Chip_Dealloc( struct USB2_HCDNode *hn );
 
 SEC_CODE S32	EHCI_Port_Clr_Connect_Chg( struct USB2_HCDNode *hn, U32 port );
 SEC_CODE S32	EHCI_Port_Clr_Enable( struct USB2_HCDNode *hn, U32 port );
+SEC_CODE S32	EHCI_Port_Set_Suspend( struct USB2_HCDNode *hn, U32 port );
+SEC_CODE S32	EHCI_Port_Clr_Suspend( struct USB2_HCDNode *hn, U32 port );
+SEC_CODE S32	EHCI_Port_Clr_Suspend_Chg( struct USB2_HCDNode *hn, U32 port );
 SEC_CODE S32	EHCI_Port_Clr_Enable_Chg( struct USB2_HCDNode *hn, U32 port );
 SEC_CODE S32	EHCI_Port_Clr_OverCurrent_Chg( struct USB2_HCDNode *hn, U32 port );
 SEC_CODE S32	EHCI_Port_Clr_Reset_Chg( struct USB2_HCDNode *hn, U32 port );
