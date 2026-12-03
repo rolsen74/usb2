@@ -19,13 +19,16 @@ SEC_CODE void __Mouse_Scroll(
 	struct RealRequest *ioreq,
 	struct HID_BitNode *bn,
 	U32 idx,
-	U32 id UNUSED )
+	U32 usage )
 {
-S32 val;
+S32 raw;
+	S64 value;
 
-	val = Report_Read_Value( usbbase, ioreq, bn, idx, bn->MinLogical < 0 );
+	raw = Report_Read_Value( usbbase, ioreq, bn, idx, bn->MinLogical < 0 );
 
-	Input_Mouse_Scroll( usbbase, rn, val );
+	value = ( bn->MinLogical < 0 ) ? (S64) raw : (S64) (U32) raw;
+
+	Input_Mouse_Scroll( usbbase, rn, MIN( value, INT32_MAX ), usage == 0x000c0238 );
 }
 
 // --

@@ -147,7 +147,7 @@ HID_DEBUG(
 
 	// --
 
-	if ( ( pi.level ) || ( pi.gn != &gstack ) )
+	if ( ( pi.level ) || ( pi.delimiter_open ) || ( pi.gn != &gstack ) )
 	{
 		goto bailout;
 	}

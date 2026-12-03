@@ -103,6 +103,7 @@ struct HIDData { struct HID_ReportLayout *Layouts[256]; U8 NumberedInput; };
 struct HID_UsageNode { struct HID_UsageNode *Next; U32 Min,Max; };
 struct HID_BitNode {
     struct HID_BitNode *Next;
+    U8 Keys[32];
     struct HID_UsageNode *UsageHeader;
     U32 ReportID, BitCount, BitSize, BitOffset, Flags;
     S64 MinLogical,MaxLogical;
@@ -146,6 +147,9 @@ static void IO_DO(struct IOStdReq *io) {
     assert(event_count < 128);
     events[event_count++] = *(struct InputEvent *)io->io_Data;
 }
+static void Input_Mouse_Scroll(struct USBBase *b, struct HID_ReportNode *n, S32 v, S32 horizontal) {
+    (void)b; (void)n; (void)v; (void)horizontal;
+}
 static void USB_Send_LED(struct USBBase *b, struct HID_ReportNode *n, U16 leds) {
     (void)b; (void)n;
     last_leds = leds;
@@ -175,6 +179,17 @@ static void report(struct USBBase *base, struct HID_ReportNode *node, U8 id, U8 
 int main(void) {
     struct USBBase base = {0};
     struct HID_ReportNode node = {0};
+    {
+        struct USBBase rollover = {0};
+        struct HID_ReportNode keys = {0};
+        boot(&rollover,&keys,2,4);
+        boot(&rollover,&keys,0,1);
+        assert(!(rollover.usb_HID_Qualifiers & 1));
+        assert(keys.Keys[0] & (1U << 4));
+        boot(&rollover,&keys,0,0);
+        assert(!(keys.Keys[0] & (1U << 4)));
+        event_count = 0;
+    }
     boot(&base,&node,0,0x2a);
     expect(0x41,0);
     boot(&base,&node,0,0);
@@ -335,6 +350,34 @@ int main(void) {
         expect(0x62,IEQUALIFIER_CAPSLOCK);
         boot(&fixed,&keyboard,0,0);
         expect(0xe2,IEQUALIFIER_CAPSLOCK);
+    }
+
+    {
+        struct USBBase rollover = {0};
+        struct HID_ReportNode input = {0};
+        struct HID_ReportLayout layout = {.Owner = {&input}};
+        struct HID_UsageNode modifier = {.Min=0x700e1,.Max=0x700e1};
+        struct HID_UsageNode keys = {.Min=0x70000,.Max=0x700ff};
+        struct HID_BitNode array = {.UsageHeader=&keys,.ReportID=1,.BitCount=1,
+            .BitSize=8,.BitOffset=16,.MaxLogical=255};
+        struct HID_BitNode shift = {.Next=&array,.UsageHeader=&modifier,.ReportID=1,.BitCount=1,
+            .BitSize=1,.BitOffset=8,.Flags=2,.MaxLogical=1};
+        struct HIDData report_hid = {.Layouts={[1]=&layout},.NumberedInput=1};
+        U8 bytes[] = {1,1,4};
+        struct RealRequest request = {.req_Public={bytes,sizeof(bytes),sizeof(bytes)}};
+
+        input.BitHeader = &shift;
+        input.HIDData = &report_hid;
+        __Keyboard_Data(&rollover,&input,&request);
+        bytes[1] = 0;
+        bytes[2] = 1;
+        __Keyboard_Data(&rollover,&input,&request);
+        assert(!(rollover.usb_HID_Qualifiers & IEQUALIFIER_LSHIFT));
+        assert(input.Keys[0] & (1U << 4));
+        bytes[2] = 0;
+        __Keyboard_Data(&rollover,&input,&request);
+        assert(!(input.Keys[0] & (1U << 4)));
+        event_count = 0;
     }
 
     struct HID_UsageNode modifier_range = { .Min=0x700e0, .Max=0x700e7 };

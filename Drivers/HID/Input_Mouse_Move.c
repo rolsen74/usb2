@@ -30,8 +30,8 @@ struct IOStdReq *ioreq;
 		Event->ie_SubClass	= 0;
 		Event->ie_Code		= IECODE_NOBUTTON;
 		Event->ie_Qualifier	= IEQUALIFIER_RELATIVEMOUSE | usbbase->usb_HID_Qualifiers;
-		Event->ie_X			= x;
-		Event->ie_Y			= y;
+		Event->ie_X			= MIN( MAX( x, INT16_MIN ), INT16_MAX );
+		Event->ie_Y			= MIN( MAX( y, INT16_MIN ), INT16_MAX );
 
 		ioreq = & rn->Input_IOReq;
 		ioreq->io_Command	= IND_ADDEVENT;

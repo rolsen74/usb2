@@ -70,6 +70,7 @@ __Keyboard_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct Real
 	struct HIDData *hd;
 
 	U8 keys[32];
+	U8 field[32];
 	U8 *data;
 	U32 id;
 	U32 report;
@@ -83,9 +84,21 @@ __Keyboard_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct Real
 
 	for ( bn = Header_Head( &rn->BitHeader ); bn; bn = Node_Next( bn ) )
 	{
-		if ( ( bn->ReportID == id ) && ( ! ReadKeys( usbbase, ioreq, bn, keys ) ) )
+		if ( bn->ReportID != id )
 		{
-			return;
+			continue;
+		}
+
+		MEM_SET( field, 0, sizeof( field ) );
+
+		if ( ReadKeys( usbbase, ioreq, bn, field ) )
+		{
+			MEM_COPY( field, bn->Keys, sizeof( field ) );
+		}
+
+		for ( index = 0; index < sizeof( keys ); index++ )
+		{
+			keys[index] |= bn->Keys[index];
 		}
 	}
 

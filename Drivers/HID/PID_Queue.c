@@ -67,12 +67,14 @@ HID_PID_Process( struct USBBase *usbbase, struct HIDData *hd )
 {
 	struct HID_PIDCommand *request;
 
-	while ( ( request = MSGPORT_GETMSG( &hd->PID_MsgPort ) ) )
+	if ( ( request = MSGPORT_GETMSG( &hd->PID_MsgPort ) ) )
 	{
 		request->Result = request->Gain ? HID_PID_Gain( usbbase, hd, request->Gain ) :
 			HID_PID_Transfer( usbbase, hd, request );
 
 		MSGPORT_REPLYMSG( request );
+
+		TASK_SIGNAL( hd->TaskAdr, hd->PID_MsgPort.ump_Signal.sig_Signal_Mask );
 	}
 }
 

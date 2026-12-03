@@ -13,6 +13,12 @@
 
 // --
 
+#ifdef DRV_HID
+SEC_CODE U32 HID_Touch_Calibration( struct USBBase *usbbase, USB2_ID id, PTR buffer, U32 size, S32 write );
+#endif
+
+// --
+
 SEC_CODE static U32
 _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buffersize )
 {
@@ -31,6 +37,13 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 
 		return ( USB2_SetAHIPlaybackRoute( usbbase, &update ) ? sizeof( update ) : 0 );
 	}
+
+#ifdef DRV_HID
+	if ( tag == USB2Tag_Attr_HIDTouchCalibration )
+	{
+		return ( HID_Touch_Calibration( usbbase, id, buffer, buffersize, TRUE ) );
+	}
+#endif
 
 #ifdef DRV_HUB
 	if ( ( tag == USB2Tag_Attr_PortPower ) && ( buffer ) && ( buffersize == sizeof( struct USB2_PortPower ) ) )

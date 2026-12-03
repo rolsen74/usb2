@@ -14,7 +14,7 @@
 // --
 
 SEC_CODE void
-Input_Mouse_Scroll( struct USBBase *usbbase, struct HID_ReportNode *rn, S32 v )
+Input_Mouse_Scroll( struct USBBase *usbbase, struct HID_ReportNode *rn, S32 v, S32 horizontal )
 {
 struct InputEvent *Event;
 struct IOStdReq *ioreq;
@@ -35,8 +35,9 @@ S64 delta;
 		Event->ie_SubClass	= 0;
 		Event->ie_Code		= 0;
 		Event->ie_Qualifier	= usbbase->usb_HID_Qualifiers;
-		Event->ie_X			= 0;
-		Event->ie_Y			= MIN( MAX( delta, INT16_MIN ), INT16_MAX );
+		delta = MIN( MAX( delta, INT16_MIN ), INT16_MAX );
+		Event->ie_X			= horizontal ? delta : 0;
+		Event->ie_Y			= horizontal ? 0 : delta;
 
 		ioreq = & rn->Input_IOReq;
 		ioreq->io_Command	= IND_WRITEEVENT;

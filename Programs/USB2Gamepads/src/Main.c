@@ -25,16 +25,16 @@ static const char Version[] __attribute__((used)) = "$VER: USB2Gamepads 1.1 (30.
 static S32
 ShowGamepads( struct USB2IFace *usb2 )
 {
-	struct USB2_GamepadState *states;
+	struct USB2_GamepadCollection *collections;
 	struct USB2_GamepadState *pad;
-	struct USB2_GamepadCaps caps;
+	struct USB2_GamepadCaps *caps;
 
 	U32 needed;
 	U32 size;
 	U32 index;
 	U32 axis;
 
-	needed = usb2->USB2_Attr_Get( 0, USB2Tag_Attr_HIDGamepads, NULL, 0 );
+	needed = usb2->USB2_Attr_Get( 0, USB2Tag_Attr_HIDGamepadCollections, NULL, 0 );
 
 	if ( ! needed )
 	{
@@ -43,35 +43,34 @@ ShowGamepads( struct USB2IFace *usb2 )
 		return ( RETURN_OK );
 	}
 
-	states = AllocVecTags( needed, TAG_END );
+	collections = AllocVecTags( needed, TAG_END );
 
-	if ( ! states )
+	if ( ! collections )
 	{
 		return ( RETURN_FAIL );
 	}
 
-	size = usb2->USB2_Attr_Get( 0, USB2Tag_Attr_HIDGamepads, states, needed );
+	size = usb2->USB2_Attr_Get( 0, USB2Tag_Attr_HIDGamepadCollections, collections, needed );
 
 	size = ( size < needed ) ? size : needed;
 
-	for( index = 0; index < size / sizeof( *states ); index++ )
+	for( index = 0; index < size / sizeof( *collections ); index++ )
 	{
-		pad = &states[index];
+		pad = &collections[index].State;
+		caps = &collections[index].Caps;
 
-		Printf( "Interface %08lx%08lx  buttons %08lx  hat %ld\n",
-			(U32) ( pad->InterfaceID >> 32 ), (U32) pad->InterfaceID, pad->Buttons, (S32) pad->Hat );
+		Printf( "Interface %08lx%08lx  collection %lu  buttons %08lx  hat %ld\n",
+			(U32) ( pad->InterfaceID >> 32 ), (U32) pad->InterfaceID, collections[index].Collection,
+			pad->Buttons, (S32) pad->Hat );
 
-		if ( usb2->USB2_Attr_Get( pad->InterfaceID, USB2Tag_Attr_HIDGamepadCaps, &caps, sizeof( caps ) ) == sizeof( caps ) )
+		Printf( "  Declared axes %02lx  buttons %08lx  hat %s\n",
+			caps->AxisMask, caps->ButtonMask, ( caps->Flags & USB2_GAMEPAD_HAS_HAT ) ? "yes" : "no" );
+
+		if ( caps->Flags & ( USB2_GAMEPAD_PID_OUTPUT | USB2_GAMEPAD_PID_FEATURE ) )
 		{
-			Printf( "  Declared axes %02lx  buttons %08lx  hat %s\n",
-				caps.AxisMask, caps.ButtonMask, ( caps.Flags & USB2_GAMEPAD_HAS_HAT ) ? "yes" : "no" );
-
-			if ( caps.Flags & ( USB2_GAMEPAD_PID_OUTPUT | USB2_GAMEPAD_PID_FEATURE ) )
-			{
-				Printf( "  HID PID reports advertised%s%s\n",
-					( caps.Flags & USB2_GAMEPAD_PID_OUTPUT ) ? " output" : "",
-					( caps.Flags & USB2_GAMEPAD_PID_FEATURE ) ? " feature" : "" );
-			}
+			Printf( "  HID PID reports advertised%s%s\n",
+				( caps->Flags & USB2_GAMEPAD_PID_OUTPUT ) ? " output" : "",
+				( caps->Flags & USB2_GAMEPAD_PID_FEATURE ) ? " feature" : "" );
 		}
 
 		if ( ! pad->Sequence )
@@ -88,7 +87,7 @@ ShowGamepads( struct USB2IFace *usb2 )
 		}
 	}
 
-	FreeVec( states );
+	FreeVec( collections );
 
 	return ( RETURN_OK );
 }
@@ -107,7 +106,7 @@ main( int argc, char **argv )
 		( ( argc != 2 ) && ( ( argc != 4 ) || ( ( strcmp( argv[2], "POOL" ) ) && ( strcmp( argv[2], "GAIN" ) ) ) ) &&
 			( ( argc != 5 ) || ( ( strcmp( argv[2], "GET" ) ) && ( strcmp( argv[2], "SET" ) ) && ( strcmp( argv[2], "GAIN" ) ) ) ) ) ) )
 	{
-		PutStr( "USB2Gamepads [PID [GET|SET INDEX FILE | POOL INDEX | GAIN INDEX [VALUE]]]\n" );
+		PutStr( "USB2Gamepads [PID [GET|SET SELECTOR FILE | POOL SELECTOR | GAIN SELECTOR [VALUE]]]\n" );
 
 		return ( RETURN_WARN );
 	}

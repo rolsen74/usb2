@@ -945,6 +945,12 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_PIDPools ( USB2Tag_Dummy + 287 )
 // [S.] Synchronous selective USB power request on a claimed interface.
 #define USB2Tag_Attr_PortPower ( USB2Tag_Dummy + 295 )
+// [G.] struct USB2_GamepadCollection[], ID zero or interface ID.
+#define USB2Tag_Attr_HIDGamepadCollections ( USB2Tag_Dummy + 296 )
+// [G.] struct USB2_HIDTouchFrame[], ID zero or interface ID.
+#define USB2Tag_Attr_HIDTouchFrames ( USB2Tag_Dummy + 297 )
+// [GS] struct USB2_HIDTouchCalibration, by touchscreen interface ID.
+#define USB2Tag_Attr_HIDTouchCalibration ( USB2Tag_Dummy + 298 )
 
 enum USB2PortPowerOperation
 {
@@ -1229,6 +1235,49 @@ struct USB2_GamepadCaps
 	U32 AxisMask;   // Same axis order as USB2_GamepadState.
 	U32 ButtonMask; // HID Button usages 1 through 32.
 	U32 Flags;      // USB2_GAMEPAD_* capabilities advertised by the descriptor.
+};
+
+struct USB2_GamepadCollection
+{
+	U32 Collection; // One-based application collection ordinal on the interface.
+	struct USB2_GamepadCaps Caps;
+	struct USB2_GamepadState State;
+};
+
+#define USB2_HID_TOUCH_MAX_CONTACTS 32
+#define USB2_HID_TOUCH_TRUNCATED ( 1U << 0 )
+#define USB2_HID_TOUCH_HAS_SCAN_TIME ( 1U << 1 )
+#define USB2_HID_TOUCH_DOWN ( 1U << 0 )
+#define USB2_HID_TOUCH_CONFIDENT ( 1U << 1 )
+
+struct USB2_HIDTouchContact
+{
+	U32 ID;
+	U32 X;
+	U32 Y;
+	U32 RangeX;
+	U32 RangeY;
+	U32 Flags;
+};
+
+struct USB2_HIDTouchFrame
+{
+	USB2_ID InterfaceID;
+	U32 Collection; // One-based application collection ordinal.
+	U32 Sequence; // Zero until the first complete frame.
+	U32 ScanTime;
+	U32 Count;
+	U32 Flags;
+	struct USB2_HIDTouchContact Contacts[USB2_HID_TOUCH_MAX_CONTACTS];
+};
+
+struct USB2_HIDTouchCalibration
+{
+	U32 MinimumX; // Normalized crop bounds, 0 to 65535.
+	U32 MaximumX;
+	U32 MinimumY;
+	U32 MaximumY;
+	U32 Rotation; // Clockwise quarter turns, 0 to 3.
 };
 
 enum USB2_StackState

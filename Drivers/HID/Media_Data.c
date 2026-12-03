@@ -118,6 +118,13 @@ HID_Media_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealR
 				usage = Report_Get_Usage( bn, value - bn->MinLogical, FALSE );
 			}
 
+			if ( ( usage == 0x000c0238 ) && ( ( bn->Flags & 6 ) == 6 ) )
+			{
+				Input_Mouse_Scroll( usbbase, rn, MIN( value, INT32_MAX ), TRUE );
+
+				continue;
+			}
+
 			for( key = 0; key < sizeof( MediaUsages ) / sizeof( MediaUsages[0] ); key++ )
 			{
 				if ( usage == ( 0x000c0000U | MediaUsages[key] ) )

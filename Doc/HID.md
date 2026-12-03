@@ -1,6 +1,13 @@
 # USB HID
 
-The HID driver handles USB keyboards and mice in boot and report modes.
+The HID driver handles USB keyboards and mice in boot and report modes
+and binds standalone HID Keypad and Pointer collections. Keyboard
+rollover preserves the affected key array while processing valid
+modifier updates. Report-mode keyboards use their interrupt OUT
+endpoint for LEDs when available. LED failures receive bounded retries.
+Horizontal AC Pan works with Mouse, Pointer and Consumer Control
+collections.
+The driver uses the cached HID class descriptor where it is valid.
 Report mode drops incomplete packets before decoding them, so missing fields
 do not generate false key or button releases.
 
@@ -18,7 +25,24 @@ presses the left mouse button, movement while held drags, and lifting releases
 the button. Touchscreens that report multiple contacts in parallel or hybrid
 mode keep the pointer on the same finger for the duration of the drag. Lift all
 fingers before starting a new drag if a second finger is still down. AmigaOS
-receives one pointer, so applications receive mouse input from this path.
+receives one pointer for Workbench and mouse-only programs.
+
+Applications can query `USB2Tag_Attr_HIDTouchFrames` with ID zero or a
+touch interface ID. The stack returns one `USB2_HIDTouchFrame` per touch
+collection. Each is the latest complete frame and overwrites the
+previous frame. The call returns the required byte count and copies only
+whole records. A zero sequence indicates that the device has yet to
+report a complete frame. Contacts include identity, tip, confidence and
+descriptor-relative coordinates. Scan Time and truncation flags indicate
+when the device reported a scan time or the frame exceeded the 32-contact
+snapshot limit.
+
+Use `USB2Tag_Attr_HIDTouchCalibration` with the interface ID and a
+`USB2_HIDTouchCalibration` structure to read or change the current pointer
+calibration. Crop bounds range from 0 to 65535 on each axis. Rotation is
+zero to three clockwise quarter turns. Calibration applies to pointer
+events from the next completed frame and lasts until the interface
+detaches. The raw snapshots retain their original coordinates.
 
 Consumer Control reports can emit AmigaOS raw keys for stop, play/pause,
 previous and next track, shuffle, and repeat. Those events can be used by
@@ -30,11 +54,17 @@ from the archive to see the advertised controls and latest input.
 Controllers are visible before the first report, with a zero sequence
 number until input arrives.
 
-Native clients can use `USB2Tag_Attr_HIDGamepadCaps` to enumerate controllers
+Native clients can use `USB2Tag_Attr_HIDGamepadCollections` to enumerate
+every supported application collection. Each record combines the current
+state and capabilities and carries a collection ordinal alongside the
+interface ID. Array and variable buttons are supported. Axes can use
+full-width 32-bit logical ranges.
+
+Existing clients can use `USB2Tag_Attr_HIDGamepadCaps` to enumerate controllers
 and read their declared axes, buttons, hat, and HID PID output or feature
 report flags. Query `USB2Tag_Attr_HIDGamepads` for the controller state.
-Both attributes accept ID zero for all controllers or an interface ID for
-one controller. They return the required byte count and copy whole records.
+The older attributes retain the first gamepad collection on each
+interface. All three attributes accept ID zero or an interface ID. They return the required byte count and copy whole records.
 An interface ID identifies the controller until detachment. Refresh the
 list after reconnecting.
 
@@ -49,14 +79,15 @@ on HID class `0x03` controllers with PID output or feature reports.
 
 ```text
 USB2Gamepads PID
-USB2Gamepads PID GET INDEX FILE
-USB2Gamepads PID SET INDEX FILE
-USB2Gamepads PID POOL INDEX
-USB2Gamepads PID GAIN INDEX [VALUE]
+USB2Gamepads PID GET SELECTOR FILE
+USB2Gamepads PID SET SELECTOR FILE
+USB2Gamepads PID POOL SELECTOR
+USB2Gamepads PID GAIN SELECTOR [VALUE]
 ```
 
-The first command lists report indices, interface IDs, report types,
-and lengths. `GET` saves a feature report. `SET` sends an output or
+The first command prints each report as
+`interface-id:type:report-id` followed by its length. Copy that selector
+into the relevant command. The interface ID changes on reconnection. `GET` saves a feature report. `SET` sends an output or
 feature report from a binary file. The file must match the advertised
 length and include the report ID byte for numbered reports. Run the
 list again after a controller connects or disconnects.
@@ -67,13 +98,13 @@ The transfer returns the full buffer size on success. A feature read
 fills the transfer's data buffer in place. The stack serializes the
 control requests with the HID worker while input stays available.
 
-Use `PID POOL INDEX` on a listed PID Pool Feature report to read the
+Use `PID POOL SELECTOR` on a listed PID Pool Feature report to read the
 advertised RAM pool size, simultaneous effect count, and management
 and sharing flags. Fields are shown when the descriptor defines them.
 Native clients can query `USB2Tag_Attr_PIDPools` on the interface ID for
 the field locations, keyed by report ID.
 
-`PID GAIN INDEX` reads the device-wide force-feedback gain and its
+`PID GAIN SELECTOR` reads the device-wide force-feedback gain and its
 logical range from the selected Device Gain Feature report. Append a
 decimal value in that range to set the gain and read it back. A write
 requires a report whose sole data field is the gain. The stack preserves

@@ -58,6 +58,8 @@ S32 retval;
 	MEM_COPY( usbbase->usb_TimeRequest, & rn->Timer_IOReq, sizeof( struct TimeRequest ));
 	rn->Timer_IOReq.Request.io_Message.mn_ReplyPort = & rn->Timer_MsgPort.ump_MsgPort;
 
+	MEM_COPY( &rn->Timer_IOReq, &rn->LED_Timer, sizeof( rn->LED_Timer ) );
+
 	// --
 
 	retval = TRUE;

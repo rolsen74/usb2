@@ -42,6 +42,7 @@ S32 gamepad;
 
 		switch( rn->UsageID )
 		{
+			case 0x00010001: // Pointer
 			case 0x00010002: // Mouse
 			{
 				name = "Mouse";
@@ -55,15 +56,13 @@ S32 gamepad;
 			case 0x00010004: // Joystick
 			case 0x00010005: // Gamepad
 			{
-				if ( ! gamepad )
-				{
-					name = "Gamepad";
-					init = HID_Pointer_Init;
-					main = HID_Pointer_Main;
-					free = HID_Pointer_Free;
-					rn->Pointer_Data = HID_Gamepad_Data;
-					rn->Gamepad.Hat = -1;
-				}
+				name = "Gamepad";
+				init = HID_Pointer_Init;
+				main = HID_Pointer_Main;
+				free = HID_Pointer_Free;
+				rn->Pointer_Data = HID_Gamepad_Data;
+				rn->Gamepad.Hat = -1;
+				rn->LegacyGamepad = ! gamepad;
 
 				break;
 			}
@@ -80,6 +79,7 @@ S32 gamepad;
 			}
 
 			case 0x00010006: // Keyboard
+			case 0x00010007: // Keypad
 			{
 				name = "Keyboard";
 				init = __Keyboard_Init;

@@ -74,6 +74,7 @@ struct USBBase
 	U16 *usb_MSDQuirkOverrides;
 	struct USB2_Header usb_HID_PID;
 	struct USB2_Header usb_HID_Gamepads;
+	struct USB2_Header usb_HID_Touches;
 	struct USB2_Header usb_HID_Keyboards;
 	U32					  usb_HID_Held[128 + 5];
 	U32					  usb_HID_Qualifiers;

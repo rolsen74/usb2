@@ -13,164 +13,196 @@
 
 // --
 
-SEC_CODE S32 Report_Read_Report( struct USBBase *usbbase, struct HIDData *hd, U32 ifcnr )
+SEC_CODE static U32
+ReportLength( const U8 *data, U32 size )
 {
-struct USB2_IORequest *ioreq;
-struct USB2_SetupData *sd;
-struct USB2_HID_Desc *hiddsc;
-U8 data[256];
-S32 error;
-U32 cnt;
-S32 max;
+	U32 index;
+	U32 offset;
 
-	error	= FALSE;
-	ioreq	= hd->Res_Control->IORequests[0];
-	sd		= hd->Res_Control->SetupData;
-	hiddsc	= (PTR) data;
-
-	// --- Get HID Descriptor
-
-	max = 3;
-
-	while( TRUE )
+	if ( ( size < 9 ) || ( data[1] != DSCTYPE_HID ) ||
+		( data[0] < 9 ) || ( data[0] > size ) || ( data[5] > ( data[0] - 6 ) / 3 ) )
 	{
-		if ( max <= 0 )
+		return ( 0 );
+	}
+
+	for ( index = 0; index < data[5]; index++ )
+	{
+		offset = 6 + 3 * index;
+
+		if ( data[offset] == DSCTYPE_HID_REPORT )
+		{
+			return ( data[offset + 1] | ( (U32) data[offset + 2] << 8 ) );
+		}
+	}
+
+	return ( 0 );
+}
+
+// --
+
+SEC_CODE static U32
+CachedLength( const struct HIDData *hd, U32 ifcnr )
+{
+	const U8 *desc;
+
+	U32 size;
+	U32 length;
+	U32 report;
+	S32 selected;
+
+	desc = (PTR) hd->StartMsg->ConfigDescriptors;
+	size = hd->Register->reg_Function->fkt_Config_Desc_Size;
+	selected = FALSE;
+
+	while ( ( desc ) && ( size >= 2 ) )
+	{
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > size ) )
 		{
 			break;
 		}
 
-		max--;
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			if ( selected )
+			{
+				break;
+			}
 
-		sd->RequestType			= REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface;
-		sd->RequestCode			= REQCODE_Get_Descriptor;
-		sd->Value				= LE_SWAP16( DSCTYPE_HID << 8 );
-		sd->Index				= LE_SWAP16( ifcnr );
-		sd->Length				= LE_SWAP16( 255 );
+			selected = ( length >= 9 ) && ( desc[2] == ifcnr ) &&
+				( desc[3] == hd->StartMsg->InterfaceDescriptor->AlternateSetting );
+		}
+		else if ( ( selected ) && ( desc[1] == DSCTYPE_HID ) )
+		{
+			report = ReportLength( desc, length );
 
-		ioreq->io_Command		= CMD_READ;
-		ioreq->io_Data			= data;
-		ioreq->io_Length		= 255;		// Max Desciptor size
-		ioreq->io_SetupData		= sd;
-		ioreq->io_SetupLength	= sizeof( struct USB2_SetupData );
+			if ( report )
+			{
+				return ( report );
+			}
+		}
 
+		desc += length;
+		size -= length;
+	}
+
+	return ( 0 );
+}
+
+// --
+
+SEC_CODE static U32
+ReadDescriptor( struct USBBase *usbbase, struct HIDData *hd, U32 ifcnr, U32 type, U8 *data, U32 length )
+{
+	struct USB2_IORequest *ioreq;
+	struct USB2_SetupData *sd;
+
+	U32 tries;
+	U32 actual;
+	U8 shorts;
+
+	ioreq = hd->Res_Control->IORequests[0];
+	sd = hd->Res_Control->SetupData;
+	shorts = ioreq->io_AllowShortPackets;
+	actual = 0;
+
+	sd->RequestType = REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface;
+	sd->RequestCode = REQCODE_Get_Descriptor;
+	sd->Value = LE_SWAP16( type << 8 );
+	sd->Index = LE_SWAP16( ifcnr );
+	sd->Length = LE_SWAP16( length );
+
+	ioreq->io_Command = CMD_READ;
+	ioreq->io_Data = data;
+	ioreq->io_Length = length;
+	ioreq->io_SetupData = sd;
+	ioreq->io_SetupLength = sizeof( *sd );
+	ioreq->io_AllowShortPackets = type == DSCTYPE_HID;
+
+	for ( tries = 0; tries < 3; tries++ )
+	{
 		IO_DO( ioreq );
 
-		if ( ! ioreq->io_Error )
+		if ( ( ! ioreq->io_Error ) && ( ioreq->io_Actual <= length ) &&
+			( ( type == DSCTYPE_HID ) || ( ioreq->io_Actual == length ) ) )
 		{
-			// Done
+			actual = ioreq->io_Actual;
 			break;
 		}
 
-		// Do delay here?
-	}
-
-	if ( ( ioreq->io_Error ) || ( ioreq->io_Actual < 9 ) )
-	{
-// usbbase->usb_IExec->DebugPrintF( "Error retriving HID Descriptor (%ld)\n", (S32) ioreq->io_Error );
-		goto bailout;
-	}
-
-	if ( ( hiddsc->DescriptorType != DSCTYPE_HID ) || ( hiddsc->Length < 9 ) || ( hiddsc->Length > ioreq->io_Actual ) ||
-		( hiddsc->NumDescriptors > ( ( hiddsc->Length - 6 ) / 3 ) ) )
-	{
-		goto bailout;
-	}
-
-	// --- Find Report Descriptor
-
-	// Add Support for Physical Descriptor?
-	// There can max be 83 Descriptors
-
-	for( cnt=0 ; cnt<hiddsc->NumDescriptors && cnt < 83 ; cnt++ )
-	{
-// usbbase->usb_IExec->DebugPrintF( "%2ld Type...: %ld\n", cnt, (S32) hiddsc->Descriptors[cnt].Type );
-// usbbase->usb_IExec->DebugPrintF( "%2ld Length.: %ld\n", cnt, (S32) LE_SWAP16( hiddsc->Descriptors[cnt].Length ));
-
-		if ( hiddsc->Descriptors[cnt].Type == 0x22 )
+		if ( ioreq->io_Error == USB2Err_Device_Detached )
 		{
 			break;
 		}
 	}
 
-	if (( cnt == hiddsc->NumDescriptors ) || ( cnt == 83 ))
+	ioreq->io_Data = NULL;
+	ioreq->io_Length = 0;
+	ioreq->io_AllowShortPackets = shorts;
+
+	return ( actual );
+}
+
+// --
+
+SEC_CODE static S32
+ReadReport( struct USBBase *usbbase, struct HIDData *hd, U32 ifcnr, U32 length )
+{
+	if ( ! length )
 	{
-// usbbase->usb_IExec->DebugPrintF( "Report Descriptor not found\n" );
-		goto bailout;
+		return ( FALSE );
 	}
 
-	// --- Get Report Desciptor
-
-	hd->ReportSize		= LE_SWAP16( hiddsc->Descriptors[cnt].Length );
-
-	if ( ! hd->ReportSize )
-	{
-		goto bailout;
-	}
-
-	hd->ReportBuffer	= MEM_ALLOCVEC( hd->ReportSize, TRUE );
+	hd->ReportBuffer = MEM_ALLOCVEC( length, TRUE );
 
 	if ( ! hd->ReportBuffer )
 	{
 		hd->AllocationFailed = TRUE;
-//		usbbase->usb_IExec->DebugPrintF( "Error allocating memory (Size %ld)\n", hd->ReportSize );
-		goto bailout;
+
+		return ( FALSE );
 	}
 
-	max = 3;
-
-	while( TRUE )
+	if ( ReadDescriptor( usbbase, hd, ifcnr, DSCTYPE_HID_REPORT, hd->ReportBuffer, length ) == length )
 	{
-		if ( max <= 0 )
-		{
-			break;
-		}
+		hd->ReportSize = length;
 
-		max--;
-
-		sd->RequestType			= REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface;
-		sd->RequestCode			= REQCODE_Get_Descriptor;
-		sd->Value				= LE_SWAP16(( DSCTYPE_HID_REPORT << 8 | 0 ));
-		sd->Index				= LE_SWAP16( ifcnr );
-		sd->Length				= LE_SWAP16( hd->ReportSize );
-
-		ioreq->io_Command		= CMD_READ;
-		ioreq->io_Data			= hd->ReportBuffer;
-		ioreq->io_Length		= hd->ReportSize;
-		ioreq->io_SetupData		= sd;
-		ioreq->io_SetupLength	= sizeof( struct USB2_SetupData );
-
-		IO_DO( ioreq );
-
-		if ( ( ioreq->io_Error == 0 ) && ( ioreq->io_Actual == hd->ReportSize ) )
-		{
-			// Done
-			break;
-		}
-
-		// Do delay here?
+		return ( TRUE );
 	}
 
-	if ( ( ioreq->io_Error ) || ( ioreq->io_Actual != hd->ReportSize ) )
+	MEM_FREEVEC( hd->ReportBuffer );
+
+	hd->ReportBuffer = NULL;
+
+	return ( FALSE );
+}
+
+// --
+
+SEC_CODE S32
+Report_Read_Report( struct USBBase *usbbase, struct HIDData *hd, U32 ifcnr )
+{
+	U8 data[255];
+	U32 actual;
+	U32 length;
+
+	length = CachedLength( hd, ifcnr );
+
+	if ( ReadReport( usbbase, hd, ifcnr, length ) )
 	{
-// usbbase->usb_IExec->DebugPrintF( "Error reading Report Descriptor (%ld)\n", ioreq->io_Error );
-		goto bailout;
+		return ( TRUE );
 	}
 
-// usbbase->usb_IExec->DebugPrintF( "Got HID Report\n", ioreq->io_Error );
-
-	error = TRUE;
-
-bailout:
-	ioreq->io_Data = NULL;
-	ioreq->io_Length = 0;
-
-	if ( ( ! error ) && ( hd->ReportBuffer ) )
+	if ( hd->AllocationFailed )
 	{
-		MEM_FREEVEC( hd->ReportBuffer );
-		hd->ReportBuffer = NULL;
+		return ( FALSE );
 	}
 
-	return( error );
+	actual = ReadDescriptor( usbbase, hd, ifcnr, DSCTYPE_HID, data, sizeof( data ) );
+
+	length = ReportLength( data, actual );
+
+	return ( ReadReport( usbbase, hd, ifcnr, length ) );
 }
 
 // --

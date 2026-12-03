@@ -132,6 +132,7 @@ HID_Promote( struct USBBase *usbbase, struct HIDData *hd, U32 mask )
 	}
 	handoff.Endpoints[0] = hd->Res_Interrupt;
 	handoff.Endpoints[1] = hd->Res_Control;
+	handoff.Endpoints[2] = hd->Res_Output;
 	handoff.Owners[0] = &hd->TaskAdr;
 	handoff.Owners[1] = &hd->ASync_Drivers.ua_Parent;
 	handoff.Pending = mask;
@@ -189,11 +190,6 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 			*promoted = TRUE;
 
 			return ( TASK_Return_Okay );
-		}
-
-		if ( mask & hd->PID_MsgPort.ump_Signal.sig_Signal_Mask )
-		{
-			HID_PID_Process( usbbase, hd );
 		}
 
 		while ( ( request = MSGPORT_GETMSG( &hd->Return_MsgPort ) ) )
@@ -282,7 +278,7 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 				else
 				{
 					// Run the delayed recovery again without submitting reads.
-					mask = 0;
+					mask &= hd->PID_MsgPort.ump_Signal.sig_Signal_Mask;
 					continue;
 				}
 			}
@@ -299,6 +295,11 @@ HID_Main( struct USBBase *usbbase, struct HIDData *hd, S32 *promoted )
 					IO_SEND( hd->Res_Interrupt->IORequests[index] );
 				}
 			}
+		}
+
+		if ( mask & hd->PID_MsgPort.ump_Signal.sig_Signal_Mask )
+		{
+			HID_PID_Process( usbbase, hd );
 		}
 
 		mask = TASK_WAIT( wait );

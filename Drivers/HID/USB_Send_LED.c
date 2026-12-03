@@ -13,7 +13,7 @@
 
 // --
 
-SEC_CODE static void
+SEC_CODE static S32
 SendReport( struct USBBase *usbbase, struct HID_ReportNode *rn, U8 id, U8 *report, U16 length )
 {
 	struct USB2_IORequest *ioreq;
@@ -21,18 +21,29 @@ SendReport( struct USBBase *usbbase, struct HID_ReportNode *rn, U8 id, U8 *repor
 	struct HIDData *hd;
 	struct MsgPort *reply;
 
+	S32 error;
+
 	hd = rn->HIDData;
 
 	SEMAPHORE_OBTAIN( &hd->Semaphore );
 
-	sd = hd->Res_Control->SetupData;
-	sd->RequestType = REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface;
-	sd->RequestCode = REQCODE_Set_Report;
-	sd->Value = LE_SWAP16( ( USBHID_REPORTTYPE_OUTPUT << 8 ) | id );
-	sd->Index = LE_SWAP16( hd->StartMsg->InterfaceDescriptor->InterfaceNumber );
-	sd->Length = LE_SWAP16( length );
+	sd = NULL;
 
-	ioreq = hd->Res_Control->IORequests[0];
+	if ( hd->Res_Output )
+	{
+		ioreq = hd->Res_Output->IORequests[0];
+	}
+	else
+	{
+		sd = hd->Res_Control->SetupData;
+		sd->RequestType = REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface;
+		sd->RequestCode = REQCODE_Set_Report;
+		sd->Value = LE_SWAP16( ( USBHID_REPORTTYPE_OUTPUT << 8 ) | id );
+		sd->Index = LE_SWAP16( hd->StartMsg->InterfaceDescriptor->InterfaceNumber );
+		sd->Length = LE_SWAP16( length );
+		ioreq = hd->Res_Control->IORequests[0];
+	}
+
 	reply = ioreq->io_Message.mn_ReplyPort;
 	// Synchronous control requests must signal the keyboard worker.
 	ioreq->io_Message.mn_ReplyPort = &rn->Input_MsgPort.ump_MsgPort;
@@ -40,11 +51,21 @@ SendReport( struct USBBase *usbbase, struct HID_ReportNode *rn, U8 id, U8 *repor
 	ioreq->io_Data = report;
 	ioreq->io_Length = length;
 	ioreq->io_SetupData = sd;
-	ioreq->io_SetupLength = sizeof( *sd );
+	ioreq->io_SetupLength = sd ? sizeof( *sd ) : 0;
 	ioreq->io_TimeOut = 1000000;
 
 	IO_DO( ioreq );
 
+	if ( ( ioreq->io_Error ) && ( ioreq->io_Error != USB2Err_Device_Detached ) )
+	{
+		if ( ( ioreq->io_Error != USB2Err_Host_Stall ) || ( ! hd->Res_Output ) ||
+			( ENDPOINTRES_DESTALL( hd->Res_Output ) ) )
+		{
+			IO_DO( ioreq );
+		}
+	}
+
+	error = ioreq->io_Error || ( ioreq->io_Actual != length );
 	ioreq->io_Message.mn_ReplyPort = reply;
 	ioreq->io_Data = NULL;
 	ioreq->io_Length = 0;
@@ -55,6 +76,31 @@ SendReport( struct USBBase *usbbase, struct HID_ReportNode *rn, U8 id, U8 *repor
 	}
 
 	SEMAPHORE_RELEASE( &hd->Semaphore );
+
+	return ( ! error );
+}
+
+// --
+
+SEC_CODE static void
+TrackLEDs( struct USBBase *usbbase, struct HID_ReportNode *rn, S32 failed )
+{
+	rn->LED_Dirty = failed;
+
+	if ( ! failed )
+	{
+		rn->LED_Tries = 0;
+	}
+	else if ( ( ! rn->LED_TimerAdded ) && ( rn->LED_Tries < 3 ) && ( rn->Running ) )
+	{
+		rn->LED_Tries++;
+		rn->LED_TimerAdded = TRUE;
+		rn->LED_Timer.Time.Seconds = 0;
+		rn->LED_Timer.Time.Microseconds = 200000;
+		rn->LED_Timer.Request.io_Command = TR_ADDREQUEST;
+
+		IO_SEND( &rn->LED_Timer );
+	}
 }
 
 // --
@@ -72,12 +118,21 @@ USB_Send_LED( struct USBBase *usbbase, struct HID_ReportNode *rn, U32 leds )
 	U32 offset;
 	U32 usage;
 	U32 length;
+	S32 failed;
+
+	failed = FALSE;
+
+	if ( rn->LED_LastWanted != leds )
+	{
+		rn->LED_LastWanted = leds;
+		rn->LED_Tries = 0;
+	}
 
 	if ( rn->HIDData->Driver_Mode == HID_DMode_Boot )
 	{
 		boot = leds;
 
-		SendReport( usbbase, rn, 0, &boot, sizeof( boot ) );
+		TrackLEDs( usbbase, rn, ! SendReport( usbbase, rn, 0, &boot, sizeof( boot ) ) );
 
 		return;
 	}
@@ -116,6 +171,8 @@ USB_Send_LED( struct USBBase *usbbase, struct HID_ReportNode *rn, U32 leds )
 
 					if ( ! report )
 					{
+						TrackLEDs( usbbase, rn, TRUE );
+
 						return;
 					}
 
@@ -132,11 +189,13 @@ USB_Send_LED( struct USBBase *usbbase, struct HID_ReportNode *rn, U32 leds )
 
 		if ( report )
 		{
-			SendReport( usbbase, rn, id, report, length );
+			failed |= ! SendReport( usbbase, rn, id, report, length );
 
 			MEM_FREEVEC( report );
 		}
 	}
+
+	TrackLEDs( usbbase, rn, failed );
 }
 
 // --

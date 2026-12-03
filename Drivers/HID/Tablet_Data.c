@@ -66,11 +66,6 @@ Tablet_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequ
 					rn->Tablet_InRange = ( value != 0 );
 					rn->Tablet_HasProximity = TRUE;
 
-					if ( ! rn->Tablet_InRange )
-					{
-						rn->Tablet_Switches = 0;
-						rn->Tablet_Pressure = 0;
-					}
 					break;
 
 				case 0x000d0042: // Tip switch
@@ -95,6 +90,12 @@ Tablet_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealRequ
 	if ( ! rn->Tablet_HasProximity )
 	{
 		rn->Tablet_InRange = TRUE;
+	}
+
+	if ( ! rn->Tablet_InRange )
+	{
+		rn->Tablet_Switches = 0;
+		rn->Tablet_Pressure = 0;
 	}
 
 	// Preserve the last position until both axis reports have arrived.

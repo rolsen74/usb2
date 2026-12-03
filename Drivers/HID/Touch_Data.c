@@ -25,6 +25,7 @@ SEC_CODE static void
 CollectContact( struct HID_ReportNode *rn, struct HID_TouchContact *contact, U32 counted )
 {
 	struct HID_TouchFrame *frame;
+	struct USB2_HIDTouchContact *sample;
 
 	frame = &rn->Touch_Frame;
 
@@ -36,6 +37,22 @@ CollectContact( struct HID_ReportNode *rn, struct HID_TouchContact *contact, U32
 	if ( counted )
 	{
 		frame->Remaining--;
+	}
+
+	if ( frame->Count < USB2_HID_TOUCH_MAX_CONTACTS )
+	{
+		sample = &frame->Contacts[frame->Count++];
+		sample->ID = contact->ID;
+		sample->X = contact->X;
+		sample->Y = contact->Y;
+		sample->RangeX = contact->RangeX;
+		sample->RangeY = contact->RangeY;
+		sample->Flags = ( contact->Down ? USB2_HID_TOUCH_DOWN : 0 ) |
+			( contact->Confident ? USB2_HID_TOUCH_CONFIDENT : 0 );
+	}
+	else
+	{
+		frame->Truncated = TRUE;
 	}
 
 	if ( ( ! contact->Down ) || ( ! contact->Confident ) )
@@ -76,6 +93,8 @@ FinishFrame( struct USBBase *usbbase, struct HID_ReportNode *rn )
 		rn->Pointer_RangeX = contact->RangeX;
 		rn->Pointer_RangeY = contact->RangeY;
 
+		HID_Touch_Adjust( usbbase, rn );
+
 		Input_Pointer_Position( usbbase, rn, FALSE, 1 );
 
 		HID_Mouse_Button( usbbase, rn, 0, TRUE );
@@ -114,6 +133,7 @@ Touch_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReque
 	U32 has_scan_time;
 	U32 finger;
 	U32 has_tip;
+	U32 interrupted;
 	U32 usage;
 
 	data = ioreq->req_Public.io_Data;
@@ -160,9 +180,12 @@ Touch_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReque
 		return;
 	}
 
-	// A different scan time cannot complete an unfinished frame.
-	if ( ( ! counted ) || ( count ) || ( ! frame->Remaining ) || ( frame->ReportID != id ) ||
-		( ( has_scan_time ) && ( frame->HasScanTime ) && ( frame->ScanTime != scan_time ) ) )
+	// A zero-count report from a different scan cannot finish the pending frame.
+	interrupted = ( counted ) && ( ! count ) && ( frame->Remaining ) &&
+		( ( frame->ReportID != id ) ||
+		  ( ( has_scan_time ) && ( frame->HasScanTime ) && ( frame->ScanTime != scan_time ) ) );
+
+	if ( ( ! counted ) || ( count ) || ( ! frame->Remaining ) || ( interrupted ) )
 	{
 		MEM_SET( frame, 0, sizeof( *frame ) );
 
@@ -237,6 +260,11 @@ Touch_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReque
 
 	if ( ( ! counted ) || ( ! frame->Remaining ) )
 	{
+		if ( ! interrupted )
+		{
+			HID_Touch_Publish( usbbase, rn );
+		}
+
 		FinishFrame( usbbase, rn );
 	}
 }

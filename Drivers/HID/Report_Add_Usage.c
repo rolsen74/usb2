@@ -21,7 +21,7 @@ S32 error;
 
 	error = TRUE;
 
-	if ( minusage > maxusage )
+	if ( ( ( extended == 0 ) || ( extended == 3 ) ) && ( minusage > maxusage ) )
 	{
 		USBDEBUG( "Min %08lx > Max %08lx", minusage, maxusage );
 		goto bailout;

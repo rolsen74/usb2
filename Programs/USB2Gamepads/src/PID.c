@@ -285,13 +285,54 @@ ReportGain( struct USB2IFace *usb2, const struct USB2_PIDReport *report, const c
 
 // --
 
+static BOOL
+MatchReport( const struct USB2_PIDReport *report, const char *selector )
+{
+	char *end;
+
+	USB2_ID id;
+	U32 type;
+	unsigned long number;
+
+	if ( ( strspn( selector, "0123456789abcdefABCDEF" ) != 16 ) || ( selector[16] != ':' ) )
+	{
+		return ( FALSE );
+	}
+
+	id = strtoull( selector, &end, 16 );
+
+	if ( ! strncmp( end, ":feature:", 9 ) )
+	{
+		type = USB2_PID_FEATURE;
+		end += 9;
+	}
+	else if ( ! strncmp( end, ":output:", 8 ) )
+	{
+		type = USB2_PID_OUTPUT;
+		end += 8;
+	}
+	else
+	{
+		return ( FALSE );
+	}
+
+	if ( ( end[0] < '0' ) || ( end[0] > '9' ) )
+	{
+		return ( FALSE );
+	}
+
+	number = strtoul( end, &end, 10 );
+
+	return ( ( ! *end ) && ( number <= 255 ) && ( id == report->InterfaceID ) &&
+		( type == report->ReportType ) && ( number == report->ReportID ) );
+}
+
 S32
 USB2Gamepads_PID( struct USB2IFace *usb2, int argc, char **argv )
 {
 	struct USB2_PIDReport *reports;
 	const struct USB2_PIDReport *report;
 
-	char *end;
 	unsigned long index;
 	U32 size;
 	U32 available;
@@ -324,8 +365,8 @@ USB2Gamepads_PID( struct USB2IFace *usb2, int argc, char **argv )
 		{
 			report = &reports[index];
 
-			Printf( "%lu  interface %08lx%08lx  %s report %lu  %lu bytes\n",
-				(U32) index, (U32) ( report->InterfaceID >> 32 ), (U32) report->InterfaceID,
+			Printf( "%08lx%08lx:%s:%lu  %lu bytes\n",
+				(U32) ( report->InterfaceID >> 32 ), (U32) report->InterfaceID,
 				report->ReportType == USB2_PID_FEATURE ? "feature" : "output",
 				(U32) report->ReportID, (U32) report->Length );
 		}
@@ -334,10 +375,12 @@ USB2Gamepads_PID( struct USB2IFace *usb2, int argc, char **argv )
 	}
 	else
 	{
-		index = strtoul( argv[3], &end, 10 );
-
-		if ( ( argv[3][0] >= '0' ) && ( argv[3][0] <= '9' ) && ( ! *end ) && ( index < count ) )
+		for ( index = 0; index < count; index++ )
 		{
+			if ( ! MatchReport( &reports[index], argv[3] ) )
+			{
+				continue;
+			}
 			if ( ! strcmp( argv[2], "GAIN" ) )
 			{
 				result = ReportGain( usb2, &reports[index], argc == 5 ? argv[4] : NULL ) ? RETURN_OK : RETURN_FAIL;
@@ -350,6 +393,8 @@ USB2Gamepads_PID( struct USB2IFace *usb2, int argc, char **argv )
 			{
 				result = ReportFile( usb2, &reports[index], ! strcmp( argv[2], "GET" ), argv[4] ) ? RETURN_OK : RETURN_FAIL;
 			}
+
+			break;
 		}
 	}
 

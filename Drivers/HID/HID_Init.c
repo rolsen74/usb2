@@ -107,6 +107,8 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 	U32 count;
 
 	hd->TaskAdr = TASK_FIND ();
+	hd->TouchCalibration.MaximumX = 65535;
+	hd->TouchCalibration.MaximumY = 65535;
 
 	ASYNC_INIT ( &hd->ASync_Drivers, hd->TaskAdr );
 
@@ -173,6 +175,10 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 
 	if ( parsed )
 	{
+		hd->Res_Output = ENDPOINTRES_OBTAINTAGS( hd->Register,
+			USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_EPDirection, EPADR_Dir_Out,
+			USB2Tag_EPRes_InterfaceNr, ifcdsc->InterfaceNumber, TAG_END );
+
 		unhandled = Report_Bind_Drivers ( usbbase, hd ) && ( ! hd->GamepadPID );
 	}
 
@@ -181,6 +187,13 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 		if ( ( ! boot ) || ( report_only ) || ( hd->AllocationFailed ) || ( ! SetProtocol ( usbbase, hd, 0 ) ) )
 		{
 			return ( FALSE );
+		}
+
+		if ( hd->Res_Output )
+		{
+			ENDPOINTRES_RELEASE( hd->Res_Output );
+
+			hd->Res_Output = NULL;
 		}
 
 		Report_Free ( usbbase, hd );
@@ -219,6 +232,7 @@ HID_Init ( struct USBBase * usbbase, struct HIDData * hd )
 	{
 		return ( StartBootWorker ( usbbase, hd, ifcdsc->InterfaceProtocol ) );
 	}
+
 
 	return ( TRUE );
 }

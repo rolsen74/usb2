@@ -32,6 +32,13 @@ struct HID_ReportNode *rn;
 		rn->Timer_Added = FALSE;
 	}
 
+	if ( rn->LED_TimerAdded )
+	{
+		IO_STOP( &rn->LED_Timer );
+
+		rn->LED_TimerAdded = FALSE;
+	}
+
 	MSGPORT_FREE( & rn->Timer_MsgPort );
 	MSGPORT_FREE( & rn->Input_MsgPort );
 	MSGPORT_FREE( & rn->IOReq_MsgPort );

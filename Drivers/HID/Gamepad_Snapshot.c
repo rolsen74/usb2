@@ -18,17 +18,21 @@ HID_Gamepad_Snapshot( struct USBBase *usbbase, USB2_ID id, U32 tag, PTR buffer, 
 {
 	struct HID_ReportNode *rn;
 	struct USB2_Node *node;
+	struct USB2_GamepadCollection collection;
 
 	PTR record;
 	U8 *out;
 	U32 size;
 	U32 record_size;
 	S32 caps;
+	S32 extended;
 
 	out = buffer;
 	size = 0;
 	caps = tag == USB2Tag_Attr_HIDGamepadCaps;
-	record_size = caps ? sizeof( struct USB2_GamepadCaps ) : sizeof( struct USB2_GamepadState );
+	extended = tag == USB2Tag_Attr_HIDGamepadCollections;
+	record_size = extended ? sizeof( collection ) :
+		( caps ? sizeof( struct USB2_GamepadCaps ) : sizeof( struct USB2_GamepadState ) );
 
 	SEMAPHORE_OBTAIN( &usbbase->usb_HID_Semaphore );
 
@@ -36,14 +40,26 @@ HID_Gamepad_Snapshot( struct USBBase *usbbase, USB2_ID id, U32 tag, PTR buffer, 
 	{
 		rn = node->un_Data;
 
-		if ( ( id ) && ( id != rn->Gamepad.InterfaceID ) )
+		if ( ( ( ! extended ) && ( ! rn->LegacyGamepad ) ) || ( ( id ) && ( id != rn->Gamepad.InterfaceID ) ) )
 		{
 			continue;
 		}
 
 		if ( ( out ) && ( capacity >= record_size ) )
 		{
-			record = caps ? (PTR) &rn->GamepadCaps : (PTR) &rn->Gamepad;
+			if ( extended )
+			{
+				MEM_SET( &collection, 0, sizeof( collection ) );
+
+				collection.Collection = rn->Collection;
+				MEM_COPY( &rn->GamepadCaps, &collection.Caps, sizeof( collection.Caps ) );
+				MEM_COPY( &rn->Gamepad, &collection.State, sizeof( collection.State ) );
+				record = &collection;
+			}
+			else
+			{
+				record = caps ? (PTR) &rn->GamepadCaps : (PTR) &rn->Gamepad;
+			}
 
 			MEM_COPY( record, out, record_size );
 
@@ -53,7 +69,7 @@ HID_Gamepad_Snapshot( struct USBBase *usbbase, USB2_ID id, U32 tag, PTR buffer, 
 
 		size += record_size;
 
-		if ( id )
+		if ( ( id ) && ( ! extended ) )
 		{
 			break;
 		}

@@ -39,6 +39,10 @@ HID_Pointer_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 	{
 		HID_Gamepad_Register( usbbase, rn );
 	}
+	else if ( ( rn->Running ) && ( rn->Pointer_Data == Touch_Data ) )
+	{
+		HID_Touch_Register( usbbase, rn );
+	}
 
 	while ( TRUE )
 	{
@@ -74,6 +78,15 @@ HID_Pointer_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 		}
 	}
 
+	if ( ( rn->Pointer_Data == Tablet_Data ) && ( rn->Tablet_HasProximity ) && ( rn->Tablet_InRange ) )
+	{
+		rn->Tablet_InRange = FALSE;
+		rn->Tablet_Pressure = 0;
+		rn->Tablet_Switches = 0;
+
+		Input_Pointer_Position( usbbase, rn, TRUE, 0 );
+	}
+
 	for ( index = 0; index < 5; index++ )
 	{
 		HID_Mouse_Button( usbbase, rn, index, FALSE );
@@ -82,6 +95,8 @@ HID_Pointer_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 	HID_Media_Release( usbbase, rn );
 
 	HID_Gamepad_Release( usbbase, rn );
+
+	HID_Touch_Release( usbbase, rn );
 
 	rn->TaskAdr = NULL;
 }

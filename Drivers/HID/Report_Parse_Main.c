@@ -297,6 +297,23 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 
 	error = FALSE;
 
+	if ( pi->delimiter_open )
+	{
+		return ( TRUE );
+	}
+
+	for ( un = Header_Head( &pi->usages ); un; un = Node_Next( un ) )
+	{
+		un->Min = GainUsage( pi->gn->UsagePage, un->Min, un->Extended & 1 );
+		un->Max = GainUsage( pi->gn->UsagePage, un->Max, un->Extended & 2 );
+		un->Extended = 3;
+
+		if ( un->Min > un->Max )
+		{
+			return ( TRUE );
+		}
+	}
+
 	switch ( pi->bTag )
 	{
 		case 8: // Input
@@ -364,6 +381,7 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 				}
 
 				pi->rn->UsageID = un->Min;
+				pi->rn->Collection = ++pi->collection_count;
 				pi->finger_count = 0;
 
 				NODE_ADDTAIL( &pi->reports, pi->rn );
@@ -428,6 +446,7 @@ Report_Parse_Main( struct USBBase *usbbase, struct HIDData *hd, struct pintern *
 	pi->usageflag = 0;
 	pi->usage_extended = 0;
 	pi->pool_delimiter = FALSE;
+	pi->delimiter_branch = 0;
 
 	return ( error );
 }

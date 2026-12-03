@@ -28,23 +28,50 @@ __Mouse_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReq
 	S32 dx;
 	S32 dy;
 	S32 value;
+	S64 logical;
 
 	data = ioreq->req_Public.io_Data;
 	id = ( rn->HIDData->NumberedInput ) ? data[0] : 0;
 	absolute = FALSE;
-	buttons = rn->Buttons;
+	buttons = 0;
 	dx = 0;
 	dy = 0;
 
 	for ( bn = Header_Head( &rn->BitHeader ); bn; bn = Node_Next( bn ) )
 	{
-		if ( ( bn->ReportID != id ) || ( ! ( bn->Flags & 2 ) ) )
+		if ( bn->ReportID != id )
 		{
 			continue;
 		}
 
+		if ( ! ( bn->Flags & 2 ) )
+		{
+			bn->PointerButtons = 0;
+		}
+
 		for ( index = 0; index < bn->BitCount; index++ )
 		{
+			value = Report_Read_Value( usbbase, ioreq, bn, index, bn->MinLogical < 0 );
+			logical = ( bn->MinLogical < 0 ) ? (S64) value : (S64) (U32) value;
+
+			if ( ( ! ( bn->Flags & 2 ) || ( bn->Flags & 0x40 ) ) &&
+				( ( logical < bn->MinLogical ) || ( logical > bn->MaxLogical ) ) )
+			{
+				continue;
+			}
+
+			if ( ! ( bn->Flags & 2 ) )
+			{
+				usage = Report_Get_Usage( bn, logical - bn->MinLogical, FALSE );
+
+				if ( ( usage >= 0x00090001 ) && ( usage <= 0x00090005 ) )
+				{
+					bn->PointerButtons |= 1U << ( usage - 0x00090001 );
+				}
+
+				continue;
+			}
+
 			usage = Report_Get_Usage( bn, index, TRUE );
 
 			switch ( usage )
@@ -57,11 +84,11 @@ __Mouse_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReq
 
 						if ( usage == 0x00010030 )
 						{
-							dx = value;
+							dx = MIN( logical, INT32_MAX );
 						}
 						else
 						{
-							dy = value;
+							dy = MIN( logical, INT32_MAX );
 						}
 					}
 					else if ( usage == 0x00010030 )
@@ -77,6 +104,7 @@ __Mouse_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReq
 					break;
 
 				case 0x00010038:
+				case 0x000c0238:
 					__Mouse_Scroll( usbbase, rn, ioreq, bn, index, usage );
 					break;
 
@@ -85,13 +113,16 @@ __Mouse_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct RealReq
 				case 0x00090003:
 				case 0x00090004:
 				case 0x00090005:
-					value = Report_Read_Value( usbbase, ioreq, bn, index, FALSE );
-
 					bit = 1U << ( usage - 0x00090001 );
-					buttons = ( value ) ? ( buttons | bit ) : ( buttons & ~bit );
+					bn->PointerButtons = value ? ( bn->PointerButtons | bit ) : ( bn->PointerButtons & ~bit );
 					break;
 			}
 		}
+	}
+
+	for ( bn = Header_Head( &rn->BitHeader ); bn; bn = Node_Next( bn ) )
+	{
+		buttons |= bn->PointerButtons;
 	}
 
 	if ( absolute )

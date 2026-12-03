@@ -22,7 +22,7 @@ __Boot_Mouse_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct Re
 
 	data = ioreq->req_Public.io_Data;
 
-	for ( index = 0; index < 5; index++ )
+	for ( index = 0; index < 3; index++ )
 	{
 		HID_Mouse_Button( usbbase, rn, index, data->Buttons & ( 1U << index ) );
 	}

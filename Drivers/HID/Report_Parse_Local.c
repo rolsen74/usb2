@@ -22,12 +22,15 @@ S32 error;
 
 	list = &pi->usages;
 
+	if ( ( pi->delimiter_open ) && ( pi->delimiter_branch ) && ( pi->bTag != 10 ) )
+	{
+		return ( FALSE );
+	}
+
 	switch( pi->bTag )
 	{
 		case 0: // Usage
 		{
-			pi->uval = ( pi->len == 4 ) ? pi->uval : ( pi->gn->UsagePage | pi->uval );
-
 			HID_DEBUG( usbbase->usb_IExec->DebugPrintF( "Local - Usage (%08lx) - ", pi->uval ); )
 
 			if ( pi->gn->UsagePage == 0x00010000 )
@@ -265,13 +268,15 @@ S32 error;
 //				usbbase->usb_IExec->DebugPrintF( "Error Adding Usage Node\n" );
 				goto bailout;
 			}
+
+			pi->delimiter_branch = pi->delimiter_open;
 			break;
 		}
 
 		case 1: // Usage Minimum
 		case 2: // Usage Maximum
 		{
-			pi->uval = ( pi->len == 4 ) ? pi->uval : ( pi->gn->UsagePage | pi->uval );
+
 
 			if ( pi->bTag == 1 )
 			{
@@ -292,12 +297,6 @@ S32 error;
 
 			if ( pi->usageflag == 3 )
 			{
-				if ( ( pi->pool_depth ) && ( ! pi->usage_extended ) )
-				{
-					pi->minusage = pi->gn->UsagePage | ( pi->minusage & 0xffff );
-					pi->maxusage = pi->gn->UsagePage | ( pi->maxusage & 0xffff );
-				}
-
 				if ( Report_Add_Usage( usbbase, hd, list, pi->minusage, pi->maxusage, pi->usage_extended ))
 				{
 //					usbbase->usb_IExec->DebugPrintF( "Error Adding Usage Node\n" );
@@ -306,6 +305,7 @@ S32 error;
 
 				pi->usageflag = 0;
 				pi->usage_extended = 0;
+				pi->delimiter_branch = pi->delimiter_open;
 			}
 			break;
 		}
@@ -339,7 +339,7 @@ S32 error;
 
 				HID_DEBUG( usbbase->usb_IExec->DebugPrintF( "Local - Designator Maximum (%08lx)\n", pi->uval ); )
 			}
-						
+
 //--		if ( pi->designflag == 0x03 )
 //--		{
 //--			if ( HID_AddUsage( devBase, rn, &r->Designators, pi->mindesign, pi->maxdesign ))
@@ -401,6 +401,21 @@ S32 error;
 		case 10: // Delimiter
 		{
 			pi->pool_delimiter = TRUE;
+
+			if ( ( pi->uval == 1 ) && ( ! pi->delimiter_open ) && ( ! pi->usageflag ) )
+			{
+				pi->delimiter_open = TRUE;
+
+				pi->delimiter_branch = FALSE;
+			}
+			else if ( ( ! pi->uval ) && ( pi->delimiter_open ) && ( ! pi->usageflag ) )
+			{
+				pi->delimiter_open = FALSE;
+			}
+			else
+			{
+				goto bailout;
+			}
 			break;
 		}
 

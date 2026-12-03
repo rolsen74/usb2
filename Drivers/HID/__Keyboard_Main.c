@@ -18,6 +18,7 @@ __Keyboard_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 {
 	struct HID_ReportNode *rn;
 	struct RealRequest *ioreq;
+	struct Message *timer;
 	struct USB2_WorkerHandoff handoff;
 
 	U8 released[32];
@@ -77,13 +78,25 @@ __Keyboard_Main( struct USBBase *usbbase, PTR userdata, PTR in UNUSED )
 			break;
 		}
 
-		if ( MSGPORT_GETMSG( &rn->Timer_MsgPort ) )
+		while ( ( timer = MSGPORT_GETMSG( &rn->Timer_MsgPort ) ) )
 		{
-			rn->Timer_Added = FALSE;
-
-			if ( ! rn->Timer_IOReq.Request.io_Error )
+			if ( timer == &rn->LED_Timer.Request.io_Message )
 			{
-				__Keyboard_Timer( usbbase, rn );
+				rn->LED_TimerAdded = FALSE;
+
+				if ( ( rn->LED_Dirty ) && ( ! rn->LED_Timer.Request.io_Error ) )
+				{
+					USB_Send_LED( usbbase, rn, rn->Keyboard_LEDs );
+				}
+			}
+			else
+			{
+				rn->Timer_Added = FALSE;
+
+				if ( ! rn->Timer_IOReq.Request.io_Error )
+				{
+					__Keyboard_Timer( usbbase, rn );
+				}
 			}
 		}
 

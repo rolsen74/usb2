@@ -34,7 +34,10 @@ __Boot_Keyboard_Data( struct USBBase *usbbase, struct HID_ReportNode *rn, struct
 
 		if ( ( usage >= 1 ) && ( usage <= 3 ) )
 		{
-			return;
+			MEM_COPY( rn->Keys, keys, sizeof( keys ) );
+
+			keys[0xe0 / 8] = report->Modifier;
+			break;
 		}
 
 		if ( usage )
