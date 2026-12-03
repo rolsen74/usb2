@@ -9,6 +9,7 @@
 // --
 
 #include "inc/CDC.h"
+#include <devices/usb2iso.h>
 #include "../../../inc_Private/usb2_cdc_isdn.h"
 
 // --
@@ -56,29 +57,80 @@ CDC_HasMember( const struct CDCInterface *cdc, U8 number )
 
 // --
 
-U8
-CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate )
+static S32
+SetISOSize( const struct CDCInterface *cdc, const U8 *desc, U32 remaining, struct CDCISDNEndpoint *endpoint )
+{
+	U32 speed;
+	U32 packet;
+	U32 transactions;
+	U32 capacity;
+
+	if ( ( ! desc[6] ) || ( desc[6] > 16 ) || ( desc[5] & 0xe0 ) ||
+		( desc[3] & 0x10 ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( cdc->USB->USB2_Attr_Get( cdc->Info.FunctionID, USB2Tag_Attr_Speed, &speed, sizeof( speed ) ) != sizeof( speed ) )
+	{
+		return ( FALSE );
+	}
+
+	packet = desc[4] | ( (U32) ( desc[5] & 7 ) << 8 );
+	transactions = ( desc[5] >> 3 ) & 3;
+
+	if ( ( speed < USBSPEED_Full ) || ( speed > USBSPEED_Super ) ||
+		( packet > ( speed == USBSPEED_Full ? 1023U : 1024U ) ) ||
+		( ( speed != USBSPEED_High ) && ( transactions ) ) || ( transactions == 3 ) )
+	{
+		return ( FALSE );
+	}
+
+	capacity = packet * ( transactions + 1 );
+	endpoint->Stride = capacity;
+
+	if ( speed == USBSPEED_Super )
+	{
+		capacity = USB2_SSIsoCapacity( desc + desc[0], remaining - desc[0], packet );
+
+		if ( ( capacity ) && ( desc[desc[0] + 2] ) )
+		{
+			endpoint->Stride = capacity;
+		}
+	}
+
+	endpoint->Capacity = capacity;
+	endpoint->Period = ( speed == USBSPEED_Full ? 1000U : 125U ) << ( desc[6] - 1 );
+
+	return ( capacity != 0 );
+}
+
+// --
+
+S32
+CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struct CDCISDNEndpoints *endpoints )
 {
 	struct CDCISDNTopology topology;
+	struct CDCISDNEndpoint *endpoint;
 
 	const U8 *desc;
 	U32 offset;
 	U32 length;
 	U8 expected;
-	U8 directions;
-	U8 direction;
+	U8 type;
 	S32 selected;
 	S32 found;
 
+	endpoints->In.Type = 0;
+	endpoints->Out.Type = 0;
 	expected = 0;
-	directions = 0;
 	selected = FALSE;
 	found = FALSE;
 
 	if ( ( ! CDC_ISDNTopology( cdc->Config, cdc->ConfigSize, cdc->Info.InterfaceNumber, &topology ) ) ||
 		( ! topology.Members[number] ) )
 	{
-		return ( 0 );
+		return ( FALSE );
 	}
 
 	for ( offset = 0; offset + 2 <= cdc->ConfigSize; offset += length )
@@ -86,16 +138,21 @@ CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate )
 		desc = cdc->Config + offset;
 		length = desc[0];
 
+		if ( ( length < 2 ) || ( length > cdc->ConfigSize - offset ) )
+		{
+			return ( FALSE );
+		}
+
 		if ( desc[1] == DSCTYPE_Interface )
 		{
-			selected = ( desc[2] == number ) && ( desc[3] == alternate );
+			selected = ( length >= 9 ) && ( desc[2] == number ) && ( desc[3] == alternate );
 
 			if ( selected )
 			{
 				if ( ( found ) || ( ! desc[4] ) || ( desc[4] > 2 ) ||
 					( desc[5] != USBCLASS_CDC_Data ) || ( desc[6] ) )
 				{
-					return ( 0 );
+					return ( FALSE );
 				}
 
 				expected = desc[4];
@@ -105,25 +162,32 @@ CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate )
 		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
 		{
 			if ( ( length < 7 ) || ( ! ( desc[2] & EPADR_EndPoint_Mask ) ) || ( desc[2] & 0x70 ) ||
-				( ! ( desc[4] | ( desc[5] & 7 ) ) ) ||
-				( ( desc[3] & EPATT_Type_Mask ) != EPATT_Type_Bulk ) )
+				( ! ( desc[4] | ( desc[5] & 7 ) ) ) )
 			{
-				return ( 0 );
+				return ( FALSE );
 			}
 
-			direction = ( desc[2] & EPADR_Dir_Mask ) ? CDC_ISDN_BULK_IN : CDC_ISDN_BULK_OUT;
+			type = desc[3] & EPATT_Type_Mask;
+			endpoint = ( desc[2] & EPADR_Dir_Mask ) ? &endpoints->In : &endpoints->Out;
 
-			if ( ( directions & direction ) || ( ! expected ) )
+			if ( ( endpoint->Type ) || ( ! expected ) ||
+				( ( type != EPATT_Type_Bulk ) && ( type != EPATT_Type_Isochronous ) ) )
 			{
-				return ( 0 );
+				return ( FALSE );
 			}
 
-			directions |= direction;
+			if ( ( type == EPATT_Type_Isochronous ) && ( ! SetISOSize( cdc, desc, cdc->ConfigSize - offset, endpoint ) ) )
+			{
+				return ( FALSE );
+			}
+
+			endpoint->Type = type;
 			expected--;
 		}
 	}
 
-	return ( ( ( found ) && ( ! expected ) ) ? directions : 0 );
+	return ( ( found ) && ( ! expected ) &&
+		( ( ! endpoints->In.Type ) || ( ! endpoints->Out.Type ) || ( endpoints->In.Type == endpoints->Out.Type ) ) );
 }
 
 // --

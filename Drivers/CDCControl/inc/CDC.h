@@ -22,8 +22,19 @@
 #define CDC_ATM_CELL_SIZE 53
 #define CDC_ATM_SET_FORMAT 0x50
 #define CDC_ATM_SET_VC 0x52
-#define CDC_ISDN_BULK_IN 0x01
-#define CDC_ISDN_BULK_OUT 0x02
+struct CDCISDNEndpoint
+{
+	U32 Period;
+	U16 Stride;
+	U16 Capacity;
+	U8 Type;
+};
+
+struct CDCISDNEndpoints
+{
+	struct CDCISDNEndpoint In;
+	struct CDCISDNEndpoint Out;
+};
 
 struct CDCDriver
 {
@@ -123,7 +134,9 @@ S32 CDC_WaitCAPIRead( struct CDCInterface *cdc, struct CDCChannel *channel, stru
 S32 CDC_ReadCAPI( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request );
 S32 CDC_ValidCAPIMessage( const U8 *data, U32 length );
 S32 CDC_HasMember( const struct CDCInterface *cdc, U8 number );
-U8 CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate );
+S32 CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struct CDCISDNEndpoints *endpoints );
+S32 CDC_ISOValid( const struct CDCRequest *request, const struct CDCISDNEndpoint *endpoint );
+S32 CDC_ISOData( struct USB2_EPResource *resource, struct CDCRequest *request, const struct CDCISDNEndpoint *endpoint );
 S32 CDC_ISDNRequest( const struct CDCInterface *cdc, const struct CDCRequest *request );
 S32 CDC_CAPIMember( const struct CDCInterface *cdc, U8 number, U8 alternate );
 S32 CDC_CAPIConfig( const struct CDCInterface *cdc );

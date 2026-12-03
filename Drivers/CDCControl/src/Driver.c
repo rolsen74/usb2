@@ -12,8 +12,8 @@
 
 // --
 
-#define DRIVER_REVISION 0
-#define DRIVER_ID USB2_CDC_DRIVER " 1.0 (30.11.2026)\r\n"
+#define DRIVER_REVISION 1
+#define DRIVER_ID USB2_CDC_DRIVER " 1.1 (3.12.2026)\r\n"
 
 struct Library *SysBase;
 struct ExecIFace *IExec;

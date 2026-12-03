@@ -17,6 +17,8 @@
 #define USB2_CDC_MAX_TRANSFER 65535U
 #define USB2_CDC_MAX_CAPI_TRANSFER ( 2U * USB2_CDC_MAX_TRANSFER )
 #define USB2_CDC_MAX_MDLM_NOTICE ( 8U + USB2_CDC_MAX_TRANSFER )
+#define USB2_CDC_MAX_ISO_PACKETS 254U
+#define USB2_CDC_ISO_INFO_SIZE 4U
 
 enum USB2_CDCOperation
 {
@@ -28,7 +30,19 @@ enum USB2_CDCOperation
 	USB2_CDC_SEND,
 	USB2_CDC_IDLE,
 	USB2_CDC_ACTIVATE,
-	USB2_CDC_NOTIFY_ENDPOINT // Direct Line, Telephone, ISDN and ATM. Value is the IN endpoint address.
+	USB2_CDC_NOTIFY_ENDPOINT, // Direct Line, Telephone, ISDN and ATM. Value is the IN endpoint address.
+	// ISDN only. Value is the number of service intervals. Data contains
+	// Value little-endian U16 lengths, then Value fixed-stride packet slots.
+	// Length is Value * (2 + stride). Send requires positive lengths at
+	// most equal to the endpoint's payload capacity and leaves Data unchanged.
+	// Receive uses zero for empty slots and USB2_ISO_PACKET_ERROR for failed
+	// intervals. Padding is zero. Actual is the record size on success and
+	// zero on batch failure. Earlier OUT intervals can still have been sent.
+	USB2_CDC_ISO_RECEIVE,
+	USB2_CDC_ISO_SEND,
+	// Request is EPADR_Dir_In or EPADR_Dir_Out. Reply is little-endian
+	// U16 slot stride and U16 payload capacity. Does not select the alternate.
+	USB2_CDC_ISO_INFO
 };
 
 enum USB2_CDCResult

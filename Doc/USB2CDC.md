@@ -104,14 +104,45 @@ USB2CDC idle DEVICE
 
 Select a CDC Data interface from the control interface's USB Union.
 `members` lists each alternate's endpoint types and directions. A supported
-alternate uses bulk endpoints only, with at least one endpoint and at
-most one per direction.
+alternate has at least one bulk or isochronous data endpoint and at most
+one per direction. A bidirectional alternate uses the same transfer type
+in both directions.
+
 `activate` opens the channel before the first transfer. Different data
 interfaces can remain active at the same time. `idle` returns them to
 alternate zero and releases them. This deactivates the device's protocol
 stack when alternate zero has no endpoints. If a reset fails, retry `idle`.
-Applications supply the link protocol and packet format used by the ISDN
-hardware. Isochronous configurations require separate support. Physical
+
+### Isochronous batches
+
+```text
+USB2CDC iso-info DEVICE INTERFACE ALTERNATE in|out
+USB2CDC receive-iso DEVICE INTERFACE ALTERNATE PACKETS FILE
+USB2CDC send-iso DEVICE INTERFACE ALTERNATE PACKETS FILE
+```
+
+`iso-info` reports the slot stride and maximum payload in the selected
+direction without changing the alternate. The file starts with one
+little-endian 16-bit length for each service interval, followed by one
+fixed-stride slot per interval. Its exact size is `PACKETS * (2 + stride)`.
+For send, each length must be between 1 and the endpoint's payload
+capacity. For receive, zero means an empty interval and `0xFFFF` means
+the host controller marked the interval as failed. Bytes beyond the
+returned payload in each slot are zero. The Shell tool saves a capture
+only when the whole USB request completes successfully. A failed send
+may already have sent earlier intervals.
+
+The SDK uses `USB2_CDC_ISO_INFO` to discover the stride and capacity and
+`USB2_CDC_ISO_RECEIVE` or `USB2_CDC_ISO_SEND` with the interval count in
+`Value`. On successful transfer, `actual` is the record's full size.
+Count is limited to 254, and the complete record must fit within 65,535
+bytes. The host controller's schedule can impose a smaller limit.
+The CDC worker handles one command at a time. The USB timeout starts
+when the controller activates the request and is two seconds plus the
+scheduled interval span. CDC rejects a span over 28 seconds. Queue wait
+is additional. If the controller rejects a schedule, try fewer intervals.
+Use this API for discrete batches. Gap-free or simultaneous duplex
+streaming requires a different scheduling path. Applications supply the ISDN link protocol. Physical
 device testing is pending.
 
 ## CAPI Control (02 05)

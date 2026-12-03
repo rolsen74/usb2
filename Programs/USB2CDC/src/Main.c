@@ -71,6 +71,9 @@ Usage( void )
 		"USB2CDC notify DEVICE FILE [ENDPOINT]\n"
 		"USB2CDC send DEVICE INTERFACE ALTERNATE FILE\n"
 		"USB2CDC receive DEVICE INTERFACE ALTERNATE LENGTH FILE\n"
+		"USB2CDC iso-info DEVICE INTERFACE ALTERNATE in|out\n"
+		"USB2CDC receive-iso DEVICE INTERFACE ALTERNATE PACKETS FILE\n"
+		"USB2CDC send-iso DEVICE INTERFACE ALTERNATE PACKETS FILE\n"
 		"USB2CDC activate DEVICE INTERFACE ALTERNATE\n"
 		"USB2CDC idle DEVICE" );
 }
@@ -170,7 +173,8 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 	S32 write;
 	S32 result;
 
-	write = ( command->Operation == USB2_CDC_WRITE ) || ( command->Operation == USB2_CDC_SEND );
+	write = ( command->Operation == USB2_CDC_WRITE ) || ( command->Operation == USB2_CDC_SEND ) ||
+		( command->Operation == USB2_CDC_ISO_SEND );
 	data = NULL;
 
 	if ( ( write ) && ( path ) )
@@ -215,6 +219,90 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 	free( data );
 
 	return ( Report( result ) );
+}
+
+// --
+
+static S32
+TransferISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, int argc, char **argv )
+{
+	struct USB2_CDCCommand command;
+
+	U8 info[USB2_CDC_ISO_INFO_SIZE];
+	U32 actual;
+	U32 interface;
+	U32 alternate;
+	U32 count;
+	U32 stride;
+	U32 capacity;
+	S32 query;
+	S32 read;
+	S32 result;
+
+	query = ! strcmp( argv[1], "iso-info" );
+	read = ! strcmp( argv[1], "receive-iso" );
+	count = 0;
+
+	if ( ( argc != ( query ? 6 : 7 ) ) ||
+		( ! Number( argv[3], 255, &interface ) ) || ( ! Number( argv[4], 255, &alternate ) ) )
+	{
+		Usage();
+
+		return ( USB2_CDC_BAD_ARGUMENT );
+	}
+
+	if ( query )
+	{
+		read = ! strcmp( argv[5], "in" );
+
+		if ( ( ! read ) && ( strcmp( argv[5], "out" ) ) )
+		{
+			Usage();
+
+			return ( USB2_CDC_BAD_ARGUMENT );
+		}
+	}
+	else if ( ( ! Number( argv[5], USB2_CDC_MAX_ISO_PACKETS, &count ) ) || ( ! count ) )
+	{
+		return ( Report( USB2_CDC_BAD_ARGUMENT ) );
+	}
+
+	command = (struct USB2_CDCCommand) { .Operation = USB2_CDC_ISO_INFO,
+		.Request = read ? EPADR_Dir_In : EPADR_Dir_Out, .DataInterface = interface, .Alternate = alternate };
+
+	result = cdc->Control( target, &command, info, sizeof( info ), &actual );
+
+	if ( ( ! result ) && ( actual != sizeof( info ) ) )
+	{
+		result = USB2_CDC_IO_ERROR;
+	}
+
+	if ( result )
+	{
+		return ( Report( result ) );
+	}
+
+	stride = info[0] | ( (U32) info[1] << 8 );
+	capacity = info[2] | ( (U32) info[3] << 8 );
+
+	if ( query )
+	{
+		printf( "Isochronous %s stride %u bytes, payload capacity %u bytes per interval.\n",
+			read ? "IN" : "OUT", (unsigned) stride, (unsigned) capacity );
+
+		return ( USB2_CDC_OK );
+	}
+
+	if ( ( ! stride ) || ( count > USB2_CDC_MAX_TRANSFER / ( 2 + stride ) ) )
+	{
+		return ( Report( USB2_CDC_BAD_ARGUMENT ) );
+	}
+
+	command.Operation = read ? USB2_CDC_ISO_RECEIVE : USB2_CDC_ISO_SEND;
+	command.Request = 0;
+	command.Value = count;
+
+	return ( Transfer( cdc, target, &command, argv[6], count * ( 2 + stride ) ) );
 }
 
 // --
@@ -551,6 +639,13 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		command.Alternate = value;
 
 		result = Transfer( cdc, &interfaces[index], &command, NULL, 0 );
+
+		return ( result ? RETURN_FAIL : RETURN_OK );
+	}
+
+	if ( ( ! strcmp( argv[1], "iso-info" ) ) || ( ! strcmp( argv[1], "receive-iso" ) ) || ( ! strcmp( argv[1], "send-iso" ) ) )
+	{
+		result = TransferISO( cdc, &interfaces[index], argc, argv );
 
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}
