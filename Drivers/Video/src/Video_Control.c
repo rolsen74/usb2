@@ -85,6 +85,144 @@ Video_Control( struct VideoUnit *unit, U8 type, U8 code, U16 value, PTR data, U1
 // --
 
 SEC_CODE S32
+Video_Stream_Error( struct VideoUnit *unit )
+{
+	struct USB2_IORequest *io;
+	struct USB2_SetupData *setup;
+
+	if ( unit->VCRequest )
+	{
+		unit->StreamErrorDeferred = TRUE;
+
+		return ( TRUE );
+	}
+
+	if ( unit->StreamErrorResource )
+	{
+		return ( TRUE );
+	}
+
+	unit->StreamErrorResource = USB2_EPRes_ObtainTags( unit->Register, USB2Tag_EPRes_EPType, EPATT_Type_Control,
+		USB2Tag_EPRes_MsgPort, unit->StreamPort, TAG_END );
+
+	if ( ! unit->StreamErrorResource )
+	{
+		return ( FALSE );
+	}
+
+	io = unit->StreamErrorResource->IORequests[0];
+	setup = unit->StreamErrorResource->SetupData;
+	setup->RequestType = REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface;
+	setup->RequestCode = 0x81;
+	setup->Value = LE_SWAP16( 0x0600 );
+	setup->Index = LE_SWAP16( unit->InterfaceNr );
+	setup->Length = LE_SWAP16( 1 );
+	io->io_Command = CMD_READ;
+	io->io_Data = &unit->StreamErrorReply;
+	io->io_Length = 1;
+	io->io_SetupData = setup;
+	io->io_SetupLength = sizeof( *setup );
+	io->io_TimeOut = 100000;
+
+	SendIO( (PTR) io );
+
+	return ( TRUE );
+}
+
+// --
+
+SEC_CODE void
+Video_Stream_Error_Done( struct VideoUnit *unit, S32 cancel )
+{
+	struct USB2_IORequest *io;
+
+	S8 error;
+	S32 valid;
+	U8 probe[sizeof( unit->Commit )];
+
+	if ( ! unit->StreamErrorResource )
+	{
+		return;
+	}
+
+	io = unit->StreamErrorResource->IORequests[0];
+
+	if ( ! CheckIO( (PTR) io ) )
+	{
+		if ( ! cancel )
+		{
+			return;
+		}
+
+		AbortIO( (PTR) io );
+	}
+
+	error = WaitIO( (PTR) io );
+
+	unit->USBDetached |= error == USB2Err_Device_Detached;
+	valid = ( ! error ) && ( io->io_Actual == 1 );
+
+	USB2_EPRes_Release( unit->StreamErrorResource );
+
+	unit->StreamErrorResource = NULL;
+
+	if ( cancel )
+	{
+		unit->BulkHalted = FALSE;
+
+		return;
+	}
+
+	if ( valid )
+	{
+		unit->StreamError = unit->StreamErrorReply;
+	}
+
+	if ( ( valid ) && ( unit->StreamError == 6 ) )
+	{
+		unit->FormatChange.FormatIndex = 0;
+
+		if ( Video_Control_Index( unit, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
+			0x81, 0x0100, unit->InterfaceNr, probe, unit->ProbeLength, 100000 ) )
+		{
+			unit->FormatChange.FormatIndex = probe[2];
+			unit->FormatChange.FrameIndex = probe[3];
+			unit->FormatChange.FrameInterval = Video_LE32( probe + 4 );
+			unit->FormatChange.MaxFrameSize = Video_LE32( probe + 18 );
+			unit->FormatChange.MaxPayloadSize = Video_LE32( probe + 22 );
+		}
+
+		unit->Control->IORequests[0]->io_Data = NULL;
+
+		if ( ( unit->BulkHalted ) && ( unit->Stream ) )
+		{
+			USB2_EPRes_Destall( unit->Stream );
+		}
+
+		Video_Stream_Close( unit );
+
+		unit->StreamConfigured = FALSE;
+
+		Video_Read_Reply( unit, VIDEO_ERR_FORMAT_CHANGED );
+	}
+	else if ( unit->BulkHalted )
+	{
+		unit->BulkHalted = FALSE;
+
+		if ( ( unit->Stream ) && ( USB2_EPRes_Destall( unit->Stream ) ) )
+		{
+			Video_Read_Start( unit );
+		}
+		else
+		{
+			Video_Read_Reply( unit, USB2Err_Host_Stall );
+		}
+	}
+}
+
+// --
+
+SEC_CODE S32
 Video_Stream_SetAlt( struct VideoUnit *unit, U32 alt )
 {
 	if ( USB2_Ifc_SetAlt( unit->Register, unit->StartMsg->Interface, alt ) )

@@ -4,14 +4,66 @@ The stack registers `usb2video.device` at startup. Applications can open
 `USB2_MEDIA_QUERY_UNIT` and issue `NSCMD_DEVICEQUERY` without a camera.
 The Video class driver matches USB Video Class (UVC) VideoStreaming
 interfaces (class `0x0E`, subclass `0x02`) and adds capture units when
-compatible cameras attach. It supports MJPEG and raw YUY2 over bulk
-and isochronous IN endpoints. The driver prefers MJPEG when the camera offers
+compatible cameras attach. It supports MJPEG, YUY2, NV12, and generic
+frame-based H.264 over bulk and isochronous IN. Preview and AVI recording
+support MJPEG and YUY2. The driver prefers MJPEG when the camera offers
 it and tries the camera's advertised default frame and interval first.
 Applications can use `VIDEO_CMD_GET_MODE` to enumerate the camera's supported
 capture settings and `VIDEO_CMD_SET_MODE` to request one while capture is stopped.
 `VIDEO_CMD_QUERY` reports the negotiated format and interval, and `CMD_READ`
 captures one frame. Use `VIDEO_CMD_STOP` to discard buffered packets when
 pausing capture.
+
+### Application interface
+
+Use `SDK/include/devices/usb2video.h` from the archive and install the
+matching stack and class driver. `VIDEO_CMD_GET_MODE` lists descriptor
+candidates. Use `VIDEO_CMD_QUERY` after mode selection to get the
+negotiated buffer size and interval. A frame-based H.264 candidate has
+no frame size until Probe supplies one. NV12 frames carry the Y plane
+followed by interleaved Cb/Cr at half horizontal and vertical
+resolution. An H.264 read returns one encoded frame and can depend on
+earlier frames or parameter sets.
+
+`VIDEO_CMD_SET_INTERVAL` requests an interval in 100 ns units in
+`io_Offset` while capture is stopped. Read back the negotiated interval
+with `VIDEO_CMD_QUERY`. `VIDEO_CMD_GET_FRAME_INFO` returns the metadata
+for the last successful read. Check the flags before using the PTS,
+SCR, or 11-bit USB frame number. The clock frequency is in Hz and can
+be zero when unavailable. The same command reports the selected color
+and interlace fields before capture starts.
+
+`VIDEO_CMD_VC_CONTROL` takes a `VideoControlRequest` with the entity
+ID, control selector, UVC request code, and expected payload length.
+Entity zero addresses the owning VideoControl interface. The command
+supports synchronous SET and GET requests while capture is running.
+The caller supplies the wire-format payload. On a control stall
+`RequestError` contains the device's request error when available.
+`VIDEO_CMD_READ_STATUS` waits for one validated VideoControl status
+packet, including supported control changes, button events, and stream
+errors. Submit it with `SendIO` and reserve a 255-byte output buffer.
+Cancel an outstanding request with `AbortIO` and reap it with `WaitIO`.
+The command returns `IOERR_NOCMD` for controls that require asynchronous
+device SET completion.
+
+`VIDEO_CMD_PREPARE_STILL` negotiates a limited UVC Method 2 workflow
+while idle in MJPEG, YUY2, or NV12 mode. The camera must advertise a
+still pattern matching the selected dimensions and return STI on the
+existing video pipe.
+It requires the still payload size to match the video payload and the
+still image to fit the negotiated frame buffer. After at least one frame has arrived, submit a video read and use
+`VIDEO_CMD_TRIGGER_STILL` to request one still image. Its reply reports
+the transfer outcome. Keep reading until a still frame arrives. Check
+`VIDEO_FRAME_STILL` in the metadata for the resulting frame. A camera
+using Method 1 can deliver a button event through `VIDEO_CMD_READ_STATUS`
+and the application can save the next regular frame. Method 3's
+dedicated still endpoint remains pending.
+
+`VIDEO_CMD_GET_STREAM_ERROR` returns the last stream error reported by
+the camera. On a device format change, the active read returns
+`VIDEO_ERR_FORMAT_CHANGED`. `VIDEO_CMD_GET_FORMAT_CHANGE` retrieves the
+device's proposed indices, interval, and sizes when the Probe read
+succeeds. Select and query a mode again before restarting capture.
 
 The Sony PlayStation Eye (`1415:2000`) uses `misc_PlayStationEye.Class`
 with the same video driver. Its OV534/OV772x capture path offers bulk YUY2
@@ -41,8 +93,8 @@ serial number. Cameras without a serial number must return to the same
 controller and port path. Pending reads fail with a detach error. After
 reconnection the same open handle can query the mode and start a new capture.
 USB2VideoTest keeps the preview window open and checks for the camera once
-a second. It restores the selected mode and resumes live video when the
-camera returns. A disconnect ends and finalizes the current AVI recording.
+a second. It matches the previous format, dimensions, and interval
+against the returning camera's modes and shows the negotiated result. A disconnect ends and finalizes the current AVI recording.
 The tool publishes the recording when the preview window closes.
 The distribution archive places the tool in `Tools/`. Click **Start** to
 hide settings and start the checked groups. With Video Capture unchecked,
@@ -142,12 +194,15 @@ preference is **Automatic**. Launch at a listed setting with, for example,
 camera.
 The preview title shows the measured display rate and
 the negotiated camera frame rate while capture is running.
-For a continuous range, the list includes the default and the two endpoints.
-Use `MODE 0` to restore the default. When the driver reconnects the camera
-in its default mode, USB2VideoTest reapplies the preview's selected mode.
+For a continuous range, the list includes the default and valid endpoints.
+Use `MODE 0` to restore the default. USB2VideoTest attempts to reapply the
+preview's requested setting after reconnecting.
 
 Run `USB2VideoTest SAVE` from a Shell to capture 30 frames and save the last
-one as `RAM:usbvideo.jpg` (MJPEG) or `RAM:usbvideo.yuy2` (raw YUY2).
+one as `RAM:usbvideo.jpg`, `RAM:usbvideo.yuy2`, `RAM:usbvideo.nv12`,
+or `RAM:usbvideo.h264`, depending on the selected format. The H.264
+file contains a single encoded frame, which can require other frames
+or parameter sets to decode.
 Combine `MODE` and `SAVE` to capture in a selected mode.
 The driver allows ten seconds for an active read to produce a complete
 frame. A timed-out request reports zero frame bytes.
@@ -166,8 +221,10 @@ one. The first few discarded frames are reported on the serial console
 with their byte counts.
 Use the updated `usb2.device` when the webcam has an Interface Association
 Descriptor; older builds may not bind its VideoStreaming interface.
-See the [EHCI guide](EHCI.md) for split-transfer limits. SuperSpeed
-isochronous burst and Mult modes are unsupported.
+See the [EHCI guide](EHCI.md) for split-transfer limits. The driver
+uses xHCI's continuation limits where available and accepts SuperSpeed
+burst and Mult settings supported by the host controller. Bulk payloads
+above 64 KiB are assembled across smaller USB requests.
 
 Video uses three USB read buffers while capturing. For high-speed isochronous
 input with a 125, 250, or 500 µs service interval, the driver uses 16 ms
@@ -182,9 +239,10 @@ interface to alternate setting 0. The selected mode is kept for the next start.
 Mode changes probe the camera while it is idle. Capture commits the negotiated
 mode before enabling streaming.
 
-The stack, driver, and capture utility cross-compiled without warnings.
-Host tests covered UVC negotiation, bulk and isochronous frame assembly,
-packet-error recovery, and abort and detach cleanup. On an AmigaOne X5000/20,
+The new scheduling, payload, control, and still-image paths await hardware
+validation. Earlier host tests covered UVC negotiation, bulk and
+isochronous frame assembly, packet-error recovery, and abort and detach
+cleanup. In earlier AmigaOne X5000/20 tests,
 a `046D:0826` webcam registered as unit 0 and saved a 9,973-byte MJPEG frame
 at 640 x 480 with frame interval 333333. YUY2 at the same size reported UVC
 payload errors and timed out. The saved JPEG opened successfully, but its

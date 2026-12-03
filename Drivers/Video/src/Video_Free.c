@@ -26,6 +26,12 @@ struct VideoBase *base;
 	// Once STOP can report a detach, callers may free their USB buffers.
 	Video_Read_Stop( unit );
 
+	unit->StreamErrorDeferred = FALSE;
+
+	Video_VC_Done( unit, TRUE );
+
+	Video_Status_Done( unit, TRUE );
+
 	ObtainSemaphore( & base->Semaphore );
 
 	unit->Detached = TRUE;

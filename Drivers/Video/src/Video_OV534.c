@@ -384,6 +384,11 @@ Video_OV534_Mode( struct VideoUnit *unit, U32 number, struct VideoMode *mode )
 	}
 
 	entry = & Modes[number - 1];
+	mode->FrameDescriptor = NULL;
+	mode->InterlaceFlags = 0;
+	mode->ColorPrimaries = 0;
+	mode->TransferCharacteristics = 0;
+	mode->MatrixCoefficients = 0;
 	mode->Format.Width = entry->Width;
 	mode->Format.Height = entry->Height;
 	mode->Format.Format = VIDEO_FORMAT_YUY2;

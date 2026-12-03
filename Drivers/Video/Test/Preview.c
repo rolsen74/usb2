@@ -131,6 +131,7 @@ struct PreviewModeChoices
 
 struct Preview
 {
+	U8 MatrixCoefficients;
 	struct Window *				Window;
 	struct BitMap *				Bitmap;
 	struct PreviewModeChoices * Choices;
@@ -491,7 +492,7 @@ RenderPreviewFrame ( struct Preview * preview, const struct VideoFormat * format
 
 		if ( ( ! preview->RGB )
 			 || ( ! VideoTest_YUY2ToRGB ( frame, size, format->Width, format->Height, preview->RGB, preview->Width,
-										  preview->Height ) ) )
+										  preview->Height, preview->MatrixCoefficients ) ) )
 		{
 			return ( FALSE );
 		}
@@ -1866,11 +1867,34 @@ RunSettings ( struct Preview * preview, Object * settings, struct IOStdReq ** io
 
 // --
 
+static void
+PreviewColor ( struct Preview * preview, struct IOStdReq * ioreq )
+{
+	struct VideoFrameInfo info;
+
+	ioreq->io_Command = VIDEO_CMD_GET_FRAME_INFO;
+	ioreq->io_Data = &info;
+	ioreq->io_Length = sizeof ( info );
+
+	preview->MatrixCoefficients = DoIO ( (PTR)ioreq ) ? 0 : info.MatrixCoefficients;
+
+	ioreq->io_Data = NULL;
+	ioreq->io_Length = 0;
+}
+
+// --
+
 static S32
-RestorePreviewCamera ( struct IOStdReq * ioreq, const struct VideoFormat * wanted, U32 mode,
+RestorePreviewCamera ( struct IOStdReq * ioreq, const struct VideoFormat * wanted,
 	struct VideoFormat * actual )
 {
+	struct VideoFormat candidate;
+
+	U32 number;
+	U32 matched;
 	S32 error;
+
+	matched = 0;
 
 	error = VideoTest_QueryCamera ( ioreq, actual );
 
@@ -1887,11 +1911,62 @@ RestorePreviewCamera ( struct IOStdReq * ioreq, const struct VideoFormat * wante
 	if ( ( actual->Format != wanted->Format ) || ( actual->Width != wanted->Width ) ||
 		( actual->Height != wanted->Height ) || ( actual->FrameInterval != wanted->FrameInterval ) )
 	{
-		error = SetCameraMode ( ioreq, mode );
-
-		if ( error )
+		for ( number = 1; ; number++ )
 		{
-			return ( error );
+			ioreq->io_Command = VIDEO_CMD_GET_MODE;
+			ioreq->io_Data = &candidate;
+			ioreq->io_Length = sizeof ( candidate );
+			ioreq->io_Offset = number;
+
+			error = DoIO ( (PTR)ioreq );
+
+			ioreq->io_Data = NULL;
+			ioreq->io_Length = 0;
+
+			if ( error )
+			{
+				if ( ( error != IOERR_BADADDRESS ) && ( error != IOERR_NOCMD ) )
+				{
+					return ( error );
+				}
+
+				break;
+			}
+
+			if ( ( candidate.Format == wanted->Format ) && ( candidate.Width == wanted->Width ) &&
+				( candidate.Height == wanted->Height ) )
+			{
+				if ( candidate.FrameInterval == wanted->FrameInterval )
+				{
+					matched = number;
+
+					break;
+				}
+
+				if ( ! matched )
+				{
+					matched = number;
+				}
+			}
+		}
+
+		if ( matched )
+		{
+			error = SetCameraMode ( ioreq, matched );
+
+			if ( ! error )
+			{
+				ioreq->io_Command = VIDEO_CMD_SET_INTERVAL;
+				ioreq->io_Data = NULL;
+				ioreq->io_Length = 0;
+				ioreq->io_Offset = wanted->FrameInterval;
+
+				DoIO ( (PTR)ioreq );
+			}
+			else if ( error == USB2Err_Device_Detached )
+			{
+				return ( error );
+			}
 		}
 
 		error = VideoTest_QueryCamera ( ioreq, actual );
@@ -1932,6 +2007,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 	struct PreviewRecording		audioFile;
 	struct PreviewTiming		timing;
 	struct VideoFormat			restored;
+	struct VideoFormat			requestedFormat;
 	enum PreviewRecordingResult videoResult;
 
 	U8 *  frame;
@@ -1960,7 +2036,6 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 	U32	  capacity;
 	U32	  failures;
 	U32	  audioMask;
-	U32	  selectedMode;
 	U32	  bandwidthRetries;
 	S32	  pending;
 	S32	  streaming;
@@ -2006,7 +2081,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 	retrying = FALSE;
 	bandwidthRetries = 0;
 	bandwidthError = FALSE;
-	selectedMode = preview->Choices->ModeCount ? preview->Choices->Modes[preview->Choices->ActiveMode].Number : 0;
+	requestedFormat = *format;
 
 	if ( ( preview->Video ) && ( ! PrepareFrameBuffers ( &frame, &spare, &capacity, format->MaxFrameSize ) ) )
 	{
@@ -2083,6 +2158,8 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 		{
 			ShowPreviewRate ( preview, format, 0 );
 
+			PreviewColor ( preview, ioreq );
+
 			captureStart = StartFrame ( ioreq, timer, frame, format->MaxFrameSize, clock );
 		}
 		else if ( canReconnect )
@@ -2149,7 +2226,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 			retrying = FALSE;
 
-			bufferError = RestorePreviewCamera ( ioreq, format, selectedMode, &restored );
+			bufferError = RestorePreviewCamera ( ioreq, &requestedFormat, &restored );
 
 			if ( ( ! bufferError ) && ( ! PrepareFrameBuffers ( &frame, &spare, &capacity, restored.MaxFrameSize ) ) )
 			{
@@ -2201,6 +2278,14 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 					Printf ( "AVI recording stopped because the resumed camera mode changed.\n" );
 				}
 
+				if ( ( restored.Format != requestedFormat.Format ) || ( restored.Width != requestedFormat.Width ) ||
+					( restored.Height != requestedFormat.Height ) || ( restored.FrameInterval != requestedFormat.FrameInterval ) )
+				{
+					Printf ( "Camera resumed in %s at %lu x %lu, interval %lu.\n",
+						restored.Format == VIDEO_FORMAT_YUY2 ? "YUY2" : "MJPEG",
+						restored.Width, restored.Height, restored.FrameInterval );
+				}
+
 				*format = restored;
 				preview->CameraLost = FALSE;
 				pending = TRUE;
@@ -2219,6 +2304,8 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 				ClearPreview ( preview );
 
 				ShowPreviewRate ( preview, format, 0 );
+
+				PreviewColor ( preview, ioreq );
 
 				captureStart = StartFrame ( ioreq, timer, frame, format->MaxFrameSize, clock );
 

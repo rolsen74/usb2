@@ -70,6 +70,14 @@ SEC_RODATA static const U16 VideoCommands[] = { NSCMD_DEVICEQUERY,
 												VIDEO_CMD_GET_GAIN,
 												VIDEO_CMD_GET_SATURATION,
 												VIDEO_CMD_GET_SHARPNESS,
+												VIDEO_CMD_GET_FRAME_INFO,
+												VIDEO_CMD_GET_STREAM_ERROR,
+												VIDEO_CMD_VC_CONTROL,
+												VIDEO_CMD_READ_STATUS,
+												VIDEO_CMD_SET_INTERVAL,
+												VIDEO_CMD_GET_FORMAT_CHANGE,
+												VIDEO_CMD_PREPARE_STILL,
+												VIDEO_CMD_TRIGGER_STILL,
 												0 };
 
 // --

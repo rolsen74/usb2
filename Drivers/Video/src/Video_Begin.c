@@ -103,6 +103,13 @@ S8 error;
 		{
 			ioreq->io_Error = IOERR_ABORTED;
 		}
+		else if ( ( unit->VCRequest ) &&
+			( ( ioreq->io_Command == VIDEO_CMD_SET_MODE ) || ( ioreq->io_Command == VIDEO_CMD_SET_INTERVAL ) ||
+			  ( ioreq->io_Command == VIDEO_CMD_PREPARE_STILL ) ||
+			  ( ( ioreq->io_Command == CMD_READ ) && ( ! unit->Stream ) ) ) )
+		{
+			ioreq->io_Error = IOERR_UNITBUSY;
+		}
 		else if ( ioreq->io_Command == VIDEO_CMD_QUERY )
 		{
 			if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < sizeof( struct VideoFormat ) ) )
@@ -133,7 +140,7 @@ S8 error;
 			{
 				if ( ! ioreq->io_Offset )
 				{
-					mode = unit->DefaultMode;
+					CopyMem( &unit->DefaultMode, &mode, sizeof( mode ) );
 				}
 
 				CopyMem( & mode.Format, ioreq->io_Data, sizeof( mode.Format ) );
@@ -144,6 +151,10 @@ S8 error;
 		else if ( ioreq->io_Command == VIDEO_CMD_SET_MODE )
 		{
 			ioreq->io_Error = Video_Set_Mode( unit, ioreq->io_Offset );
+		}
+		else if ( ioreq->io_Command == VIDEO_CMD_SET_INTERVAL )
+		{
+			ioreq->io_Error = Video_Set_Interval( unit, ioreq->io_Offset );
 		}
 		else if ( ioreq->io_Command == VIDEO_CMD_GET_ISO_BUFFER_SIZE )
 		{
@@ -182,6 +193,80 @@ S8 error;
 				ioreq->io_Actual = length;
 			}
 		}
+		else if ( ioreq->io_Command == VIDEO_CMD_GET_FRAME_INFO )
+		{
+			if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < sizeof( unit->LastFrameInfo ) ) )
+			{
+				ioreq->io_Error = IOERR_BADLENGTH;
+			}
+			else
+			{
+				struct VideoFrameInfo *info;
+
+				info = ioreq->io_Data;
+
+				CopyMem( &unit->LastFrameInfo, info, sizeof( *info ) );
+
+				info->ClockFrequency = unit->StreamClock;
+				info->ColorPrimaries = unit->SelectedMode.ColorPrimaries;
+				info->TransferCharacteristics = unit->SelectedMode.TransferCharacteristics;
+				info->MatrixCoefficients = unit->SelectedMode.MatrixCoefficients;
+				info->InterlaceFlags = unit->SelectedMode.InterlaceFlags;
+
+				ioreq->io_Actual = sizeof( unit->LastFrameInfo );
+			}
+		}
+		else if ( ioreq->io_Command == VIDEO_CMD_PREPARE_STILL )
+		{
+			ioreq->io_Error = Video_Still_Prepare( unit );
+		}
+		else if ( ioreq->io_Command == VIDEO_CMD_GET_FORMAT_CHANGE )
+		{
+			if ( ( ! ioreq->io_Data ) || ( ioreq->io_Length < sizeof( unit->FormatChange ) ) )
+			{
+				ioreq->io_Error = IOERR_BADLENGTH;
+			}
+			else if ( ! unit->FormatChange.FormatIndex )
+			{
+				ioreq->io_Error = IOERR_NOCMD;
+			}
+			else
+			{
+				CopyMem( &unit->FormatChange, ioreq->io_Data, sizeof( unit->FormatChange ) );
+
+				ioreq->io_Actual = sizeof( unit->FormatChange );
+			}
+		}
+		else if ( ioreq->io_Command == VIDEO_CMD_GET_STREAM_ERROR )
+		{
+			if ( ( ! ioreq->io_Data ) || ( ! ioreq->io_Length ) )
+			{
+				ioreq->io_Error = IOERR_BADLENGTH;
+			}
+			else
+			{
+				*(U8 *) ioreq->io_Data = unit->StreamError;
+				ioreq->io_Actual = 1;
+			}
+		}
+		else if ( ioreq->io_Command == VIDEO_CMD_READ_STATUS )
+		{
+			ioreq->io_Error = Video_Status_Start( unit, ioreq );
+
+			if ( ! ioreq->io_Error )
+			{
+				continue;
+			}
+		}
+		else if ( ( ioreq->io_Command == VIDEO_CMD_VC_CONTROL ) || ( ioreq->io_Command == VIDEO_CMD_TRIGGER_STILL ) )
+		{
+			ioreq->io_Error = Video_VC_Control( unit, ioreq );
+
+			if ( ! ioreq->io_Error )
+			{
+				continue;
+			}
+		}
 		else if ( ( ioreq->io_Command == VIDEO_CMD_GET_BRIGHTNESS ) || ( ioreq->io_Command == VIDEO_CMD_GET_CONTRAST ) ||
 			( ioreq->io_Command == VIDEO_CMD_GET_GAIN ) || ( ioreq->io_Command == VIDEO_CMD_GET_SATURATION ) ||
 			( ioreq->io_Command == VIDEO_CMD_GET_SHARPNESS ) )
@@ -204,6 +289,10 @@ S8 error;
 		}
 		else if ( ioreq->io_Command == VIDEO_CMD_STOP )
 		{
+			unit->StreamErrorDeferred = FALSE;
+
+			Video_VC_Done( unit, TRUE );
+
 			error = Video_Stream_Close( unit );
 
 			unit->IsoBuffers.Size = 0;

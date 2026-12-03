@@ -36,10 +36,32 @@ WriteRGB( U8 *rgb, U8 y, S32 red, S32 green, S32 blue )
 
 // --
 
+struct YUY2Matrix
+{
+	S32 RedCr;
+	S32 GreenCb;
+	S32 GreenCr;
+	S32 BlueCb;
+};
+
+static const struct YUY2Matrix Matrices[] =
+{
+	{ 409, -100, -208, 516 }, // Unspecified
+	{ 459,  -55, -136, 541 }, // BT.709
+	{ 408,  -97, -207, 519 }, // FCC
+	{ 409, -100, -208, 516 }, // BT.470 B/G
+	{ 409, -100, -208, 516 }, // SMPTE 170M
+	{ 459,  -66, -139, 532 }  // SMPTE 240M
+};
+
+// --
+
 S32
 VideoTest_YUY2ToRGB( const U8 *frame, U32 size, U32 width, U32 height,
-	U8 *rgb, U32 outWidth, U32 outHeight )
+	U8 *rgb, U32 outWidth, U32 outHeight, U8 matrix )
 {
+	const struct YUY2Matrix *coefficients;
+
 	const U8 *row;
 	const U8 *pair;
 
@@ -58,6 +80,8 @@ VideoTest_YUY2ToRGB( const U8 *frame, U32 size, U32 width, U32 height,
 		return ( FALSE );
 	}
 
+	coefficients = &Matrices[( matrix < sizeof( Matrices ) / sizeof( Matrices[0] ) ) ? matrix : 0];
+
 	if ( ( width == outWidth ) && ( height == outHeight ) )
 	{
 		// Each YUY2 pair shares chroma. The full-size preview needs no scaling.
@@ -66,9 +90,9 @@ VideoTest_YUY2ToRGB( const U8 *frame, U32 size, U32 width, U32 height,
 			pair = frame + pixel;
 			cb = pair[1] - 128;
 			cr = pair[3] - 128;
-			red = 409 * cr + 128;
-			green = 128 - 100 * cb - 208 * cr;
-			blue = 516 * cb + 128;
+			red = coefficients->RedCr * cr + 128;
+			green = 128 + coefficients->GreenCb * cb + coefficients->GreenCr * cr;
+			blue = coefficients->BlueCb * cb + 128;
 
 			WriteRGB( rgb, pair[0], red, green, blue );
 
@@ -91,7 +115,7 @@ VideoTest_YUY2ToRGB( const U8 *frame, U32 size, U32 width, U32 height,
 			cb = pair[1] - 128;
 			cr = pair[3] - 128;
 
-			WriteRGB( rgb, pair[( pixel & 1 ) * 2], 409 * cr + 128, 128 - 100 * cb - 208 * cr, 516 * cb + 128 );
+			WriteRGB( rgb, pair[( pixel & 1 ) * 2], coefficients->RedCr * cr + 128, 128 + coefficients->GreenCb * cb + coefficients->GreenCr * cr, coefficients->BlueCb * cb + 128 );
 
 			rgb += 3;
 		}

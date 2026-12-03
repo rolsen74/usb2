@@ -45,6 +45,21 @@ VideoTest_QueryCamera( struct IOStdReq *ioreq, struct VideoFormat *format )
 
 // --
 
+static const char *
+FormatName( U32 format )
+{
+	switch ( format )
+	{
+		case VIDEO_FORMAT_MJPEG: return ( "MJPEG" );
+		case VIDEO_FORMAT_YUY2: return ( "YUY2" );
+		case VIDEO_FORMAT_NV12: return ( "NV12" );
+		case VIDEO_FORMAT_H264: return ( "H.264" );
+		default: return ( "Unknown" );
+	}
+}
+
+// --
+
 static S32
 FindFirstCamera( struct IOStdReq *ioreq )
 {
@@ -181,7 +196,7 @@ ListModes( struct IOStdReq *ioreq )
 		fps = ( 1000000000UL + format.FrameInterval / 2 ) / (U64) format.FrameInterval;
 
 		Printf( "%3lu  %4lu x %-4lu  %lu.%02lu fps  %s\n", number, format.Width, format.Height,
-			fps / 100, fps % 100, ( format.Format == VIDEO_FORMAT_MJPEG ) ? "MJPEG" : "YUY2" );
+			fps / 100, fps % 100, FormatName( format.Format ) );
 	}
 }
 
@@ -689,7 +704,24 @@ open_timer:
 		Printf( "Capture without preview: %lu.%lu fps.\n", rate / 10, rate % 10 );
 	}
 
-	name = ( format.Format == VIDEO_FORMAT_MJPEG ) ? "RAM:usbvideo.jpg" : "RAM:usbvideo.yuy2";
+	switch ( format.Format )
+	{
+		case VIDEO_FORMAT_MJPEG:
+			name = "RAM:usbvideo.jpg";
+			break;
+
+		case VIDEO_FORMAT_H264:
+			name = "RAM:usbvideo.h264";
+			break;
+
+		case VIDEO_FORMAT_NV12:
+			name = "RAM:usbvideo.nv12";
+			break;
+
+		default:
+			name = "RAM:usbvideo.yuy2";
+			break;
+	}
 	file = Open( name, MODE_NEWFILE );
 
 	if ( ! file )

@@ -32,9 +32,22 @@ SEC_CODE void Video_Abort( struct VideoUnit *unit )
 		Video_Read_Reply( unit, error == USB2Err_Device_Detached ? error : IOERR_ABORTED );
 	}
 
+	if ( ( unit->VCRequest ) && ( ( reset ) || ( unit->VCRequest->io_Flags & VIDEO_IO_ABORT ) ) )
+	{
+		Video_VC_Done( unit, TRUE );
+	}
+
+	if ( ( unit->StatusRequest ) && ( ( reset ) || ( unit->StatusRequest->io_Flags & VIDEO_IO_ABORT ) ) )
+	{
+		Video_Status_Done( unit, TRUE );
+	}
+
 	if ( ( unit->ReadActive ) && ( unit->ReadActive->io_Flags & VIDEO_IO_ABORT ) )
 	{
-		Video_Read_Stop( unit );
+		if ( ! unit->BulkPayload )
+		{
+			Video_Read_Stop( unit );
+		}
 
 		Video_Read_Reply( unit, IOERR_ABORTED );
 	}

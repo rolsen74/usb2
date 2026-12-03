@@ -60,7 +60,14 @@ S32 notified;
 			Video_Read_Reply( unit, VIDEO_ERR_FRAME_TIMEOUT );
 		}
 
-		if ( ( unit->Stream ) && ( mask & ( 1UL << unit->StreamPort->mp_SigBit ) ) )
+		// Waiting for an aborted request can consume another reply's port signal.
+		Video_VC_Done( unit, FALSE );
+
+		Video_Stream_Error_Done( unit, FALSE );
+
+		Video_Status_Done( unit, FALSE );
+
+		if ( unit->Stream )
 		{
 			Video_Read_Done( unit );
 		}

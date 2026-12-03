@@ -49,8 +49,8 @@ struct IOStdReq *ioreq;
 		error = IOERR_ABORTED;
 	}
 
-	if ( ( ! error ) && ( unit->Format.Format == VIDEO_FORMAT_YUY2 ) &&
-		( unit->FrameUsed != unit->Format.Width * unit->Format.Height * 2 ) )
+	if ( ( ! error ) && ( ( unit->Format.Format == VIDEO_FORMAT_YUY2 ) || ( unit->Format.Format == VIDEO_FORMAT_NV12 ) ) &&
+		( unit->FrameUsed != unit->Format.MaxFrameSize ) )
 	{
 		error = IOERR_BADLENGTH;
 	}
@@ -68,6 +68,14 @@ struct IOStdReq *ioreq;
 	}
 	else
 	{
+		unit->FrameInfo.Flags |= VIDEO_FRAME_VALID;
+		unit->FrameInfo.ClockFrequency = unit->StreamClock;
+		unit->FrameInfo.ColorPrimaries = unit->SelectedMode.ColorPrimaries;
+		unit->FrameInfo.TransferCharacteristics = unit->SelectedMode.TransferCharacteristics;
+		unit->FrameInfo.MatrixCoefficients = unit->SelectedMode.MatrixCoefficients;
+		unit->FrameInfo.InterlaceFlags = unit->SelectedMode.InterlaceFlags;
+		unit->FrameInfo.StreamError = unit->StreamError;
+		unit->LastFrameInfo = unit->FrameInfo;
 		unit->CaptureStats.DeliveredFrames++;
 	}
 

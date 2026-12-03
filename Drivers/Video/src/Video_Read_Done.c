@@ -11,6 +11,36 @@
 
 // --
 
+static S32
+Video_Read_Bulk( struct VideoUnit *unit, const struct USB2_IORequest *ioreq )
+{
+	S32 consumed;
+
+	if ( ! unit->ReadPacket )
+	{
+		CopyMem( ioreq->io_Data, unit->BulkPayload + unit->BulkUsed, ioreq->io_Actual );
+
+		unit->BulkUsed += ioreq->io_Actual;
+		unit->ReadPacket = 1;
+	}
+
+	if ( ( unit->BulkUsed < unit->PayloadSize ) && ( ioreq->io_Actual == ioreq->io_Length ) )
+	{
+		return ( TRUE );
+	}
+
+	consumed = Video_Read_Payload( unit, unit->BulkPayload, unit->BulkUsed );
+
+	if ( consumed )
+	{
+		unit->BulkUsed = 0;
+	}
+
+	return ( consumed );
+}
+
+// --
+
 SEC_CODE void
 Video_Read_Done( struct VideoUnit *unit )
 {
@@ -30,7 +60,10 @@ Video_Read_Done( struct VideoUnit *unit )
 	{
 		if ( unit->ReadActive->io_Flags & VIDEO_IO_ABORT )
 		{
-			Video_Read_Stop( unit );
+			if ( ! unit->BulkPayload )
+			{
+				Video_Read_Stop( unit );
+			}
 
 			Video_Read_Reply( unit, IOERR_ABORTED );
 			break;
@@ -95,6 +128,23 @@ Video_Read_Done( struct VideoUnit *unit )
 
 				Video_Read_Stop( unit );
 
+				if ( ( unit->IsoScheduled ) && ( error == USB2Err_Host_IsoDiscontinuity ) )
+				{
+					unit->CaptureStats.IsoBatchGaps++;
+
+					break;
+				}
+
+				if ( ( ! unit->StreamAlt ) && ( ! unit->OV534 ) && ( error == USB2Err_Host_Stall ) )
+				{
+					unit->BulkHalted = Video_Stream_Error( unit );
+
+					if ( unit->BulkHalted )
+					{
+						break;
+					}
+				}
+
 				if ( ( unit->StreamAlt ) || ( error != USB2Err_Host_Stall ) ||
 					( ! USB2_EPRes_Destall( unit->Stream ) ) )
 				{
@@ -156,12 +206,19 @@ Video_Read_Done( struct VideoUnit *unit )
 
 			consumed = Video_Read_Payload( unit, (U8 *) ioreq->io_Data + offset, length );
 		}
+		else if ( unit->BulkPayload )
+		{
+			count = 2;
+
+			consumed = Video_Read_Bulk( unit, ioreq );
+		}
 		else
 		{
 			count = 1;
 
 			consumed = Video_Read_Payload( unit, ioreq->io_Data, ioreq->io_Actual );
 		}
+
 
 		if ( consumed )
 		{
@@ -176,7 +233,10 @@ Video_Read_Done( struct VideoUnit *unit )
 		}
 	}
 
-	Video_Read_Start( unit );
+	if ( unit->Stream )
+	{
+		Video_Read_Start( unit );
+	}
 
 	if ( ( ! budget ) && ( unit->ReadActive ) )
 	{

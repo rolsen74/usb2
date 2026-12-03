@@ -16,8 +16,8 @@ Video_Open_Default( struct VideoUnit *unit, const struct VideoMode *preferred )
 {
 	struct TimeVal time;
 	struct VideoMode mode;
+	struct VideoMode tried[4];
 
-	U32 index;
 	U32 attempts;
 	S32 opened;
 	S8 error;
@@ -32,9 +32,8 @@ Video_Open_Default( struct VideoUnit *unit, const struct VideoMode *preferred )
 	unit->ProbeClock->GetUpTime( & time );
 
 	unit->ProbeDeadline = (U64) time.Seconds * 1000000 + time.Microseconds + 5000000;
-	mode = *preferred;
+	CopyMem( preferred, &mode, sizeof( mode ) );
 	attempts = 0;
-	index = 0;
 	opened = FALSE;
 
 	for ( ;; )
@@ -43,7 +42,7 @@ Video_Open_Default( struct VideoUnit *unit, const struct VideoMode *preferred )
 
 		if ( opened )
 		{
-			unit->DefaultMode = mode;
+			CopyMem( &mode, &unit->DefaultMode, sizeof( mode ) );
 			unit->DefaultMode.Format = unit->Format;
 
 			break;
@@ -51,28 +50,22 @@ Video_Open_Default( struct VideoUnit *unit, const struct VideoMode *preferred )
 
 		error = unit->Control->IORequests[0]->io_Error;
 
+		CopyMem( &mode, &tried[attempts], sizeof( mode ) );
+
+		attempts++;
+
 		if ( ( unit->OV534 ) || ( error == USB2Err_Device_Detached ) || ( error == USB2Err_Host_Timeout ) ||
-			( error == USB2Err_Host_HostError ) || ( ++attempts == 4 ) )
+			( error == USB2Err_Host_HostError ) || ( attempts == 4 ) ||
+			( ! Video_ParseFallback( unit, &mode, tried, attempts ) ) )
 		{
 			break;
 		}
-
-		do
-		{
-			if ( ! Video_Parse( unit, ++index, & mode ) )
-			{
-				goto finished;
-			}
-		}
-		while ( ( mode.FormatIndex == preferred->FormatIndex ) && ( mode.FrameIndex == preferred->FrameIndex ) &&
-			( mode.Format.FrameInterval == preferred->Format.FrameInterval ) );
 
 		DebugPrintF( "USB Video: %04lx:%04lx trying format %lu frame %lu interval %lu\n",
 			mode.Format.VendorID, mode.Format.DeviceID, (U32) mode.FormatIndex, (U32) mode.FrameIndex,
 			mode.Format.FrameInterval );
 	}
 
-finished:
 	DropInterface( (PTR) unit->ProbeClock );
 
 	unit->ProbeClock = NULL;

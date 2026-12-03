@@ -46,6 +46,7 @@ ProbeLength( struct VideoUnit *unit )
 				if ( desc[12 + index] == unit->InterfaceNr )
 				{
 					version = desc[3] | ( (U32) desc[4] << 8 );
+					unit->DescriptorClock = Video_LE32( desc + 7 );
 
 					if ( version >= 0x0150 )
 					{
@@ -144,23 +145,6 @@ U64 raw_size;
 		probe[index] = 0;
 	}
 
-	if ( ! Video_Control( unit, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
-		0x81, 0x0100, probe, size ) )
-	{
-		if ( ( unit->Control->IORequests[0]->io_Error ) &&
-			( unit->Control->IORequests[0]->io_Error != USB2Err_Host_Stall ) )
-		{
-			return ( FALSE );
-		}
-
-		USB2_EPRes_Destall( unit->Control );
-
-		for( index = 0; index < sizeof( probe ); index++ )
-		{
-			probe[index] = 0;
-		}
-	}
-
 	probe[0] = 1;
 	probe[1] = 0;
 	probe[2] = unit->FormatIndex;
@@ -170,12 +154,6 @@ U64 raw_size;
 	probe[5] = requested >> 8;
 	probe[6] = requested >> 16;
 	probe[7] = requested >> 24;
-
-	// Let the camera recalculate the sizes for the newly selected mode.
-	for ( index = 18; index < 26; index++ )
-	{
-		probe[index] = 0;
-	}
 
 	if ( ! Video_Control( unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
 		0x01, 0x0100, probe, size ) )
@@ -200,16 +178,18 @@ U64 raw_size;
 
 	payload_size = Video_LE32( & probe[22] );
 
-	if ( unit->Format.Format == VIDEO_FORMAT_YUY2 )
+	if ( ( unit->Format.Format == VIDEO_FORMAT_YUY2 ) || ( unit->Format.Format == VIDEO_FORMAT_NV12 ) )
 	{
-		raw_size = (U64) unit->Format.Width * unit->Format.Height * 2;
+		raw_size = (U64) unit->Format.Width * unit->Format.Height;
+
+		raw_size = ( unit->Format.Format == VIDEO_FORMAT_NV12 ) ? raw_size * 3 / 2 : raw_size * 2;
 
 		if ( ( ! raw_size ) || ( raw_size > VIDEO_MAX_FRAME_SIZE ) )
 		{
 			return ( FALSE );
 		}
 
-		// Packed YUY2 has a fixed frame size regardless of the probe value.
+		// Uncompressed YUY2 and NV12 have fixed frame sizes.
 		frame_size = raw_size;
 	}
 	else if ( unit->Format.MaxFrameSize <= VIDEO_MAX_FRAME_SIZE )
@@ -217,8 +197,9 @@ U64 raw_size;
 		frame_size = MAX( frame_size, unit->Format.MaxFrameSize );
 	}
 
-	if ( ( ! interval ) || ( ! frame_size ) || ( frame_size > VIDEO_MAX_FRAME_SIZE ) ||
-		( payload_size < 2 ) || ( payload_size > VIDEO_READ_SIZE ) )
+	if ( ( ! unit->SelectedMode.FrameDescriptor ) ||
+		( ! Video_ValidInterval( unit->SelectedMode.FrameDescriptor, unit->SelectedMode.FrameDescriptor[0], interval ) ) || ( ! frame_size ) || ( frame_size > VIDEO_MAX_FRAME_SIZE ) ||
+		( payload_size < 2 ) || ( payload_size > VIDEO_MAX_FRAME_SIZE ) )
 	{
 		return ( ProbeFailed( unit, "probe values", requested, interval ) );
 	}
@@ -227,6 +208,12 @@ U64 raw_size;
 	unit->Format.MaxFrameSize = frame_size;
 	unit->PayloadSize = payload_size;
 	unit->ProbeLength = size;
+	unit->StreamClock = ( size >= 34 ) ? Video_LE32( probe + 26 ) : 0;
+
+	if ( ! unit->StreamClock )
+	{
+		unit->StreamClock = unit->DescriptorClock;
+	}
 
 	CopyMem( probe, unit->Commit, size );
 

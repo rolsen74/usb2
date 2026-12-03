@@ -17,6 +17,11 @@ Video_Stream_Close( struct VideoUnit *unit )
 {
 	S8 error;
 
+	Video_Stream_Error_Done( unit, TRUE );
+
+	unit->BulkHalted = FALSE;
+	unit->StreamErrorDeferred = FALSE;
+
 	if ( unit->Stream )
 	{
 		Video_Read_Stop( unit );
@@ -25,6 +30,16 @@ Video_Stream_Close( struct VideoUnit *unit )
 
 		unit->Stream = NULL;
 	}
+
+	if ( unit->BulkPayload )
+	{
+		FreeVec( unit->BulkPayload );
+
+		unit->BulkPayload = NULL;
+	}
+
+	unit->LastFrameInfo.Flags = 0;
+	unit->StillPrepared = FALSE;
 
 	if ( unit->USBDetached )
 	{

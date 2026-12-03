@@ -49,6 +49,7 @@ Video_Read_Stop( struct VideoUnit *unit )
 	unit->ReadGaps = 0;
 	unit->ReadReady = NULL;
 	unit->ReadPacket = 0;
+	unit->BulkUsed = 0;
 	unit->FrameUsed = 0;
 	unit->FrameStarted = FALSE;
 	unit->FrameDiscard = TRUE;

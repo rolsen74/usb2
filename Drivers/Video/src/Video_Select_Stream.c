@@ -9,6 +9,7 @@
 // --
 
 #include "inc/All.h"
+#include <devices/usb2iso.h>
 
 // --
 
@@ -25,6 +26,7 @@ Video_Select_Stream ( struct VideoUnit *unit, U32 payloadsize )
 	U32 capacity;
 	U32 best;
 	U32 stride;
+	U32 slot;
 	U32 speed;
 	const U8 *companion;
 	U8 alt;
@@ -64,31 +66,27 @@ Video_Select_Stream ( struct VideoUnit *unit, U32 payloadsize )
 			packet = desc[4] | ( (U32) desc[5] << 8 );
 			extra = ( packet >> 11 ) & 3;
 			packet &= 0x7ff;
-			capacity = packet * ( extra + 1 );
+			slot = packet * ( extra + 1 );
+			capacity = slot;
 
 			if ( speed == USBSPEED_Super )
 			{
 				companion = desc + length;
-				capacity = 0;
 
-				if ( ( ! extra ) && ( remaining - length >= 6 ) &&
-					( companion[0] == 6 ) && ( companion[1] == 0x30 ) &&
-					( ! companion[2] ) && ( ! companion[3] ) )
+				capacity = USB2_SSIsoCapacity( companion, remaining - length, packet );
+
+				if ( ( capacity ) && ( companion[2] ) )
 				{
-					capacity = Video_LE16( & companion[4] );
-
-					if ( capacity > packet )
-					{
-						capacity = 0;
-					}
+					// xHCI uses the full service capacity as its DMA stride for bursts.
+					slot = capacity;
 				}
 			}
 
-			if ( ( packet <= 1024 ) && ( extra <= 2 ) && ( capacity >= payloadsize ) &&
+			if ( ( packet <= 1024 ) && ( ( speed != USBSPEED_Super ) || ( ! extra ) ) && ( extra <= 2 ) && ( capacity >= payloadsize ) &&
 				( ( ! best ) || ( capacity < best ) ) )
 			{
 				best = capacity;
-				stride = packet * ( extra + 1 );
+				stride = slot;
 				unit->StreamAlt = alt;
 				unit->EndPoint = desc[2];
 				unit->StreamInterval = desc[6];

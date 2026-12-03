@@ -322,6 +322,7 @@ Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 	S8 error;
 	U16 index;
 	U16 selector;
+	S32 claimed;
 	U8 bit;
 	U8 info;
 	U8 data[2];
@@ -336,7 +337,8 @@ Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 		return ( USB2Err_Device_Detached );
 	}
 
-	if ( ( unit->Stream ) || ( unit->ReadActive ) || ( unit->StreamAltActive ) )
+	if ( ( unit->Stream ) || ( unit->ReadActive ) || ( unit->StreamAltActive ) ||
+		( unit->VCRequest ) || ( unit->StreamErrorResource ) )
 	{
 		return ( IOERR_UNITBUSY );
 	}
@@ -385,7 +387,14 @@ Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 		USB2Tag_Find_Class, USBCLASS_Video, USB2Tag_Find_SubClass, UVC_VIDEO_CONTROL,
 		USB2Tag_Find_InterfaceNumber, index & 0xff, TAG_END );
 
-	if ( ( ! interface ) || ( ! USB2_Ifc_Claim( unit->Register, interface ) ) )
+	if ( ! interface )
+	{
+		return ( IOERR_NOCMD );
+	}
+
+	claimed = ( interface != unit->StatusInterface ) && ( interface != unit->VCInterface );
+
+	if ( ( claimed ) && ( ! USB2_Ifc_Claim( unit->Register, interface ) ) )
 	{
 		return ( IOERR_UNITBUSY );
 	}
@@ -408,7 +417,10 @@ Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request )
 		}
 	}
 
-	USB2_Ifc_Declaim( unit->Register, interface );
+	if ( claimed )
+	{
+		USB2_Ifc_Declaim( unit->Register, interface );
+	}
 
 	if ( error )
 	{

@@ -137,6 +137,15 @@ Legacy_UVCExposure( struct USB2_Register *reg, const struct LegacyTarget *target
 		return ( FALSE );
 	}
 
+	if ( ( show_range ) && ( ( current < minimum ) || ( current > maximum ) ||
+		( ( current - minimum ) % step ) || ( default_value < minimum ) ||
+		( default_value > maximum ) || ( ( default_value - minimum ) % step ) ) )
+	{
+		fputs( "UVC current or default exposure is outside the advertised range.\n", stderr );
+
+		return ( FALSE );
+	}
+
 	if ( ( set_text ) && ( current != wanted ) )
 	{
 		fprintf( stderr, "UVC exposure requested %lu, read back %lu (100 us units).\n",

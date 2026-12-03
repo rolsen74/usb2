@@ -156,8 +156,8 @@ ControlSupported( const U8 *data, U32 size, U32 id, U8 type, U8 bit )
 
 // --
 
-S32
-Legacy_UVCHasControl( const struct LegacyTarget *target, U32 id, U8 type, U8 bit )
+static S32
+ControlVersion( const struct LegacyTarget *target, U32 id, U8 type, U8 bit )
 {
 	const U8 *desc;
 	U8 *config;
@@ -188,7 +188,10 @@ Legacy_UVCHasControl( const struct LegacyTarget *target, U32 id, U8 type, U8 bit
 		if ( ( length >= 9 ) && ( desc[1] == DSCTYPE_Interface ) && ( desc[2] == target->Interface.IFC_Num ) &&
 			( ! desc[3] ) && ( desc[5] == USBCLASS_Video ) && ( desc[6] == UVC_CONTROL_SUBCLASS ) )
 		{
-			supported = ControlSupported( desc + length, size - offset - length, id, type, bit );
+			if ( ControlSupported( desc + length, size - offset - length, id, type, bit ) )
+			{
+				supported = desc[length + 3] | ( (U32) desc[length + 4] << 8 );
+			}
 
 			break;
 		}
@@ -197,6 +200,14 @@ Legacy_UVCHasControl( const struct LegacyTarget *target, U32 id, U8 type, U8 bit
 	free( config );
 
 	return ( supported );
+}
+
+// --
+
+S32
+Legacy_UVCHasControl( const struct LegacyTarget *target, U32 id, U8 type, U8 bit )
+{
+	return ( ControlVersion( target, id, type, bit ) != 0 );
 }
 
 // --
@@ -517,9 +528,11 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 	const char *unit_text, const char *set_text )
 {
 	const struct UVCProcessingControl *control;
+	struct UVCProcessingControl version_control;
 	enum UVCProcessingAction action;
 
 	U32 unit;
+	S32 version;
 	U32 count;
 	U16 index;
 	U8 info;
@@ -532,16 +545,6 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 		return ( FALSE );
 	}
 
-	count = control->Length == 4 ? 2 : 1;
-
-	if ( ( set_text ) && ( ! ParseControlValue( control, set_text, count, value ) ) )
-	{
-		fprintf( stderr, "Invalid UVC %s value. Expected %s.\n", control->Name,
-			count == 1 ? "a decimal integer in range" : "two decimal integers as BLUE,RED" );
-
-		return ( FALSE );
-	}
-
 	if ( ( ! Legacy_Number( unit_text, 255, &unit ) ) || ( ! unit ) || ( target->Interface.IFC_Num > 255 ) )
 	{
 		fputs( "UVC Processing Unit ID must be an integer from 1 to 255.\n", stderr );
@@ -549,9 +552,28 @@ Legacy_UVCProcessing( struct USB2_Register *reg, const struct LegacyTarget *targ
 		return ( FALSE );
 	}
 
-	if ( ! Legacy_UVCHasControl( target, unit, UVC_PROCESSING_UNIT, control->Bit ) )
+	version = ControlVersion( target, unit, UVC_PROCESSING_UNIT, control->Bit );
+
+	if ( ! version )
 	{
 		fprintf( stderr, "Selected UVC Processing Unit does not advertise %s.\n", control->Name );
+
+		return ( FALSE );
+	}
+
+	if ( ( control->Selector == 0x05 ) && ( version < 0x0150 ) )
+	{
+		version_control = *control;
+		version_control.Max = 2;
+		control = &version_control;
+	}
+
+	count = control->Length == 4 ? 2 : 1;
+
+	if ( ( set_text ) && ( ! ParseControlValue( control, set_text, count, value ) ) )
+	{
+		fprintf( stderr, "Invalid UVC %s value. Expected %s.\n", control->Name,
+			count == 1 ? "a decimal integer in range" : "two decimal integers as BLUE,RED" );
 
 		return ( FALSE );
 	}

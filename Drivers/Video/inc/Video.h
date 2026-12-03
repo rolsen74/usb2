@@ -21,6 +21,8 @@
 #define VIDEO_PAYLOAD_FID 0x01
 #define VIDEO_PAYLOAD_EOF 0x02
 #define VIDEO_PAYLOAD_PTS 0x04
+#define VIDEO_PAYLOAD_SCR 0x08
+#define VIDEO_PAYLOAD_STI 0x20
 #define VIDEO_PAYLOAD_ERR 0x40
 
 struct VideoUnit;
@@ -29,8 +31,13 @@ struct VideoBase;
 struct VideoMode
 {
 	struct VideoFormat Format;
+	const U8 *FrameDescriptor;
 	U8 FormatIndex;
 	U8 FrameIndex;
+	U8 InterlaceFlags;
+	U8 ColorPrimaries;
+	U8 TransferCharacteristics;
+	U8 MatrixCoefficients;
 };
 
 static inline U16
@@ -94,6 +101,7 @@ struct VideoUnit
 	struct USB2_DriverMessage *StartMsg;
 	struct USB2_Register *Register;
 	struct USB2_EPResource *Control;
+	struct USB2_EPResource *StreamErrorResource;
 	struct USB2_EPResource *Stream;
 	struct MsgPort *BeginPort;
 	struct MsgPort *StreamPort;
@@ -101,14 +109,31 @@ struct VideoUnit
 	struct TimeRequest *Timer;
 	struct TimerIFace *ProbeClock;
 	struct IOStdReq *ReadActive;
+	struct IOStdReq *StatusRequest;
+	struct IOStdReq *VCRequest;
+	struct VideoControlRequest *VCWork;
+	struct VideoControlRequest StillControl;
+	struct USB2_Interface *VCInterface;
+	struct USB2_EPResource *VCResource;
+	struct USB2_Interface *StatusInterface;
+	struct USB2_EPResource *Status;
+	U8 StatusData[255];
 	struct USB2_IORequest *ReadReady;
 	struct VideoFormat Format;
 	struct VideoMode DefaultMode;
+	struct VideoMode SelectedMode;
+	struct VideoFrameInfo FrameInfo;
+	struct VideoFrameInfo LastFrameInfo;
+	struct VideoFormatChange FormatChange;
+	U8 *BulkPayload;
 	struct VideoIsoBuffers IsoBuffers;
 	struct VideoCaptureStats CaptureStats;
 	U32 UnitNr;
 	U32 FrameUsed;
 	U32 PayloadSize;
+	U32 DescriptorClock;
+	U32 StreamClock;
+	U32 BulkUsed;
 	U32 StreamPacketSize;
 	U32 IsoPacketCount;
 	U32 ReadPacket;
@@ -123,6 +148,17 @@ struct VideoUnit
 	U8 StreamAlt;
 	U8 StreamAltActive;
 	U8 StreamConfigured;
+	U8 StillPrepared;
+	U8 IsoScheduled;
+	U8 StreamError;
+	U8 ErrorPollCountdown;
+	U8 BulkHalted;
+	U8 StreamErrorReply;
+	U8 StreamErrorDeferred;
+	U8 VCStage;
+	U8 VCClaimed;
+	U8 VCInfo;
+	U8 VCNumber;
 	U8 StreamInterval;
 	U8 FormatIndex;
 	U8 FrameIndex;
@@ -152,14 +188,26 @@ SEC_CODE struct VideoUnit *Video_Alloc( struct VideoContext *ctx, struct USB2_Dr
 SEC_CODE void Video_Free( struct VideoUnit *unit );
 SEC_CODE void Video_Main( struct VideoUnit *unit );
 SEC_CODE S32 Video_Find_Endpoint( struct VideoUnit *unit );
+SEC_CODE S32 Video_ValidInterval( const U8 *data, U32 length, U32 interval );
+SEC_CODE S32 Video_ParseFallback( struct VideoUnit *unit, struct VideoMode *mode, const struct VideoMode *tried, U32 attempts );
 SEC_CODE S32 Video_Parse( struct VideoUnit *unit, U32 number, struct VideoMode *mode );
 SEC_CODE S32 Video_Stream_Open( struct VideoUnit *unit, const struct VideoMode *mode );
 SEC_CODE S8 Video_Stream_Start( struct VideoUnit *unit );
 SEC_CODE S8 Video_Stream_Close( struct VideoUnit *unit );
 SEC_CODE S8 Video_Get_Processing_Control( struct VideoUnit *unit, struct IOStdReq *request );
+SEC_CODE S8 Video_Set_Interval( struct VideoUnit *unit, U32 interval );
 SEC_CODE S8 Video_Set_Mode( struct VideoUnit *unit, U32 number );
 SEC_CODE S32 Video_Select_Stream( struct VideoUnit *unit, U32 payloadsize );
 SEC_CODE S32 Video_Probe( struct VideoUnit *unit );
+SEC_CODE S32 Video_VC_Address( struct VideoUnit *unit, U8 entity );
+SEC_CODE void Video_VC_Done( struct VideoUnit *unit, S32 cancel );
+SEC_CODE S8 Video_VC_Control( struct VideoUnit *unit, struct IOStdReq *request );
+SEC_CODE S8 Video_Status_Start( struct VideoUnit *unit, struct IOStdReq *request );
+SEC_CODE void Video_Status_Done( struct VideoUnit *unit, S8 cancel );
+SEC_CODE S32 Video_Stream_Error( struct VideoUnit *unit );
+SEC_CODE void Video_Stream_Error_Done( struct VideoUnit *unit, S32 cancel );
+SEC_CODE S8 Video_Still_Prepare( struct VideoUnit *unit );
+SEC_CODE S32 Video_Still_Ready( struct VideoUnit *unit );
 SEC_CODE S32 Video_Stream_SetAlt( struct VideoUnit *unit, U32 alt );
 SEC_CODE S32 Video_Control( struct VideoUnit *unit, U8 type, U8 code, U16 value, PTR data, U16 length );
 SEC_CODE S32 Video_Control_Index( struct VideoUnit *unit, U8 type, U8 code, U16 value, U16 index,

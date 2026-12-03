@@ -16,9 +16,12 @@ SEC_CODE S32
 Video_Stream_Open( struct VideoUnit *unit, const struct VideoMode *mode )
 {
 	struct USB2_DriverMessage *msg;
+	struct USB2_ISOContinuation limits;
 
 	U32 speed;
 	U32 hcd;
+	U32 period;
+	U32 maximum;
 	S8 error;
 
 	if ( unit->USBDetached )
@@ -27,6 +30,7 @@ Video_Stream_Open( struct VideoUnit *unit, const struct VideoMode *mode )
 	}
 
 	msg = unit->StartMsg;
+	CopyMem( mode, &unit->SelectedMode, sizeof( *mode ) );
 	unit->Format = mode->Format;
 	unit->FormatIndex = mode->FormatIndex;
 	unit->FrameIndex = mode->FrameIndex;
@@ -36,6 +40,7 @@ Video_Stream_Open( struct VideoUnit *unit, const struct VideoMode *mode )
 	unit->StreamPacketSize = 0;
 	unit->IsoPacketCount = 0;
 	unit->StreamConfigured = FALSE;
+	unit->IsoScheduled = FALSE;
 
 	if ( unit->OV534 )
 	{
@@ -88,6 +93,22 @@ Video_Stream_Open( struct VideoUnit *unit, const struct VideoMode *mode )
 			{
 				// Two linked 16 ms batches keep 32 ms on the EHCI schedule.
 				unit->IsoPacketCount >>= 1;
+			}
+		}
+
+		if ( ( USB2_Attr_Get( msg->Function->FKT_ID, USB2Tag_Attr_HCDType, & hcd, sizeof( hcd ) ) == sizeof( hcd ) ) &&
+			( hcd == HCDTYPE_XHCI ) &&
+			( USB2_Attr_Get( msg->Function->FKT_ID, USB2Tag_Attr_Speed, & speed, sizeof( speed ) ) == sizeof( speed ) ) &&
+			( speed >= USBSPEED_Full ) && ( speed <= USBSPEED_Super ) &&
+			( USB2_Attr_Get( msg->Function->FKT_ID, USB2Tag_Attr_ISOContinuation, & limits, sizeof( limits ) ) == sizeof( limits ) ) )
+		{
+			period = ( speed == USBSPEED_Full ? 1000U : 125U ) << ( unit->StreamInterval - 1 );
+			maximum = MIN( limits.MaxBatchPackets, limits.MaxPairUsecs / 2 / period );
+
+			if ( ( maximum ) && ( maximum >= ( limits.MinBatchUsecs + period - 1 ) / period ) )
+			{
+				unit->IsoPacketCount = MIN( maximum, MAX( unit->IsoPacketCount, ( limits.MinBatchUsecs + period - 1 ) / period ) );
+				unit->IsoScheduled = TRUE;
 			}
 		}
 	}

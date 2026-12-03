@@ -67,6 +67,7 @@ Video_Read_Payload ( struct VideoUnit *unit, U8 *data, U32 length )
 	U32 expected;
 	U32 limit;
 	U32 pts;
+	U32 clockOffset;
 	S32 newFrame;
 	U8 flags;
 	U8 frameid;
@@ -80,7 +81,8 @@ Video_Read_Payload ( struct VideoUnit *unit, U8 *data, U32 length )
 	}
 
 	if ( ( ! data ) || ( length < 2 ) ||
-		( data[0] < 2 ) || ( data[0] > length ) ||
+		( data[0] < 2U + ( ( data[1] & VIDEO_PAYLOAD_PTS ) ? 4U : 0U ) +
+			( ( data[1] & VIDEO_PAYLOAD_SCR ) ? 6U : 0U ) ) || ( data[0] > length ) ||
 		( ( unit->OV534 ) && ( ( data[0] != 12 ) || ( ! ( data[1] & VIDEO_PAYLOAD_PTS ) ) ) ) )
 	{
 		if ( data )
@@ -104,7 +106,7 @@ Video_Read_Payload ( struct VideoUnit *unit, U8 *data, U32 length )
 	flags = data[1];
 	frameid = flags & VIDEO_PAYLOAD_FID;
 	pts = unit->OV534 ? Video_LE32( data + 2 ) : 0;
-	expected = ( unit->Format.Format == VIDEO_FORMAT_YUY2 ) ? unit->Format.MaxFrameSize : 0;
+	expected = ( ( unit->Format.Format == VIDEO_FORMAT_YUY2 ) || ( unit->Format.Format == VIDEO_FORMAT_NV12 ) ) ? unit->Format.MaxFrameSize : 0;
 	newFrame = ( ! unit->FrameStarted ) || ( frameid != unit->FrameID ) || ( pts != unit->FramePTS );
 
 	if ( ( unit->FrameStarted ) && ( newFrame ) )
@@ -130,6 +132,10 @@ Video_Read_Payload ( struct VideoUnit *unit, U8 *data, U32 length )
 	if ( newFrame )
 	{
 		unit->CaptureStats.PayloadFrameStarts++;
+		unit->FrameInfo.Flags = 0;
+		unit->FrameInfo.PresentationTime = 0;
+		unit->FrameInfo.SourceClock = 0;
+		unit->FrameInfo.SourceSOF = 0;
 	}
 
 	unit->FrameID = frameid;
@@ -138,9 +144,28 @@ Video_Read_Payload ( struct VideoUnit *unit, U8 *data, U32 length )
 
 	if ( flags & VIDEO_PAYLOAD_ERR )
 	{
+		if ( ! unit->OV534 )
+		{
+			if ( unit->ErrorPollCountdown )
+			{
+				unit->ErrorPollCountdown--;
+			}
+			else
+			{
+				Video_Stream_Error( unit );
+
+				unit->ErrorPollCountdown = 16;
+			}
+		}
+
 		unit->CaptureStats.PayloadErrorFlags++;
 		unit->FrameDiscard = TRUE;
 		unit->FrameUsed = 0;
+	}
+
+	if ( ! ( flags & VIDEO_PAYLOAD_ERR ) )
+	{
+		unit->ErrorPollCountdown = 0;
 	}
 
 	if ( unit->FrameDiscard )
@@ -152,6 +177,25 @@ Video_Read_Payload ( struct VideoUnit *unit, U8 *data, U32 length )
 		}
 
 		return ( TRUE );
+	}
+
+	if ( ( flags & VIDEO_PAYLOAD_PTS ) && ( ! ( unit->FrameInfo.Flags & VIDEO_FRAME_PTS ) ) )
+	{
+		unit->FrameInfo.PresentationTime = Video_LE32( data + 2 );
+		unit->FrameInfo.Flags |= VIDEO_FRAME_PTS;
+	}
+
+	if ( ( flags & VIDEO_PAYLOAD_SCR ) && ( ! ( unit->FrameInfo.Flags & VIDEO_FRAME_SCR ) ) )
+	{
+		clockOffset = ( flags & VIDEO_PAYLOAD_PTS ) ? 6 : 2;
+		unit->FrameInfo.SourceClock = Video_LE32( data + clockOffset );
+		unit->FrameInfo.SourceSOF = Video_LE16( data + clockOffset + 4 ) & 0x7ff;
+		unit->FrameInfo.Flags |= VIDEO_FRAME_SCR;
+	}
+
+	if ( ( unit->StillPrepared ) && ( flags & VIDEO_PAYLOAD_STI ) )
+	{
+		unit->FrameInfo.Flags |= VIDEO_FRAME_STILL;
 	}
 
 	payload = length - header;
@@ -198,7 +242,7 @@ Video_Read_Payload ( struct VideoUnit *unit, U8 *data, U32 length )
 		if ( unit->FrameUsed )
 		{
 			if ( ( expected ) && ( unit->FrameUsed != expected ) &&
-				( ! FillShortYUY2Tail( unit, read->io_Data, expected ) ) )
+				( ( unit->Format.Format != VIDEO_FORMAT_YUY2 ) || ( ! FillShortYUY2Tail( unit, read->io_Data, expected ) ) ) )
 			{
 				ReportFrameLength( unit, unit->FrameUsed, expected );
 

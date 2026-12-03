@@ -33,7 +33,7 @@ Video_Stream_Start( struct VideoUnit *unit )
 
 	if ( ! unit->StreamConfigured )
 	{
-		return ( IOERR_OPENFAIL );
+		return ( unit->StreamError == 6 ? VIDEO_ERR_FORMAT_CHANGED : IOERR_OPENFAIL );
 	}
 
 	if ( ( unit->StreamAltActive ) || ( unit->OV534StopPending ) )
@@ -83,6 +83,19 @@ Video_Stream_Start( struct VideoUnit *unit )
 		}
 	}
 
+	if ( ( ! unit->StreamAlt ) && ( unit->PayloadSize > VIDEO_READ_SIZE ) )
+	{
+		unit->BulkPayload = AllocVecTags( unit->PayloadSize, TAG_END );
+
+		if ( ! unit->BulkPayload )
+		{
+			return ( IOERR_OPENFAIL );
+		}
+
+		bufferSize = VIDEO_READ_SIZE;
+		unit->ReadCount = 1;
+	}
+
 	unit->Stream = USB2_EPRes_ObtainTags( unit->Register,
 		USB2Tag_EPRes_MsgPort, unit->StreamPort,
 		USB2Tag_EPRes_NrOfIORequest, unit->ReadCount,
@@ -114,6 +127,9 @@ Video_Stream_Start( struct VideoUnit *unit )
 	}
 
 	unit->FrameDiscard = TRUE;
+	unit->StreamError = 0;
+	unit->ErrorPollCountdown = 0;
+	unit->FormatChange.FormatIndex = 0;
 
 	CopyMem( & emptyStats, & unit->CaptureStats, sizeof( emptyStats ) );
 
