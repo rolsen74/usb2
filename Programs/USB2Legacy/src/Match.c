@@ -44,8 +44,9 @@ MatchInterface( const U8 *desc, U8 base_class, U8 subclass, S32 protocol, S32 de
 {
 	if ( ( base_class == USBCLASS_Miscellaneous ) && ( subclass == 2 ) )
 	{
-		return ( ( device_code ) && ( desc[5] == USBCLASS_Wireless_Controller ) && ( desc[6] == 2 ) &&
-			( ( desc[7] == 1 ) || ( desc[7] == 2 ) ) );
+		// DWA without a streaming interface can identify itself by its interface alone.
+		return ( ( desc[5] == USBCLASS_Wireless_Controller ) && ( desc[6] == 2 ) &&
+			( ( ( desc[7] == 1 ) && ( device_code ) ) || ( desc[7] == 2 ) ) );
 	}
 
 	return ( ( ( device_code ) && ( ( ! desc[5] ) || ( desc[5] == USBCLASS_Vendor_Specific ) ) ) ||

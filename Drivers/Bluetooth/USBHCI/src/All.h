@@ -7,7 +7,9 @@
 #include <dos/dos.h>
 #include <interfaces/usb2.h>
 #include <interfaces/bluetooth2.h>
+#include <interfaces/bluetooth2sco.h>
 
+#define BTUSB_SCO_QUEUE_DEPTH 2
 #define HCI_RESET_OPCODE 0x0c03U
 #define HCI_USB_TIMEOUT 1500000
 #define HCI_READY_TIMEOUT ( 2 * HCI_USB_TIMEOUT )
@@ -38,6 +40,8 @@ struct BTUSB
 	struct USB2_EPResource *Events;
 	struct USB2_EPResource *ACLIn;
 	struct USB2_EPResource *ACLOut;
+	struct USB2_EPResource *SCOIn;
+	struct USB2_EPResource *SCOOut;
 	struct MsgPort *TimerPort;
 	struct TimeRequest *TimerRequest;
 	struct TimerIFace *Timer;
@@ -53,6 +57,7 @@ struct BTUSB
 	U8 EventFrame[257];
 	U8 CommandRecipient;
 	U8 EventEndpoint;
+	U8 EventPollOnly;
 	U8 ResponsePending;
 	U8 UncertainResponse;
 	U16 UncertainOpcode;
@@ -75,12 +80,20 @@ S32 BTUSB_Do( struct BTUSB *usb, struct USB2_IORequest *request );
 void BTUSB_RecoverStall( struct BTUSB *usb, struct USB2_EPResource *resource, S32 error );
 S32 BTUSB_InitializeRealtek( struct BTUSB *usb, U16 vendor, U16 product );
 S32 BTUSB_OpenACL( struct BTUSB *usb );
+S32 BTUSB_HasSCO( struct USB2_DriverMessage *message );
+struct USB2_IORequest *BTUSB_PrepareSCO( struct USB2_EPResource *endpoint, U32 slot, U16 direction,
+	U16 *lengths, U32 count, U8 flags );
+S32 BTUSB_StreamSCO( PTR context, const struct BTSCOStream *stream );
+U32 BTUSB_SCOBatchSize( struct BTUSB *usb, U32 alignment );
+enum BTHCIResult BTUSB_RunSCO( struct BTUSB *usb, struct USB2_DriverMessage *message, struct Bluetooth2SCOIFace *sco,
+	const struct BTHCITransport *hci, struct BTSCOSession *session, struct BTHCIError *error );
 S32 BTUSB_ReadACLChunk( PTR context, const U8 **data, U32 *length );
 S32 BTUSB_WriteACL( PTR context, const U8 *data, U32 length );
 void BTUSB_Close( struct BTUSB *usb );
 U32 BTUSB_Entry( struct USB2DriverIFace *self, struct USB2_DriverMessage *message );
 S32 BTUSB_StartCommand( PTR context, const U8 *command, U32 length );
 S32 BTUSB_ReadEventChunk( PTR context, const U8 **data, U32 *length );
+S32 BTUSB_PollEvent( PTR context, const U8 **data, U32 *length );
 void BTUSB_QueueEvent( struct BTUSB *usb, enum BTUSBEventRead kind );
 void BTUSB_CancelEvent( struct BTUSB *handle );
 

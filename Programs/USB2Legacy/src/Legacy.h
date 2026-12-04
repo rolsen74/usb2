@@ -174,6 +174,7 @@ S32 Legacy_DVBDiscover( const struct LegacyTarget *target, struct LegacyDVBFunct
 S32 Legacy_DVBMedia( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_DVBCI( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_AMP( struct USB2_Register *reg, const struct LegacyTarget *target );
+S32 Legacy_AMPSession( struct USB2_Register *reg, const struct LegacyTarget *target, const char *scriptPath );
 S32 Legacy_IrDA( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_I3C( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

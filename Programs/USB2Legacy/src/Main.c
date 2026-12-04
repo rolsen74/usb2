@@ -337,7 +337,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_AMP )
 			{
-				result = Legacy_AMP( reg, &target );
+				result = argc == 5 ? Legacy_AMPSession( reg, &target, argv[4] ) : Legacy_AMP( reg, &target );
 			}
 			else if ( mode == LEGACY_VISION_STREAM )
 			{
@@ -472,7 +472,7 @@ Mode( int argc, char **argv )
 		return ( 0 );
 	}
 
-	if ( ( ! strcmp( argv[1], "wamp" ) ) && ( argc <= 5 ) )
+	if ( ( ! strcmp( argv[1], "wamp" ) ) && ( argc <= 7 ) )
 	{
 		return ( LEGACY_WAMP );
 	}
@@ -598,7 +598,8 @@ Mode( int argc, char **argv )
 		return ( 0 );
 	}
 
-	if ( ( ! strcmp( argv[1], "amp" ) ) && ( argc <= 3 ) )
+	if ( ( ! strcmp( argv[1], "amp" ) ) &&
+		( ( argc <= 3 ) || ( ( argc == 5 ) && ( ! strcmp( argv[3], "session" ) ) ) ) )
 	{
 		return ( LEGACY_AMP );
 	}
@@ -779,6 +780,12 @@ main( int argc, char **argv )
 	if ( ! mode )
 	{
 		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE | status [RPIPE] | enable | disable | reset]]"
+			"\nUSB2Legacy wamp INDEX descriptor|configure RPIPE FILE"
+			"\nUSB2Legacy wamp INDEX abort|pipe-reset|pause|resume RPIPE"
+			"\nUSB2Legacy wamp INDEX read RPIPE LIMIT OUTPUT"
+			"\nUSB2Legacy wamp INDEX write RPIPE INPUT"
+			"\nUSB2Legacy wamp INDEX control RPIPE SETUPFILE [FILE]"
+			"\nUSB2Legacy wamp INDEX port PORT"
 			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]"
 			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify | watch [COUNT]]]"
 			"\nUSB2Legacy content INDEX dtcp CHANNEL {get-command|get-response|get-data} FILE LENGTH"
@@ -865,7 +872,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --pgm|--ppm FILE"
 			"\nUSB2Legacy vision-stream INDEX --count COUNT PREFIX"
-			"\nUSB2Legacy amp [INDEX]"
+			"\nUSB2Legacy amp [INDEX [session SCRIPT]]"
 			"\nUSB2Legacy dvbci [INDEX (profile | application-info | ca-info | send FILE | receive FILE)]"
 			"\nUSB2Legacy dvbmedia [INDEX send|receive LTS FILE]"
 			"\nUSB2Legacy gdb [INDEX]"

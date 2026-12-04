@@ -21,6 +21,11 @@
 static U32 *
 ProbeCancelFlag( struct BTControllerProbe *probe )
 {
+	if ( ( PROBE_HAS( probe, SCO ) ) && ( probe->SCO ) )
+	{
+		return ( &probe->SCO->Cancel );
+	}
+
 	if ( ( PROBE_HAS( probe, Share ) ) && ( probe->Share ) )
 	{
 		return ( &probe->Share->Cancel );
@@ -89,7 +94,8 @@ BTUSB_ResetController( struct Bluetooth2IFace *bt2, struct BTUSB *usb, const str
 // --
 
 static void
-RunController( struct Bluetooth2IFace *bt2, struct Bluetooth2AudioIFace *audio, struct BTUSB *usb, struct MsgPort *requests,
+RunController( struct Bluetooth2IFace *bt2, struct Bluetooth2AudioIFace *audio, struct Bluetooth2SCOIFace *sco,
+	struct BTUSB *usb, struct USB2_DriverMessage *message, struct MsgPort *requests,
 	const struct BTControllerLocation *location, S32 unit )
 {
 	struct BTControllerProbe *probe;
@@ -155,7 +161,11 @@ RunController( struct Bluetooth2IFace *bt2, struct Bluetooth2AudioIFace *audio, 
 
 		if ( probe->Result == BT_HCI_OK )
 		{
-			if ( ( PROBE_HAS( probe, Share ) ) && ( probe->Share ) )
+			if ( ( PROBE_HAS( probe, SCO ) ) && ( probe->SCO ) )
+			{
+				probe->Result = BTUSB_RunSCO( usb, message, sco, &transport.HCI, probe->SCO, probe->Error );
+			}
+			else if ( ( PROBE_HAS( probe, Share ) ) && ( probe->Share ) )
 			{
 				probe->Result = bt2->fileshare_Serve( & transport, probe->Share, probe->Error );
 			}
@@ -274,9 +284,16 @@ RunController( struct Bluetooth2IFace *bt2, struct Bluetooth2AudioIFace *audio, 
 
 		cancelled = ( usb->Cancel ) && ( __atomic_load_n( usb->Cancel, __ATOMIC_RELAXED ) );
 
-		if ( cancelled )
+		if ( ( cancelled ) && ( probe->Result != BT_SCO_RESTORE_ERROR ) )
 		{
-			probe->Result = ( PROBE_HAS( probe, LE ) && probe->LE ) ? BT_LE_CANCELLED : BT_RFCOMM_CANCELLED;
+			if ( ( PROBE_HAS( probe, SCO ) ) && ( probe->SCO ) )
+			{
+				probe->Result = BT_SCO_CANCELLED;
+			}
+			else
+			{
+				probe->Result = ( PROBE_HAS( probe, LE ) && probe->LE ) ? BT_LE_CANCELLED : BT_RFCOMM_CANCELLED;
+			}
 		}
 
 		if ( ( probe->Result == BT_ACL_READ_ERROR ) || ( probe->Result == BT_ACL_WRITE_ERROR ) )
@@ -313,6 +330,7 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 	struct IORequest *request;
 	struct Bluetooth2IFace *bt2;
 	struct Bluetooth2AudioIFace *audio;
+	struct Bluetooth2SCOIFace *sco;
 	struct MsgPort *port;
 	struct MsgPort *requests;
 	struct BTUSB usb;
@@ -375,6 +393,15 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 
 	audio = (PTR) GetInterface( (PTR) request->io_Device, BLUETOOTH2_AUDIO_INTERFACE, BLUETOOTH2_AUDIO_VERSION, NULL );
 
+	sco = (PTR) GetInterface( (PTR) request->io_Device, BLUETOOTH2_SCO_INTERFACE, BLUETOOTH2_SCO_VERSION, NULL );
+
+	if ( ( sco ) && ( ! BTUSB_HasSCO( message ) ) )
+	{
+		DropInterface( (PTR) sco );
+
+		sco = NULL;
+	}
+
 	requests = AllocSysObjectTags( ASOT_PORT, TAG_END );
 
 	if ( ! requests )
@@ -421,8 +448,15 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 
 		if ( BTUSB_OpenACL( & usb ) )
 		{
-			unit = audio ? audio->AddController( requests, & location ) :
-				bt2->fileshare_AddController( requests, & location );
+			if ( sco )
+			{
+				unit = sco->AddController( requests, &location );
+			}
+			else
+			{
+				unit = audio ? audio->AddController( requests, &location ) :
+					bt2->fileshare_AddController( requests, &location );
+			}
 		}
 		else
 		{
@@ -435,7 +469,7 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 				unit, (U32) location.VendorID, (U32) location.ProductID,
 				usb.ACLIn ? "HCI and bulk ACL ready" : "HCI commands and events only" );
 
-			RunController( bt2, audio, & usb, requests, & location, unit );
+			RunController( bt2, audio, sco, &usb, message, requests, &location, unit );
 
 			bt2->RemoveController( unit, requests );
 
@@ -462,6 +496,11 @@ close_transport:
 	FreeSysObject( ASOT_PORT, requests );
 
 drop_interface:
+	if ( sco )
+	{
+		DropInterface( (PTR) sco );
+	}
+
 	if ( audio )
 	{
 		DropInterface( (PTR) audio );

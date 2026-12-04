@@ -34,8 +34,9 @@ application supplies the Palm HotSync protocol.
 
 ## Wireless USB Wire Adapter (EF 02 02)
 
-`USB2Legacy wamp` lists wire adapter interfaces on devices with the
-Wire Adapter Multifunction Peripheral device code.
+`USB2Legacy wamp` lists Host Wire Adapter interfaces on WAMP devices
+and visible Device Wire Adapter Control/Data interfaces, including
+devices identified only by their interface class.
 `USB2Legacy wamp INDEX` shows the wire adapter descriptor.
 `USB2Legacy wamp INDEX RPIPE` reads a remote-pipe descriptor from the
 adapter. RPIPE is zero-based. `USB2Legacy wamp INDEX status` reads the
@@ -44,9 +45,40 @@ pipe's configured, idle, and paused flags.
 
 `USB2Legacy wamp INDEX enable`, `disable`, and `reset` send the corresponding
 adapter feature requests. Use `status` to check the resulting state.
-Controls are available on matching USB-visible WAMP interfaces.
-Downstream Wireless USB enumeration, forwarding and isochronous
-streaming require a Wireless USB host controller driver.
+
+```text
+USB2Legacy wamp INDEX descriptor RPIPE FILE
+USB2Legacy wamp INDEX configure RPIPE FILE
+USB2Legacy wamp INDEX abort|pipe-reset|pause|resume RPIPE
+USB2Legacy wamp INDEX read RPIPE LIMIT OUTPUT
+USB2Legacy wamp INDEX write RPIPE INPUT
+USB2Legacy wamp INDEX control RPIPE SETUPFILE [FILE]
+USB2Legacy wamp INDEX port PORT
+```
+
+`descriptor` saves the 28-byte RPipe descriptor in USB byte order.
+`configure` loads a descriptor for the selected pipe. Keep its index,
+request count, capability bits, and any fixed block count. The pipe must
+be idle or unconfigured. Abort or finish traffic before using `pipe-reset`.
+On a visible Device Wire Adapter, `port` reports the status and change
+bitmaps of a downstream port. Port numbers start at one.
+
+The transfer commands use a configured pipe that already targets a device.
+`read` and `write` accept bulk and interrupt pipes of the matching direction.
+`control` needs a binary eight-byte USB setup packet. If its data length is
+nonzero, supply a file for the input or output according to the setup packet
+direction. The tool submits one transfer at a time, follows the adapter's
+segment results, and stops a read on a short segment. The segment exchange
+has a 15-second budget and a limit of 1 MiB or 128 segments. Setup, file I/O,
+and cleanup are outside that budget. An interrupted or failed exchange
+attempts to abort the remote pipe, then allows up to one second to drain
+a pending result when its framing is known. Reset the adapter before
+retrying if the tool cannot synchronize the result stream.
+
+These controls operate on USB-visible Wire Adapter interfaces. Wireless USB
+association, downstream enumeration as USB2 devices, and Device Wire
+Adapter isochronous streaming still require a Wireless USB host backend.
+[Wireless USB 1.0, chapter 8](https://studylib.net/doc/18886786/wireless-universal-serial-bus-specification)
 
 ## Wireless USB Cable-Based Association (EF 03 01)
 
@@ -1075,14 +1107,37 @@ Camera configuration and acquisition start remain separate. PGM and PPM preserve
 ```text
 USB2Legacy amp
 USB2Legacy amp 0
+USB2Legacy amp 0 session RAM:amp.script
 ```
 
 Select an AMP controller to send the HCI Read Local AMP Info command.
-The tool reports controller status, type, and PAL capabilities. It
-distinguishes endpoint and USB read failures, malformed HCI events,
-controller rejection and missing completions. AMP link management
-and network traffic still require a resident backend.
-[Bluetooth Core 5.1, Volumes 2 and 4](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/538/Core_5F00_v5.1.pdf)
+The tool reports controller status, type, and PAL capabilities. Session
+mode claims the AMP interface and all three data endpoints for an entire
+script. Give each script operation its own line. Blank lines and lines
+beginning with `#` are ignored.
+
+| Operation | Input or output |
+| --- | --- |
+| `command FILE` | Send one binary HCI command with its three-byte header and no H4 prefix. Print its matching Command Complete or Command Status event in hexadecimal. |
+| `event FILE` | Save the next complete HCI event, including its header. Events encountered while waiting for a command are queued for this operation. |
+| `wait CODE FILE` | Save the next HCI event with the specified event code. Other events remain queued. |
+| `timeout MS` | Change the event wait budget, from 1 to 41000 milliseconds. The default is 5120 ms. This leaves the shorter command acknowledgment timeout in place. |
+| `read-assoc 0 FILE` | Read and assemble the local association outside link creation. |
+| `read-assoc HANDLE PEERMAX FILE` | Read the local association for a nonzero physical link handle. Give the peer's advertised maximum association length. |
+| `write-assoc HANDLE FILE` | Send a binary remote association in confirmed fragments for a nonzero physical link handle. |
+| `send FILE` | Send one complete AMP ACL frame, including its four-byte HCI header. |
+| `receive CAPACITY FILE` | Receive one AMP ACL frame. Give the expected frame size when a controller ends a full-size USB packet without a short packet or zero-length terminator. |
+
+Scripts stop on the first failure. Ctrl+C and USB detach end a pending
+event read. A successful Command Status means the
+controller accepted the operation. For asynchronous commands, read the
+subsequent completion event to determine whether the operation succeeded.
+Scripts can issue physical and logical link commands but supply their own
+peer associations, dedicated keys, flow specifications, and ACL flow
+control. The session releases the USB interface at exit. End active links
+through HCI before ending a script. Bluetooth2's automatic AMP Manager
+signaling and L2CAP channel migration remain pending.
+[Bluetooth Core 5.2 USB transport](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=1743) · [Bluetooth Core 5.2 connection timeout](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=1903) · [Bluetooth Core 5.2 association commands](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=2262)
 
 ## DVB Common Interface Discovery
 

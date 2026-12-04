@@ -1,0 +1,233 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Exercise AMP HCI command routing and association fragments on the host."""
+
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+source = (Path(__file__).resolve().parents[1] / "src/AMP_Session.c").read_text()
+session = source[source.index("#define AMP_COMMAND_SIZE"):source.index("static char *\nArgument")]
+
+stubs = r"""
+#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+typedef void *PTR;
+typedef uint8_t U8;
+typedef uint16_t U16;
+typedef uint32_t U32;
+typedef uint64_t U64;
+typedef int32_t S32;
+#define TRUE 1
+#define FALSE 0
+#define LEGACY_LIMIT 65535U
+#define LEGACY_TIMEOUT 2000000U
+#define MIN(a,b) ((a) < (b) ? (a) : (b))
+#define REQTYPE_Write 0
+#define REQTYPE_Class 32
+#define REQTYPE_Interface 1
+#define SIGBREAKF_CTRL_C (1U << 12)
+#define USBNC_Detached 12
+#define CMD_READ 2
+#define USB2Err_Host_Timeout (-3)
+
+struct USB2_IORequest {
+    S32 io_Error;
+    U32 io_Command, io_Length, io_Actual, io_TimeOut;
+    U8 *io_Data;
+    U8 io_AllowShortPackets;
+};
+struct USB2_EPResource { struct USB2_IORequest *IORequests[1]; U32 MsgPortBit; };
+struct USB2_Register { U32 Stack_MsgPort, Stack_MsgPortBit; };
+struct USB2_NotifyMessage { U32 nm_Command; };
+
+static U32 kind, count, malformed, eventPending, firstFragment = 248;
+static U32 readCount, waitTimeouts, partialTimeout, cancelOnWait, abortCount;
+static U32 readHandle, readLimit = 65535;
+static U64 now = 1000000;
+static S32 ioComplete;
+static U8 request[258];
+
+static int TestTime(clockid_t clock, struct timespec *time)
+{
+    assert(clock == CLOCK_MONOTONIC);
+    time->tv_sec = now / 1000000;
+    time->tv_nsec = (now % 1000000) * 1000;
+    return 0;
+}
+
+#define clock_gettime TestTime
+
+static void *GetMsg(U32 port) { (void)port; return NULL; }
+static void ReplyMsg(PTR message) { (void)message; }
+static U32 CheckSignal(U32 mask) { (void)mask; return 0; }
+
+static S32 Legacy_Control(struct USB2_Register *reg, U8 type, U8 code, U16 value,
+    U16 index, U8 *data, U16 length)
+{
+    assert(reg && type == 0x21 && code == 0x2b && !value && index == 3);
+    assert(length == data[2] + 3 && length <= sizeof(request));
+    memcpy(request, data, length);
+    count++;
+    if (kind == 2) {
+        assert(data[0] == 0x0b && data[1] == 0x14 && data[3] == 7);
+        if (count == 1) {
+            assert(data[2] == 253 && data[4] == 0 && data[5] == 0 &&
+                   data[6] == 250 && data[7] == 0 && data[8] == 0x44);
+        } else {
+            assert(data[2] == 7 && data[4] == 248 && data[5] == 0 &&
+                   data[6] == 2 && data[7] == 0 && data[8] == 0x44);
+        }
+    }
+    return length;
+}
+
+static S32 GenerateEvent(U8 *data, U32 capacity)
+{
+    U32 fragment;
+
+    assert(capacity == 257);
+    if (eventPending) {
+        eventPending = 0;
+        data[0] = 0x40;
+        data[1] = 0;
+        return 2;
+    }
+    memset(data, 0, capacity);
+    data[0] = 0x0e;
+    data[2] = 1;
+    data[3] = request[0];
+    data[4] = request[1];
+    if (kind == 0) {
+        assert(request[0] == 0x09 && request[1] == 0x14);
+        data[1] = 34;
+        data[26] = 250;
+        return 36;
+    }
+    if (kind == 1) {
+        assert(request[0] == 0x0a && request[1] == 0x14 && request[3] == readHandle);
+        assert(request[4] == (count == 1 ? 0 : firstFragment));
+        assert((U32)(request[6] | request[7] << 8) == readLimit);
+        data[6] = readHandle;
+        data[7] = count == 1 ? 250 : 250 - firstFragment + malformed;
+        fragment = count == 1 ? firstFragment : 250 - firstFragment;
+        data[1] = 7 + fragment;
+        memset(data + 9, 0x44, fragment);
+        return data[1] + 2;
+    }
+    data[1] = 5;
+    data[6] = 7;
+    return 7;
+}
+
+static void SendIO(struct USB2_IORequest *io)
+{
+    assert(io->io_Command == CMD_READ && io->io_AllowShortPackets);
+    readCount++;
+    ioComplete = !cancelOnWait;
+    if (waitTimeouts) {
+        waitTimeouts--;
+        io->io_Error = USB2Err_Host_Timeout;
+        io->io_Actual = partialTimeout;
+        now += io->io_TimeOut;
+        return;
+    }
+    if (cancelOnWait)
+        return;
+    io->io_Error = 0;
+    io->io_Actual = GenerateEvent(io->io_Data, io->io_Length);
+    now++;
+}
+
+static S32 CheckIO(PTR io) { assert(io); return ioComplete; }
+static S32 WaitIO(struct USB2_IORequest *io) { assert(ioComplete); return io->io_Error; }
+static void AbortIO(PTR io) { assert(io); ioComplete = TRUE; abortCount++; }
+static U32 Wait(U32 mask) { assert(mask & SIGBREAKF_CTRL_C); return SIGBREAKF_CTRL_C; }
+"""
+
+tests = r"""
+int main(void)
+{
+    struct USB2_Register registration = {0};
+    struct USB2_IORequest io = {0};
+    struct USB2_EPResource events = {{&io}, 1};
+    struct AMPSession state = {.Registration = &registration, .Events = &events,
+                              .Interface = 3, .Credits = 1, .WaitMS = 5120};
+    struct AMPEvent event;
+    U8 data[AMP_ACL_SIZE];
+    const char *path = "assoc.bin";
+    FILE *file;
+
+    assert(GetLimits(&state) && state.MaxAssoc == 250);
+    count = 0;
+    kind = 1;
+    eventPending = 1;
+    assert(ReadAssoc(&state, 0, 65535, path, data));
+    assert(count == 2 && state.Count == 1 && state.Queued[0].Bytes[0] == 0x40);
+    assert(NextEvent(&state, 0x40, &event) && event.Length == 2 && state.Count == 0);
+    file = fopen(path, "rb");
+    assert(file && fread(data, 1, sizeof(data), file) == 250 && data[249] == 0x44);
+    fclose(file);
+
+    readHandle = 7;
+    readLimit = 250;
+    firstFragment = 4;
+    count = 0;
+    assert(ReadAssoc(&state, 7, readLimit, path, data) && count == 2);
+
+    count = 0;
+    readLimit = 249;
+    assert(!ReadAssoc(&state, 7, readLimit, path, data) && count == 1);
+    readLimit = 250;
+    count = 0;
+    malformed = 1;
+    assert(!ReadAssoc(&state, 7, readLimit, path, data));
+    assert(count == 2);
+
+    count = 0;
+    kind = 2;
+    assert(WriteAssoc(&state, 7, path, data) && count == 2);
+    state.MaxAssoc = 249;
+    assert(!WriteAssoc(&state, 7, path, data) && count == 2);
+
+    eventPending = 1;
+    waitTimeouts = 2;
+    readCount = 0;
+    assert(NextEvent(&state, 0x40, &event) && readCount == 3);
+
+    waitTimeouts = 10;
+    readCount = 0;
+    assert(!NextEvent(&state, 0x40, &event) && readCount == 3);
+    assert(io.io_TimeOut == 1120000);
+
+    waitTimeouts = 1;
+    partialTimeout = 1;
+    readCount = 0;
+    assert(!NextEvent(&state, 0x40, &event) && readCount == 1);
+
+    readCount = 0;
+    cancelOnWait = 1;
+    assert(!NextEvent(&state, 0x40, &event) && readCount == 1 && abortCount == 1);
+    return 0;
+}
+"""
+
+with tempfile.TemporaryDirectory() as temporary:
+    directory = Path(temporary)
+    program = directory / "amp.c"
+    binary = directory / "amp"
+    program.write_text(stubs + session + tests)
+    subprocess.run(
+        [os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Wextra", "-Werror",
+         str(program), "-o", str(binary)],
+        check=True,
+    )
+    subprocess.run([str(binary)], cwd=directory, check=True)
+    print("AMP HCI command routing, association framing, and event queue checks passed.")

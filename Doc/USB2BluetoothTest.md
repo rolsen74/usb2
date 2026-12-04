@@ -8,7 +8,43 @@ version, manufacturer ID, and Bluetooth address.
 The attach log distinguishes controllers with working bulk ACL endpoints
 from controllers limited to HCI commands and events. A successful HCI
 probe confirms only the command and event path. A2DP playback uses ACL.
-Legacy SCO/eSCO voice transport remains pending.
+Native SCO/eSCO voice transport uses the companion isochronous interface.
+
+## Test a native SCO/eSCO link
+
+```text
+USB2Bluetooth UNIT=1 SCO=AA:BB:CC:DD:EE:FF SECONDS=1
+```
+
+Install the matching `bluetooth2.kmod` and USB2 archive. Save a bond with
+the peer first. The peer must accept a host-initiated synchronous link
+over an encrypted Classic ACL link. This diagnostic requests CVSD with a
+16-bit PCM host path, sends silence, and counts received HCI packets for
+the negotiated handle. `SECONDS` accepts 1–60. Ctrl+C cancels the session.
+Headset call control through HSP or HFP and Amiga audio device integration
+remain pending. Physical SCO/eSCO testing is pending.
+
+Native clients can get version 1 of the `sco` interface from
+`bluetooth2.device` and call `Connect` with a `BTSCOSession`. The client
+supplies the HCI synchronous connection settings and minimum USB bytes
+per one-millisecond service interval. The worker claims the companion
+interface for the session, selects the smallest suitable alternate, and
+restores alternate zero when the operation ends. The session owns the
+controller until its callback returns. The SDK exposes one-shot batches,
+continuous double-buffered transfers on controllers that support USB
+isochronous continuation, and nonblocking polling of HCI events.
+
+The USB buffers contain raw HCI synchronous packet bytes, including the
+three-byte header. Set slot lengths to the bytes actually transmitted.
+A packet can span several slots. Keep each transmitted packet within
+one batch and use `BatchAlignment` to preserve whole packet groups.
+Treat `BT_SCO_LOST_INTERVAL` as a discontinuity and resume at a valid HCI header.
+The stream callbacks run on the controller worker and must return
+promptly. Use the same session to handle HCI disconnect events. The link's
+reported RX and TX packet lengths describe eSCO air packets and are zero
+for SCO. Keep host HCI payloads within `TxPayloadMax` and use the advertised
+`TxBuffers` when running with synchronous flow control.
+[Bluetooth Core USB transport §2.1.1](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-62/out/en/host-controller-interface/usb-transport-layer.html)
 
 ## Install and test
 

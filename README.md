@@ -115,12 +115,12 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 | `0xDC` | `0x07` | `0x00` |  | Undefined protocol. |
 | `0xDC` | `0x07` | `0x01` | Not implemented | Vendor-defined trace over DvC. |
 | `0xDC` | `0x08` | `0x00` |  | Undefined protocol. |
-| `0xE0` | `0x01` | `0x01` | Partial | Bluetooth HCI commands, events, and bulk ACL. Requires Bluetooth2. Legacy SCO/eSCO transport is pending. [USB2Bluetooth](Doc/USB2BluetoothTest.md) |
+| `0xE0` | `0x01` | `0x01` | Partial | Bluetooth HCI commands, events, and bulk ACL. Native SCO/eSCO sessions and isochronous streaming are untested. Requires Bluetooth2. [USB2Bluetooth](Doc/USB2BluetoothTest.md) |
 | `0xE0` | `0x01` | `0x02` | Partial (Untested) | UWB Radio Control Interface. Controller discovery, raw commands, and queued indications. Wireless USB host integration is pending. [USB2UWB](Doc/USB2UWB.md) |
 | `0xE0` | `0x01` | `0x03` | Supported (Untested) | Remote NDIS Ethernet with asynchronous link monitoring and recovery. [RNDIS](Doc/CDC_ECM.md) |
-| `0xE0` | `0x01` | `0x04` | Partial (Untested) | Bluetooth Alternate MAC/PHY (AMP) capability and error diagnostics. [USB2Legacy](Doc/USB2Legacy.md#bluetooth-amp) |
-| `0xE0` | `0x02` | `0x01` | Partial (Untested) | Wireless USB Host Wire Adapter. WAMP descriptor, status, and adapter controls. Downstream enumeration and transfers are pending. [USB2Legacy](Doc/USB2Legacy.md#wireless-usb-wire-adapter-ef-02-02) |
-| `0xE0` | `0x02` | `0x02` | Partial (Untested) | Wireless USB Device Wire Adapter Control/Data. Descriptor and USB-visible WAMP diagnostics. Native Wireless USB forwarding is pending. [USB2Legacy](Doc/USB2Legacy.md#wireless-usb-wire-adapter-ef-02-02) |
+| `0xE0` | `0x01` | `0x04` | Partial (Untested) | Bluetooth AMP scripted HCI, ACL, and local/remote association access. Automatic A2MP and L2CAP migration are pending. [USB2Legacy](Doc/USB2Legacy.md#bluetooth-amp) |
+| `0xE0` | `0x02` | `0x01` | Partial (Untested) | Wireless USB Host Wire Adapter. WAMP controls and control, bulk, and interrupt transfers over configured remote pipes. Native association and downstream enumeration are pending. [USB2Legacy](Doc/USB2Legacy.md#wireless-usb-wire-adapter-ef-02-02) |
+| `0xE0` | `0x02` | `0x02` | Partial (Untested) | Wireless USB Device Wire Adapter Control/Data. Port status and configured remote-pipe transfers when the interface is USB-visible. Native wireless attachment is pending. [USB2Legacy](Doc/USB2Legacy.md#wireless-usb-wire-adapter-ef-02-02) |
 | `0xE0` | `0x02` | `0x03` | Not implemented | Wireless USB Device Wire Adapter isochronous interface. Analyzer decodes Wireless USB endpoint companion descriptors. |
 | `0xEF` | `0x01` | `0x01` | Partial (Untested) | ActiveSync bulk transport. A client supplies the sync protocol. [USB2Legacy](Doc/USB2Legacy.md) |
 | `0xEF` | `0x01` | `0x02` | Partial (Untested) | Palm Sync transport and HotSync endpoint selection. A client supplies the sync protocol. [USB2Legacy](Doc/USB2Legacy.md) |

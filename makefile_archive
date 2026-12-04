@@ -191,6 +191,9 @@ build_bluetooth_test: | build_dir_tree
 	@echo "Building USB2Bluetooth"
 	$(MAKE) -C Programs/USB2BluetoothTest
 	cp Programs/USB2BluetoothTest/bin/USB2Bluetooth $(BINDIR)/usb2/Tools
+	mkdir -p $(BINDIR)/usb2/SDK/include/interfaces
+	cp inc_Public/Bluetooth.h $(BINDIR)/usb2/SDK/include
+	cp inc_Public/interfaces/bluetooth2sco.h $(BINDIR)/usb2/SDK/include/interfaces
 
 ###########################################################################
 

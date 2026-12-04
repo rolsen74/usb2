@@ -16,7 +16,7 @@
 // --
 
 static const char version[] __attribute__((used)) =
-	"\0$VER: USB2Bluetooth 0.28 (02.12.2026)";
+	"\0$VER: USB2Bluetooth 0.29 (04.12.2026)";
 
 // --
 
@@ -78,6 +78,9 @@ ReportHCIError( enum BTHCIResult result, const struct BTHCIError *error )
 
 			break;
 
+		case BT_SCO_CANCELLED:
+		case BT_SCO_TRANSFER_ERROR:
+		case BT_SCO_RESTORE_ERROR:
 		case BT_LE_NOT_SUPPORTED:
 		case BT_LE_CANCELLED:
 		case BT_A2DP_INVALID_WAVE:
@@ -241,9 +244,10 @@ main( void )
 	const char *save;
 	const char *push;
 	const char *hidAddress;
+	const char *scoAddress;
 	const char *speaker;
 	const char *wave;
-	LONG options[27];
+	LONG options[28];
 	LONG leScan;
 	LONG leAdvertise;
 	LONG bytes;
@@ -282,8 +286,9 @@ main( void )
 	options[24] = 0;
 	options[25] = 0;
 	options[26] = 0;
+	options[27] = 0;
 
-	args = ReadArgs( "UNIT/K/N,DISCOVER/S,PAIR/K,BOND/K,RECONNECT/K,NAME/K,VISIBLE/S,AS/K,SECONDS/K/N,ECHO/K,SERVICES/K,RFCOMM/K,CHANNEL/K/N,TEXT/K,REPLY/S,FILE/K,SAVE/K,BYTES/K/N,PUSH/K,LESCAN/S,LEADVERTISE/S,PASSIVE/S,GUI/S,SPEAKER/K,PLAY/K,HID/K,INPUT/S", options, NULL );
+	args = ReadArgs( "UNIT/K/N,DISCOVER/S,PAIR/K,BOND/K,RECONNECT/K,NAME/K,VISIBLE/S,AS/K,SECONDS/K/N,ECHO/K,SERVICES/K,RFCOMM/K,CHANNEL/K/N,TEXT/K,REPLY/S,FILE/K,SAVE/K,BYTES/K/N,PUSH/K,LESCAN/S,LEADVERTISE/S,PASSIVE/S,GUI/S,SPEAKER/K,PLAY/K,HID/K,INPUT/S,SCO/K", options, NULL );
 
 	if ( ! args )
 	{
@@ -326,6 +331,7 @@ main( void )
 	speaker = (const char *) options[23];
 	wave = (const char *) options[24];
 	hidAddress = (const char *) options[25];
+	scoAddress = (const char *) options[27];
 	operation = BT_TEST_PAIR;
 
 	if ( options[3] )
@@ -348,9 +354,9 @@ main( void )
 		return ( RETURN_FAIL );
 	}
 
-	if ( !!discovery + !!options[2] + !!options[3] + !!options[4] + !!nameAddress + !!visible + !!echoAddress + !!servicesAddress + !!rfcommAddress + !!leScan + !!leAdvertise + !!options[22] + !!speaker + !!hidAddress > 1 )
+	if ( !!discovery + !!options[2] + !!options[3] + !!options[4] + !!nameAddress + !!visible + !!echoAddress + !!servicesAddress + !!rfcommAddress + !!leScan + !!leAdvertise + !!options[22] + !!speaker + !!hidAddress + !!scoAddress > 1 )
 	{
-		Printf( "Choose one of DISCOVER, NAME, PAIR, BOND, RECONNECT, VISIBLE, ECHO, SERVICES, RFCOMM, LESCAN, LEADVERTISE, GUI, SPEAKER, or HID.\n" );
+		Printf( "Choose one of DISCOVER, NAME, PAIR, BOND, RECONNECT, VISIBLE, ECHO, SERVICES, RFCOMM, LESCAN, LEADVERTISE, GUI, SPEAKER, HID, or SCO.\n" );
 
 		FreeArgs( args );
 
@@ -358,10 +364,10 @@ main( void )
 	}
 
 	if ( ( ( options[7] ) && ( ! visible ) && ( ! leAdvertise ) ) ||
-		( ( options[8] ) && ( ! visible ) && ( ! leAdvertise ) && ( ! leScan ) && ( ! hidAddress ) ) ||
+		( ( options[8] ) && ( ! visible ) && ( ! leAdvertise ) && ( ! leScan ) && ( ! hidAddress ) && ( ! scoAddress ) ) ||
 		( ( options[21] ) && ( ! leScan ) ) )
 	{
-		Printf( "AS is for VISIBLE or LEADVERTISE. SECONDS also works with LESCAN and HID. PASSIVE requires LESCAN.\n" );
+		Printf( "AS is for VISIBLE or LEADVERTISE. SECONDS also works with LESCAN, HID, and SCO. PASSIVE requires LESCAN.\n" );
 
 		FreeArgs( args );
 
@@ -457,6 +463,12 @@ main( void )
 			{
 				result = TestRFCOMM( request, unit, rfcommAddress, channel, text, reply );
 			}
+
+			CloseDevice( request );
+		}
+		else if ( scoAddress )
+		{
+			result = TestSCO( request, unit, scoAddress, options[8] ? seconds : 1 );
 
 			CloseDevice( request );
 		}

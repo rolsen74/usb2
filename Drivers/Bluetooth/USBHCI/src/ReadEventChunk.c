@@ -71,11 +71,16 @@ BTUSB_EventPacket( struct BTUSB *usb )
 
 	for( retry = 0; retry < attempts; retry++ )
 	{
-		BTUSB_QueueEvent( usb, BTUSB_EVENT_ON_DEMAND );
+		BTUSB_QueueEvent( usb, usb->EventPollOnly ? BTUSB_EVENT_PREFETCH : BTUSB_EVENT_ON_DEMAND );
 
 		kind = usb->EventPending;
 
 		if ( kind == BTUSB_EVENT_IDLE )
+		{
+			return ( BT_HCI_TRANSPORT_TIMEOUT );
+		}
+
+		if ( ( usb->EventPollOnly ) && ( ! CheckIO( (PTR) request ) ) )
 		{
 			return ( BT_HCI_TRANSPORT_TIMEOUT );
 		}
@@ -114,7 +119,10 @@ BTUSB_EventPacket( struct BTUSB *usb )
 
 		if ( error )
 		{
-			BTUSB_RecoverStall( usb, usb->Events, error );
+			if ( ! usb->EventPollOnly )
+			{
+				BTUSB_RecoverStall( usb, usb->Events, error );
+			}
 
 			return ( error );
 		}
@@ -273,6 +281,32 @@ BTUSB_ReadEventChunk( PTR context, const U8 **data, U32 *length )
 	usb->FrameLength = 2;
 
 	return ( 0 );
+}
+
+// --
+
+S32
+BTUSB_PollEvent( PTR context, const U8 **data, U32 *length )
+{
+	struct BTUSB *usb;
+
+	S32 error;
+
+	usb = context;
+	*length = 0;
+
+	if ( usb->ResponsePending )
+	{
+		return ( 0 );
+	}
+
+	usb->EventPollOnly = TRUE;
+
+	error = BTUSB_ReadEventChunk( usb, data, length );
+
+	usb->EventPollOnly = FALSE;
+
+	return ( error == BT_HCI_TRANSPORT_TIMEOUT ? 0 : error );
 }
 
 // --
