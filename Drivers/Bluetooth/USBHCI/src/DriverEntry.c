@@ -103,10 +103,12 @@ RunController( struct Bluetooth2IFace *bt2, struct Bluetooth2AudioIFace *audio, 
 	struct BTControllerProbe *probe;
 	struct BTACLTransport transport;
 	struct BTHCIError cleanupError;
+	enum BTHCIResult cleanupResult;
 
 	U32 signals;
 	U32 mask;
 	S32 cancelled;
+	S32 stopError;
 	BOOL routed;
 
 	usb->RequestSignal = 1UL << requests->mp_SigBit;
@@ -310,13 +312,33 @@ RunController( struct Bluetooth2IFace *bt2, struct Bluetooth2AudioIFace *audio, 
 		usb->Cancel = NULL;
 		usb->PrefetchEvents = FALSE;
 
-		if ( ( cancelled ) && ( ! BTUSB_StopError( usb ) ) )
+		if ( cancelled )
 		{
-			// A transport-level cancel can interrupt the protocol's disconnect.
-			if ( BTUSB_ResetController( bt2, usb, &transport.HCI, &cleanupError ) != BT_HCI_OK )
+			stopError = BTUSB_StopError( usb );
+
+			if ( ! stopError )
 			{
-				DebugPrintF( "Bluetooth USB: cleanup reset failed on unit %ld, HCI $%04lx status $%02lx, transport %ld\n",
-					unit, (U32) cleanupError.Opcode, (U32) cleanupError.Status, (S32) cleanupError.TransportError );
+				// A transport-level cancel can interrupt the protocol's disconnect.
+				cleanupResult = BTUSB_ResetController( bt2, usb, &transport.HCI, &cleanupError );
+
+				if ( cleanupResult != BT_HCI_OK )
+				{
+					if ( probe->Result == BT_LE_CANCELLED )
+					{
+						probe->Result = cleanupResult;
+						*probe->Error = cleanupError;
+					}
+
+					DebugPrintF( "Bluetooth USB: cleanup reset failed on unit %ld, HCI $%04lx status $%02lx, transport %ld\n",
+						unit, (U32) cleanupError.Opcode, (U32) cleanupError.Status, (S32) cleanupError.TransportError );
+				}
+			}
+			else if ( probe->Result == BT_LE_CANCELLED )
+			{
+				probe->Result = BT_HCI_READ_ERROR;
+				probe->Error->Opcode = 0;
+				probe->Error->Status = 0;
+				probe->Error->TransportError = stopError;
 			}
 		}
 

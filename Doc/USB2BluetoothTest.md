@@ -352,8 +352,10 @@ USB2Bluetooth UNIT=0 LEADVERTISE AS="Amiga" SECONDS=30
 An active scan can request extra data such as the device name. A passive
 scan only listens. The tool lists up to 64 distinct addresses with address
 type, signal strength, and name when available. Use a BLE scanner on a
-phone to see the Amiga's nonconnectable advertisement. Both commands
-use legacy LE advertising on the primary channels and support Ctrl-C.
+phone to see the Amiga's nonconnectable advertisement. The tool uses legacy
+LE advertising on the primary channels. Ctrl-C stops either command.
+If a USB transport failure prevents the controller reset after
+cancellation, or the reset fails, the tool reports the error.
 
 ## Test legacy PIN pairing
 

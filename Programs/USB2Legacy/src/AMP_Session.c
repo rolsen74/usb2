@@ -12,12 +12,10 @@
 
 #include <ctype.h>
 #include <proto/dos.h>
-#include <time.h>
 
 // --
 
 #define AMP_COMMAND_SIZE 258U
-#define AMP_EVENT_SIZE 257U
 #define AMP_ACL_SIZE ( LEGACY_LIMIT + 4U )
 #define AMP_ASSOC_FRAGMENT 248U
 #define AMP_EVENT_QUEUE 8U
@@ -136,35 +134,7 @@ Load( const char *path, U8 *data, U32 capacity )
 static S32
 Attached( struct AMPSession *session )
 {
-	struct USB2_NotifyMessage *message;
-
-
-	while ( ( message = (PTR) GetMsg( session->Registration->Stack_MsgPort ) ) )
-	{
-		if ( message->nm_Command == USBNC_Detached )
-		{
-			session->Detached = TRUE;
-		}
-
-		ReplyMsg( (PTR) message );
-	}
-
-	return ( ! session->Detached );
-}
-
-// --
-
-static U64
-Now( void )
-{
-	struct timespec time;
-
-	if ( clock_gettime( CLOCK_MONOTONIC, &time ) )
-	{
-		return ( 0 );
-	}
-
-	return ( (U64) time.tv_sec * 1000000U + time.tv_nsec / 1000U );
+	return ( Legacy_AMPAttached( session->Registration, &session->Detached ) );
 }
 
 // --
@@ -172,99 +142,12 @@ Now( void )
 static S32
 ReadEvent( struct AMPSession *session, struct AMPEvent *event, U64 deadline )
 {
-	struct USB2_IORequest *io;
+	S32 actual;
 
-	U64 now;
-	U32 actual;
-	U32 mask;
-	U32 signals;
-	S32 error;
-	S32 cancelled;
+	actual = Legacy_AMPReadEvent( session->Registration, session->Events, event->Bytes, deadline, &session->Detached );
 
-	io = session->Events->IORequests[0];
-	mask = session->Events->MsgPortBit | session->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C;
-
-	for ( ;; )
+	if ( actual < 0 )
 	{
-		if ( ( CheckSignal( SIGBREAKF_CTRL_C ) ) || ( ! Attached( session ) ) )
-		{
-			return ( FALSE );
-		}
-
-		now = Now();
-
-		if ( ( ! now ) || ( now >= deadline ) )
-		{
-			fputs( "Timed out waiting for an AMP HCI event.\n", stderr );
-
-			return ( FALSE );
-		}
-
-		io->io_Command = CMD_READ;
-		io->io_Data = event->Bytes;
-		io->io_Length = sizeof( event->Bytes );
-		io->io_Actual = 0;
-		io->io_TimeOut = MIN( LEGACY_TIMEOUT, deadline - now );
-		io->io_AllowShortPackets = TRUE;
-		cancelled = FALSE;
-
-		SendIO( (PTR) io );
-
-		while ( ! CheckIO( (PTR) io ) )
-		{
-			signals = Wait( mask );
-
-			cancelled = ( signals & SIGBREAKF_CTRL_C ) || ( ! Attached( session ) );
-
-			if ( cancelled )
-			{
-				if ( ! CheckIO( (PTR) io ) )
-				{
-					AbortIO( (PTR) io );
-				}
-
-				break;
-			}
-		}
-
-		error = WaitIO( (PTR) io );
-
-		io->io_Data = NULL;
-		actual = io->io_Actual;
-
-		if ( ( cancelled ) || ( CheckSignal( SIGBREAKF_CTRL_C ) ) || ( ! Attached( session ) ) )
-		{
-			return ( FALSE );
-		}
-
-		if ( ! error )
-		{
-			now = Now();
-
-			if ( ( ! now ) || ( now >= deadline ) )
-			{
-				fputs( "Timed out waiting for an AMP HCI event.\n", stderr );
-
-				return ( FALSE );
-			}
-
-			break;
-		}
-
-		if ( ( error != USB2Err_Host_Timeout ) || ( actual ) )
-		{
-			fprintf( stderr, "AMP event read failed (USB error %ld).\n", (long) error );
-
-			return ( FALSE );
-		}
-	}
-
-	if ( ( actual < 2 ) || ( actual != 2U + event->Bytes[1] ) ||
-		( ( event->Bytes[0] == 0x0e ) && ( actual < 5 ) ) ||
-		( ( event->Bytes[0] == 0x0f ) && ( actual != 6 ) ) )
-	{
-		fputs( "Malformed AMP HCI event.\n", stderr );
-
 		return ( FALSE );
 	}
 
@@ -391,7 +274,7 @@ NextEvent( struct AMPSession *session, U8 wanted, U8 handle, struct AMPEvent *ev
 		}
 	}
 
-	deadline = Now() + (U64) session->WaitMS * 1000U;
+	deadline = Legacy_AMPNow() + (U64) session->WaitMS * 1000U;
 
 	for ( ;; )
 	{
@@ -442,7 +325,7 @@ Command( struct AMPSession *session, U8 *command, U32 length, struct AMPEvent *e
 		return ( FALSE );
 	}
 
-	deadline = Now() + LEGACY_TIMEOUT;
+	deadline = Legacy_AMPNow() + LEGACY_TIMEOUT;
 
 	for ( tries = 0; ( ! session->Credits ) && ( tries < AMP_READS ); tries++ )
 	{
@@ -472,7 +355,7 @@ Command( struct AMPSession *session, U8 *command, U32 length, struct AMPEvent *e
 
 	session->Credits--;
 
-	deadline = Now() + LEGACY_TIMEOUT;
+	deadline = Legacy_AMPNow() + LEGACY_TIMEOUT;
 
 	for ( tries = 0; tries < AMP_READS; tries++ )
 	{

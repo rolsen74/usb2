@@ -24,8 +24,10 @@ Native applications can enumerate controllers through the existing
 number with `uwb-control` version 1, defined in
 `SDK/include/interfaces/usb2uwb.h`. `Command` accepts a raw RCCB and
 returns a complete RCEB, including the controller's wire result. The driver
-assigns regular command contexts and chooses an alternate with a usable
-interrupt endpoint. A caller can set the context byte to `0xFF` for a
+assigns regular command contexts. At attachment, the driver tries
+interrupt event alternates in ascending order until it obtains a usable
+endpoint resource or the stack requires port recovery.
+A caller can set the context byte to `0xFF` for a
 notification response. That command completes on the control transfer
 and returns zero reply bytes. Commands are serialized per interface. The
 command timeout starts after receive recovery, when the RCCB is dispatched. Zero uses 2000 ms. A short

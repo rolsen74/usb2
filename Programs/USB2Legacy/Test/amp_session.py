@@ -8,6 +8,8 @@ import tempfile
 
 
 source = (Path(__file__).resolve().parents[1] / "src/AMP_Session.c").read_text()
+reader = (Path(__file__).resolve().parents[1] / "src/AMP_Event.c").read_text()
+reader = reader[reader.index("S32\nLegacy_AMPAttached("):]
 session = source[source.index("#define AMP_COMMAND_SIZE"):source.index("static char *\nArgument")]
 
 stubs = r"""
@@ -37,6 +39,9 @@ typedef int32_t S32;
 #define USBNC_Detached 12
 #define CMD_READ 2
 #define USB2Err_Host_Timeout (-3)
+#define USB2Err_Device_Detached (-4)
+#define USB2Err_Host_Stall (-5)
+#define AMP_EVENT_SIZE 257U
 
 struct USB2_IORequest {
     S32 io_Error;
@@ -44,7 +49,7 @@ struct USB2_IORequest {
     U8 *io_Data;
     U8 io_AllowShortPackets;
 };
-struct USB2_EPResource { struct USB2_IORequest *IORequests[1]; U32 MsgPortBit; };
+struct USB2_EPResource { struct USB2_IORequest *IORequests[1]; U32 MsgPortBit, EndPointMax; };
 struct USB2_Register { U32 Stack_MsgPort, Stack_MsgPortBit; };
 struct USB2_NotifyMessage { U32 nm_Command; };
 
@@ -54,7 +59,8 @@ static U32 readCount, waitTimeouts, partialTimeout, cancelOnWait, abortCount;
 static U32 readHandle, readLimit = 65535;
 static U64 now = 1000000;
 static S32 ioComplete;
-static U8 request[258];
+static U8 request[258], frame[AMP_EVENT_SIZE];
+static U32 frameOffset, frameSize, prematureZLP, stall, destalls;
 
 static int TestTime(clockid_t clock, struct timespec *time)
 {
@@ -117,6 +123,10 @@ static S32 GenerateEvent(U8 *data, U32 capacity)
     data[2] = 1;
     data[3] = request[0];
     data[4] = request[1];
+    if (kind == 4) {
+        data[1] = 254;
+        return 256;
+    }
     if (kind == 0) {
         assert(request[0] == 0x09 && request[1] == 0x14);
         data[1] = 34;
@@ -175,9 +185,34 @@ static void SendIO(struct USB2_IORequest *io)
     }
     if (cancelOnWait)
         return;
+    if (stall) {
+        io->io_Error = USB2Err_Host_Stall;
+        return;
+    }
     io->io_Error = 0;
-    io->io_Actual = GenerateEvent(io->io_Data, io->io_Length);
+    if (prematureZLP && frameOffset == 16) {
+        prematureZLP = 0;
+        frameOffset = frameSize;
+        io->io_Actual = 0;
+        now++;
+        return;
+    }
+    if (frameOffset == frameSize) {
+        frameOffset = 0;
+        frameSize = GenerateEvent(frame, sizeof(frame));
+    }
+    io->io_Actual = MIN(frameSize - frameOffset, io->io_Length);
+    memcpy(io->io_Data, frame + frameOffset, io->io_Actual);
+    frameOffset += io->io_Actual;
     now++;
+}
+
+static S32 USB2_EPRes_Destall(struct USB2_EPResource *resource)
+{
+    assert(resource != NULL && stall);
+    stall = 0;
+    destalls++;
+    return TRUE;
 }
 
 static S32 CheckIO(PTR io) { assert(io); return ioComplete; }
@@ -191,7 +226,7 @@ int main(void)
 {
     struct USB2_Register registration = {0};
     struct USB2_IORequest io = {0};
-    struct USB2_EPResource events = {{&io}, 1};
+    struct USB2_EPResource events = {{&io}, 1, AMP_EVENT_SIZE};
     struct AMPSession state = {.Registration = &registration, .Events = &events,
                               .Interface = 3, .Credits = 1, .WaitMS = 5120};
     struct AMPEvent event;
@@ -270,6 +305,21 @@ int main(void)
     readCount = 0;
     cancelOnWait = 1;
     assert(!NextEvent(&state, 0x40, 0, &event) && readCount == 1 && abortCount == 1);
+    cancelOnWait = 0;
+    eventPending = 0;
+    assert(Attached(&state));
+    readCount = 0;
+    events.EndPointMax = 16;
+    kind = 4;
+    assert(Legacy_AMPReadEvent(&registration, &events, data, now + 100, &state.Detached) == 256);
+    assert(readCount == 16 && data[1] == 254);
+    prematureZLP = 1;
+    readCount = 0;
+    assert(Legacy_AMPReadEvent(&registration, &events, data, now + 100, &state.Detached) < 0);
+    assert(readCount == 2 && !prematureZLP);
+    stall = 1;
+    assert(Legacy_AMPReadEvent(&registration, &events, data, now + 100, &state.Detached) < 0);
+    assert(!stall && destalls == 1);
     return 0;
 }
 """
@@ -278,7 +328,7 @@ with tempfile.TemporaryDirectory() as temporary:
     directory = Path(temporary)
     program = directory / "amp.c"
     binary = directory / "amp"
-    program.write_text(stubs + session + tests)
+    program.write_text(stubs + reader + session + tests)
     subprocess.run(
         [os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Wextra", "-Werror",
          str(program), "-o", str(binary)],

@@ -180,18 +180,19 @@ OpenEvents( struct UWBController *controller, struct USB2_DriverMessage *msg )
 
 	U32 size;
 	U32 length;
-	U8 alternate;
-	U8 chosen;
-	U8 endpoint;
+	U32 alternate;
+	U8 endpoints[256];
 	S32 matched;
-	S32 found;
 
 	descriptor = (PTR) msg->ConfigDescriptors;
-	alternate = 0;
-	chosen = 0;
-	endpoint = 0;
 	matched = FALSE;
-	found = FALSE;
+
+	for ( alternate = 0; alternate < sizeof( endpoints ); alternate++ )
+	{
+		endpoints[alternate] = 0;
+	}
+
+	alternate = 0;
 
 	if ( ( ! descriptor ) ||
 		( controller->USB->USB2_Attr_Get( controller->Registration->FKT_ID,
@@ -223,37 +224,49 @@ OpenEvents( struct UWBController *controller, struct USB2_DriverMessage *msg )
 		else if ( ( matched ) && ( length >= 7 ) && ( descriptor[1] == DSCTYPE_EndPoint ) &&
 			( descriptor[2] & EPADR_Dir_In ) && ( EPADR_Dir_Number( descriptor[2] ) ) &&
 			( ( descriptor[3] & EPATT_Type_Mask ) == EPATT_Type_Interrupt ) &&
-			( descriptor[4] || ( descriptor[5] & 7 ) ) && ( ( ! found ) || ( alternate < chosen ) ) )
+			( descriptor[4] || ( descriptor[5] & 7 ) ) && ( ! endpoints[alternate] ) )
 		{
-			found = TRUE;
-			chosen = alternate;
-			endpoint = descriptor[2];
+			endpoints[alternate] = descriptor[2];
 		}
 
 		descriptor += length;
 		size -= length;
 	}
 
-	if ( ( size ) || ( ! found ) )
+	if ( size )
 	{
 		return ( FALSE );
 	}
 
-	if ( ( chosen != msg->InterfaceDescriptor->AlternateSetting ) &&
-		( ! controller->USB->USB2_Ifc_SetAlt( controller->Registration, msg->Interface, chosen ) ) )
+	for ( alternate = 0; alternate < sizeof( endpoints ); alternate++ )
 	{
-		return ( FALSE );
+		if ( ( ! endpoints[alternate] ) ||
+			( ! controller->USB->USB2_Ifc_SetAlt( controller->Registration, msg->Interface, alternate ) ) )
+		{
+			continue;
+		}
+
+		controller->Events = controller->USB->USB2_EPRes_ObtainTags( controller->Registration,
+			USB2Tag_EPRes_InterfaceNr, controller->Info.InterfaceNumber, USB2Tag_EPRes_EndPointNr, endpoints[alternate],
+			USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_AllowShortPackets, TRUE,
+			USB2Tag_EPRes_BufferSize, UWB_EVENT_BUFFER_SIZE, TAG_END );
+
+		if ( controller->Events )
+		{
+			if ( ( controller->Events->EndPointMax ) && ( controller->Events->Buffers ) &&
+				( controller->Events->Buffers[0] ) && ( controller->Events->BufferSize >= 11 ) &&
+				( controller->Events->IORequests ) && ( controller->Events->IORequests[0] ) )
+			{
+				return ( TRUE );
+			}
+
+			controller->USB->USB2_EPRes_Release( controller->Events );
+
+			controller->Events = NULL;
+		}
 	}
 
-	controller->Events = controller->USB->USB2_EPRes_ObtainTags( controller->Registration,
-		USB2Tag_EPRes_InterfaceNr, controller->Info.InterfaceNumber, USB2Tag_EPRes_EndPointNr, endpoint,
-		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_AllowShortPackets, TRUE,
-		USB2Tag_EPRes_BufferSize, UWB_EVENT_BUFFER_SIZE, TAG_END );
-
-	return ( ( controller->Events ) && ( controller->Events->EndPointMax ) &&
-		( controller->Events->Buffers ) && ( controller->Events->Buffers[0] ) &&
-		( controller->Events->BufferSize >= 11 ) && ( controller->Events->IORequests ) &&
-		( controller->Events->IORequests[0] ) );
+	return ( FALSE );
 }
 
 // --

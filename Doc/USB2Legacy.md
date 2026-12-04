@@ -78,10 +78,11 @@ nonzero, supply a file for the input or output according to the setup packet
 direction. The tool submits one transfer at a time, follows the adapter's
 segment results, and stops a read on a short segment. The segment exchange
 has a 15-second budget and a limit of 1 MiB or 128 segments. Setup, file I/O,
-and cleanup are outside that budget. An interrupted or failed exchange
-attempts to abort the remote pipe, then allows up to one second to drain
-a pending result when its framing is known. Reset the adapter before
-retrying if the tool cannot synchronize the result stream.
+and cleanup are outside that budget. On interruption or failure, the
+tool tries to clear any USB endpoint stall before aborting the remote
+pipe. If the abort succeeds and the stream has known framing, the tool
+allows up to one second to drain an unread result or payload. Reset the
+adapter before retrying if the tool cannot synchronize the result stream.
 
 `probe` reads and displays the downstream device descriptor, configuration
 descriptors, interface alternates, and endpoints. First configure an idle
@@ -1137,6 +1138,8 @@ USB2Legacy amp 0 session RAM:amp.script
 ```
 
 Select an AMP controller to send the HCI Read Local AMP Info command.
+The info and session modes use the HCI event length to recognize events
+ending on a full USB packet.
 The tool reports controller status, type, and PAL capabilities. Session
 mode claims the AMP interface and all three data endpoints for an entire
 script. Give each script operation its own line. Blank lines and lines

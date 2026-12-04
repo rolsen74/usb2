@@ -173,6 +173,11 @@ S32 Legacy_GDB( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_DVBDiscover( const struct LegacyTarget *target, struct LegacyDVBFunction *function );
 S32 Legacy_DVBMedia( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_DVBCI( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
+#define AMP_EVENT_SIZE 257U
+U64 Legacy_AMPNow( void );
+S32 Legacy_AMPAttached( struct USB2_Register *reg, S32 *detached );
+S32 Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource,
+	U8 *event, U64 deadline, S32 *detached );
 S32 Legacy_AMP( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_AMPSession( struct USB2_Register *reg, const struct LegacyTarget *target, const char *scriptPath );
 S32 Legacy_IrDA( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

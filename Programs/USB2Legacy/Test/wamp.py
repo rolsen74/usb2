@@ -45,16 +45,87 @@ typedef int32_t S32;
 #define DSCTYPE_Interface 4
 #define DSCTYPE_EndPoint 5
 #define MIN(a,b) ((a) < (b) ? (a) : (b))
-struct USB2_Register;
-struct USB2_EPResource { U32 EndPointMax; };
+typedef void *PTR;
+#define SIGBREAKF_CTRL_C (1U << 12)
+#define CMD_READ 2
+#define CMD_WRITE 3
+#define USBNC_Detached 12
+#define USB2Err_Device_Detached (-4)
+#define USB2Err_Host_Stall (-5)
+struct USB2_Register { U32 Stack_MsgPort, Stack_MsgPortBit; };
+struct USB2_NotifyMessage { U32 nm_Command; };
+struct USB2_IORequest {
+    U32 io_Command, io_Length, io_Actual, io_AllowShortPackets, io_TimeOut;
+    U8 *io_Data;
+    S32 io_Error;
+};
+struct TimeRequest { struct USB2_IORequest Request; };
+struct MsgPort { U32 mp_SigBit; };
+struct USB2_EPResource { U32 EndPointMax, MsgPortBit; struct USB2_IORequest *IORequests[1]; };
 static U32 WAMP_Word(const U8 *p) { return p[0] | (U32)p[1] << 8; }
 """
 
 transport = r"""
-static struct USB2_EPResource in, out, notify = {64};
+static struct USB2_EPResource in, out, notify = {.EndPointMax = 64};
 static const U8 control[] = {0x80, 6, 0, 1, 0, 0, 16, 0};
-static U32 mode, segment, step, aborts;
-static U64 Now(void) { return 100; }
+static U32 mode, segment, step, aborts, destalls, failRead, lateRead;
+static S32 USB2_EPRes_Destall(struct USB2_EPResource *resource)
+{
+    assert(resource == &in);
+    destalls++;
+    return TRUE;
+}
+static U64 now = 100;
+static U64 Now(void) { return now; }
+static struct TimeRequest timer;
+static struct USB2_IORequest realIO;
+static U32 signalBits, sends, abortIOs, ioMode;
+static S32 usbDone, timerDone;
+
+static U32 SetSignal(U32 bits, U32 mask)
+{
+    U32 previous = signalBits;
+    signalBits = (signalBits & ~mask) | bits;
+    return previous;
+}
+static void *GetMsg(U32 port) { (void)port; return NULL; }
+static void ReplyMsg(PTR message) { assert(message); }
+static void SendIO(PTR request)
+{
+    struct USB2_IORequest *io = request;
+    assert(io == &realIO && io->io_Command == CMD_READ);
+    sends++;
+    usbDone = ioMode != 2;
+    io->io_Actual = ioMode == 1 ? 0 : io->io_Length;
+    io->io_Error = ioMode == 1 ? USB2Err_Host_Stall : 0;
+    if (ioMode == 3)
+        now += io->io_TimeOut;
+}
+static S32 CheckIO(PTR request)
+{
+    return request == &timer.Request ? timerDone : usbDone;
+}
+static U32 Wait(U32 mask)
+{
+    assert(mask & 8);
+    timerDone = TRUE;
+    return 8;
+}
+static void AbortIO(PTR request)
+{
+    assert(request == &realIO);
+    realIO.io_Error = -1;
+    realIO.io_Actual = 0;
+    usbDone = TRUE;
+    abortIOs++;
+}
+static void WaitIO(PTR request) { assert(request == &realIO && usbDone); }
+static S32 StartTransferTimer(struct WAMPTransfer *transfer, U32 duration)
+{
+    transfer->Deadline = Now() + duration;
+    return TRUE;
+}
+static void StopTransferTimer(struct WAMPTransfer *transfer) { (void)transfer; }
 static S32 WAMP_PipeControl(struct USB2_Register *reg, U16 pipe, U8 request, U16 value)
 {
     assert(!reg && pipe == TEST_PIPE && request == WAMP_RPIPE_ABORT && !value);
@@ -112,6 +183,22 @@ static S32 TransferIO(struct WAMPTransfer *transfer, struct USB2_EPResource *res
 {
     U32 amount = mode ? 8 : segment ? 7 : 8;
 
+    transfer->IOSubmitted = TRUE;
+    transfer->ReadComplete = FALSE;
+    if (mode == 7) {
+        assert(resource == &out && !read);
+        transfer->IOSubmitted = FALSE;
+        return -1;
+    }
+    if (resource == &in && failRead && (failRead != 3 || size == 3)) {
+        if (failRead != 2)
+            transfer->IOSubmitted = FALSE;
+        else
+            transfer->Stalled = resource;
+        failRead = 0;
+        return -1;
+    }
+
     if (mode == 6) {
         assert(resource == &out && !read);
         if (!step++) {
@@ -121,8 +208,13 @@ static S32 TransferIO(struct WAMPTransfer *transfer, struct USB2_EPResource *res
         assert(size == 8);
         return -1;
     }
-    if (mode == 5)
-        return ProbeIO(transfer, resource, data, size, read);
+    if (mode == 5) {
+        S32 length = ProbeIO(transfer, resource, data, size, read);
+
+        transfer->ReadComplete = read && length >= 0;
+        transfer->ReadLength = length >= 0 ? (U32)length : 0;
+        return length;
+    }
     if (resource == &out) {
         assert(!read);
         if (!step) {
@@ -148,6 +240,8 @@ static S32 TransferIO(struct WAMPTransfer *transfer, struct USB2_EPResource *res
         memcpy(data, (const U8[]){3, 0x92, 1, 4, 0x93, 2, 0}, 7);
         if (mode == 3)
             data[0] = 9;
+        transfer->ReadComplete = TRUE;
+        transfer->ReadLength = 7;
         return 7;
     }
     assert(resource == &in);
@@ -173,7 +267,9 @@ static S32 TransferIO(struct WAMPTransfer *transfer, struct USB2_EPResource *res
         step++;
         memcpy(data, "abc", 3);
     }
-    return size;
+    transfer->ReadComplete = TRUE;
+    transfer->ReadLength = size;
+    return size == lateRead ? -1 : (S32)size;
 }
 """
 
@@ -186,6 +282,30 @@ int main(void)
     };
     U8 interface[] = {9, 4, 0, 0, 3, 0xe0, 2, 1, 0};
     U8 data[16];
+    struct USB2_Register reg = {0, 4};
+    struct MsgPort port = {3};
+    struct USB2_EPResource real = {.MsgPortBit = 2, .IORequests = {&realIO}};
+    struct WAMPTransfer wire = {.Register = &reg, .Timer = &timer, .TimerPort = &port,
+                                .Deadline = 200};
+
+    signalBits = SIGBREAKF_CTRL_C;
+    assert(USBTransferIO(&wire, &real, data, sizeof(data), TRUE) < 0);
+    assert(!wire.IOSubmitted && !sends && wire.Cancelled);
+
+    wire.Cancelled = FALSE;
+    ioMode = 1;
+    assert(USBTransferIO(&wire, &real, data, sizeof(data), TRUE) < 0);
+    assert(wire.IOSubmitted && !wire.ReadComplete && wire.Stalled == &real && sends == 1);
+
+    ioMode = 2;
+    assert(USBTransferIO(&wire, &real, data, sizeof(data), TRUE) < 0);
+    assert(wire.IOSubmitted && !wire.ReadComplete && abortIOs == 1);
+
+    timerDone = FALSE;
+    ioMode = 3;
+    assert(USBTransferIO(&wire, &real, data, sizeof(data), TRUE) < 0);
+    assert(wire.IOSubmitted && wire.ReadComplete && wire.ReadLength == sizeof(data));
+    now = 100;
 
     assert(!MatchInterface(interface, 0xef, 2, 2, FALSE));
     assert(MatchInterface(interface, 0xef, 2, 2, TRUE));
@@ -229,6 +349,52 @@ int main(void)
     step = 1;
     assert(RecoverTransfer(&transfer, TEST_PIPE, FALSE) && !transfer.ResultPending);
 
+    mode = 1;
+    step = 0;
+    failRead = 1;
+    assert(TransferSegments(&transfer, TEST_PIPE, control, data, 16, 8, TRUE) < 0);
+    assert(step == 2 && transfer.ResultPending && transfer.Available == 1);
+    assert(RecoverTransfer(&transfer, TEST_PIPE, TRUE));
+    assert(step == 4 && !transfer.ResultPending && !transfer.Available);
+
+    step = 0;
+    failRead = 3;
+    assert(TransferSegments(&transfer, TEST_PIPE, control, data, 16, 8, TRUE) < 0);
+    assert(step == 3 && !transfer.ResultPending && transfer.PayloadPending == 3);
+    assert(RecoverTransfer(&transfer, TEST_PIPE, TRUE));
+    assert(step == 4 && !transfer.PayloadPending);
+
+    for (U32 late = 3; late <= 16; late += 13) {
+        step = 0;
+        lateRead = late;
+        assert(TransferSegments(&transfer, TEST_PIPE, control, data, 16, 8, TRUE) < 0);
+        assert(!transfer.ResultPending && transfer.ResultFramed);
+        assert(transfer.PayloadPending == (late == 16 ? 3U : 0U));
+        lateRead = 0;
+        assert(RecoverTransfer(&transfer, TEST_PIPE, TRUE));
+        assert(step == 4 && !transfer.PayloadPending);
+    }
+
+    step = 0;
+    failRead = 3;
+    assert(TransferSegments(&transfer, TEST_PIPE, control, data, 16, 8, TRUE) < 0);
+    lateRead = 3;
+    assert(RecoverTransfer(&transfer, TEST_PIPE, TRUE));
+    assert(step == 4 && !transfer.PayloadPending);
+    lateRead = 0;
+
+    step = 0;
+    failRead = 2;
+    assert(TransferSegments(&transfer, TEST_PIPE, control, data, 16, 8, TRUE) < 0);
+    assert(step == 2 && !transfer.ResultPending && !transfer.Available);
+    assert(!RecoverTransfer(&transfer, TEST_PIPE, TRUE));
+    assert(destalls == 1 && !transfer.Stalled);
+
+    mode = 7;
+    U32 priorAborts = aborts;
+    assert(Execute(&transfer, TEST_PIPE, control, data, 16, 8, TRUE) < 0);
+    assert(!transfer.HeaderSubmitted && aborts == priorAborts);
+
     mode = 5;
     step = 0;
     transfer.ID = 0;
@@ -263,8 +429,10 @@ with tempfile.TemporaryDirectory() as temporary:
     c_file.write_text("\n".join([
         host, *definitions, section("struct WAMPTransfer\n"),
         section("static U32\nLongWord("), section("static void\nPutLongWord("),
-        transport, section("static S32\nWaitResult("), section("static S32\nReadResult("),
-        section("static S32\nRecoverTransfer("), section("static S32\nTransferSegments("),
+        transport, section("static S32\nCheckStop("),
+        section("static S32\nTransferIO(").replace("TransferIO(", "USBTransferIO("),
+        section("static S32\nWaitResult("), section("static S32\nReadResult("),
+        section("static S32\nClearStall("), section("static S32\nReadPayload("), section("static S32\nRecoverTransfer("), section("static S32\nTransferSegments("),
         section("static S32\nMatchInterface(", matching),
         section("static S32\nExecute("), section("static S32\nReadDescriptor("),
         section("static S32\nShowConfiguration("), section("static S32\nProbeDevice("),

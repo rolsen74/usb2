@@ -9,6 +9,7 @@
 // --
 
 #include "WireAdapter.h"
+#include <devices/timer.h>
 #include <time.h>
 
 // --
@@ -32,6 +33,9 @@ struct WAMPTransfer
 	struct USB2_EPResource *Input;
 	struct USB2_EPResource *Output;
 	struct USB2_EPResource *Notify;
+	struct USB2_EPResource *Stalled;
+	struct TimeRequest *Timer;
+	struct MsgPort *TimerPort;
 
 	U64 Deadline;
 	U32 ID;
@@ -39,8 +43,14 @@ struct WAMPTransfer
 	U8 *SegmentData;
 	U32 SegmentSize;
 	U32 SegmentIndex;
+	U32 PayloadPending;
+	U32 ReadLength;
 	U8 ReadEndpoint;
 	S32 ResultPending;
+	S32 HeaderSubmitted;
+	S32 IOSubmitted;
+	S32 ReadComplete;
+	S32 ResultFramed;
 	S32 WriteComplete;
 	S32 Cancelled;
 	S32 Detached;
@@ -59,6 +69,77 @@ Now( void )
 	}
 
 	return ( (U64) time.tv_sec * 1000000U + time.tv_nsec / 1000U );
+}
+
+// --
+
+static S32
+OpenTransferTimer( struct WAMPTransfer *transfer )
+{
+	struct TimeRequest *request;
+
+	transfer->TimerPort = AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! transfer->TimerPort )
+	{
+		return ( FALSE );
+	}
+
+	request = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *request ),
+		ASOIOR_ReplyPort, transfer->TimerPort, TAG_END );
+
+	if ( ! request )
+	{
+		return ( FALSE );
+	}
+
+	if ( OpenDevice( TIMERNAME, UNIT_MICROHZ, (PTR) request, 0 ) )
+	{
+		FreeSysObject( ASOT_IOREQUEST, request );
+
+		return ( FALSE );
+	}
+
+	transfer->Timer = request;
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+StartTransferTimer( struct WAMPTransfer *transfer, U32 duration )
+{
+	U64 now;
+
+	now = Now();
+
+	if ( ! now )
+	{
+		return ( FALSE );
+	}
+
+	transfer->Deadline = now + duration;
+	transfer->Timer->Request.io_Command = TR_ADDREQUEST;
+	transfer->Timer->Time.Seconds = duration / 1000000U;
+	transfer->Timer->Time.Microseconds = duration % 1000000U;
+
+	SendIO( &transfer->Timer->Request );
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+StopTransferTimer( struct WAMPTransfer *transfer )
+{
+	if ( ! CheckIO( &transfer->Timer->Request ) )
+	{
+		AbortIO( &transfer->Timer->Request );
+	}
+
+	WaitIO( &transfer->Timer->Request );
 }
 
 // --
@@ -117,6 +198,8 @@ TransferIO( struct WAMPTransfer *transfer, struct USB2_EPResource *resource, U8 
 	U64 now;
 
 	transfer->WriteComplete = FALSE;
+	transfer->IOSubmitted = FALSE;
+	transfer->ReadComplete = FALSE;
 
 	signals = SetSignal( 0, SIGBREAKF_CTRL_C );
 
@@ -127,7 +210,7 @@ TransferIO( struct WAMPTransfer *transfer, struct USB2_EPResource *resource, U8 
 
 	now = Now();
 
-	if ( ( ! now ) || ( now >= transfer->Deadline ) )
+	if ( ( ! now ) || ( now >= transfer->Deadline ) || ( CheckIO( &transfer->Timer->Request ) ) )
 	{
 		return ( -1 );
 	}
@@ -139,7 +222,10 @@ TransferIO( struct WAMPTransfer *transfer, struct USB2_EPResource *resource, U8 
 	io->io_Actual = 0;
 	io->io_AllowShortPackets = read;
 	io->io_TimeOut = transfer->Deadline - now;
-	mask = resource->MsgPortBit | transfer->Register->Stack_MsgPortBit | SIGBREAKF_CTRL_C;
+	mask = resource->MsgPortBit | transfer->Register->Stack_MsgPortBit | SIGBREAKF_CTRL_C |
+		( 1UL << transfer->TimerPort->mp_SigBit );
+
+	transfer->IOSubmitted = TRUE;
 
 	SendIO( (PTR) io );
 
@@ -147,7 +233,7 @@ TransferIO( struct WAMPTransfer *transfer, struct USB2_EPResource *resource, U8 
 	{
 		signals = Wait( mask );
 
-		if ( CheckStop( transfer, signals ) )
+		if ( ( CheckStop( transfer, signals ) ) || ( CheckIO( &transfer->Timer->Request ) ) )
 		{
 			if ( ! CheckIO( (PTR) io ) )
 			{
@@ -162,18 +248,28 @@ TransferIO( struct WAMPTransfer *transfer, struct USB2_EPResource *resource, U8 
 
 	io->io_Data = NULL;
 
+	signals = SetSignal( 0, SIGBREAKF_CTRL_C );
+
+	CheckStop( transfer, signals );
+
 	if ( io->io_Error == USB2Err_Device_Detached )
 	{
 		transfer->Detached = TRUE;
 	}
+	else if ( io->io_Error == USB2Err_Host_Stall )
+	{
+		transfer->Stalled = resource;
+	}
 
+	transfer->ReadComplete = ( read ) && ( ! io->io_Error ) && ( io->io_Actual <= size );
+	transfer->ReadLength = io->io_Actual;
 	transfer->WriteComplete = ( ! read ) && ( ! io->io_Error ) && ( io->io_Actual == size );
 
 	now = Now();
 
 	return ( ( ( ! transfer->Cancelled ) && ( ! transfer->Detached ) && ( ! io->io_Error ) &&
 		( io->io_Actual <= size ) && ( ( read ) || ( io->io_Actual == size ) ) &&
-		( now ) && ( now < transfer->Deadline ) ) ? (S32) io->io_Actual : -1 );
+		( now ) && ( now < transfer->Deadline ) && ( ! CheckIO( &transfer->Timer->Request ) ) ) ? (S32) io->io_Actual : -1 );
 }
 
 // --
@@ -189,6 +285,11 @@ WaitResult( struct WAMPTransfer *transfer )
 	while ( ! transfer->Available )
 	{
 		length = TransferIO( transfer, transfer->Notify, data, transfer->Notify->EndPointMax, TRUE );
+
+		if ( transfer->ReadComplete )
+		{
+			length = transfer->ReadLength;
+		}
 
 		if ( length <= 0 )
 		{
@@ -218,7 +319,65 @@ WaitResult( struct WAMPTransfer *transfer )
 		}
 	}
 
-	transfer->Available--;
+	return ( TRUE );
+}
+
+// --
+
+static S32
+ReadResult( struct WAMPTransfer *transfer, U8 *result, S32 read )
+{
+	U32 actual;
+	S32 length;
+
+	if ( ! WaitResult( transfer ) )
+	{
+		return ( FALSE );
+	}
+
+	length = TransferIO( transfer, transfer->Input, result, 16, TRUE );
+
+	// A failed submitted read may have consumed data even when io_Actual is zero.
+	if ( transfer->IOSubmitted )
+	{
+		transfer->Available--;
+		transfer->ResultPending = FALSE;
+	}
+
+	if ( ( ! transfer->ReadComplete ) || ( transfer->ReadLength != 16 ) ||
+		( result[0] != 16 ) || ( result[1] != WAMP_TRANSFER_RESULT ) ||
+		( LongWord( result + 2 ) != transfer->ID ) ||
+		( ( result[10] & 0x7f ) != transfer->SegmentIndex ) || ( LongWord( result + 12 ) ) )
+	{
+		return ( FALSE );
+	}
+
+	actual = LongWord( result + 6 );
+
+	if ( ( actual <= transfer->SegmentSize ) &&
+		( ( ! result[11] ) || ( result[11] == WAMP_STATUS_RETRIED ) || ( result[11] == WAMP_STATUS_ABORTED ) ) )
+	{
+		transfer->ResultFramed = TRUE;
+		transfer->PayloadPending = read ? actual : 0;
+	}
+
+	return ( length == 16 );
+}
+
+// --
+
+static S32
+ClearStall( struct WAMPTransfer *transfer )
+{
+	if ( transfer->Stalled )
+	{
+		if ( ! USB2_EPRes_Destall( transfer->Stalled ) )
+		{
+			return ( FALSE );
+		}
+
+		transfer->Stalled = NULL;
+	}
 
 	return ( TRUE );
 }
@@ -226,20 +385,27 @@ WaitResult( struct WAMPTransfer *transfer )
 // --
 
 static S32
-ReadResult( struct WAMPTransfer *transfer, U8 *result )
+ReadPayload( struct WAMPTransfer *transfer )
 {
-	if ( ! WaitResult( transfer ) )
+	U32 size;
+	S32 length;
+
+	size = transfer->PayloadPending;
+
+	if ( ! size )
 	{
-		return ( FALSE );
+		return ( TRUE );
 	}
 
-	// Once a result read starts, its framing cannot be recovered if interrupted.
-	transfer->ResultPending = FALSE;
+	length = TransferIO( transfer, transfer->Input, transfer->SegmentData, size, TRUE );
 
-	return ( ( TransferIO( transfer, transfer->Input, result, 16, TRUE ) == 16 ) &&
-		( result[0] == 16 ) && ( result[1] == WAMP_TRANSFER_RESULT ) &&
-		( LongWord( result + 2 ) == transfer->ID ) &&
-		( ( result[10] & 0x7f ) == transfer->SegmentIndex ) && ( ! LongWord( result + 12 ) ) );
+	if ( transfer->IOSubmitted )
+	{
+		transfer->PayloadPending = 0;
+		transfer->ResultFramed = ( transfer->ReadComplete ) && ( transfer->ReadLength == size );
+	}
+
+	return ( length == (S32) size );
 }
 
 // --
@@ -248,46 +414,39 @@ static S32
 RecoverTransfer( struct WAMPTransfer *transfer, U16 pipe, S32 read )
 {
 	U8 result[16];
-	U32 actual;
-	U64 now;
+	S32 synchronized;
 
-	if ( ( transfer->Detached ) || ( ! WAMP_PipeControl( transfer->Register, pipe, WAMP_RPIPE_ABORT, 0 ) ) ||
-		( ! transfer->ResultPending ) )
+	if ( ( transfer->Detached ) || ( ! ClearStall( transfer ) ) ||
+		( ! WAMP_PipeControl( transfer->Register, pipe, WAMP_RPIPE_ABORT, 0 ) ) ||
+		( ( ! transfer->ResultPending ) && ( ! transfer->ResultFramed ) ) )
 	{
 		return ( FALSE );
 	}
 
-	now = Now();
-
-	if ( ! now )
+	if ( ! StartTransferTimer( transfer, WAMP_DRAIN_TIMEOUT ) )
 	{
 		return ( FALSE );
 	}
 
 	transfer->Cancelled = FALSE;
-	transfer->Deadline = now + WAMP_DRAIN_TIMEOUT;
 
-	if ( ! ReadResult( transfer, result ) )
+	if ( transfer->ResultPending )
 	{
-		return ( FALSE );
-	}
-
-	actual = LongWord( result + 6 );
-
-	if ( ( actual > transfer->SegmentSize ) ||
-		( ( result[11] ) && ( result[11] != WAMP_STATUS_RETRIED ) && ( result[11] != WAMP_STATUS_ABORTED ) ) )
-	{
-		return ( FALSE );
+		ReadResult( transfer, result, read );
 	}
 
 	// ABORT_RPIPE may report inbound data acknowledged before the abort.
-	if ( ( read ) && ( actual ) &&
-		( TransferIO( transfer, transfer->Input, transfer->SegmentData, actual, TRUE ) != (S32) actual ) )
+	if ( transfer->ResultFramed )
 	{
-		return ( FALSE );
+		ReadPayload( transfer );
 	}
 
-	return ( ! transfer->Available );
+	synchronized = ( transfer->ResultFramed ) && ( ! transfer->ResultPending ) &&
+		( ! transfer->PayloadPending ) && ( ! transfer->Available );
+
+	StopTransferTimer( transfer );
+
+	return ( synchronized );
 }
 
 // --
@@ -339,6 +498,12 @@ TransferSegments( struct WAMPTransfer *transfer, U16 pipe, const U8 *setup,
 
 		written = TransferIO( transfer, transfer->Output, request, header, FALSE );
 
+		if ( transfer->IOSubmitted )
+		{
+			transfer->HeaderSubmitted = TRUE;
+			transfer->ResultFramed = FALSE;
+		}
+
 		if ( ( written == (S32) header ) || ( transfer->WriteComplete ) )
 		{
 			transfer->SegmentData = data + offset;
@@ -362,7 +527,7 @@ TransferSegments( struct WAMPTransfer *transfer, U16 pipe, const U8 *setup,
 			return ( -1 );
 		}
 
-		if ( ! ReadResult( transfer, result ) )
+		if ( ! ReadResult( transfer, result, read ) )
 		{
 			fputs( "Missing, malformed or unrelated Wire Adapter transfer result.\n", stderr );
 
@@ -382,8 +547,7 @@ TransferSegments( struct WAMPTransfer *transfer, U16 pipe, const U8 *setup,
 
 		if ( ( actual > size ) || ( ( ! read ) && ( actual != size ) ) ||
 			( ( ! last ) && ( result[10] & WAMP_TRANSFER_LAST ) && ( actual == size ) ) ||
-			( ( read ) && ( actual ) &&
-			  ( TransferIO( transfer, transfer->Input, data + offset, actual, TRUE ) != (S32) actual ) ) )
+			( ! ReadPayload( transfer ) ) )
 		{
 			fputs( "Invalid Wire Adapter segment length.\n", stderr );
 
@@ -424,18 +588,30 @@ Execute( struct WAMPTransfer *transfer, U16 pipe, const U8 *setup, U8 *data, U32
 	}
 
 	transfer->ID++;
-	transfer->Deadline = now + WAMP_TRANSFER_TIMEOUT;
+	transfer->HeaderSubmitted = FALSE;
+
+	if ( ! StartTransferTimer( transfer, WAMP_TRANSFER_TIMEOUT ) )
+	{
+		return ( -1 );
+	}
 
 	actual = TransferSegments( transfer, pipe, setup, data, length, limit, read );
 
-	if ( actual < 0 )
+	StopTransferTimer( transfer );
+
+	if ( ( actual < 0 ) && ( transfer->HeaderSubmitted ) )
 	{
 		if ( RecoverTransfer( transfer, pipe, read ) )
 		{
-			fputs( "Remote-pipe abort completed and the pending result was drained.\n", stderr );
+			fputs( "Remote-pipe abort completed and the result stream is synchronized.\n", stderr );
 		}
 		else if ( ! transfer->Detached )
 		{
+			if ( ! ClearStall( transfer ) )
+			{
+				fputs( "Could not clear the stalled Wire Adapter endpoint.\n", stderr );
+			}
+
 			fputs( "The result stream could not be synchronized. Reset the adapter before retrying.\n", stderr );
 		}
 	}
@@ -834,6 +1010,13 @@ WAMP_Transfer( struct USB2_Register *reg, const struct LegacyTarget *target, U16
 		goto bailout;
 	}
 
+	if ( ! OpenTransferTimer( &transfer ) )
+	{
+		fputs( "Could not open timer.device for the Wire Adapter transfer.\n", stderr );
+
+		goto bailout;
+	}
+
 	if ( probe )
 	{
 		result = ProbeDevice( &transfer, index, limit );
@@ -858,6 +1041,18 @@ WAMP_Transfer( struct USB2_Register *reg, const struct LegacyTarget *target, U16
 	result = TRUE;
 
 bailout:
+	if ( transfer.Timer )
+	{
+		CloseDevice( &transfer.Timer->Request );
+
+		FreeSysObject( ASOT_IOREQUEST, transfer.Timer );
+	}
+
+	if ( transfer.TimerPort )
+	{
+		FreeSysObject( ASOT_PORT, transfer.TimerPort );
+	}
+
 	if ( transfer.Output )
 	{
 		USB2_EPRes_Release( transfer.Output );
