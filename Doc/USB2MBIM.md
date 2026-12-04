@@ -104,7 +104,9 @@ to an IP configuration query or sends a valid configuration indication.
 Read and write requests return `S2ERR_BAD_STATE` while the MTU is zero.
 Packet limits are enforced separately per IP version, and a version
 without a reported MTU cannot transfer packets. DSS streams can
-transfer immediately.
+transfer immediately using separate USB datagram limits for receive and
+transmit. These depend on the modem's descriptor, datagram negotiation
+and usable NTB capacity. IP sessions retain their own preferred MTU.
 
 The configuration command returns the validated
 `MBIM_IP_CONFIGURATION_INFO` payload in USB byte order. Applications

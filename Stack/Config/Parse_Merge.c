@@ -16,7 +16,9 @@ SEC_CODE static S32
 __Merge( struct USBBase *usbbase, struct RealFunctionNode *fn )
 {
 	struct USB2_InterfaceGroup *groups[256];
+	struct USB2_Association_Desc *associations[256];
 	struct USB2_Association_Desc *association;
+	struct USB2_Association_Desc *previous;
 	struct USB2_InterfaceHeader *ih;
 	struct USB2_InterfaceGroup *member;
 	struct USB2_InterfaceGroup *group;
@@ -39,6 +41,8 @@ __Merge( struct USBBase *usbbase, struct RealFunctionNode *fn )
 
 	MEM_SET( groups, 0, sizeof( groups ) );
 
+	MEM_SET( associations, 0, sizeof( associations ) );
+
 	for( group = config->cfg_InterfaceGroups.uh_Head; group; group = Node_Next( group ) )
 	{
 		ih = group->ig_Group.uh_Head;
@@ -60,6 +64,30 @@ __Merge( struct USBBase *usbbase, struct RealFunctionNode *fn )
 
 				return ( FALSE );
 			}
+
+			previous = associations[first];
+
+			if ( previous )
+			{
+				if ( desc->Length != previous->Length )
+				{
+					return ( FALSE );
+				}
+
+				for ( index = 0; index < desc->Length; index++ )
+				{
+					if ( ( (const U8 *) previous )[index] != ( (const U8 *) association )[index] )
+					{
+						USBERROR( "__Merge: Conflicting association descriptors" );
+
+						return ( FALSE );
+					}
+				}
+
+				goto next_descriptor;
+			}
+
+			associations[first] = association;
 
 			for( index = first; index < end; index++ )
 			{
@@ -99,6 +127,7 @@ __Merge( struct USBBase *usbbase, struct RealFunctionNode *fn )
 			}
 		}
 
+next_descriptor:
 		remaining -= desc->Length;
 		desc = (PTR) ( (U8 *) desc + desc->Length );
 	}

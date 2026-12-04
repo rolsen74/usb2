@@ -23,7 +23,7 @@ CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, struct
 
 	U32 signals;
 	S32 queued;
-	S32 cancel_obex;
+	S32 cancel_read;
 
 	reply = IExec->AllocSysObjectTags( ASOT_PORT, TAG_END );
 
@@ -37,9 +37,10 @@ CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, struct
 	request->Message.mn_Length = sizeof( *request );
 	request->Result = USB2_CDC_NO_FUNCTION;
 	queued = FALSE;
-	cancel_obex = FALSE;
+	cancel_read = FALSE;
 
-	if ( request->Command.Operation == USB2_CDC_RECEIVE )
+	if ( ( request->Command.Operation == USB2_CDC_RECEIVE ) ||
+		( request->Command.Operation == USB2_CDC_WRAPPER_RECEIVE ) )
 	{
 		IExec->InitSemaphore( &request->CancelLock );
 	}
@@ -58,7 +59,8 @@ CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, struct
 
 		if ( ( cdc->Info.FunctionID == target->FunctionID ) && ( cdc->Info.InterfaceNumber == target->InterfaceNumber ) )
 		{
-			cancel_obex = ( cdc->Info.SubClass == 0x0b ) && ( request->Command.Operation == USB2_CDC_RECEIVE );
+			cancel_read = ( ( cdc->Info.SubClass == 0x0b ) && ( request->Command.Operation == USB2_CDC_RECEIVE ) ) ||
+				( request->Command.Operation == USB2_CDC_WRAPPER_RECEIVE );
 
 			IExec->PutMsg( cdc->Commands, &request->Message );
 
@@ -76,7 +78,7 @@ CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, struct
 		{
 			CDC_ISOStreamClient( request );
 		}
-		else if ( cancel_obex )
+		else if ( cancel_read )
 		{
 			signals = ( 1UL << reply->mp_SigBit ) | SIGBREAKF_CTRL_C;
 

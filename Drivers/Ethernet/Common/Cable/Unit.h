@@ -116,6 +116,8 @@ void Wired_ArmLinkTimer( struct devUnit *unit );
 void Wired_UpdateLink( struct devUnit *unit );
 
 S32 Wired_ControlRequest( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length );
+S32 Wired_ControlTimed( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index,
+	U8 *data, U16 length, U32 *actual, U32 timeout );
 S32 Wired_ControlRead( struct devUnit *unit, U8 request, U16 value, U16 index, U8 *data, U16 length, U32 *actual );
 S32 Wired_SetMacAddress( struct devUnit *unit, const U8 *address );
 void Wired_SetMulticast( struct devUnit *unit, struct IOSana2Req *ioreq, S32 range );

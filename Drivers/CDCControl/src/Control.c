@@ -66,7 +66,7 @@ CDC_Control( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,
 
 	if ( command->Operation == USB2_CDC_ISO_STREAM )
 	{
-		if ( ( length != sizeof( stream.Callbacks ) ) || ( command->Request > USB2_CDC_STREAM_SPLIT ) )
+		if ( ( length != sizeof( stream.Callbacks ) ) || ( command->Request > USB2_CDC_STREAM_ATM_FRAMED_IN ) )
 		{
 			return ( USB2_CDC_BAD_ARGUMENT );
 		}

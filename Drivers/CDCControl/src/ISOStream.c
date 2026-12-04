@@ -87,6 +87,14 @@ CDC_ISOStream( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCR
 	stream->InSize = in_size;
 	stream->OutSize = out_size;
 
+	if ( request->Command.Request == USB2_CDC_STREAM_ATM_FRAMED_IN )
+	{
+		stream->ATMCapacity = endpoints->In.Capacity;
+		stream->ATMFormat = cdc->ATMFormat;
+
+		stream->ATMLimit = cdc->ATMFormat == 1 ? CDC_ATM_CELL_SIZE : CDC_ATMLimit( cdc );
+	}
+
 	IExec->Signal( stream->Client, stream->ClientBit );
 
 	IExec->ReleaseSemaphore( &stream->Lock );

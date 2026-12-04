@@ -109,6 +109,8 @@ static S32
 ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 {
 	const U8 *start;
+	const U8 *ncm_iad;
+	const U8 *mbim_iad;
 
 	U32 length;
 	U32 config_size;
@@ -129,6 +131,8 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 	control = unit->unit_USBInterface->IFC_Num;
 	member = 256;
 	mbim_member = 256;
+	ncm_iad = NULL;
+	mbim_iad = NULL;
 	iad_member = 256;
 	mbim_iad_member = 256;
 	iad_protocol = 0;
@@ -169,21 +173,24 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 		{
 			if ( ( config[5] == CDC_SUBCLASS_NCM ) && ( config[2] == control ) )
 			{
-				if ( iad_member < 256 )
+				if ( ( ncm_iad ) && ( ( length != ncm_iad[0] ) || ( memcmp( ncm_iad, config, length ) ) ) )
 				{
 					return ( FALSE );
 				}
 
+				ncm_iad = config;
 				iad_member = control + 1;
 				iad_protocol = config[6];
 			}
 			else if ( config[5] == CDC_SUBCLASS_MBIM )
 			{
-				if ( ( mbim_iad_member < 256 ) || ( config[6] ) )
+				if ( ( config[6] ) || ( ( mbim_iad ) &&
+					( ( length != mbim_iad[0] ) || ( memcmp( mbim_iad, config, length ) ) ) ) )
 				{
 					return ( FALSE );
 				}
 
+				mbim_iad = config;
 				mbim_iad_member = ( config[2] == control ) ? control + 1 : config[2];
 			}
 		}
@@ -191,7 +198,8 @@ ECM_Parse( struct devUnit *unit, const U8 *config, U32 size, U8 *data )
 		{
 			if ( ( config[2] == 6 ) && ( length == 5 ) && ( config[3] == control ) )
 			{
-				if ( ( mbim_alternate ? mbim_member : member ) < 256 )
+				if ( ( ( mbim_alternate ? mbim_member : member ) < 256 ) &&
+					( ( mbim_alternate ? mbim_member : member ) != config[4] ) )
 				{
 					return ( FALSE );
 				}
@@ -387,7 +395,8 @@ ECM_Prepare( struct devUnit *unit, U32 *number )
 		unit->unit_CDCData = data;
 	}
 
-	if ( ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) || ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ) &&
+	if ( ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) || ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM ) ||
+		( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) ) &&
 		( ! usb2->USB2_Ifc_SetAlt( unit->unit_USBRegister, data,
 			unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ? USB2_IFC_ALT_FORCE : 0 ) ) )
 	{

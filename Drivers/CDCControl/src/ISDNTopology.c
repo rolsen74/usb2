@@ -249,6 +249,7 @@ CDC_ISDNTopology( const U8 *config, U32 size, U8 control, struct CDCISDNTopology
 		topology->Entities[index] = 0;
 		topology->Members[index] = 0;
 		topology->Directions[index] = 0;
+		topology->WrapperDirections[index] = 0;
 		entities[index] = NULL;
 	}
 
@@ -358,6 +359,12 @@ CDC_ISDNTopology( const U8 *config, U32 size, U8 control, struct CDCISDNTopology
 			topology->TerminalOut[index] = desc[5];
 			topology->Directions[desc[4]] |= CDC_ISDN_DATA_IN;
 			topology->Directions[desc[5]] |= CDC_ISDN_DATA_OUT;
+
+			if ( desc[6] & 1 )
+			{
+				topology->WrapperDirections[desc[4]] |= CDC_ISDN_DATA_IN;
+				topology->WrapperDirections[desc[5]] |= CDC_ISDN_DATA_OUT;
+			}
 		}
 	}
 

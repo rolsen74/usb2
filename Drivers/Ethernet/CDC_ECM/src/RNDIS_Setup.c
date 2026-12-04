@@ -22,6 +22,8 @@
 #define RNDIS_COMPLETE 0x80000000U
 #define RNDIS_MEDIA_CONNECT 0x4001000bU
 #define RNDIS_MEDIA_DISCONNECT 0x4001000cU
+#define RNDIS_CONTROL_TIMEOUT 10000000U
+#define RNDIS_POLL_INTERVAL 250000U
 
 // --
 
@@ -46,25 +48,13 @@ RNDIS_Activity( struct devUnit *unit )
 // --
 
 static U32
-ReadResponse( struct devUnit *unit, U8 *response, U16 capacity )
+ReadResponse( struct devUnit *unit, U8 *response, U16 capacity, U32 timeout )
 {
-	struct USB2_IORequest *io;
-
-	S32 short_packets;
 	U32 actual;
 	U32 length;
 
-	io = unit->unit_USBControlIOReq;
-	short_packets = io->io_AllowShortPackets;
-	io->io_AllowShortPackets = TRUE;
-
-	Wired_ControlRequest( unit, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
-		1, 0, unit->unit_USBInterface->IFC_Num, response, capacity );
-
-	io->io_AllowShortPackets = short_packets;
-	actual = io->io_Actual;
-
-	if ( ( io->io_Error ) || ( actual < 8 ) || ( actual > capacity ) )
+	if ( ( Wired_ControlTimed( unit, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface, 1, 0,
+		unit->unit_USBInterface->IFC_Num, response, capacity, &actual, timeout ) ) || ( actual < 8 ) )
 	{
 		return ( 0 );
 	}
@@ -104,7 +94,7 @@ Indication( struct devUnit *unit, const U8 *response, U32 length )
 // --
 
 static void
-KeepaliveReply( struct devUnit *unit, const U8 *response )
+KeepaliveReply( struct devUnit *unit, const U8 *response, U32 timeout )
 {
 	U8 reply[16];
 
@@ -116,8 +106,8 @@ KeepaliveReply( struct devUnit *unit, const U8 *response )
 
 	CDC_Put32( reply + 12, 0 );
 
-	Wired_ControlRequest( unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-		0, 0, unit->unit_USBInterface->IFC_Num, reply, sizeof( reply ) );
+	Wired_ControlTimed( unit, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+		0, 0, unit->unit_USBInterface->IFC_Num, reply, sizeof( reply ), NULL, timeout );
 }
 
 // --
@@ -129,7 +119,7 @@ RNDIS_Status( struct devUnit *unit )
 	U32 length;
 	U32 type;
 
-	length = ReadResponse( unit, response, sizeof( response ) );
+	length = ReadResponse( unit, response, sizeof( response ), 1000000U );
 
 	if ( ! length )
 	{
@@ -144,8 +134,76 @@ RNDIS_Status( struct devUnit *unit )
 	}
 	else if ( ( type == RNDIS_KEEPALIVE ) && ( length >= 12 ) )
 	{
-		KeepaliveReply( unit, response );
+		KeepaliveReply( unit, response, 1000000U );
 	}
+}
+
+// --
+
+S32
+RNDIS_ResponseAvailable( const U8 *data, U32 length )
+{
+	return ( ( length >= 8 ) &&
+		( ( ( CDC_Get32( data ) == 1 ) && ( ! CDC_Get32( data + 4 ) ) ) ||
+		  ( ( data[0] == 0xa1 ) && ( data[1] == 1 ) ) ) );
+}
+
+// --
+
+static S32
+CheckNotification( struct devUnit *unit )
+{
+	struct USB2_EPResource *notify;
+	struct USB2_IORequest *io;
+
+	S32 ready;
+	S32 error;
+
+	notify = unit->unit_ECMNotify;
+
+	if ( ! notify )
+	{
+		return ( FALSE );
+	}
+
+	io = notify->IORequests[0];
+	ready = FALSE;
+
+	if ( unit->unit_ECMPending )
+	{
+		if ( ! IExec->CheckIO( (PTR) io ) )
+		{
+			return ( FALSE );
+		}
+
+		unit->unit_ECMPending = FALSE;
+
+		error = IExec->WaitIO( (PTR) io );
+
+		if ( error == USB2Err_Device_Detached )
+		{
+			return ( -1 );
+		}
+
+		if ( error == USB2Err_Host_Stall )
+		{
+			return ( -2 );
+		}
+		else if ( ( ! error ) && ( io->io_Actual <= notify->EndPointMax ) )
+		{
+			ready = RNDIS_ResponseAvailable( notify->Buffers[0], io->io_Actual );
+		}
+	}
+
+	io->io_Command = CMD_READ;
+	io->io_Data = notify->Buffers[0];
+	io->io_Length = notify->EndPointMax;
+	io->io_TimeOut = 0;
+	unit->unit_ECMPending = TRUE;
+
+	IExec->SendIO( (PTR) io );
+
+	return ( ready );
 }
 
 // --
@@ -153,11 +211,16 @@ RNDIS_Status( struct devUnit *unit )
 static U32
 Command( struct devUnit *unit, U8 *request, U16 size, U32 type, U8 *response )
 {
+	U64 deadline;
+	U64 next_poll;
+	U64 now;
 	U32 id;
-	U32 attempt;
 	U32 length;
 	U32 reply;
+	S32 notice;
+	S32 polling;
 
+	deadline = Now() + RNDIS_CONTROL_TIMEOUT;
 	id = type == RNDIS_RESET ? 0 : ++unit->unit_RNDISRequest;
 
 	CDC_Put32( request, type );
@@ -172,35 +235,79 @@ Command( struct devUnit *unit, U8 *request, U16 size, U32 type, U8 *response )
 		return ( 0 );
 	}
 
-	for( attempt = 0; attempt < 10; attempt++ )
-	{
-		length = ReadResponse( unit, response, 1024 );
+	next_poll = Now() + RNDIS_POLL_INTERVAL;
+	polling = ! unit->unit_ECMNotify;
 
-		if ( unit->unit_USBControlIOReq->io_Error == USB2Err_Device_Detached )
+	for ( ;; )
+	{
+		now = Now();
+
+		if ( now >= deadline )
 		{
 			break;
 		}
 
-		if ( length )
-		{
-			reply = CDC_Get32( response );
+		notice = polling ? FALSE : CheckNotification( unit );
 
-			if ( reply == RNDIS_INDICATE )
-			{
-				Indication( unit, response, length );
-			}
-			else if ( ( reply == RNDIS_KEEPALIVE ) && ( length >= 12 ) )
-			{
-				KeepaliveReply( unit, response );
-			}
-			else if ( ( reply == ( type | RNDIS_COMPLETE ) ) && ( length >= 16 ) &&
-				( ( type == RNDIS_RESET ) || ( CDC_Get32( response + 8 ) == id ) ) )
-			{
-				return ( length );
-			}
+		if ( notice == -1 )
+		{
+			break;
 		}
 
-		IDOS->Delay( 1 );
+		if ( notice == -2 )
+		{
+			polling = TRUE;
+			notice = FALSE;
+		}
+
+		if ( ( ! notice ) && ( now < next_poll ) )
+		{
+			IDOS->Delay( 1 );
+
+			continue;
+		}
+
+		now = Now();
+
+		if ( now >= deadline )
+		{
+			break;
+		}
+
+		// Slow polling preserves controllers that omit the interrupt notification.
+		next_poll = now + RNDIS_POLL_INTERVAL;
+		length = ReadResponse( unit, response, 1024, MIN( deadline - now, 1000000U ) );
+
+		if ( ( unit->unit_USBControlIOReq->io_Error == USB2Err_Device_Detached ) || ( Now() >= deadline ) )
+		{
+			break;
+		}
+
+		if ( ! length )
+		{
+			continue;
+		}
+
+		reply = CDC_Get32( response );
+
+		if ( reply == RNDIS_INDICATE )
+		{
+			Indication( unit, response, length );
+		}
+		else if ( ( reply == RNDIS_KEEPALIVE ) && ( length >= 12 ) )
+		{
+			now = Now();
+
+			if ( now < deadline )
+			{
+				KeepaliveReply( unit, response, MIN( deadline - now, 1000000U ) );
+			}
+		}
+		else if ( ( reply == ( type | RNDIS_COMPLETE ) ) && ( length >= 16 ) &&
+			( ( type == RNDIS_RESET ) || ( CDC_Get32( response + 8 ) == id ) ) )
+		{
+			return ( length );
+		}
 	}
 
 	return ( 0 );

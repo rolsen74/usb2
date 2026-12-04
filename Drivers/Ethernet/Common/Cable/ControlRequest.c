@@ -12,8 +12,8 @@
 
 // --
 
-static S32
-ControlTransfer( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length, U32 *actual )
+S32
+Wired_ControlTimed( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length, U32 *actual, U32 timeout )
 {
 	struct USB2_SetupData *setup;
 	struct USB2_IORequest *ioreq;
@@ -33,7 +33,7 @@ ControlTransfer( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index
 	ioreq->io_Data = data;
 	ioreq->io_SetupData = setup;
 	ioreq->io_SetupLength = sizeof( *setup );
-	ioreq->io_TimeOut = 1000000;
+	ioreq->io_TimeOut = timeout;
 	shorts = ioreq->io_AllowShortPackets;
 
 	if ( actual )
@@ -68,7 +68,7 @@ ControlTransfer( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index
 S32
 Wired_ControlRequest( struct devUnit *unit, U8 type, U8 request, U16 value, U16 index, U8 *data, U16 length )
 {
-	return ( ControlTransfer( unit, type, request, value, index, data, length, NULL ) );
+	return ( Wired_ControlTimed( unit, type, request, value, index, data, length, NULL, 1000000U ) );
 }
 
 // --
@@ -76,8 +76,8 @@ Wired_ControlRequest( struct devUnit *unit, U8 type, U8 request, U16 value, U16 
 S32
 Wired_ControlRead( struct devUnit *unit, U8 request, U16 value, U16 index, U8 *data, U16 length, U32 *actual )
 {
-	return ( ControlTransfer( unit, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
-		request, value, index, data, length, actual ) );
+	return ( Wired_ControlTimed( unit, REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface,
+		request, value, index, data, length, actual, 1000000U ) );
 }
 
 // --

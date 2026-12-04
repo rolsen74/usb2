@@ -541,3 +541,120 @@ CDC_OBEXMember( const struct CDCInterface *cdc, U8 number, U8 alternate )
 }
 
 // --
+
+S32
+CDC_DataMembers( const struct CDCInterface *cdc, U8 *members )
+{
+	struct CDCISDNEndpoints endpoints;
+
+	const U8 *desc;
+	const U8 *association;
+	U32 offset;
+	U32 length;
+	U32 index;
+	U8 directions[USB2_CDC_MEMBER_COUNT];
+	U8 number;
+	U8 subclass;
+	S32 found;
+	S32 usable;
+
+	subclass = cdc->Info.SubClass;
+
+	for ( index = 0; index < USB2_CDC_MEMBER_COUNT; index++ )
+	{
+		members[index] = 0;
+		directions[index] = 0;
+	}
+
+	association = CDC_FindFunctional( cdc, 0x06, 5 );
+
+	if ( ( ! association ) || ( association[3] != cdc->Info.InterfaceNumber ) )
+	{
+		return ( FALSE );
+	}
+
+	for ( index = 4; index < association[0]; index++ )
+	{
+		number = association[index];
+
+		if ( ! CDC_HasMember( cdc, number ) )
+		{
+			return ( FALSE );
+		}
+
+		members[number] = 2;
+	}
+
+	found = FALSE;
+
+	for ( offset = 0; offset + 2 <= cdc->ConfigSize; offset += length )
+	{
+		desc = cdc->Config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > cdc->ConfigSize - offset ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( length < 9 ) || ( desc[1] != DSCTYPE_Interface ) ||
+			( desc[5] != USBCLASS_CDC_Data ) || ( ! desc[4] ) || ( ! members[desc[2]] ) || ( ( subclass != 4 ) && ( members[desc[2]] != 2 ) ) )
+		{
+			continue;
+		}
+
+		number = desc[2];
+
+		switch ( subclass )
+		{
+			case 0x04:
+				usable = CDC_ISDNEndpoints( cdc, number, desc[3], &endpoints );
+
+				if ( usable )
+				{
+					directions[number] |= ( endpoints.In.Type ? CDC_ISDN_DATA_IN : 0 ) |
+						( endpoints.Out.Type ? CDC_ISDN_DATA_OUT : 0 );
+				}
+				break;
+
+			case 0x05:
+				usable = CDC_CAPIMember( cdc, number, desc[3] );
+				break;
+
+			case 0x07:
+				usable = CDC_ATMEndpoints( cdc, number, desc[3], &endpoints );
+				break;
+
+			case 0x0a:
+				usable = CDC_MDLMBulkEndpoints( cdc, number, desc[3], &endpoints );
+				break;
+
+			case 0x0b:
+				usable = CDC_OBEXMember( cdc, number, desc[3] );
+				break;
+
+			default:
+				return ( FALSE );
+		}
+
+		if ( usable )
+		{
+			members[number] = 1;
+			found = TRUE;
+		}
+	}
+
+	for ( index = 0; index < USB2_CDC_MEMBER_COUNT; index++ )
+	{
+		if ( ( subclass == 4 ) && ( cdc->ISDN.Directions[index] & ~directions[index] ) )
+		{
+			return ( FALSE );
+		}
+
+		members[index] = members[index] == 1;
+	}
+
+	return ( ( offset == cdc->ConfigSize ) && ( found ) );
+}
+
+// --

@@ -25,7 +25,7 @@
 
 void ShowISDNDescriptor( const U8 *desc );
 void ShowISDNEndpoint( const U8 *desc );
-S32 StreamISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, U8 interface, U8 alternate, U16 count,
+S32 StreamISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, const struct USB2_CDCCommand *command,
 	const char *out_path, const char *in_path );
 
 static const char *const ResultNames[] =
@@ -103,12 +103,18 @@ Usage( void )
 		"USB2CDC write DEVICE REQUEST VALUE [FILE]\n"
 		"USB2CDC notify DEVICE FILE [ENDPOINT]\n"
 		"USB2CDC send DEVICE INTERFACE ALTERNATE FILE\n"
+		"USB2CDC send-wrapper DEVICE INTERFACE ALTERNATE FILE\n"
+		"USB2CDC receive-wrapper DEVICE INTERFACE ALTERNATE LIMIT FILE\n"
 		"USB2CDC receive DEVICE INTERFACE ALTERNATE LENGTH FILE\n"
 		"USB2CDC iso-info DEVICE INTERFACE ALTERNATE in|out\n"
 		"USB2CDC receive-iso DEVICE INTERFACE ALTERNATE PACKETS FILE\n"
 		"USB2CDC send-iso DEVICE INTERFACE ALTERNATE PACKETS FILE\n"
 		"USB2CDC duplex-iso DEVICE INTERFACE ALTERNATE PACKETS BATCHES SEND_FILE RECEIVE_FILE\n"
 		"USB2CDC stream-iso DEVICE INTERFACE ALTERNATE PACKETS SEND_FILE RECEIVE_FILE\n"
+		"USB2CDC stream-iso-in DEVICE INTERFACE ALTERNATE PACKETS RECEIVE_FILE\n"
+		"USB2CDC stream-iso-out DEVICE INTERFACE ALTERNATE PACKETS SEND_FILE\n"
+		"USB2CDC stream-iso-split DEVICE IN_INTERFACE IN_ALT OUT_INTERFACE OUT_ALT PACKETS SEND_FILE RECEIVE_FILE\n"
+		"USB2CDC stream-atm DEVICE INTERFACE ALTERNATE PACKETS RECEIVE_FILE\n"
 		"USB2CDC activate DEVICE INTERFACE ALTERNATE\n"
 		"USB2CDC idle DEVICE\n"
 		"DEVICE is the FUNCTION:INTERFACE selector from USB2CDC list." );
@@ -210,7 +216,7 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 	S32 result;
 
 	write = ( command->Operation == USB2_CDC_WRITE ) || ( command->Operation == USB2_CDC_SEND ) ||
-		( command->Operation == USB2_CDC_ISO_SEND );
+		( command->Operation == USB2_CDC_ISO_SEND ) || ( command->Operation == USB2_CDC_WRAPPER_SEND );
 	data = NULL;
 
 	if ( ( write ) && ( path ) )
@@ -243,6 +249,11 @@ Transfer( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, struct US
 	{
 		fprintf( stderr, "USB2CDC: %s needs %u bytes.\n",
 			target->SubClass == 0x05 ? "CAPI message" : "ATM data", (unsigned) actual );
+	}
+
+	if ( ( result == USB2_CDC_SHORT_BUFFER ) && ( command->Operation == USB2_CDC_WRAPPER_RECEIVE ) )
+	{
+		fprintf( stderr, "USB2CDC: the wrapper needs %u bytes.\n", (unsigned) actual );
 	}
 
 	if ( ( ! result ) && ( ! write ) && ( path ) && ( ! Save( path, data, actual ) ) )
@@ -683,6 +694,17 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 		return ( Report( USB2_CDC_IO_ERROR ) );
 	}
 
+	command.Operation = USB2_CDC_DATA_MEMBERS;
+
+	result = cdc->Control( target, &command, members, sizeof( members ), NULL );
+
+	if ( ( result ) && ( result != USB2_CDC_UNSUPPORTED ) )
+	{
+		free( data );
+
+		return ( Report( result ) );
+	}
+
 	selected = FALSE;
 
 	for ( offset = 0; offset + 2 <= size; offset += length )
@@ -708,7 +730,7 @@ ShowMembers( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target )
 				found = TRUE;
 			}
 		}
-		else if ( ( isdn ) && ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) && ( length >= 7 ) )
+		else if ( ( ( isdn ) || ( target->SubClass == 0x07 ) ) && ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) && ( length >= 7 ) )
 		{
 			ShowISDNEndpoint( desc );
 		}
@@ -837,6 +859,82 @@ SelectInterface( struct USB2CDCIFace *cdc, int argc, char **argv, struct USB2_CD
 // --
 
 static S32
+RunStream( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, int argc, char **argv )
+{
+	struct USB2_CDCCommand command;
+
+	const char *out_path;
+	const char *in_path;
+	U32 interface;
+	U32 alternate;
+	U32 out_interface;
+	U32 out_alternate;
+	U32 packets;
+	U32 mode;
+	U32 arg;
+
+	mode = USB2_CDC_STREAM_DUPLEX;
+
+	if ( ! strcmp( argv[1], "stream-iso-in" ) )
+	{
+		mode = USB2_CDC_STREAM_IN;
+	}
+	else if ( ! strcmp( argv[1], "stream-iso-out" ) )
+	{
+		mode = USB2_CDC_STREAM_OUT;
+	}
+	else if ( ! strcmp( argv[1], "stream-iso-split" ) )
+	{
+		mode = USB2_CDC_STREAM_SPLIT;
+	}
+	else if ( ! strcmp( argv[1], "stream-atm" ) )
+	{
+		mode = USB2_CDC_STREAM_ATM_FRAMED_IN;
+	}
+	else if ( strcmp( argv[1], "stream-iso" ) )
+	{
+		Usage();
+
+		return ( RETURN_FAIL );
+	}
+
+	arg = mode == USB2_CDC_STREAM_SPLIT ? 7 : 5;
+	out_path = NULL;
+	in_path = NULL;
+	out_interface = 0;
+	out_alternate = 0;
+
+	if ( ( argc != (S32) arg + ( ( mode == USB2_CDC_STREAM_SPLIT || mode == USB2_CDC_STREAM_DUPLEX ) ? 3 : 2 ) ) ||
+		( ! Number( argv[3], 255, &interface ) ) || ( ! Number( argv[4], 255, &alternate ) ) ||
+		( ! Number( argv[arg], USB2_CDC_MAX_ISO_PACKETS, &packets ) ) || ( ! packets ) ||
+		( ( mode == USB2_CDC_STREAM_SPLIT ) &&
+		  ( ( ! Number( argv[5], 255, &out_interface ) ) || ( ! Number( argv[6], 255, &out_alternate ) ) ) ) )
+	{
+		Usage();
+
+		return ( RETURN_FAIL );
+	}
+
+	if ( ( mode != USB2_CDC_STREAM_IN ) && ( mode != USB2_CDC_STREAM_ATM_FRAMED_IN ) )
+	{
+		out_path = argv[++arg];
+	}
+
+	if ( mode != USB2_CDC_STREAM_OUT )
+	{
+		in_path = argv[++arg];
+	}
+
+	command = (struct USB2_CDCCommand) { .Operation = USB2_CDC_ISO_STREAM, .Request = mode,
+		.Value = packets, .DataInterface = interface, .Alternate = alternate,
+		.Reserved = out_interface | ( out_alternate << 8 ) };
+
+	return ( Report( StreamISO( cdc, target, &command, out_path, in_path ) ) ? RETURN_FAIL : RETURN_OK );
+}
+
+// --
+
+static S32
 Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 {
 	struct USB2_CDCInfo target;
@@ -847,6 +945,7 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 	U32 length;
 	U32 limit;
 	S32 read;
+	S32 wrapper;
 	S32 result;
 
 	result = SelectInterface( cdc, argc, argv, &target );
@@ -935,32 +1034,25 @@ Run( struct USB2CDCIFace *cdc, int argc, char **argv )
 		return ( result ? RETURN_FAIL : RETURN_OK );
 	}
 
-	if ( ! strcmp( argv[1], "stream-iso" ) )
+	if ( ! strncmp( argv[1], "stream-", 7 ) )
 	{
-		if ( ( argc != 8 ) || ( ! Number( argv[3], 255, &request ) ) || ( ! Number( argv[4], 255, &value ) ) ||
-			( ! Number( argv[5], USB2_CDC_MAX_ISO_PACKETS, &length ) ) || ( ! length ) )
-		{
-			Usage();
-
-			return ( RETURN_FAIL );
-		}
-
-		result = StreamISO( cdc, &target, request, value, length, argv[6], argv[7] );
-
-		return ( Report( result ) ? RETURN_FAIL : RETURN_OK );
+		return ( RunStream( cdc, &target, argc, argv ) );
 	}
 
-	read = ! strcmp( argv[1], "receive" );
+	read = ( ! strcmp( argv[1], "receive" ) ) || ( ! strcmp( argv[1], "receive-wrapper" ) );
+	wrapper = ( ! strcmp( argv[1], "receive-wrapper" ) ) || ( ! strcmp( argv[1], "send-wrapper" ) );
 	length = 0;
 
-	if ( ( ( read ) && ( argc == 7 ) ) || ( ( argc == 6 ) && ( ! strcmp( argv[1], "send" ) ) ) )
+	if ( ( ( read ) && ( argc == 7 ) ) ||
+		( ( argc == 6 ) && ( ( ! strcmp( argv[1], "send" ) ) || ( ! strcmp( argv[1], "send-wrapper" ) ) ) ) )
 	{
 		limit = target.SubClass == 0x05 ? USB2_CDC_MAX_CAPI_TRANSFER : USB2_CDC_MAX_TRANSFER;
 
 		if ( ( Number( argv[3], 255, &request ) ) && ( Number( argv[4], 255, &value ) ) &&
 			( ( ! read ) || ( ( Number( argv[5], limit, &length ) ) && ( length ) ) ) )
 		{
-			command.Operation = read ? USB2_CDC_RECEIVE : USB2_CDC_SEND;
+			command.Operation = wrapper ? ( read ? USB2_CDC_WRAPPER_RECEIVE : USB2_CDC_WRAPPER_SEND ) :
+				( read ? USB2_CDC_RECEIVE : USB2_CDC_SEND );
 			command.DataInterface = request;
 			command.Alternate = value;
 

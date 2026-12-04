@@ -162,14 +162,38 @@ transmitted if an exchange fails.
 For `USB2_CDC_ISO_DUPLEX`, put the batch count in `Request` and the
 interval count per batch in `Value`. Use one buffer with the outgoing
 records followed by space for all incoming records. On success, `actual`
-is the entire buffer size. Applications supply the ISDN link protocol and
-the protocol wrapper when the USB terminal advertises one. Physical device
-testing is pending.
+is the entire buffer size. Applications supply the ISDN link protocol.
+
+### ISDN Protocol Data Wrapper
+
+```text
+USB2CDC send-wrapper DEVICE INTERFACE ALTERNATE FILE
+USB2CDC receive-wrapper DEVICE INTERFACE ALTERNATE LIMIT FILE
+```
+
+Use these bulk commands on a USB terminal that advertises wrapper use
+after negotiating the protocol. Each file holds one complete record.
+Its four-byte header contains the total length as little-endian U16,
+followed by the destination and source protocol IDs. Use source zero when
+the protocol does not need it. Receive preserves record order and returns
+the IDs for application dispatch. A short buffer reports the required
+size and leaves the record pending for retry. A quiet bulk read times out
+after two seconds. Ctrl-C cancels a waiting read. If a partial transfer
+loses the framing boundary, the affected interface requires `idle` and
+protocol re-establishment before retry. Use `idle` before switching
+between wrapped and raw reads on the same interface.
+
+The SDK uses `USB2_CDC_WRAPPER_SEND` and `USB2_CDC_WRAPPER_RECEIVE`.
+Physical device testing is pending.
 
 ### Continuous isochronous streaming
 
 ```text
 USB2CDC stream-iso DEVICE INTERFACE ALTERNATE PACKETS SEND_FILE RECEIVE_FILE
+USB2CDC stream-iso-in DEVICE INTERFACE ALTERNATE PACKETS RECEIVE_FILE
+USB2CDC stream-iso-out DEVICE INTERFACE ALTERNATE PACKETS SEND_FILE
+USB2CDC stream-iso-split DEVICE IN_INTERFACE IN_ALT OUT_INTERFACE OUT_ALT PACKETS SEND_FILE RECEIVE_FILE
+USB2CDC stream-atm DEVICE INTERFACE ALTERNATE PACKETS RECEIVE_FILE
 ```
 
 `stream-iso` reads and writes one record at a time using the same record
@@ -267,16 +291,20 @@ Run `USB2CDC members DEVICE` to see the formats, statistics, and segment
 limits. Format bits `0x02`, `0x04`, and `0x08` represent Types 1, 2, and 3.
 Select a nonzero CDC Data alternate with IN and OUT endpoints. The
 interface must also have an endpoint-free alternate 0. Use `send` or
-`receive` for bulk data or for a complete Type 2 or 3 segment on an
-isochronous endpoint. An isochronous send splits the segment into
+`receive` for bulk data or a complete Type 1 cell or Type 2/3 segment
+on an isochronous endpoint with one USB packet per service interval. An isochronous send splits the segment into
 service intervals and adds an empty interval when the segment ends
 exactly at capacity. An isochronous receive scans a bounded batch,
 retains complete segments for short-buffer retry, and starts collecting
 after observing a short interval. Framed receive requires room for a
 synchronization interval and the longest advertised segment in one
-batch. Use raw streaming for endpoints that perform multiple transactions
-per interval, for longer segments, or when gaps between framed reads
-are unsuitable.
+batch. Use `stream-atm` to capture complete cells or segments across
+consecutive batches on single-packet ISO IN. The file stores each frame as
+a two-byte little-endian length followed by that frame. The SDK mode
+`USB2_CDC_STREAM_ATM_FRAMED_IN` calls `Consume` once per completed frame
+and counts capture batches in `Actual`. Use raw ISO streaming for
+endpoints that perform multiple transactions per interval. Their record
+length describes the whole interval.
 
 Use `iso-info`, `send-iso`, `receive-iso`, or the streaming SDK for raw
 service-interval records. An OUT slot length of zero schedules an empty
@@ -326,9 +354,10 @@ little-endian values. Optional encapsulated commands and responses use
 advertised, pass its address as ENDPOINT. The speed notification contains little-endian
 32-bit downlink and uplink rates in bits per second after the header.
 
-Applications handle ATM and AAL processing where required. Type 1
-isochronous callers handle cell boundaries in the raw records. Physical
-device testing is pending.
+Applications handle ATM and AAL processing where required. The framed
+receiver resynchronizes at a recorded short packet after an interval error.
+Use `idle` and repeat ATM format selection before switching between raw
+and framed capture. Physical device testing is pending.
 
 ## Wireless Handset Control (02 08 00)
 

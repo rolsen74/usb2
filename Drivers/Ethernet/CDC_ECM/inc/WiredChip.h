@@ -173,6 +173,8 @@ struct NCMRxOffloads
 	U16 unit_MBIMMTU; \
 	U16 unit_MBIMMaxMTU; \
 	U16 unit_MBIMMaxSegment; \
+	U16 unit_MBIMDSSRxLimit; \
+	U16 unit_MBIMDSSTxLimit; \
 	U16 unit_MBIMPreferredMTU; \
 	U32 unit_MBIMTransaction; \
 	U8 unit_MBIMCapabilities; \
@@ -326,6 +328,7 @@ void ECM_StartStats( struct devUnit *unit, S32 reset );
 void ECM_StopStats( struct devUnit *unit );
 void ECM_SampleStats( struct devUnit *unit, struct WiredPacketStats *stats );
 S32 ECM_ClassCommand( struct devUnit *unit, struct IOSana2Req *request );
+S32 RNDIS_ResponseAvailable( const U8 *data, U32 length );
 S32 RNDIS_Setup( struct devUnit *unit );
 S32 RNDIS_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 RNDIS_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );

@@ -176,6 +176,33 @@ Raw_Bytes ( struct DescriptorOutput * out, const U8 * data, U32 start, U32 lengt
 
 // --
 
+static const char *
+CDC_DataProtocol( U8 protocol )
+{
+	switch ( protocol )
+	{
+		case 0x00: return ( "Defined by the communications function" );
+		case 0x01: return ( "NCM network transfer block" );
+		case 0x02: return ( "MBIM network transfer block" );
+		case 0x30: return ( "I.430 ISDN BRI" );
+		case 0x31: return ( "HDLC" );
+		case 0x32: return ( "Transparent" );
+		case 0x50: return ( "Q.921 management" );
+		case 0x51: return ( "Q.921 data link" );
+		case 0x52: return ( "Q.921 TEI multiplexor" );
+		case 0x90: return ( "V.42bis data compression" );
+		case 0x91: return ( "Q.931 ISDN call control" );
+		case 0x92: return ( "V.120 rate adaptation" );
+		case 0x93: return ( "CAPI 2.0 messages" );
+		case 0xfd: return ( "Host driver identifier reserved for messages" );
+		case 0xfe: return ( "Protocol Unit Functional Descriptors" );
+		case 0xff: return ( "Vendor specific" );
+		default: return ( "Reserved" );
+	}
+}
+
+// --
+
 static void
 Class_Fields ( struct DescriptorOutput * out, const U8 * data, const char * class_label, const char * subclass_label,
 			   const char * protocol_label )
@@ -188,7 +215,8 @@ Class_Fields ( struct DescriptorOutput * out, const U8 * data, const char * clas
 
 	Field ( out, subclass_label, 1, data[1], "" );
 
-	Field ( out, protocol_label, 1, data[2], "" );
+	Field ( out, protocol_label, 1, data[2],
+		( data[0] == USBCLASS_CDC_Data ) && ( ! data[1] ) ? CDC_DataProtocol( data[2] ) : "" );
 }
 
 // --
@@ -849,6 +877,133 @@ Bulk_Display_Map( struct DescriptorOutput *out, const U8 *data, U32 length, U32 
 
 // --
 
+static const U8 *
+CDC_DataOwner( const U8 *data, U32 size, U8 number )
+{
+	const U8 *desc;
+	const U8 *control;
+	const U8 *owner;
+	const U8 *iad;
+	const U8 *iad_control;
+	const U8 *first_union;
+
+	U32 offset;
+	U32 length;
+	U32 index;
+	U32 end;
+	S32 union_conflict;
+	S32 iad_union;
+
+	control = NULL;
+	owner = NULL;
+	iad = NULL;
+	iad_control = NULL;
+	iad_union = FALSE;
+	first_union = NULL;
+	union_conflict = FALSE;
+
+	for ( offset = 0; offset + 2 <= size; offset += length )
+	{
+		desc = data + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > size - offset ) )
+		{
+			return ( NULL );
+		}
+
+		if ( desc[1] == DSCTYPE_Interface_Association )
+		{
+			control = NULL;
+
+			if ( ( length >= 8 ) && ( number >= desc[2] ) && ( number < (U32) desc[2] + desc[3] ) )
+			{
+				if ( ( desc[4] != USBCLASS_CDC_Control ) ||
+					( ( iad ) && ( memcmp( iad + 2, desc + 2, 5 ) ) ) )
+				{
+					return ( NULL );
+				}
+
+				iad = desc;
+			}
+		}
+		else if ( desc[1] == DSCTYPE_Interface )
+		{
+			first_union = NULL;
+			union_conflict = FALSE;
+			control = ( length >= 9 ) && ( ! desc[3] ) && ( desc[5] == USBCLASS_CDC_Control ) ? desc : NULL;
+
+			if ( ( control ) && ( iad ) && ( iad[2] == control[2] ) &&
+				( iad[5] == control[6] ) && ( iad[6] == control[7] ) )
+			{
+				iad_control = control;
+			}
+		}
+		else if ( ( control ) && ( desc[1] == DESC_CLASS_INTERFACE ) && ( length >= 5 ) &&
+			( desc[2] == 6 ) && ( desc[3] == control[2] ) )
+		{
+			iad_union |= ( control == iad_control );
+
+			if ( first_union )
+			{
+				union_conflict |= ( length != first_union[0] ) || ( memcmp( first_union, desc, length ) );
+
+				if ( ( union_conflict ) && ( ( owner == control ) || ( iad_control == control ) ) )
+				{
+					return ( NULL );
+				}
+			}
+			else
+			{
+				first_union = desc;
+			}
+
+			for ( index = 4; index < length; index++ )
+			{
+				if ( desc[index] == number )
+				{
+					if ( ( union_conflict ) || ( ( owner ) && ( owner != control ) ) )
+					{
+						return ( NULL );
+					}
+
+					owner = control;
+				}
+			}
+		}
+	}
+
+	if ( ( offset != size ) || ( ( iad ) && ( ( ! iad_control ) || ( ( owner ) && ( owner != iad_control ) ) ) ) )
+	{
+		return ( NULL );
+	}
+
+	if ( ! owner )
+	{
+		return ( iad_union ? NULL : iad_control );
+	}
+
+	for ( offset = 0; offset < size; offset += desc[0] )
+	{
+		desc = data + offset;
+
+		if ( ( desc[1] == DSCTYPE_Interface_Association ) && ( desc[0] >= 8 ) )
+		{
+			end = (U32) desc[2] + desc[3];
+
+			if ( ( owner[2] >= desc[2] ) && ( owner[2] < end ) &&
+				( ( number < desc[2] ) || ( number >= end ) ) )
+			{
+				return ( NULL );
+			}
+		}
+	}
+
+	return ( owner );
+}
+
+// --
+
 static void
 Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 speed, S32 interface_only, S32 phdc_device )
 {
@@ -856,6 +1011,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 	const U8 *	 descriptor;
 	const U8 *	 interface;
+	const U8 *	 owner;
 	const char * name;
 
 	U32	 offset;
@@ -867,6 +1023,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 	U32	 last_interface;
 	U32	 total;
 	U32	 scope_end;
+	U32	 config_start;
 	U32	 decoded;
 	U32	 previous;
 	U8	 phdc_format;
@@ -879,6 +1036,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 	offset			= 0;
 	scope_end		= size;
+	config_start = size;
 	child_level		= 1;
 	first_interface = 0;
 	last_interface	= 0;
@@ -1059,6 +1217,7 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 			total = Read_Word ( descriptor + 2 );
 			scope_end = ( total <= size - offset ) ? offset + total : size;
+			config_start = offset + length;
 			first_interface = 0;
 			last_interface = 0;
 
@@ -1073,6 +1232,21 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 		else if ( ( type == DSCTYPE_Interface ) && ( length >= 9 ) )
 		{
 			Interface_Fields ( out, descriptor );
+
+			if ( ( descriptor[5] == USBCLASS_CDC_Data ) && ( ! descriptor[6] ) && ( ! descriptor[7] ) &&
+				( config_start < scope_end ) )
+			{
+				owner = CDC_DataOwner( data + config_start, scope_end - config_start, descriptor[2] );
+
+				if ( owner )
+				{
+					name = GetClassName( owner[5], owner[6], owner[7] );
+
+					snprintf( description, sizeof( description ), "Interface %u, %s", (unsigned) owner[2], name );
+
+					Note( out, "CDC control function", description );
+				}
+			}
 
 			if ( USB2_BridgeInterface( descriptor, length ) )
 			{

@@ -86,6 +86,35 @@ NCM_FitLayout( struct NCMLayout *layout, U16 format, U32 max_header, U32 mtu, U3
 
 // --
 
+static U32
+NCM_MBIMDatagramLimit( struct NCMLayout *layout, U16 format, U32 maximum, U32 limit )
+{
+	U32 lower;
+	U32 upper;
+	U32 size;
+
+	lower = 0;
+	upper = maximum;
+
+	while ( lower < upper )
+	{
+		size = ( lower + upper + 1 ) / 2;
+
+		if ( NCM_FitLayout( layout, format, 0, size, limit ) )
+		{
+			lower = size;
+		}
+		else
+		{
+			upper = size - 1;
+		}
+	}
+
+	return ( lower );
+}
+
+// --
+
 static S32
 NCM_ConfigureCRC( struct devUnit *unit, U16 interface )
 {
@@ -157,6 +186,9 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	U32 tx;
 	U32 tx_size;
 	U32 wire_size;
+	U32 dss_limit;
+	U32 dss_rx;
+	U32 dss_tx;
 	U16 interface;
 	U16 formats;
 	U16 format;
@@ -171,6 +203,8 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 	header = mbim ? 0 : NCM_ETH_HEADER;
 	mtu = header ? ETHERNET_MTU : unit->unit_MBIMMTU;
 	wire_size = mtu + ( extended ? 4 : 0 );
+	dss_rx = 0;
+	dss_tx = 0;
 	unit->unit_CDCNegotiating = TRUE;
 
 	if ( ( mbim ) && ( Wired_ControlRequest( unit, NCM_CONTROL_OUT, 0x05, 0, interface, NULL, 0 ) ) )
@@ -282,6 +316,26 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 		}
 	}
 
+	if ( mbim )
+	{
+		dss_limit = unit->unit_MBIMMaxSegment;
+
+		if ( capabilities & NCM_HAS_DATAGRAM_SIZE )
+		{
+			dss_limit = MIN( dss_limit, ETHERNET_MTU );
+		}
+
+		dss_rx = NCM_MBIMDatagramLimit( &in, format, dss_limit, rx );
+		dss_tx = NCM_MBIMDatagramLimit( &out, format, dss_limit, MIN( tx, NCM_SEND_MAX ) );
+
+		if ( ( dss_rx < mtu ) || ( dss_tx < mtu ) )
+		{
+			return ( FALSE );
+		}
+
+		tx_size = NCM_FitLayout( &out, format, 0, dss_tx, MIN( tx, NCM_SEND_MAX ) );
+	}
+
 	CDC_Put32( input_size, rx );
 
 	if ( ( ! mbim ) && ( capabilities & NCM_HAS_RX_DATAGRAM_LIMIT ) )
@@ -317,6 +371,8 @@ NCM_Configure( struct devUnit *unit, S32 extended )
 		}
 	}
 
+	unit->unit_MBIMDSSRxLimit = dss_rx;
+	unit->unit_MBIMDSSTxLimit = dss_tx;
 	unit->unit_CDCReceiveSize = rx;
 	unit->unit_CDCSendSize = MAX( ETHERNET_MTU, tx_size );
 	unit->unit_NCMTxDatagrams = datagrams ? MIN( datagrams, WIRED_MAX_TX_FRAMES ) : WIRED_MAX_TX_FRAMES;

@@ -21,6 +21,7 @@ struct StreamFiles
 	const char *ReceivePath;
 	BPTR Send;
 	BPTR Receive;
+	S32 Framed;
 };
 
 // --
@@ -31,6 +32,11 @@ CheckOutput( const struct StreamFiles *files )
 	BPTR input;
 	BPTR output;
 	S32 distinct;
+
+	if ( ( ! files->SendPath ) || ( ! files->ReceivePath ) )
+	{
+		return ( TRUE );
+	}
 
 	if ( ! strcasecmp( files->SendPath, files->ReceivePath ) )
 	{
@@ -97,6 +103,11 @@ Produce( PTR user, U8 *record, U32 size )
 	U32 filled;
 	S32 read;
 
+	if ( ! size )
+	{
+		return ( USB2_CDC_STREAM_BATCH );
+	}
+
 	files = user;
 	filled = 0;
 
@@ -153,11 +164,26 @@ Consume( PTR user, const U8 *record, U32 size )
 {
 	struct StreamFiles *files;
 
+	U8 header[2];
+
 	files = user;
 
 	if ( ( ! files->Receive ) && ( ! OpenOutput( files ) ) )
 	{
 		return ( FALSE );
+	}
+
+	if ( files->Framed )
+	{
+		header[0] = size;
+		header[1] = size >> 8;
+
+		if ( Write( files->Receive, header, sizeof( header ) ) != sizeof( header ) )
+		{
+			PrintFault( IoErr(), files->ReceivePath );
+
+			return ( FALSE );
+		}
 	}
 
 	if ( Write( files->Receive, record, size ) != (S32) size )
@@ -173,10 +199,9 @@ Consume( PTR user, const U8 *record, U32 size )
 // --
 
 S32
-StreamISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, U8 interface, U8 alternate, U16 count,
+StreamISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, const struct USB2_CDCCommand *command,
 	const char *out_path, const char *in_path )
 {
-	struct USB2_CDCCommand command;
 	struct USB2_CDCISOStream callbacks;
 	struct StreamFiles files;
 
@@ -187,15 +212,14 @@ StreamISO( struct USB2CDCIFace *cdc, const struct USB2_CDCInfo *target, U8 inter
 	files.ReceivePath = in_path;
 	files.Send = 0;
 	files.Receive = 0;
-	command = (struct USB2_CDCCommand) { .Operation = USB2_CDC_ISO_STREAM, .Value = count,
-		.DataInterface = interface, .Alternate = alternate };
+	files.Framed = command->Request == USB2_CDC_STREAM_ATM_FRAMED_IN;
 	callbacks.UserData = &files;
 	callbacks.Produce = Produce;
 	callbacks.Consume = Consume;
 
-	result = cdc->Control( target, &command, (U8 *) &callbacks, sizeof( callbacks ), &actual );
+	result = cdc->Control( target, command, (U8 *) &callbacks, sizeof( callbacks ), &actual );
 
-	if ( ( ! result ) && ( ! files.Receive ) && ( ! OpenOutput( &files ) ) )
+	if ( ( ! result ) && ( in_path ) && ( ! files.Receive ) && ( ! OpenOutput( &files ) ) )
 	{
 		result = USB2_CDC_IO_ERROR;
 	}

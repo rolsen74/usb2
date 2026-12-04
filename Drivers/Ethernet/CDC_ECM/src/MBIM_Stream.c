@@ -30,6 +30,7 @@ struct MBIMStream
 	U8 Uncertain;
 	U8 Service[16];
 	U16 MTU;
+	U16 DSSRxLimit;
 	U16 IPv4MTU;
 	U16 IPv6MTU;
 };
@@ -224,7 +225,8 @@ OpenStream( struct devUnit *unit, struct MBIMStream *stream, struct IOSana2Req *
 	}
 
 	stream->IPType = io->IPType;
-	stream->MTU = stream->Kind == USB2_MBIM_DSS ? unit->unit_MBIMMaxMTU : 0;
+	stream->MTU = stream->Kind == USB2_MBIM_DSS ? unit->unit_MBIMDSSTxLimit : 0;
+	stream->DSSRxLimit = unit->unit_MBIMDSSRxLimit;
 	stream->IPv4MTU = 0;
 	stream->IPv6MTU = 0;
 
@@ -474,7 +476,7 @@ ApplyStreamConfig( struct devUnit *unit, struct MBIMStream *stream, struct USB2M
 // --
 
 static S32
-ValidDatagram( const struct MBIMStream *stream, const U8 *data, U32 length )
+ValidDatagram( const struct MBIMStream *stream, const U8 *data, U32 length, S32 read )
 {
 	if ( ! length )
 	{
@@ -483,7 +485,7 @@ ValidDatagram( const struct MBIMStream *stream, const U8 *data, U32 length )
 
 	if ( stream->Kind == USB2_MBIM_DSS )
 	{
-		return ( length <= stream->MTU );
+		return ( length <= ( read ? stream->DSSRxLimit : stream->MTU ) );
 	}
 
 	if ( MBIM_IPLength( data, length ) != length )
@@ -505,7 +507,7 @@ WriteStream( struct devUnit *unit, struct MBIMStream *stream, struct IOSana2Req 
 	U8 signature[4];
 	U32 length;
 
-	if ( ( ! io->Buffer ) || ( ! ValidDatagram( stream, io->Buffer, io->Length ) ) )
+	if ( ( ! io->Buffer ) || ( ! ValidDatagram( stream, io->Buffer, io->Length, FALSE ) ) )
 	{
 		return ( S2ERR_BAD_ARGUMENT );
 	}
@@ -691,7 +693,7 @@ MBIM_StreamReceive( struct devUnit *unit, U8 kind, U8 session, const U8 *data, U
 
 	stream = FindStream( unit, kind, session );
 
-	if ( ( ! stream ) || ( ! stream->Active ) || ( ! ValidDatagram( stream, data, length ) ) )
+	if ( ( ! stream ) || ( ! stream->Active ) || ( ! ValidDatagram( stream, data, length, TRUE ) ) )
 	{
 		return;
 	}

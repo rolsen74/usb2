@@ -189,8 +189,7 @@ CDC_ATMRequest( const struct CDCInterface *cdc, const struct CDCRequest *request
 	switch ( command->Request )
 	{
 		case CDC_ATM_SET_FORMAT:
-			return ( ( cdc->Channels ) &&
-				( ( cdc->Channels->ATMPaused ) || ( ( cdc->Channels->In ) && ( cdc->Channels->Out ) ) ) &&
+			return ( ( cdc->Channels ) && ( ! cdc->Channels->Closing ) &&
 				( cdc->ATMFormats & ( 1U << command->Value ) ) );
 		case 0x51:
 		{
@@ -227,21 +226,21 @@ CDC_ATMLimit( const struct CDCInterface *cdc )
 // --
 
 S32
-CDC_ATMValidData( const struct CDCInterface *cdc, const U8 *data, U32 length )
+CDC_ATMValidFrame( U8 format, U32 limit, const U8 *data, U32 length )
 {
 	U8 pti;
 
-	if ( cdc->ATMFormat == 1 )
+	if ( format == 1 )
 	{
 		return ( ( length ) && ( length % CDC_ATM_CELL_SIZE == 0 ) );
 	}
 
-	if ( ( length < 5 ) || ( length > CDC_ATMLimit( cdc ) ) )
+	if ( ( length < 5 ) || ( length > limit ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( cdc->ATMFormat == 2 )
+	if ( format == 2 )
 	{
 		return ( ( length - 4 ) % 48 == 0 );
 	}
@@ -250,6 +249,14 @@ CDC_ATMValidData( const struct CDCInterface *cdc, const U8 *data, U32 length )
 	pti = ( data[3] >> 1 ) & 7;
 
 	return ( ( pti < 4 ) || ( ( pti < 7 ) && ( length == 52 ) ) );
+}
+
+// --
+
+S32
+CDC_ATMValidData( const struct CDCInterface *cdc, const U8 *data, U32 length )
+{
+	return ( CDC_ATMValidFrame( cdc->ATMFormat, CDC_ATMLimit( cdc ), data, length ) );
 }
 
 // --

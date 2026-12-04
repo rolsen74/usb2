@@ -174,7 +174,7 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 		unit->DataInterface = data;
 		stage				= "select CDC data alternate setting";
 
-		if ( ( alt ) && ( ! USB2_Ifc_SetAlt ( unit->Register, data, alt ) ) )
+		if ( ! USB2_Ifc_SetAlt ( unit->Register, data, alt ) )
 		{
 			goto bailout;
 		}

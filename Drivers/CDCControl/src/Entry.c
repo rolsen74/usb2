@@ -168,17 +168,18 @@ ValidConfig( struct CDCInterface *cdc )
 
 		case 0x04:
 		{
-			return ( CDC_ISDNTopology( cdc->Config, cdc->ConfigSize, cdc->Info.InterfaceNumber, &cdc->ISDN ) );
+			return ( ( CDC_ISDNTopology( cdc->Config, cdc->ConfigSize, cdc->Info.InterfaceNumber, &cdc->ISDN ) ) &&
+				( CDC_DataMembers( cdc, cdc->DataMembers ) ) );
 		}
 
 		case 0x05:
 		{
-			return ( CDC_CAPIConfig( cdc ) );
+			return ( ( CDC_CAPIConfig( cdc ) ) && ( CDC_DataMembers( cdc, cdc->DataMembers ) ) );
 		}
 
 		case 0x07:
 		{
-			return ( CDC_ATMConfig( cdc ) );
+			return ( ( CDC_ATMConfig( cdc ) ) && ( CDC_DataMembers( cdc, cdc->DataMembers ) ) );
 		}
 
 		case 0x08:
@@ -229,7 +230,12 @@ ValidConfig( struct CDCInterface *cdc )
 
 	desc = CDC_FindFunctional( cdc, 0x06, 5 );
 
-	return ( ( desc ) && ( desc[3] == cdc->Info.InterfaceNumber ) && ( ValidMembers( cdc, desc ) ) );
+	if ( ( ! desc ) || ( desc[3] != cdc->Info.InterfaceNumber ) || ( ! ValidMembers( cdc, desc ) ) )
+	{
+		return ( FALSE );
+	}
+
+	return ( ( cdc->Info.SubClass == 0x08 ) || ( CDC_DataMembers( cdc, cdc->DataMembers ) ) );
 }
 
 // --

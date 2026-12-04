@@ -13,6 +13,80 @@
 // --
 
 S32
+CDC_ATMFeed( struct CDCATMFramer *framer, const U8 *packet, U32 length, U32 capacity, U32 *offset )
+{
+	U32 count;
+	U32 size;
+	S32 short_packet;
+
+	if ( length == USB2_ISO_PACKET_ERROR )
+	{
+		framer->Sync = FALSE;
+		framer->Size = 0;
+
+		return ( FALSE );
+	}
+
+	short_packet = length < capacity;
+
+	if ( ! framer->Sync )
+	{
+		// After a scheduling gap, a short packet ends the incomplete segment.
+		framer->Sync = short_packet;
+		*offset = length;
+
+		return ( FALSE );
+	}
+
+	count = length - *offset;
+
+	if ( framer->Format == 1 )
+	{
+		count = MIN( count, CDC_ATM_CELL_SIZE - framer->Size );
+	}
+
+	if ( count > framer->Limit - framer->Size )
+	{
+		framer->Sync = short_packet;
+		framer->Size = 0;
+		*offset = length;
+
+		return ( FALSE );
+	}
+
+	if ( count )
+	{
+		IExec->CopyMem( packet + *offset, framer->Record + framer->Size, count );
+
+		*offset += count;
+		framer->Size += count;
+	}
+
+	size = framer->Size;
+
+	if ( framer->Format == 1 )
+	{
+		if ( size == CDC_ATM_CELL_SIZE )
+		{
+			return ( TRUE );
+		}
+	}
+	else if ( ( short_packet ) && ( CDC_ATMValidFrame( framer->Format, framer->Limit, framer->Record, size ) ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( short_packet )
+	{
+		framer->Size = 0;
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+S32
 CDC_SendATMISO( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request,
 	const struct CDCISDNEndpoint *endpoint )
 {
@@ -25,7 +99,7 @@ CDC_SendATMISO( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDC
 	U32 length;
 	S32 result;
 
-	if ( ( cdc->ATMFormat == 1 ) || ( ! endpoint->SinglePacket ) )
+	if ( ! endpoint->SinglePacket )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -89,6 +163,7 @@ CDC_ReadATMISO( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDC
 	const struct CDCISDNEndpoint *endpoint )
 {
 	struct CDCRequest intervals;
+	struct CDCATMFramer *framer;
 
 	U8 *record;
 	U32 limit;
@@ -100,7 +175,7 @@ CDC_ReadATMISO( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDC
 	S32 error;
 	S32 polled;
 
-	if ( ( cdc->ATMFormat == 1 ) || ( ! endpoint->SinglePacket ) )
+	if ( ! endpoint->SinglePacket )
 	{
 		return ( USB2_CDC_UNSUPPORTED );
 	}
@@ -111,10 +186,12 @@ CDC_ReadATMISO( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDC
 		return ( USB2_CDC_BUSY );
 	}
 
-	limit = CDC_ATMLimit( cdc );
+	limit = cdc->ATMFormat == 1 ? CDC_ATM_CELL_SIZE : CDC_ATMLimit( cdc );
+	framer = &channel->ATMFramer;
 	// Reserve a synchronization interval before the longest complete segment.
 	minimum = limit / endpoint->Capacity + 2;
-	slots = MIN( 2 * ( minimum - 1 ), USB2_CDC_MAX_ISO_PACKETS );
+	slots = MIN( MAX( 32U, 2 * ( minimum - 1 ) ), USB2_CDC_MAX_ISO_PACKETS );
+	slots = MIN( slots, USB2_CDC_MAX_TRANSFER / ( 2 + endpoint->Stride ) );
 	slots = MIN( slots, 1 + ( CDC_ISO_MAX_WAIT - CDC_TIMEOUT ) / endpoint->Period );
 
 	if ( minimum > slots )
@@ -144,13 +221,16 @@ CDC_ReadATMISO( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDC
 
 	record = channel->ATMISORecord;
 	polled = FALSE;
+	framer->Record = channel->ATMRecord;
+	framer->Limit = limit;
+	framer->Format = cdc->ATMFormat;
 
 	while ( ! channel->ATMReady )
 	{
 		if ( channel->ReadOffset == channel->ReadSize )
 		{
-			channel->ATMISOSync = FALSE;
-			channel->ATMSize = 0;
+			framer->Sync = FALSE;
+			framer->Size = 0;
 
 			if ( polled )
 			{
@@ -200,64 +280,29 @@ CDC_ReadATMISO( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDC
 			polled = TRUE;
 		}
 
-		index = channel->ReadOffset++;
+		index = channel->ReadOffset;
 		length = record[2 * index] | ( (U32) record[2 * index + 1] << 8 );
 
-		if ( length == USB2_ISO_PACKET_ERROR )
+		channel->ATMReady = CDC_ATMFeed( framer, record + 2 * channel->ReadSize + index * endpoint->Stride,
+			length, endpoint->Capacity, &channel->ATMISOOffset );
+
+		if ( ( length == USB2_ISO_PACKET_ERROR ) || ( channel->ATMISOOffset == length ) )
 		{
-			channel->ATMISOSync = FALSE;
-			channel->ATMSize = 0;
-			continue;
-		}
-
-		if ( ! channel->ATMISOSync )
-		{
-			// A short packet establishes the boundary after a polling gap.
-			channel->ATMISOSync = length < endpoint->Capacity;
-			continue;
-		}
-
-		if ( length > limit - channel->ATMSize )
-		{
-			channel->ATMISOSync = length < endpoint->Capacity;
-			channel->ATMSize = 0;
-			continue;
-		}
-
-		if ( length )
-		{
-			IExec->CopyMem( record + 2 * channel->ReadSize + index * endpoint->Stride,
-				channel->ATMRecord + channel->ATMSize, length );
-
-			channel->ATMSize += length;
-		}
-
-		if ( length < endpoint->Capacity )
-		{
-			channel->ATMReady = CDC_ATMValidData( cdc, channel->ATMRecord, channel->ATMSize );
-
-			if ( ! channel->ATMReady )
-			{
-				channel->ATMSize = 0;
-			}
+			channel->ReadOffset++;
+			channel->ATMISOOffset = 0;
 		}
 	}
 
-	request->Actual = channel->ATMSize;
+	request->Actual = framer->Size;
 
-	if ( request->Length < channel->ATMSize )
+	if ( request->Length < framer->Size )
 	{
 		return ( USB2_CDC_SHORT_BUFFER );
 	}
 
-	IExec->CopyMem( channel->ATMRecord, request->Data, channel->ATMSize );
+	IExec->CopyMem( framer->Record, request->Data, framer->Size );
 
-	if ( channel->ReadOffset == channel->ReadSize )
-	{
-		channel->ATMISOSync = FALSE;
-	}
-
-	channel->ATMSize = 0;
+	framer->Size = 0;
 	channel->ATMReady = FALSE;
 
 	return ( USB2_CDC_OK );

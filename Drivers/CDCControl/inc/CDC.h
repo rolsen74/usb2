@@ -60,6 +60,15 @@ struct CDCISOQueue
 	S32 Read;
 };
 
+struct CDCATMFramer
+{
+	U8 *Record;
+	U32 Limit;
+	U32 Size;
+	U8 Format;
+	U8 Sync;
+};
+
 struct CDCISOStream
 {
 	struct SignalSemaphore Lock;
@@ -71,6 +80,9 @@ struct CDCISOStream
 	U64 Produced;
 	U64 Completed;
 	U32 InSize;
+	U32 ATMCapacity;
+	U32 ATMLimit;
+	U8 ATMFormat;
 	U32 OutSize;
 	U32 ClientBit;
 	U32 WorkerBit;
@@ -98,6 +110,10 @@ struct CDCChannel
 	U8 *ATMISORecord;
 	U32 ATMSize;
 	U16 OBEXSize;
+	U16 WrapperSize;
+	U8 WrapperHeader[USB2_CDC_WRAPPER_HEADER_SIZE];
+	U8 ISDNReadMode;
+	U8 ISDNWrapperFault;
 	U8 ATMCell[CDC_ATM_CELL_SIZE];
 	U8 OBEXHeader[CDC_OBEX_HEADER_SIZE];
 	U8 CAPIPrefix[CDC_CAPI_PREFIX_SIZE];
@@ -107,7 +123,9 @@ struct CDCChannel
 	U8 ATMShort;
 	U8 ATMReady;
 	U8 ATMPaused;
-	U8 ATMISOSync;
+	struct CDCATMFramer ATMFramer;
+	U32 ATMISOOffset;
+	U8 ATMISOStream;
 	U8 ATMISORaw;
 	U8 Closing;
 };
@@ -129,6 +147,7 @@ struct CDCInterface
 	struct CDCChannel *Channels;
 	struct CDCNotice Notices[ CDC_NOTICE_ENDPOINTS ];
 	struct CDCISDNTopology ISDN;
+	U8 DataMembers[ USB2_CDC_MEMBER_COUNT ];
 	U8 *Config;
 	U32 ConfigSize;
 	U16 MaxCommand;
@@ -182,12 +201,14 @@ S32 CDC_Submit( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target, st
 S32 CDC_CheckStop( struct CDCInterface *cdc );
 S32 CDC_Data( struct CDCInterface *cdc, struct CDCRequest *request );
 S32 CDC_Idle( struct CDCInterface *cdc );
+S32 CDC_ReadWrapper( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request );
 S32 CDC_ReadOBEX( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request );
 S32 CDC_ReadBytes( struct CDCInterface *cdc, struct CDCChannel *channel, U8 *data, U32 length, S32 *reset, S32 wait, struct CDCRequest *cancel );
 S32 CDC_WaitCAPIRead( struct CDCInterface *cdc, struct CDCChannel *channel, struct USB2_IORequest *io );
 S32 CDC_ReadCAPI( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request );
 S32 CDC_ValidCAPIMessage( const U8 *data, U32 length );
 S32 CDC_MDLMBulkEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struct CDCISDNEndpoints *endpoints );
+S32 CDC_DataMembers( const struct CDCInterface *cdc, U8 *members );
 S32 CDC_HasMember( const struct CDCInterface *cdc, U8 number );
 S32 CDC_ISDNEndpoints( const struct CDCInterface *cdc, U8 number, U8 alternate, struct CDCISDNEndpoints *endpoints );
 S32 CDC_ISOValid( const U8 *record, U32 count, const struct CDCISDNEndpoint *endpoint, S32 read );
@@ -229,6 +250,8 @@ S32 CDC_ATMRequest( const struct CDCInterface *cdc, const struct CDCRequest *req
 S32 CDC_ATMPrepareFormat( struct CDCInterface *cdc, U8 format );
 S32 CDC_ATMFinishFormat( struct CDCInterface *cdc, U8 format );
 U32 CDC_ATMLimit( const struct CDCInterface *cdc );
+S32 CDC_ATMFeed( struct CDCATMFramer *framer, const U8 *packet, U32 length, U32 capacity, U32 *offset );
+S32 CDC_ATMValidFrame( U8 format, U32 limit, const U8 *data, U32 length );
 S32 CDC_ATMValidData( const struct CDCInterface *cdc, const U8 *data, U32 length );
 S32 CDC_SendATMISO( struct CDCInterface *cdc, struct CDCChannel *channel, struct CDCRequest *request,
 	const struct CDCISDNEndpoint *endpoint );

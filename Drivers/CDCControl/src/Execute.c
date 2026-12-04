@@ -53,6 +53,26 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 		return ( GetDescriptors( cdc, request ) );
 	}
 
+	if ( command->Operation == USB2_CDC_DATA_MEMBERS )
+	{
+		if ( ( cdc->Info.SubClass != 4 ) && ( cdc->Info.SubClass != 5 ) &&
+			( cdc->Info.SubClass != 7 ) && ( cdc->Info.SubClass != 0x0a ) && ( cdc->Info.SubClass != 0x0b ) )
+		{
+			return ( USB2_CDC_UNSUPPORTED );
+		}
+
+		request->Actual = sizeof( cdc->DataMembers );
+
+		if ( request->Length < request->Actual )
+		{
+			return ( USB2_CDC_SHORT_BUFFER );
+		}
+
+		IExec->CopyMem( cdc->DataMembers, request->Data, request->Actual );
+
+		return ( USB2_CDC_OK );
+	}
+
 	if ( ( command->Operation == USB2_CDC_NOTIFY ) || ( command->Operation == USB2_CDC_NOTIFY_ENDPOINT ) )
 	{
 		return ( CDC_Notify( cdc, request ) );
@@ -62,7 +82,8 @@ CDC_Execute( struct CDCInterface *cdc, struct CDCRequest *request )
 		( command->Operation == USB2_CDC_IDLE ) || ( command->Operation == USB2_CDC_ACTIVATE ) ||
 		( command->Operation == USB2_CDC_ISO_RECEIVE ) || ( command->Operation == USB2_CDC_ISO_SEND ) ||
 		( command->Operation == USB2_CDC_ISO_INFO ) || ( command->Operation == USB2_CDC_ISO_DUPLEX ) ||
-		( command->Operation == USB2_CDC_ISO_STREAM ) )
+		( command->Operation == USB2_CDC_ISO_STREAM ) || ( command->Operation == USB2_CDC_WRAPPER_RECEIVE ) ||
+		( command->Operation == USB2_CDC_WRAPPER_SEND ) )
 	{
 		return ( CDC_Data( cdc, request ) );
 	}

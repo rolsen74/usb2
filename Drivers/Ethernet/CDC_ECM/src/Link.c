@@ -162,6 +162,7 @@ Wired_PHYLink( struct devUnit *unit )
 
 	const U8 *data;
 	S32 mbim_notified;
+	S32 error;
 
 	mbim_notified = FALSE;
 
@@ -200,9 +201,16 @@ Wired_PHYLink( struct devUnit *unit )
 
 		unit->unit_ECMPending = FALSE;
 
-		if ( IExec->WaitIO( (PTR) io ) )
+		error = IExec->WaitIO( (PTR) io );
+
+		if ( error )
 		{
 			unit->unit_NCMNotifyLength = 0;
+
+			if ( ( error == USB2Err_Host_Stall ) && ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) )
+			{
+				unit->unit_IUSB2->USB2_EPRes_Destall( notify );
+			}
 		}
 		else if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) ||
 			( unit->unit_CDCSubclass == CDC_SUBCLASS_ECM ) )
@@ -220,9 +228,8 @@ Wired_PHYLink( struct devUnit *unit )
 		{
 			data = notify->Buffers[0];
 
-			if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) &&
-				( ( ( CDC_Get32( data ) == 1 ) && ( ! CDC_Get32( data + 4 ) ) ) ||
-				( ( data[0] == 0xa1 ) && ( data[1] == 1 ) ) ) )
+			if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) && ( io->io_Actual <= notify->EndPointMax ) &&
+				( RNDIS_ResponseAvailable( data, io->io_Actual ) ) )
 			{
 				RNDIS_Status( unit );
 			}

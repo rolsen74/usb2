@@ -86,7 +86,9 @@ Each class registers an Ethernet unit on `usb2ethernet.device`.
   CDC Union descriptor to find the paired data interface, initializes
   connectionless Ethernet, reads the MAC, and sets the receive filter.
   It handles link notifications and idle keepalives, sends one frame per
-  message, and accepts bundled Ethernet messages.
+  message, and accepts bundled Ethernet messages. Control replies use
+  Response Available notifications with a ten-second exchange deadline.
+  Periodic polling also supports devices that omit the notification.
 
 These paths are limited to 1,514-byte Ethernet frames. Use the adapter's
 assigned MAC in SANA-II. Host fixtures cover packet framing for NCM, EEM,

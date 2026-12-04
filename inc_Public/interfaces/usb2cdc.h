@@ -14,6 +14,8 @@
 
 #define USB2_CDC_DRIVER "cls_CDCControl.Driver"
 #define USB2_CDC_INTERFACE "cdc"
+#define USB2_CDC_WRAPPER_HEADER_SIZE 4U
+#define USB2_CDC_MEMBER_COUNT 256U
 #define USB2_CDC_MAX_TRANSFER 65535U
 #define USB2_CDC_MAX_CAPI_TRANSFER ( 2U * USB2_CDC_MAX_TRANSFER )
 #define USB2_CDC_MAX_MDLM_NOTICE ( 8U + USB2_CDC_MAX_TRANSFER )
@@ -59,7 +61,15 @@ enum USB2_CDCOperation
 	// Reserved is zero otherwise. Data points to a USB2_CDCISOStream and
 	// Length is its size. Actual counts completed batches
 	// (accepted by Consume where present), saturating at U32_MAX.
-	USB2_CDC_ISO_STREAM
+	USB2_CDC_ISO_STREAM,
+	// ISDN, CAPI, ATM, MDLM and OBEX. Returns one byte per interface
+	// number. A value of one identifies a member with a usable alternate.
+	USB2_CDC_DATA_MEMBERS,
+	// ISDN bulk. Data is the wire header (little-endian total size,
+	// destination, source) followed by the payload. On short receive
+	// Actual contains the required capacity and the record stays pending.
+	USB2_CDC_WRAPPER_RECEIVE,
+	USB2_CDC_WRAPPER_SEND
 };
 
 enum USB2_CDCResult
@@ -81,7 +91,10 @@ enum USB2_CDCISOStreamMode
 	USB2_CDC_STREAM_DUPLEX,
 	USB2_CDC_STREAM_IN,
 	USB2_CDC_STREAM_OUT,
-	USB2_CDC_STREAM_SPLIT
+	USB2_CDC_STREAM_SPLIT,
+	// ATM single-packet ISO IN. Consume receives complete ATM cells
+	// or segments using the format already selected on the interface.
+	USB2_CDC_STREAM_ATM_FRAMED_IN
 };
 
 enum USB2_CDCStreamOutput
@@ -94,8 +107,10 @@ enum USB2_CDCStreamOutput
 struct USB2_CDCISOStream
 {
 	PTR UserData;
-	// Callbacks run in the calling task. Each record uses the ISO_SEND or
-	// ISO_RECEIVE layout. The record pointer is valid during the callback.
+	// Callbacks run in the calling task. Raw streams use ISO_SEND and
+	// ISO_RECEIVE records. ATM framed IN may call Consume zero or more
+	// times per batch, once per complete ATM cell or segment.
+	// The record pointer is valid during the callback.
 	// Produce returns a USB2_CDCStreamOutput. Consume returns TRUE on success.
 	// IN calls Produce with NULL and size zero to request another batch.
 	// OUT does not call Consume. It may be NULL in that mode.

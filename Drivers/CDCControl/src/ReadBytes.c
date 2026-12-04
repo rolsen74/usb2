@@ -14,7 +14,7 @@
 // --
 
 static S32
-WaitOBEXRead( struct CDCInterface *cdc, struct CDCChannel *channel, struct USB2_IORequest *io, struct CDCRequest *request )
+WaitFramedRead( struct CDCInterface *cdc, struct CDCChannel *channel, struct USB2_IORequest *io, struct CDCRequest *request, S32 *submitted )
 {
 	U32 signals;
 	S32 cancelled;
@@ -28,6 +28,8 @@ WaitOBEXRead( struct CDCInterface *cdc, struct CDCChannel *channel, struct USB2_
 	cancelled = request->Cancelled;
 
 	IExec->ReleaseSemaphore( &request->CancelLock );
+
+	*submitted = ! cancelled;
 
 	if ( ! cancelled )
 	{
@@ -85,6 +87,7 @@ CDC_ReadBytes( struct CDCInterface *cdc, struct CDCChannel *channel, U8 *data, U
 	U32 count;
 	S32 error;
 	S32 empty;
+	S32 submitted;
 
 	resource = channel->In;
 	io = resource->IORequests[0];
@@ -102,9 +105,11 @@ CDC_ReadBytes( struct CDCInterface *cdc, struct CDCChannel *channel, U8 *data, U
 			io->io_TimeOut = ( ( wait ) && ( ! actual ) ) ? 0 : CDC_TIMEOUT;
 			io->io_AllowShortPackets = TRUE;
 
+			submitted = TRUE;
+
 			if ( cancel )
 			{
-				error = WaitOBEXRead( cdc, channel, io, cancel );
+				error = WaitFramedRead( cdc, channel, io, cancel, &submitted );
 			}
 			else
 			{
@@ -119,8 +124,9 @@ CDC_ReadBytes( struct CDCInterface *cdc, struct CDCChannel *channel, U8 *data, U
 			if ( ( error ) || ( io->io_Actual > resource->BufferSize ) )
 			{
 				// Failed transfers can consume bytes without reporting them.
-				*reset = ( cdc->Info.SubClass != 0x0b ) || ( error != USB2Err_Host_Timeout ) ||
-					( actual ) || ( io->io_Actual );
+				*reset = ( actual ) || ( io->io_Actual ) || ( ( submitted ) &&
+					( ( ( cdc->Info.SubClass != 0x0b ) && ( cdc->Info.SubClass != 4 ) ) ||
+					  ( error != USB2Err_Host_Timeout ) ) );
 
 				return ( FALSE );
 			}

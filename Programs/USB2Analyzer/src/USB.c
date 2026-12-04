@@ -996,7 +996,14 @@ STR name;
 
 		case USBCLASS_CDC_Data:
 		{
-			name = "CDC Data";
+			switch ( subclass ? 0 : protocol )
+			{
+				case 0x01: name = "CDC Data (NCM)"; break;
+				case 0x02: name = "CDC Data (MBIM)"; break;
+				case 0x93: name = "CDC Data (CAPI)"; break;
+				default: name = "CDC Data"; break;
+			}
+
 			break;
 		}
 
