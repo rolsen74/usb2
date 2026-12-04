@@ -156,12 +156,16 @@ struct NCMRxOffloads
 	S32 unit_RNDISInitialized; \
 	S32 unit_RNDISResetPending; \
 	S32 unit_RNDISFilterPending; \
+	S32 unit_RNDISFilterSwitch; \
 	U64 unit_RNDISRetry; \
+	U64 unit_RNDISFilterRetry; \
 	U64 unit_RNDISDeadline; \
 	U64 unit_RNDISMediaPoll; \
 	U64 unit_RNDISResponsePoll; \
 	U64 unit_RNDISNotifyRetry; \
 	U32 unit_RNDISOperation; \
+	U32 unit_RNDISAppliedFilter; \
+	U32 unit_RNDISPendingFilter; \
 	U32 unit_RNDISPhase; \
 	U8 unit_RNDISShorts; \
 	U8 unit_RNDISAborting; \
@@ -229,10 +233,11 @@ struct NCMRxOffloads
 #define WIRED_LOCAL_TX ECM_LocalTX
 #define WIRED_PREPARE_MULTICAST ECM_PrepareMulticast
 #define WIRED_UPDATE_MULTICAST ECM_UpdateMulticast
-#define WIRED_CAN_PROMISCUOUS(unit) CDC_HAS_PACKET_FILTER( unit )
+#define WIRED_CAN_PROMISCUOUS(unit) ( CDC_HAS_PACKET_FILTER( unit ) || ( (unit)->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) )
 #define WIRED_ENABLE_PROMISCUOUS ECM_EnablePromiscuous
 #define WIRED_REFRESH_FILTER ECM_RefreshFilter
 #define WIRED_SHUTDOWN_FILTER ECM_ShutdownFilter
+// Bulk IN can still contain frames captured before the driver's filter SET completed.
 #define WIRED_FILTER_FOREIGN_UNICAST(unit) WIRED_CAN_PROMISCUOUS( unit )
 #define WIRED_START_STATS ECM_StartStats
 #define WIRED_STOP_STATS ECM_StopStats
@@ -242,7 +247,8 @@ struct NCMRxOffloads
 #define WIRED_PREPARE_RECONFIGURE CDC_ResumePower
 #define WIRED_FIXED_ADDRESS(unit) ( (unit)->unit_CDCSubclass == CDC_SUBCLASS_RNDIS )
 #define WIRED_POWER_PAUSED CDC_PowerPaused
-#define WIRED_LINK_UNCONFIGURED( u ) ( (u)->unit_NCMExternal )
+#define WIRED_LINK_UNCONFIGURED( u ) ( (u)->unit_NCMExternal || \
+	( ( (u)->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) && RNDIS_FilterNeedsService( u ) ) )
 #define WIRED_UNIT_UNREGISTERING MBIM_Unpublish
 #define WIRED_ABORT_EXTRA_READ(unit, request) MBIM_AbortStreamRead( unit, request )
 #define WIRED_FLUSH_EXTRA_READS(unit, owner, wire) MBIM_FlushStreamReads( unit, owner, wire )
@@ -343,6 +349,8 @@ void ECM_SampleStats( struct devUnit *unit, struct WiredPacketStats *stats );
 S32 ECM_ClassCommand( struct devUnit *unit, struct IOSana2Req *request );
 S32 RNDIS_ResponseAvailable( const U8 *data, U32 length );
 S32 RNDIS_Setup( struct devUnit *unit );
+S32 RNDIS_EnablePromiscuous( struct devUnit *unit );
+S32 RNDIS_FilterNeedsService( struct devUnit *unit );
 S32 RNDIS_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 RNDIS_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 void RNDIS_CancelControl( struct devUnit *unit );

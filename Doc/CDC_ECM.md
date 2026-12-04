@@ -91,7 +91,13 @@ Each class registers an Ethernet unit on `usb2ethernet.device`.
   handling packets and detach while an exchange is pending. The driver checks media
   state periodically and polls control replies when notifications are
   unavailable. It reports the permanent and active MAC addresses separately
-  when the device supplies both.
+  when the device supplies both. An exclusive SANA-II promiscuous open
+  succeeds when the adapter accepts the packet filter. The worker waits up
+  to two seconds for the preceding control exchange and the filter SET.
+  It aborts its SET if the deadline expires. Closing restores the normal
+  filter through the RNDIS worker. Software destination filtering
+  protects ordinary opens from frames still buffered after the restore. A reset that clears
+  addressing reapplies the current receive filter.
 
 These paths are limited to 1,514-byte Ethernet frames. Use the adapter's
 assigned MAC in SANA-II. Host fixtures cover packet framing for NCM, EEM,

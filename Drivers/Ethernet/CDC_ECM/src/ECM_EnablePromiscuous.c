@@ -52,6 +52,11 @@ ECM_EnablePromiscuous( struct devUnit *unit )
 		return ( FALSE );
 	}
 
+	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS )
+	{
+		return ( RNDIS_EnablePromiscuous( unit ) );
+	}
+
 	unit->unit_ECMAllMulticast = FALSE;
 	unit->unit_ECMFilterRestoreTries = ECM_FILTER_RESTORE_TRIES;
 	unit->unit_ECMRestoreMulticastList = TRUE;
