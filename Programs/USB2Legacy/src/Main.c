@@ -63,7 +63,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_CONTENT_SECURITY] = { "Content Security", USBCLASS_Content_Security, 0, 0 },
 		[LEGACY_HEALTHCARE] = { "Personal Healthcare", USBCLASS_Personal_Healthcase, 0, 0 },
 		[LEGACY_BRIDGE] = { "USB Type-C Bridge", 0x12, 0, 0 },
-		[LEGACY_MCTP] = { "MCTP over USB", 0x14, 0, 1 },
+		[LEGACY_MCTP] = { "MCTP over USB", USBCLASS_MCTP, 0, 1 },
 		[LEGACY_I3C] = { "I3C Device", USBCLASS_I3C, 0, 0 },
 		[LEGACY_IRDA] = { "USB IrDA Bridge", USBCLASS_Application_Specific, 2, 0 },
 		[LEGACY_RECOVERY] = { "OCP Secure Firmware Recovery", USBCLASS_Miscellaneous, 8, 1 },
@@ -104,9 +104,9 @@ Run( enum LegacyMode mode, int argc, char **argv )
 	count = 0;
 	iccd = ( mode == LEGACY_ICCD ) || ( mode == LEGACY_ICCD_B );
 
-	if ( ( mode == LEGACY_MCTP ) && ( argc == 6 ) && ( ! strcmp( argv[2], "owner" ) ) )
+	if ( ( mode == LEGACY_MCTP ) && ( argc == 6 ) && ( ( ! strcmp( argv[2], "owner" ) ) || ( ! strcmp( argv[2], "bridge" ) ) ) )
 	{
-		return ( Legacy_MCTPOwner( argv[3], argv[4], argv[5] ) );
+		return ( Legacy_MCTPOwner( argv[3], argv[4], argv[5], ! strcmp( argv[2], "bridge" ) ) );
 	}
 
 	if ( ( argc > 2 ) && ( ! Legacy_Number( argv[2], LEGACY_LIMIT, &wanted ) ) )
@@ -507,7 +507,8 @@ Mode( int argc, char **argv )
 		return ( LEGACY_BRIDGE );
 	}
 
-	if ( ( ! strcmp( argv[1], "mctp" ) ) && ( ( argc == 2 ) || ( argc == 5 ) || ( argc == 6 ) ||
+	if ( ( ! strcmp( argv[1], "mctp" ) ) && ( ( argc == 2 ) || ( ( argc == 4 ) &&
+		( ! strcmp( argv[3], "endpoint" ) ) ) || ( argc == 5 ) || ( argc == 6 ) ||
 		( ( argc == 7 ) && ( ( ! strcmp( argv[3], "get-version" ) ) || ( ! strcmp( argv[3], "get-routing-table" ) ) ) ) ) )
 	{
 		return ( LEGACY_MCTP );
@@ -783,7 +784,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy bridge [INDEX [capabilities | connector-capabilities CONNECTOR | status CONNECTOR | source-pdo CONNECTOR [OFFSET COUNT] | sink-pdo CONNECTOR [OFFSET COUNT] | partner-source-pdo CONNECTOR [OFFSET COUNT] | partner-sink-pdo CONNECTOR [OFFSET COUNT]]]"
 			"\nUSB2Legacy bridge INDEX watch COUNT [SECONDS]"
 			"\nUSB2Legacy bridge INDEX source-pdo-advertised|source-pdo-maximum CONNECTOR [OFFSET COUNT]"
-			"\nUSB2Legacy mctp [INDEX send|send-frames|receive FILE]"
+			"\nUSB2Legacy mctp [INDEX send|send-13|send-frames|send-frames-13|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"
 			"\nUSB2Legacy mctp INDEX get-uuid OWNER EID"
 			"\nUSB2Legacy mctp INDEX get-network-id SOURCE-EID PEER-EID"
@@ -793,7 +794,9 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp INDEX get-vendor-support OWNER EID"
 			"\nUSB2Legacy mctp INDEX get-routing-table OWNER EID [HANDLE]"
 			"\nUSB2Legacy mctp INDEX discover OWNER EID"
-			"\nUSB2Legacy mctp owner OWNER FIRST LAST"
+			"\nUSB2Legacy mctp INDEX recovery-actions|recover-transport OWNER EID"
+			"\nUSB2Legacy mctp INDEX endpoint"
+			"\nUSB2Legacy mctp owner|bridge OWNER FIRST LAST"
 			"\nUSB2Legacy i3c [INDEX [capabilities [FILE] | targets [FILE] | target-details | buffer-available]]"
 			"\nUSB2Legacy i3c INDEX init | init-table FILE [MODE] | retry-init | retry-init-table FILE [MODE]"
 			"\nUSB2Legacy i3c INDEX discover | address OLD NEW | target-config ADDRESS FLAGS LIMIT | target-config-clear ADDRESS"

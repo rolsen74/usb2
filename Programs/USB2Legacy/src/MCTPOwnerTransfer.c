@@ -14,7 +14,10 @@
 
 #define MCTP_RETRY_DELAY MCTP_MT4
 #define MCTP_TX_REQUEST 1
-#define MCTP_TX_NOTIFY 2
+#define MCTP_TX_RESPONSE 2
+#define MCTP_TX_MESSAGE 3
+#define MCTP_TX_FORWARD 4
+#define MCTP_PROBE_INTERVAL 30000000U
 #define MCTP_TYPE_MASK 0x03
 #define MCTP_INVALID_REPLY 0xff
 
@@ -41,7 +44,7 @@ ReadPacket( struct MCTPLink *link )
 	io = link->In->IORequests[0];
 	io->io_Command = CMD_READ;
 	io->io_Data = link->Rx;
-	io->io_Length = sizeof( link->Rx );
+	io->io_Length = link->Spanning ? sizeof( link->Rx ) : MCTP_USB_PACKET;
 	io->io_TimeOut = 0;
 	io->io_AllowShortPackets = TRUE;
 	link->Reading = TRUE;
@@ -52,11 +55,14 @@ ReadPacket( struct MCTPLink *link )
 // --
 
 static void
-SendPacket( struct MCTPLink *link, const U8 *data, U8 size, U8 kind )
+SendPacket( struct MCTPLink *link, const U8 *data, U32 size, U8 kind )
 {
 	struct USB2_IORequest *io;
 
-	memcpy( link->Tx, data, size );
+	if ( data != link->Tx )
+	{
+		memcpy( link->Tx, data, size );
+	}
 
 	io = link->Out->IORequests[0];
 	io->io_Command = CMD_WRITE;
@@ -71,19 +77,19 @@ SendPacket( struct MCTPLink *link, const U8 *data, U8 size, U8 kind )
 // --
 
 static void
-MatchReply( struct MCTPLink *link, const U8 *packet, U8 owner )
+MatchReply( struct MCTPLink *link, const U8 *packet, U32 size, U8 owner )
 {
-	U8 size;
 	U8 command;
 	U8 expected;
 
-	size = packet[3];
-
 	if ( ( ! link->Attempt ) || ( link->ReplyLength ) || ( size <= MCTP_CONTROL_HEADER ) ||
+		( size > MCTP_USB_HEADER + 4 + 64 ) ||
 		( packet[5] != owner ) || ( packet[8] ) ||
 		( ( packet[7] & ( MCTP_SINGLE | MCTP_TAG_OWNER | MCTP_TAG_MASK ) ) != ( MCTP_SINGLE | link->Tag ) ) ||
 		( ( packet[9] & ( MCTP_REQUEST | MCTP_DATAGRAM | MCTP_INSTANCE_MASK ) ) != link->Instance ) ||
 		( packet[10] != link->Request[10] ) || ( packet[6] == MCTP_BROADCAST ) ||
+		( ( ( packet[10] == MCTP_ALLOCATE_EIDS ) || ( packet[10] == MCTP_UPDATE_ROUTES ) ) &&
+			( packet[6] != link->Request[5] ) ) ||
 		( ( packet[6] ) && ( packet[6] < MCTP_EID_MIN ) ) )
 	{
 		return;
@@ -101,12 +107,13 @@ MatchReply( struct MCTPLink *link, const U8 *packet, U8 owner )
 				break;
 			case MCTP_GET_EID:
 			case MCTP_SET_EID:
+			case MCTP_ALLOCATE_EIDS:
 				expected = 4;
 				break;
 		}
 	}
 
-	if ( size != MCTP_CONTROL_HEADER + expected )
+	if ( ( ! packet[11] ) && ( size != MCTP_CONTROL_HEADER + expected ) )
 	{
 		link->ReplyLength = MCTP_INVALID_REPLY;
 
@@ -117,7 +124,7 @@ MatchReply( struct MCTPLink *link, const U8 *packet, U8 owner )
 		( ( ( command == MCTP_GET_EID ) && ( ( packet[6] != packet[12] ) ||
 			( ( link->Request[5] ) && ( packet[6] != link->Request[5] ) ) ) ) ||
 		( ( command == MCTP_SET_EID ) && ( ! ( packet[12] & MCTP_ASSIGNMENT_STATUS ) ) &&
-			( packet[6] != link->Request[12] ) ) ) )
+			( packet[6] != link->Request[12] ) && ( packet[6] != link->Request[5] ) ) ) )
 	{
 		return;
 	}
@@ -129,57 +136,196 @@ MatchReply( struct MCTPLink *link, const U8 *packet, U8 owner )
 
 // --
 
+static const U8 *
+NextFrame( struct MCTPLink *link, U32 *size )
+{
+	U32 wanted;
+	U32 available;
+	U32 count;
+	S32 legacy;
+
+	if ( ! link->Spanning )
+	{
+		*size = Legacy_MCTPFrameLength( link->Rx + link->RxOffset, link->LegacyFrame );
+		link->RxOffset += *size;
+
+		return ( link->Rx + link->RxOffset - *size );
+	}
+
+	while ( link->RxOffset < link->RxSize )
+	{
+		wanted = link->FrameSize ? link->FrameSize : MCTP_USB_HEADER;
+		available = link->RxSize - link->RxOffset;
+		count = wanted - link->FrameUsed;
+
+		if ( count > available )
+		{
+			count = available;
+		}
+
+		memcpy( link->Frame + link->FrameUsed, link->Rx + link->RxOffset, count );
+
+		link->RxOffset += count;
+		link->FrameUsed += count;
+
+		if ( link->FrameUsed < wanted )
+		{
+			break;
+		}
+
+		if ( ! link->FrameSize )
+		{
+			link->FrameSize = Legacy_MCTPFrameLength( link->Frame, FALSE );
+
+			if ( ( link->FrameSize < MCTP_USB_HEADER + 5 ) || ( link->FrameSize > sizeof( link->Frame ) ) )
+			{
+				link->Drain = TRUE;
+				link->RxOffset = link->RxSize;
+				break;
+			}
+
+			continue;
+		}
+
+		*size = link->FrameSize;
+		link->FrameSize = 0;
+		link->FrameUsed = 0;
+
+		if ( ( ! Legacy_MCTPValidFrames( link->Frame, *size, TRUE, &legacy ) ) ||
+			( ( link->Aggregate ) && ( link->Frame[5] != link->Destination ) ) )
+		{
+			link->Drain = TRUE;
+			link->RxOffset = link->RxSize;
+			break;
+		}
+
+		link->Aggregate = TRUE;
+		link->Destination = link->Frame[5];
+
+		return ( link->Frame );
+	}
+
+	return ( NULL );
+}
+
+// --
+
 static S32
-Receive( struct MCTPLink *link, U8 owner )
+Receive( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 {
 	struct USB2_IORequest *io;
 
 	const U8 *packet;
-	U32 offset;
 	U32 size;
+	U32 length;
+	U8 old_eid;
+	U8 old_peer;
+	S32 legacy;
 	S32 error;
 
-	io = link->In->IORequests[0];
-
-	if ( ! CheckIO( (PTR) io ) )
+	if ( link->Reading )
 	{
-		return ( TRUE );
-	}
+		io = link->In->IORequests[0];
 
-	error = WaitIO( (PTR) io );
-
-	link->Reading = FALSE;
-	io->io_Data = NULL;
-	size = io->io_Actual;
-
-	if ( error )
-	{
-		return ( FALSE );
-	}
-
-	if ( ( size ) && ( Legacy_MCTPValidFrames( link->Rx, size ) ) )
-	{
-		for ( offset = 0; offset < size; offset += packet[3] )
+		if ( ! CheckIO( (PTR) io ) )
 		{
-			packet = link->Rx + offset;
+			return ( TRUE );
+		}
 
-			if ( Legacy_MCTPIsNotify( packet, owner ) )
-			{
-				if ( ! link->NotifyPending )
-				{
-					Legacy_MCTPNotifyReply( link->Notify, packet, owner );
+		error = WaitIO( (PTR) io );
 
-					link->NotifyPending = TRUE;
-				}
-			}
-			else
+		link->Reading = FALSE;
+		io->io_Data = NULL;
+		size = io->io_Actual;
+
+		if ( ( error ) || ( size > io->io_Length ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( link->Spanning )
+		{
+			link->RxMore = size == sizeof( link->Rx );
+
+			if ( ! link->Drain )
 			{
-				MatchReply( link, packet, owner );
+				link->RxSize = size;
 			}
+		}
+		else if ( ( size ) && ( Legacy_MCTPValidFrames( link->Rx, size, FALSE, &legacy ) ) )
+		{
+			link->RxSize = size;
+			link->LegacyFrame = legacy;
 		}
 	}
 
-	ReadPacket( link );
+	while ( ( link->RxOffset < link->RxSize ) && ( ! link->ResponseLength ) )
+	{
+		packet = NextFrame( link, &length );
+
+		if ( ! packet )
+		{
+			break;
+		}
+
+		if ( ( owner->ClientOwner ) && ( packet[5] == owner->EID ) && ( owner->EID ) &&
+			( MCTP_FindRoute( owner, packet[6] ) == link ) &&
+			( ( ! ( packet[7] & 0x80 ) ) || ( packet[8] & 127 ) ) )
+		{
+			MCTP_ReceiveMessage( link, packet, length, now );
+		}
+		else if ( ( owner->Bridge ) && ( packet[5] >= MCTP_EID_MIN ) &&
+			( packet[5] != owner->EID ) && ( packet[5] != MCTP_BROADCAST ) )
+		{
+			MCTP_Forward( owner, link, packet, length, now );
+		}
+		else if ( ( length >= MCTP_CONTROL_HEADER ) && ( packet[9] & MCTP_REQUEST ) )
+		{
+			if ( ( ! owner->Passive ) && ( packet[6] ) &&
+				( ( packet[10] == MCTP_RESOLVE_EID ) || ( packet[10] == MCTP_GET_ROUTING_TABLE ) ||
+					( packet[10] == MCTP_QUERY_HOP ) ) &&
+				( MCTP_FindRoute( owner, packet[6] ) != link ) )
+			{
+				continue;
+			}
+
+			old_eid = owner->EID;
+			old_peer = owner->Peer;
+
+			link->ResponseLength = MCTP_Respond( owner, link, packet, length, link->Response );
+
+			if ( ( old_eid != owner->EID ) || ( old_peer != owner->Peer ) )
+			{
+				MCTP_ClientDone( owner, USB2MCTP_TransferFailed, now );
+
+				link->MessageUsed = 0;
+				link->MessageComplete = FALSE;
+				link->ClientReplyUntil = 0;
+
+				memset( link->TagUntil, 0, sizeof( link->TagUntil ) );
+			}
+		}
+		else
+		{
+			MatchReply( link, packet, length, owner->EID );
+		}
+	}
+
+	if ( link->RxOffset == link->RxSize )
+	{
+		link->RxOffset = 0;
+		link->RxSize = 0;
+
+		if ( ! link->RxMore )
+		{
+			link->Aggregate = FALSE;
+			link->FrameSize = 0;
+			link->FrameUsed = 0;
+			link->Drain = FALSE;
+		}
+
+		ReadPacket( link );
+	}
 
 	return ( TRUE );
 }
@@ -187,7 +333,7 @@ Receive( struct MCTPLink *link, U8 owner )
 // --
 
 static S32
-FinishSend( struct MCTPLink *link, U64 now )
+FinishSend( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 {
 	struct USB2_IORequest *io;
 
@@ -217,11 +363,50 @@ FinishSend( struct MCTPLink *link, U64 now )
 		return ( FALSE );
 	}
 
-	if ( kind == MCTP_TX_REQUEST )
+	if ( ( link->Spanning ) && ( io->io_Length ) && ( link->Out->EndPointMax ) &&
+		( ! ( io->io_Length % link->Out->EndPointMax ) ) )
+	{
+		SendPacket( link, link->Tx, 0, kind );
+
+		return ( TRUE );
+	}
+
+	if ( kind == MCTP_TX_MESSAGE )
+	{
+		if ( owner->ClientLink == link )
+		{
+			if ( owner->ClientOffset == owner->ClientSend->Length )
+			{
+				MCTP_ClientDone( owner, USB2MCTP_Okay, now );
+			}
+			else
+			{
+				owner->ClientDeadline = now + MCTP_MT3;
+			}
+		}
+	}
+	else if ( kind == MCTP_TX_REQUEST )
 	{
 		link->Deadline = now + MCTP_MT2;
 	}
-	else
+	else if ( ( kind == MCTP_TX_RESPONSE ) && ( link->Tx[10] == MCTP_RECOVER ) && ( ! link->Tx[11] ) )
+	{
+		if ( owner->ClientLink == link )
+		{
+			MCTP_ClientDone( owner, USB2MCTP_TransferFailed, now );
+		}
+
+		link->MessageUsed = 0;
+		link->MessageComplete = FALSE;
+		link->RxOffset = link->RxSize;
+		link->FrameUsed = 0;
+		link->FrameSize = 0;
+		link->Drain = link->RxMore;
+
+		memset( link->TagUntil, 0, sizeof( link->TagUntil ) );
+	}
+
+	else if ( ( kind == MCTP_TX_RESPONSE ) && ( link->Tx[10] == MCTP_NOTIFY ) && ( ! link->Tx[11] ) )
 	{
 		if ( ( now >= link->NotifyUntil ) || ( link->Tx[5] != link->LastNotify[0] ) ||
 			( link->Tx[7] != link->LastNotify[1] ) || ( link->Tx[9] != link->LastNotify[2] ) )
@@ -265,8 +450,6 @@ Select( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 
 		return;
 	}
-
-	link->ConfirmAttempts = 0;
 
 	if ( ( link->NeedSet ) || ( eid != link->Current ) )
 	{
@@ -320,8 +503,18 @@ Complete( struct MCTPOwner *owner, struct MCTPLink *link, U64 now, S32 timeout )
 			if ( okay )
 			{
 				link->Current = link->Reply[1];
-				link->Static = ( ( link->Reply[2] & MCTP_TYPE_MASK ) == 1 ) ||
-					( ( link->Reply[2] & MCTP_TYPE_MASK ) == 2 );
+				link->EIDType = link->Reply[2] & MCTP_TYPE_MASK;
+				link->PeerBridge = ( link->Reply[2] & 0x30 ) == 0x10;
+				link->Static = link->EIDType == 2;
+
+				if ( link->Static )
+				{
+					link->StaticEID = link->Current;
+				}
+
+				link->ReclaimAt = 0;
+				link->ProbeMisses = 0;
+				link->Quarantined = FALSE;
 				link->Known = TRUE;
 
 				if ( ( link->Current ) || ( link->NeedSet ) )
@@ -348,6 +541,8 @@ Complete( struct MCTPOwner *owner, struct MCTPLink *link, U64 now, S32 timeout )
 				( link->Reply[2] == link->Assigned ) )
 			{
 				link->Current = link->Assigned;
+				link->PoolRequest = ( link->Reply[1] & 3 ) ? link->Reply[3] : 0;
+				link->PoolQuery = ( link->Reply[1] & 3 ) == 2;
 
 				Stage( link, MCTP_STAGE_CONFIRM, now );
 
@@ -363,25 +558,23 @@ Complete( struct MCTPOwner *owner, struct MCTPLink *link, U64 now, S32 timeout )
 				return;
 			}
 
-			if ( ( okay ) && ( ! link->ConfirmAttempts++ ) )
-			{
-				Stage( link, MCTP_STAGE_ASSIGN, now );
-
-				return;
-			}
 			break;
 
 		case MCTP_STAGE_VERIFY:
-			if ( ( okay ) && ( link->Reply[1] == link->Assigned ) )
+		case MCTP_STAGE_PROBE:
+			if ( ( okay ) && ( link->Reply[1] == link->Assigned ) && ( ! MCTP_Conflict( owner, link ) ) )
 			{
+				link->Known = TRUE;
+				link->Quarantined = FALSE;
+				link->ReclaimAt = 0;
+				link->ProbeMisses = 0;
 				link->Current = link->Assigned;
+				link->ProbeAt = now + MCTP_PROBE_INTERVAL;
 
-				MCTP_ConfirmLease( owner, link, now );
-
-				Stage( link, MCTP_STAGE_ONLINE, now );
-
-				if ( ! MCTP_Conflict( owner, link ) )
+				if ( link->Stage == MCTP_STAGE_VERIFY )
 				{
+					MCTP_ConfirmLease( owner, link, now );
+
 					link->Conflict = FALSE;
 
 					printf( "MCTP %04X:%04X interface %lu confirmed EID %u.\n",
@@ -389,13 +582,74 @@ Complete( struct MCTPOwner *owner, struct MCTPLink *link, U64 now, S32 timeout )
 						(unsigned long) link->Identity.Number, (unsigned) link->Assigned );
 				}
 
+				if ( ( owner->Bridge ) && ( link->PeerBridge ) && ( link->PoolRequest ) &&
+					( ! link->PoolActive ) && ( MCTP_ReservePool( owner, link, link->PoolRequest ) ) )
+				{
+					Stage( link, MCTP_STAGE_ALLOCATE, now );
+
+					return;
+				}
+
+				Stage( link, MCTP_STAGE_ONLINE, now );
+
+				return;
+			}
+
+			link->Known = FALSE;
+			link->PoolActive = FALSE;
+			link->ForwardCount = 0;
+
+			if ( ( link->Stage == MCTP_STAGE_PROBE ) && ( timeout ) )
+			{
+				link->Quarantined = TRUE;
+
+				if ( ! link->ReclaimAt )
+				{
+					link->ReclaimAt = now + 5000000U;
+				}
+				else if ( ++link->ProbeMisses == 3 )
+				{
+					MCTP_ReclaimLink( owner, link, now );
+
+					link->ReclaimAt = 0;
+					link->ProbeMisses = 0;
+					break;
+				}
+
+				Stage( link, MCTP_STAGE_PROBE, link->ProbeMisses ? now + 2500000U : link->ReclaimAt );
+
 				return;
 			}
 			break;
 
+		case MCTP_STAGE_ALLOCATE:
+			link->PoolActive = ( okay ) && ( ! ( link->Reply[1] & 3 ) ) &&
+				( link->Reply[2] == link->PoolCount ) && ( link->Reply[3] == link->PoolFirst );
+
+			if ( ! link->PoolActive )
+			{
+				link->PoolQuery = ! ( ( okay ) && ( ! link->Reply[2] ) );
+
+				fputs( "MCTP downstream EID pool could not be verified.\n", stderr );
+			}
+
+			Stage( link, MCTP_STAGE_ONLINE, now );
+
+			return;
+
+		case MCTP_STAGE_UPDATE:
+			link->RouteCursor = okay ? link->RouteNext : 0;
+			link->RouteAt = link->RouteCursor ? now : now + MCTP_PROBE_INTERVAL;
+
+			Stage( link, MCTP_STAGE_ONLINE, now );
+
+			return;
+
 		default:
 			break;
 	}
+
+	link->Quarantined = ! link->Known;
 
 	Stage( link, MCTP_STAGE_RETRY, now + MCTP_RETRY_DELAY );
 }
@@ -403,7 +657,7 @@ Complete( struct MCTPOwner *owner, struct MCTPLink *link, U64 now, S32 timeout )
 // --
 
 static S32
-StartRequest( struct MCTPLink *link, U8 owner, U64 now )
+StartRequest( const struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 {
 	U32 count;
 	U8 command;
@@ -428,6 +682,14 @@ StartRequest( struct MCTPLink *link, U8 owner, U64 now )
 		case MCTP_STAGE_ASSIGN:
 			command = MCTP_SET_EID;
 			break;
+		case MCTP_STAGE_UPDATE:
+			command = MCTP_UPDATE_ROUTES;
+			destination = link->Assigned;
+			break;
+		case MCTP_STAGE_ALLOCATE:
+			command = MCTP_ALLOCATE_EIDS;
+			destination = link->Assigned;
+			break;
 		case MCTP_STAGE_VERIFY:
 			destination = link->Assigned;
 			// Fall through.
@@ -451,12 +713,117 @@ StartRequest( struct MCTPLink *link, U8 owner, U64 now )
 		return ( FALSE );
 	}
 
-	link->Tag = ( link->Tag + 1 ) & MCTP_TAG_MASK;
+	for ( count = 0; count <= MCTP_TAG_MASK; count++ )
+	{
+		link->Tag = ( link->Tag + 1 ) & MCTP_TAG_MASK;
 
-	link->RequestLength = Legacy_MCTPRequest( link->Request, owner, command, destination,
+		if ( now >= link->TagUntil[link->Tag] )
+		{
+			break;
+		}
+	}
+
+	if ( count > MCTP_TAG_MASK )
+	{
+		return ( FALSE );
+	}
+
+	link->RequestLength = Legacy_MCTPRequest( link->Request, owner->EID, command, destination,
 		link->Assigned, link->Instance, link->Tag );
 
+	if ( command == MCTP_UPDATE_ROUTES )
+	{
+		link->RequestLength = MCTP_BuildRouteUpdate( owner, link, link->Request );
+
+		if ( ! link->RequestLength )
+		{
+			link->RouteCursor = 0;
+			link->RouteAt = now + MCTP_PROBE_INTERVAL;
+
+			Stage( link, MCTP_STAGE_ONLINE, now );
+
+			return ( FALSE );
+		}
+	}
+
+	if ( command == MCTP_ALLOCATE_EIDS )
+	{
+		link->Request[11] = link->PoolQuery ? 2 : 0;
+		link->Request[12] = link->PoolCount;
+		link->Request[13] = link->PoolFirst;
+		link->RequestLength += 3;
+
+		Legacy_MCTPFrameHeader( link->Request, link->RequestLength );
+	}
+
 	return ( TRUE );
+}
+
+// --
+
+static void
+SendData( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
+{
+	struct MCTPLink *source;
+
+	const U8 *packet;
+	U32 size;
+	U32 frame;
+	U8 slot;
+	U8 destination;
+
+	if ( ( owner->ClientLink == link ) && ( ( link->PreferClient ) || ( ! link->ForwardCount ) ) )
+	{
+		if ( MCTP_FindRoute( owner, owner->ClientSend->EID ) != link )
+		{
+			MCTP_ClientDone( owner, USB2MCTP_NoRoute, now );
+		}
+		else
+		{
+			size = MCTP_ClientPacket( owner, link->Tx );
+			link->PreferClient = FALSE;
+
+			SendPacket( link, link->Tx, size, MCTP_TX_MESSAGE );
+
+			return;
+		}
+	}
+
+	size = 0;
+	destination = 0;
+
+	while ( link->ForwardCount )
+	{
+		slot = link->ForwardRead;
+		packet = link->Forward[slot];
+		frame = packet[3];
+
+		if ( ( size ) && ( ( packet[5] != destination ) || ( frame > sizeof( link->Tx ) - size ) ) )
+		{
+			break;
+		}
+
+		link->ForwardRead = ( slot + 1 ) % MCTP_FORWARD_SLOTS;
+		link->ForwardCount--;
+
+		source = MCTP_FindRoute( owner, packet[6] );
+
+		if ( ( now - link->ForwardAt[slot] <= MCTP_MT4 ) && ( source ) &&
+			( source->Interface == link->ForwardFrom[slot] ) && ( MCTP_FindRoute( owner, packet[5] ) == link ) )
+		{
+			memcpy( link->Tx + size, packet, frame );
+
+			size += frame;
+			destination = packet[5];
+		}
+	}
+
+	if ( size )
+	{
+		link->PreferClient = TRUE;
+
+		SendPacket( link, link->Tx, size, MCTP_TX_FORWARD );
+	}
 }
 
 // --
@@ -466,12 +833,7 @@ MCTP_PumpLink( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 {
 	U8 tries;
 
-	if ( ! link->Reading )
-	{
-		ReadPacket( link );
-	}
-
-	if ( ( ! FinishSend( link, now ) ) || ( ! Receive( link, owner->EID ) ) )
+	if ( ( ! FinishSend( owner, link, now ) ) || ( ! Receive( owner, link, now ) ) )
 	{
 		return ( FALSE );
 	}
@@ -481,11 +843,45 @@ MCTP_PumpLink( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 		return ( TRUE );
 	}
 
-	if ( link->NotifyPending )
+	if ( link->ResponseLength )
 	{
-		link->NotifyPending = FALSE;
+		SendPacket( link, link->Response, link->ResponseLength, MCTP_TX_RESPONSE );
 
-		SendPacket( link, link->Notify, sizeof( link->Notify ), MCTP_TX_NOTIFY );
+		link->ResponseLength = 0;
+
+		return ( TRUE );
+	}
+
+	if ( owner->Passive )
+	{
+		if ( ( ! owner->EID ) && ( now >= link->Ready ) )
+		{
+			if ( ( link->ReplyLength ) || ( link->Attempt == MCTP_RETRIES + 1 ) )
+			{
+				link->Attempt = 0;
+				link->ReplyLength = 0;
+				link->Ready = now + MCTP_MT4;
+			}
+			else
+			{
+				if ( ! link->Attempt )
+				{
+					link->Instance = ( link->Instance + 1 ) & MCTP_INSTANCE_MASK;
+					link->Tag = ( link->Tag + 1 ) & MCTP_TAG_MASK;
+
+					Legacy_MCTPRequest( link->Request, 0, MCTP_NOTIFY, 0, 0, link->Instance, link->Tag );
+				}
+
+				link->Attempt++;
+				link->Ready = now + MCTP_MT2 + MCTP_MT3;
+
+				SendPacket( link, link->Request, MCTP_CONTROL_HEADER, MCTP_TX_REQUEST );
+			}
+		}
+		else
+		{
+			SendData( owner, link, now );
+		}
 
 		return ( TRUE );
 	}
@@ -497,6 +893,8 @@ MCTP_PumpLink( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 		if ( ( link->Stage != MCTP_STAGE_PREPARE ) && ( link->Stage != MCTP_STAGE_DISCOVER ) )
 		{
 			link->Known = FALSE;
+			link->PoolActive = FALSE;
+			link->ForwardCount = 0;
 
 			Stage( link, link->Full ? MCTP_STAGE_PREPARE : MCTP_STAGE_DISCOVER, link->Ready );
 		}
@@ -509,9 +907,21 @@ MCTP_PumpLink( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 
 	if ( link->Stage == MCTP_STAGE_ONLINE )
 	{
-		if ( ( owner->CanAssign ) && ( ! link->Static ) && ( MCTP_Conflict( owner, link ) ) )
+		if ( MCTP_Conflict( owner, link ) )
 		{
 			Stage( link, MCTP_STAGE_SELECT, now );
+		}
+		else if ( now >= link->ProbeAt )
+		{
+			Stage( link, MCTP_STAGE_PROBE, now );
+		}
+		else if ( ( owner->Bridge ) && ( link->PoolActive ) && ( now >= link->RouteAt ) )
+		{
+			Stage( link, MCTP_STAGE_UPDATE, now );
+		}
+		else
+		{
+			SendData( owner, link, now );
 		}
 
 		return ( TRUE );
@@ -538,6 +948,11 @@ MCTP_PumpLink( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 
 	if ( ( link->Deadline ) && ( now < link->Deadline ) )
 	{
+		if ( ( link->Known ) && ( ( link->Stage == MCTP_STAGE_PROBE ) || ( link->Stage == MCTP_STAGE_UPDATE ) ) )
+		{
+			SendData( owner, link, now );
+		}
+
 		return ( TRUE );
 	}
 
@@ -562,7 +977,7 @@ MCTP_PumpLink( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 		return ( TRUE );
 	}
 
-	if ( ( ! link->RequestLength ) && ( ! StartRequest( link, owner->EID, now ) ) )
+	if ( ( ! link->RequestLength ) && ( ! StartRequest( owner, link, now ) ) )
 	{
 		return ( TRUE );
 	}

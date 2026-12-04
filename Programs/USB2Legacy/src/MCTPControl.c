@@ -28,6 +28,7 @@
 
 struct MCTPControl
 {
+	S32 Spanning;
 	struct USB2_EPResource *In;
 	struct USB2_EPResource *Out;
 	U8 Owner;
@@ -92,7 +93,7 @@ AcknowledgeNotify( const struct MCTPControl *control, const U8 *packet, U32 time
 
 	Legacy_MCTPNotifyReply( reply, packet, control->Owner );
 
-	return ( Legacy_BulkTransferIO( control->Out, reply, sizeof( reply ), FALSE, timeout ) == sizeof( reply ) );
+	return ( Legacy_MCTPWrite( control->Out, reply, sizeof( reply ), timeout, control->Spanning ) == sizeof( reply ) );
 }
 
 // --
@@ -261,11 +262,10 @@ ValidResponse( U8 command, const U8 *data, U32 length, U8 expected )
 // --
 
 static S32
-WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U64 deadline )
+WaitResponse( struct MCTPControl *control, U8 command, U8 destination, U8 endpoint, U8 length, U64 deadline )
 {
-	struct USB2_IORequest *io;
-
-	U8 data[MCTP_USB_PACKET];
+	U8 *data;
+	S32 legacy;
 	const U8 *packet;
 	U64 now;
 	U32 offset;
@@ -278,7 +278,7 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 
 	assigned_query = ( command == MCTP_GET_UUID ) || ( command == MCTP_GET_NETWORK_ID ) || ( command == MCTP_GET_TYPES ) ||
 		( command == MCTP_GET_VERSION ) || ( command == MCTP_QUERY_RATE_LIMIT ) || ( command == MCTP_GET_VENDOR_SUPPORT ) ||
-		( command == MCTP_GET_ROUTING_TABLE );
+		( command == MCTP_GET_ROUTING_TABLE ) || ( command == MCTP_QUERY_RECOVERY ) || ( command == MCTP_RECOVER );
 
 	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
 	{
@@ -294,22 +294,23 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 			return ( 0 );
 		}
 
-		actual = Legacy_BulkTransferIO( control->In, data, sizeof( data ), TRUE, deadline - now );
+		actual = Legacy_MCTPRead( control->In, &data, deadline, control->Spanning );
 
 		if ( actual < 0 )
 		{
-			io = control->In->IORequests[0];
-
-			return ( ( io->io_Error == USB2Err_Host_Timeout ) && ( ! io->io_Actual ) ? 0 : -1 );
+			return ( actual == -2 ? 0 : -1 );
 		}
 
 		if ( ! actual )
 		{
+			free( data );
 			continue;
 		}
 
-		if ( ! Legacy_MCTPValidFrames( data, actual ) )
+		if ( ! Legacy_MCTPValidFrames( data, actual, control->Spanning, &legacy ) )
 		{
+			free( data );
+
 			return ( -1 );
 		}
 
@@ -318,9 +319,9 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 		for ( offset = 0; offset < (U32) actual; offset += size )
 		{
 			packet = data + offset;
-			size = packet[3];
+			size = Legacy_MCTPFrameLength( packet, legacy );
 
-			if ( ( size < MCTP_CONTROL_HEADER ) || ( ( packet[7] & MCTP_SINGLE ) != MCTP_SINGLE ) || ( packet[8] ) ||
+			if ( ( size < MCTP_CONTROL_HEADER ) || ( size > MCTP_USB_HEADER + 4 + 64 ) || ( ( packet[7] & MCTP_SINGLE ) != MCTP_SINGLE ) || ( packet[8] ) ||
 				( packet[6] == control->Owner ) || ( packet[6] == MCTP_BROADCAST ) || ( ( packet[6] ) && ( packet[6] < MCTP_EID_MIN ) ) )
 			{
 				continue;
@@ -333,11 +334,15 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 
 				if ( ! now )
 				{
+					free( data );
+
 					return ( -1 );
 				}
 
 				if ( now >= deadline )
 				{
+					free( data );
+
 					return ( found );
 				}
 
@@ -345,6 +350,8 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 
 				if ( ! AcknowledgeNotify( control, packet, timeout < MCTP_MT3 ? timeout : MCTP_MT3 ) )
 				{
+					free( data );
+
 					return ( -1 );
 				}
 			}
@@ -359,6 +366,8 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 
 				if ( ( ! response_length ) || ( response_length > sizeof( control->Response ) ) )
 				{
+					free( data );
+
 					return ( -1 );
 				}
 
@@ -367,16 +376,20 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 					fprintf( stderr, "MCTP control %02X returned completion code %02X.\n",
 						(unsigned) command, (unsigned) packet[11] );
 
+					free( data );
+
 					return ( -1 );
 				}
 
 				if ( ! ValidResponse( command, packet + MCTP_CONTROL_HEADER, response_length, length ) )
 				{
+					free( data );
+
 					return ( -1 );
 				}
 
 				if ( ( ( command == MCTP_SET_EID ) && ( ! ( packet[12] & MCTP_ASSIGNMENT_STATUS ) ) &&
-						( packet[6] != endpoint ) ) ||
+						( packet[6] != endpoint ) && ( packet[6] != destination ) ) ||
 					( ( command == MCTP_GET_EID ) && ( packet[6] != packet[12] ) ) )
 				{
 					continue;
@@ -387,6 +400,8 @@ WaitResponse( struct MCTPControl *control, U8 command, U8 endpoint, U8 length, U
 				found = 1;
 			}
 		}
+
+		free( data );
 
 		if ( found )
 		{
@@ -425,10 +440,23 @@ Request( struct MCTPControl *control, U8 command, U8 destination, U8 endpoint, U
 		packet[MCTP_CONTROL_HEADER] = control->Selector;
 	}
 
+	if ( ( command == MCTP_QUERY_RECOVERY ) || ( command == MCTP_RECOVER ) )
+	{
+		packet[11] = 1;
+		packet[12] = 1;
+		packet[13] = endpoint;
+		packet[14] = 0;
+		packet[15] = 0;
+		packet[16] = 0;
+		size = MCTP_CONTROL_HEADER + 6;
+
+		Legacy_MCTPFrameHeader( packet, size );
+	}
+
 	for ( attempt = 0; attempt <= retries; attempt++ )
 	{
 		if ( ( CheckSignal( SIGBREAKF_CTRL_C ) ) ||
-			( Legacy_BulkTransferIO( control->Out, packet, size, FALSE, MCTP_MT3 ) != size ) )
+			( Legacy_MCTPWrite( control->Out, packet, size, MCTP_MT3, control->Spanning ) != size ) )
 		{
 			return ( -1 );
 		}
@@ -440,7 +468,7 @@ Request( struct MCTPControl *control, U8 command, U8 destination, U8 endpoint, U
 			return ( -1 );
 		}
 
-		result = WaitResponse( control, command, endpoint, length, now + MCTP_MT2 );
+		result = WaitResponse( control, command, destination, endpoint, length, now + MCTP_MT2 );
 
 		if ( result )
 		{
@@ -752,13 +780,15 @@ ShowRoutingTable( U8 endpoint, const U8 *response )
 
 S32
 Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 owner, U8 endpoint,
-	enum MCTPControlMode mode, U8 selector )
+	enum MCTPControlMode mode, U8 selector, S32 spanning )
 {
 	struct MCTPControl control;
 
 	U64 seed;
 	U8 pool;
 	U8 pool_size;
+	U64 ready;
+	U64 now;
 
 	seed = Legacy_MCTPNow();
 
@@ -767,6 +797,7 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 		return ( FALSE );
 	}
 
+	control.Spanning = spanning;
 	control.In = in;
 	control.Out = out;
 	control.Owner = owner;
@@ -831,6 +862,25 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 		return ( ShowVendorSupport( &control, endpoint ) );
 	}
 
+	if ( ( mode == MCTP_CONTROL_RECOVERY_ACTIONS ) || ( mode == MCTP_CONTROL_RECOVER ) )
+	{
+		if ( ( ! ExpectResponse( &control, MCTP_QUERY_RECOVERY, endpoint, endpoint, 2 ) ) ||
+			( control.Response[1] > 1 ) )
+		{
+			return ( FALSE );
+		}
+
+		printf( "MCTP endpoint %u transport-level recovery is %s.\n", (unsigned) endpoint,
+			control.Response[1] ? "supported" : "unavailable" );
+
+		if ( mode == MCTP_CONTROL_RECOVERY_ACTIONS )
+		{
+			return ( TRUE );
+		}
+
+		return ( ( control.Response[1] ) && ( ExpectResponse( &control, MCTP_RECOVER, endpoint, endpoint, 1 ) ) );
+	}
+
 	if ( mode == MCTP_CONTROL_ROUTING_TABLE )
 	{
 		if ( ! ExpectResponse( &control, MCTP_GET_ROUTING_TABLE, endpoint, endpoint, 0 ) )
@@ -862,9 +912,39 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 		return ( TRUE );
 	}
 
-	if ( ( ! ExpectResponse( &control, MCTP_PREPARE, MCTP_BROADCAST, 0, 1 ) ) ||
-		( ! ExpectResponse( &control, MCTP_DISCOVER, MCTP_BROADCAST, 0, 1 ) ) ||
-		( ! ExpectResponse( &control, MCTP_SET_EID, 0, endpoint, 4 ) ) )
+	if ( ! ExpectResponse( &control, MCTP_PREPARE, MCTP_BROADCAST, 0, 1 ) )
+	{
+		return ( FALSE );
+	}
+
+	now = Legacy_MCTPNow();
+
+	if ( ! now )
+	{
+		return ( FALSE );
+	}
+
+	ready = now + MCTP_MT2;
+
+	do
+	{
+		Delay( 1 );
+
+		now = Legacy_MCTPNow();
+
+		if ( ( ! now ) || ( CheckSignal( SIGBREAKF_CTRL_C ) ) )
+		{
+			return ( FALSE );
+		}
+	}
+	while ( now < ready );
+
+	if ( ! ExpectResponse( &control, MCTP_DISCOVER, MCTP_BROADCAST, 0, 1 ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ! ExpectResponse( &control, MCTP_SET_EID, 0, endpoint, 4 ) )
 	{
 		return ( FALSE );
 	}
@@ -879,10 +959,9 @@ Legacy_MCTPControl( struct USB2_EPResource *in, struct USB2_EPResource *out, U8 
 	pool = control.Response[1] & MCTP_POOL_STATUS;
 	pool_size = control.Response[3];
 
-	// A discovered endpoint stops responding to Endpoint Discovery.
 	if ( Request( &control, MCTP_DISCOVER, MCTP_BROADCAST, 0, 1, 0 ) != 0 )
 	{
-		fputs( "MCTP endpoint discovery did not complete after assignment.\n", stderr );
+		fputs( "The selected MCTP interface still responds to discovery after assignment.\n", stderr );
 
 		return ( FALSE );
 	}

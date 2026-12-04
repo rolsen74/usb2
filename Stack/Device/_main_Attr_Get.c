@@ -507,6 +507,43 @@ PTR mem;
 			break;
 		}
 
+		case USB2Tag_Attr_ActiveAlternate:
+		{
+			struct USB2_InterfaceHeader *ih;
+
+			ih = Interface_LockPublished( usbbase, NULL, &id );
+
+			if ( ih )
+			{
+				SEMAPHORE_OBTAIN( &usbbase->usb_LockSemaphore );
+
+				if ( ( ih->ih_Active ) && ( ! ih->ih_Changing ) )
+				{
+					value = ih->ih_Active->in_AltNumber;
+					len = sizeof( value );
+					mem = &value;
+				}
+
+				SEMAPHORE_RELEASE( &usbbase->usb_LockSemaphore );
+
+				INTERFACE_UNLOCKHEADER( ih );
+			}
+			break;
+		}
+
+		case USB2Tag_Attr_USBAddress:
+		{
+			fn = Find_Function( usbbase, id );
+
+			if ( fn )
+			{
+				value = fn->fkt_Address;
+				len = sizeof( value );
+				mem = &value;
+			}
+			break;
+		}
+
 		case USB2Tag_Attr_Speed:
 		{
 			fn = Find_Function( usbbase, id );

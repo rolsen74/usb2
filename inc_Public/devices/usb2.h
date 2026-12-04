@@ -118,6 +118,7 @@ enum USBCLASS
 	USBCLASS_Billboard_Device,
 	// ..
 	USBCLASS_Bulk_Display = 0x13,
+	USBCLASS_MCTP = 0x14,
 	USBCLASS_I3C = 0x3c,
 	// ..
 	USBCLASS_Diagnostic_Device = 0xDC,
@@ -971,6 +972,8 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_PIDAllocate ( USB2Tag_Dummy + 306 )
 // [G.] struct USB2_PIDPoolInfo[], filtered by interface ID. Copies whole records.
 #define USB2Tag_Attr_PIDPoolInfo ( USB2Tag_Dummy + 307 )
+#define USB2Tag_Attr_USBAddress ( USB2Tag_Dummy + 308 ) // [G.] U32, assigned device address
+#define USB2Tag_Attr_ActiveAlternate ( USB2Tag_Dummy + 309 ) // [G.] U32, interface ID
 
 struct USB2_HIDPointerButtons
 {

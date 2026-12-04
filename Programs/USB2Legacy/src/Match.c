@@ -49,8 +49,7 @@ MatchInterface( const U8 *desc, U8 base_class, U8 subclass, S32 protocol, S32 de
 	}
 
 	return ( ( ( device_code ) && ( ( ! desc[5] ) || ( desc[5] == USBCLASS_Vendor_Specific ) ) ) ||
-		( ( desc[5] == base_class ) && ( ( ( base_class == 0x14 ) && ( subclass == 0xff ) ) ?
-			( desc[6] <= 1 ) : ( desc[6] == subclass ) ) && ( ( protocol < 0 ) || ( desc[7] == protocol ) ) ) );
+		( ( desc[5] == base_class ) && ( desc[6] == subclass ) && ( ( protocol < 0 ) || ( desc[7] == protocol ) ) ) );
 }
 
 // --
@@ -68,7 +67,6 @@ Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S3
 	S32 matched;
 	S32 selected;
 	S32 wire_adapter;
-	S32 mctp;
 	S32 i3c;
 	U32 i3c_speed;
 	U32 i3c_endpoints;
@@ -78,7 +76,6 @@ Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S3
 	device = &target->Device;
 	target->Protocol = protocol < 0 ? 0 : protocol;
 	wire_adapter = ( base_class == USBCLASS_Miscellaneous ) && ( subclass == 2 );
-	mctp = base_class == 0x14;
 	i3c = base_class == USBCLASS_I3C;
 	i3c_endpoints = 0;
 	i3c_descriptor = 0;
@@ -159,12 +156,6 @@ Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S3
 				}
 			}
 
-			if ( ( mctp ) && ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) &&
-				( ( desc[3] ) || ( desc[4] != 2 ) ) )
-			{
-				break;
-			}
-
 			if ( ( selected ) && ( alternate < 0 ) )
 			{
 				target->Alternate = desc[3];
@@ -224,12 +215,6 @@ Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S3
 			{
 				break;
 			}
-		}
-		else if ( ( selected ) && ( mctp ) && ( desc[1] == DSCTYPE_EndPoint ) &&
-			( ( length < 7 ) || ( ! ( desc[2] & 15 ) ) || ( desc[2] & 0x70 ) ||
-				( desc[3] != EPATT_Type_Bulk ) || ( ( desc[4] | ( desc[5] << 8 ) ) != MCTP_USB_PACKET ) ) )
-		{
-			break;
 		}
 		else if ( ( selected ) && ( wire_adapter ) &&
 			( desc[1] == LEGACY_WIRE_ADAPTER_DESC ) && ( length >= sizeof( target->Adapter ) ) )
@@ -392,27 +377,127 @@ Legacy_ICCDMatch( struct LegacyTarget *target, U8 protocol )
 S32
 Legacy_MCTPMatch( struct LegacyTarget *target )
 {
+	const U8 *desc;
+	U8 *config;
+	U32 size;
+	U32 offset;
+	U32 length;
 	U32 speed;
-	S32 matched;
+	U32 maximum;
+	U8 input;
+	U8 output;
+	U8 alternate;
+	U8 spanning;
+	S32 selected;
+	S32 result;
 
 	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_Speed, &speed, sizeof( speed ) ) != sizeof( speed ) )
 	{
 		return ( -1 );
 	}
 
-	if ( speed != USBSPEED_High )
+	if ( speed < USBSPEED_Full )
 	{
 		return ( FALSE );
 	}
 
-	matched = Match( target, 0x14, 0xff, 1, FALSE, 0 );
-
-	if ( matched < 0 )
+	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, &target->Device, sizeof( target->Device ) ) !=
+		sizeof( target->Device ) )
 	{
-		return ( matched );
+		return ( -1 );
 	}
 
-	return ( ( matched ) && ( target->InputCount == 1 ) && ( target->OutputCount == 1 ) );
+	config = Legacy_Config( &target->Interface.FKT_ID, &size );
+
+	if ( ! config )
+	{
+		return ( -1 );
+	}
+
+	input = 0;
+	output = 0;
+	alternate = 0;
+	spanning = 0;
+	selected = FALSE;
+	result = FALSE;
+
+	for ( offset = 0; offset + 2 <= size; offset += length )
+	{
+		desc = config + offset;
+		length = desc[0];
+
+		if ( ( length < 2 ) || ( length > size - offset ) )
+		{
+			break;
+		}
+
+		if ( desc[1] == DSCTYPE_Interface )
+		{
+			if ( ( selected ) && ( input ) && ( output ) )
+			{
+				break;
+			}
+
+			selected = ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) &&
+				( desc[4] == 2 ) && ( desc[5] == USBCLASS_MCTP ) && ( desc[6] <= 3 ) &&
+				( desc[7] == 1 ) && ( ( speed == USBSPEED_High ) || ( desc[6] >= 2 ) );
+			input = 0;
+			output = 0;
+
+			if ( selected )
+			{
+				alternate = desc[3];
+				spanning = desc[6] >= 2;
+			}
+		}
+		else if ( ( selected ) && ( desc[1] == DSCTYPE_EndPoint ) )
+		{
+			if ( ( length < 7 ) || ( ! ( desc[2] & 15 ) ) || ( desc[2] & 0x70 ) ||
+				( desc[3] != EPATT_Type_Bulk ) )
+			{
+				selected = FALSE;
+				continue;
+			}
+
+			maximum = desc[4] | ( desc[5] << 8 );
+
+			if ( ( ( speed == USBSPEED_Full ) && ( maximum != 8 ) && ( maximum != 16 ) &&
+				( maximum != 32 ) && ( maximum != 64 ) ) ||
+				( ( speed == USBSPEED_High ) && ( maximum != 512 ) ) ||
+				( ( speed >= USBSPEED_Super ) && ( maximum != 1024 ) ) )
+			{
+				selected = FALSE;
+				continue;
+			}
+
+			if ( desc[2] & EPADR_Dir_In )
+			{
+				selected = ! input;
+				input = desc[2];
+			}
+			else
+			{
+				selected = ! output;
+				output = desc[2];
+			}
+		}
+	}
+
+	free( config );
+
+	if ( ( selected ) && ( input ) && ( output ) )
+	{
+		target->Alternate = alternate;
+		target->Protocol = 1;
+		target->MCTPSpanning = spanning;
+		target->Inputs[0] = input;
+		target->Outputs[0] = output;
+		target->InputCount = 1;
+		target->OutputCount = 1;
+		result = TRUE;
+	}
+
+	return ( result );
 }
 
 // --

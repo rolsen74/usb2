@@ -57,6 +57,7 @@ struct LegacyTarget
 	struct USB2_Device_Desc Device;
 	U8 Protocol;
 	U8 Alternate;
+	U8 MCTPSpanning;
 	U8 Adapter[13];
 	U8 Inputs[16];
 	U8 Outputs[16];
@@ -176,7 +177,7 @@ S32 Legacy_AMP( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_IrDA( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_I3C( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
-S32 Legacy_MCTPOwner( const char *owner, const char *first, const char *last );
+S32 Legacy_MCTPOwner( const char *owner, const char *first, const char *last, S32 bridge );
 S32 Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_Healthcare( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_ExchangeFiles( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv, U32 pair );

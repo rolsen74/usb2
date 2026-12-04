@@ -1090,6 +1090,20 @@ STR name;
 			break;
 		}
 
+		case USBCLASS_MCTP:
+		{
+			static const char *names[] =
+			{
+				"MCTP Management Endpoint",
+				"MCTP Host Interface",
+				"MCTP Management Endpoint (Packet Spanning)",
+				"MCTP Host Interface (Packet Spanning)"
+			};
+
+			name = ( subclass < 4 ) ? names[subclass] : "MCTP over USB";
+			break;
+		}
+
 		case USBCLASS_I3C:
 		{
 			name = "I3C Device";

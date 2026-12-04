@@ -305,7 +305,7 @@ native UCSI controller, use [USB2TypeC CABLE](USB2TypeC.md).
 Physical bridge testing is pending.
 [USB Type-C Bridge Class Specification v1.1](https://www.usb.org/document-library/usb-type-cr-bridge-specification-v11)
 
-## MCTP over USB (14 00 01 and 14 01 01)
+## MCTP over USB (class 14)
 
 ```text
 USB2Legacy mctp
@@ -318,21 +318,31 @@ USB2Legacy mctp INDEX get-rate-limit OWNER EID
 USB2Legacy mctp INDEX get-vendor-support OWNER EID
 USB2Legacy mctp INDEX get-routing-table OWNER EID [HANDLE]
 USB2Legacy mctp INDEX discover OWNER EID
+USB2Legacy mctp INDEX recovery-actions OWNER EID
+USB2Legacy mctp INDEX recover-transport OWNER EID
+USB2Legacy mctp INDEX endpoint
 USB2Legacy mctp owner OWNER FIRST LAST
-USB2Legacy mctp INDEX send PACKET
-USB2Legacy mctp INDEX send-frames FRAMES
+USB2Legacy mctp bridge OWNER FIRST LAST
+USB2Legacy mctp INDEX send|send-13 PACKET
+USB2Legacy mctp INDEX send-frames|send-frames-13 FRAMES
 USB2Legacy mctp INDEX receive FRAMES
 ```
 
-The tool handles the DSP0283 1.0.1 non-spanning MCTP 1.x binding on
-high-speed endpoints. `send` reads one binary MCTP packet including
-its four-byte MCTP transport header and adds the USB binding header.
-`send-frames` sends one USB bulk packet containing one or more already
-framed MCTP packets for the same destination EID. It accepts 9–512 bytes
-in total and 9–255 bytes per frame, including the binding headers. Both send
-commands clear reserved header bits before transmission.
-`receive` saves one USB bulk packet with its validated binding headers
-intact, including each packet if several are packed together.
+The tool handles high-speed non-spanning interfaces `14/00/01` and
+`14/01/01` and packet-spanning interfaces `14/02/01` and `14/03/01`.
+Spanning works with bulk-capable USB speeds, including Full Speed. The
+tool selects a matching alternate and restores the previous one when
+it closes a still-connected interface.
+
+`send` adds a USB binding header to one binary MCTP transport packet.
+`send-frames` accepts already framed packets with the same destination.
+On non-spanning interfaces those commands use the original eight-bit
+length. Use `send-13` or `send-frames-13` for current non-spanning
+devices that accept larger packets. The aggregate must fit in one
+512-byte USB packet in either non-spanning format. The spanning
+interfaces always use the current 13-bit length, up to 8191 bytes per
+frame, with a 1 MiB Shell limit per transfer. `receive` saves one
+validated transfer with its binding headers intact.
 
 Use the local bus owner's EID for `OWNER`. Both `OWNER` and an explicit
 endpoint `EID` must be in the range 8 through 254 and distinct from each
@@ -399,28 +409,41 @@ current index before assigning its EID. Each invocation opens and releases
 its own USB resources. After a response timeout, allow six seconds before
 repeating the command so the peer's old transaction can expire.
 
-`owner` runs in the foreground until Ctrl-C. It discovers directly attached
-interfaces of both subclasses, answers Discovery Notify requests, and uses the
-inclusive `FIRST` to `LAST` pool for new assignments. Use EIDs from 8 through
-254. `OWNER` is the local bus owner's EID. It is excluded from the pool, which
-must contain at least one other EID. Assignments are kept in memory while
-the command runs. A reconnect can recover a reserved EID when the USB port,
-VID:PID, interface number, and nonzero endpoint UUID match and the EID is
-available to that endpoint. Static EIDs are never returned to the pool.
-For detached dynamic endpoints, the owner waits at least five seconds and
-requires three USB presence checks at least 2.5 seconds apart before
-reclaiming the EID. Unused IDs take precedence over reclaimed IDs.
+`recovery-actions` queries an assigned peer for transport-level recovery
+support. `recover-transport` requests that recovery when the peer
+advertises it. This can flush pending MCTP traffic at that endpoint.
 
-The owner reads the attached endpoints' current EIDs before allocating new
-ones. A claimed or unresponsive interface can hold up new allocations.
-Each registered interface also uses two of the process's Exec signals.
-New allocations pause if the process cannot register all matching interfaces.
-Reconnect an interface that stops after a USB transfer error. Run the
-owner where the Amiga controls the MCTP network's EID pool. Bridge routing,
-downstream EID pools, and higher-level MCTP protocols remain outside this
-command's scope. Physical validation is pending.
+`owner` discovers unclaimed interfaces and assigns EIDs from the
+inclusive range `FIRST` to `LAST`, excluding its own EID. It answers
+Discovery Notify and basic control queries, reopens failed USB links,
+and periodically checks assigned EIDs. Dynamic leases can survive a
+reconnect when the USB port, VID:PID, interface number, and nonzero
+endpoint UUID match. Confirmed static IDs stay reserved. The command
+reviews dynamic leases after at least five seconds and confirms absence
+before reuse. Choose a pool that is free on the network.
 
-[DMTF DSP0283 1.0.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.0.1.pdf) · [DMTF DSP0236 1.3.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.3.1.pdf)
+`bridge` adds forwarding between verified USB routes, including
+confirmed contiguous pools allocated to downstream bridges. It supplies
+Resolve Endpoint ID on the same USB bus, Query Hop, and routing table
+responses, and refreshes same-bus route information on downstream
+bridges with a confirmed pool. Dynamic pool growth and release, and
+bridging under a USB-device bus owner, are still pending.
+
+`endpoint` claims one interface and requests an EID from the attached
+USB device acting as bus owner. It accepts address assignment, responds
+to discovery and capability queries, and can reset its local MCTP
+message state on request. The command operates as a simple endpoint.
+
+All three modes run until Ctrl-C and expose a local Exec message port
+defined by `SDK/include/devices/usb2mctp.h`. A client claims the port
+for its session, sends and receives complete messages up to 4096 bytes,
+and releases its claim when done. Use the same reply port and claim
+token for every request. The API uses the baseline 64-byte transmission
+unit and handles message packetization, assembly and tag ownership.
+Applications provide their own higher-layer protocol. Hardware
+validation is pending.
+
+[DMTF DSP0283 1.1.1](https://www.dmtf.org/sites/default/files/standards/documents/DSP0283_1.1.1.pdf) · [DMTF DSP0236 1.4.0](https://www.dmtf.org/sites/default/files/standards/documents/DSP0236_1.4.0.pdf)
 
 ## USB I3C (3C 00 00)
 

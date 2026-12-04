@@ -19,22 +19,69 @@
 // --
 
 static void
-CloseLink( struct MCTPLink *link )
+ClosePipes( struct MCTPLink *link )
 {
 	MCTP_StopLink( link );
 
 	if ( link->Out )
 	{
 		USB2_EPRes_Release( link->Out );
+
+		link->Out = NULL;
 	}
 
 	if ( link->In )
 	{
 		USB2_EPRes_Release( link->In );
+
+		link->In = NULL;
 	}
+}
+
+// --
+
+static S32
+OpenPipes( struct MCTPOwner *owner, struct MCTPLink *link )
+{
+	link->In = USB2_EPRes_ObtainTags( link->Reg, USB2Tag_EPRes_InterfaceNr, link->Identity.Number,
+		USB2Tag_EPRes_EndPointNr, link->Input, USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
+		USB2Tag_EPRes_MsgPort, owner->Port, TAG_END );
+
+	if ( ! link->In )
+	{
+		return ( FALSE );
+	}
+
+	link->Out = USB2_EPRes_ObtainTags( link->Reg, USB2Tag_EPRes_InterfaceNr, link->Identity.Number,
+		USB2Tag_EPRes_EndPointNr, link->Output, USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
+		USB2Tag_EPRes_MsgPort, owner->Port, TAG_END );
+
+	if ( ( ! link->Out ) || ( ( ! link->Spanning ) && ( ( link->In->EndPointMax != MCTP_USB_PACKET ) ||
+		( link->Out->EndPointMax != MCTP_USB_PACKET ) ) ) )
+	{
+		ClosePipes( link );
+
+		return ( FALSE );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+CloseLink( struct MCTPLink *link )
+{
+	ClosePipes( link );
 
 	if ( link->Reg )
 	{
+		if ( ( link->Restore ) && ( ! link->Detached ) &&
+			( ! USB2_Ifc_SetAlt( link->Reg, &link->USBInterface, link->Previous ) ) )
+		{
+			fputs( "Could not restore the previous MCTP alternate setting.\n", stderr );
+		}
+
 		Legacy_Unregister( link->Reg );
 	}
 
@@ -61,10 +108,47 @@ FindLink( const struct MCTPOwner *owner, USB2_ID id )
 
 // --
 
+static void
+AssignPort( struct MCTPOwner *owner, struct MCTPLink *link )
+{
+	U32 port;
+
+	if ( ! link->Identity.Path.Depth )
+	{
+		return;
+	}
+
+	for ( port = 0; port < owner->BusCount; port++ )
+	{
+		if ( ( owner->BusController[port] == link->Identity.Path.Controller ) &&
+			( owner->BusIsPCI[port] == link->Identity.Path.IsPCI ) )
+		{
+			break;
+		}
+	}
+
+	if ( port < sizeof( owner->BusIsPCI ) )
+	{
+		if ( port == owner->BusCount )
+		{
+			owner->BusController[port] = link->Identity.Path.Controller;
+			owner->BusIsPCI[port] = link->Identity.Path.IsPCI;
+			owner->BusCount++;
+		}
+
+		link->PortNumber = port;
+		link->PortValid = TRUE;
+	}
+}
+
+// --
+
 static S32
 OpenLink( struct MCTPOwner *owner, const struct LegacyTarget *target, U64 now, S32 initial )
 {
 	struct MCTPLink *link;
+
+	U32 value;
 
 	link = calloc( 1, sizeof( *link ) );
 
@@ -74,17 +158,33 @@ OpenLink( struct MCTPOwner *owner, const struct LegacyTarget *target, U64 now, S
 	}
 
 	link->Interface = target->Interface.IFC_ID;
-	link->Function = target->Interface.FKT_ID;
+	link->USBInterface = target->Interface;
+	link->Spanning = target->MCTPSpanning;
+	link->Input = target->Inputs[0];
+	link->Output = target->Outputs[0];
+	link->Alternate = target->Alternate;
 	link->Identity.Number = target->Interface.IFC_Num;
 	link->Identity.Vendor = LE_SWAP16( target->Device.VendorID );
 	link->Identity.Product = LE_SWAP16( target->Device.DeviceID );
 
-	if ( ( USB2_Attr_Get( link->Function, USB2Tag_Attr_PortPath, &link->Identity.Path,
+	if ( ( USB2_Attr_Get( link->USBInterface.FKT_ID, USB2Tag_Attr_PortPath, &link->Identity.Path,
 		sizeof( link->Identity.Path ) ) != sizeof( link->Identity.Path ) ) ||
 		( link->Identity.Path.Depth > sizeof( link->Identity.Path.Ports ) ) )
 	{
 		link->Identity.Path.Depth = 0;
 	}
+
+	if ( USB2_Attr_Get( link->USBInterface.FKT_ID, USB2Tag_Attr_USBAddress, &value, sizeof( value ) ) == sizeof( value ) )
+	{
+		link->Address = value;
+	}
+
+	if ( USB2_Attr_Get( link->USBInterface.FKT_ID, USB2Tag_Attr_Speed, &value, sizeof( value ) ) == sizeof( value ) )
+	{
+		link->Medium = ( value >= USBSPEED_Super ) ? 0x12 : ( value == USBSPEED_High ? 0x11 : 0x10 );
+	}
+
+	AssignPort( owner, link );
 
 	link->Reg = USB2_Reg_RegisterTags( USB2Tag_Reg_InterfaceID, &link->Interface,
 		USB2Tag_Reg_Title, "MCTP USB bus owner", TAG_END );
@@ -94,23 +194,17 @@ OpenLink( struct MCTPOwner *owner, const struct LegacyTarget *target, U64 now, S
 		goto bailout;
 	}
 
-	link->In = USB2_EPRes_ObtainTags( link->Reg, USB2Tag_EPRes_InterfaceNr, link->Identity.Number,
-		USB2Tag_EPRes_EndPointNr, target->Inputs[0], USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
-		USB2Tag_EPRes_MsgPort, owner->Port, TAG_END );
-
-	if ( ! link->In )
+	if ( USB2_Attr_Get( link->Interface, USB2Tag_Attr_ActiveAlternate, &value, sizeof( value ) ) == sizeof( value ) )
 	{
-		goto bailout;
+		link->Previous = value;
 	}
 
-	link->Out = USB2_EPRes_ObtainTags( link->Reg, USB2Tag_EPRes_InterfaceNr, link->Identity.Number,
-		USB2Tag_EPRes_EndPointNr, target->Outputs[0], USB2Tag_EPRes_EPType, EPATT_Type_Bulk,
-		USB2Tag_EPRes_MsgPort, owner->Port, TAG_END );
+	link->Opening = link->Previous != link->Alternate;
+	link->Faulted = link->Opening;
 
-	if ( ( ! link->Out ) || ( link->In->EndPointMax != MCTP_USB_PACKET ) ||
-		( link->Out->EndPointMax != MCTP_USB_PACKET ) )
+	if ( ( ! link->Opening ) && ( ! OpenPipes( owner, link ) ) )
 	{
-		goto bailout;
+		link->Faulted = TRUE;
 	}
 
 	link->Stage = initial ? MCTP_STAGE_PREPARE : MCTP_STAGE_DISCOVER;
@@ -147,8 +241,8 @@ Scan( struct MCTPOwner *owner, U64 now, S32 initial )
 	{
 		memset( &target, 0, sizeof( target ) );
 
-		if ( ! USB2_Ifc_FindTags( USB2Tag_Find_Class, 0x14, USB2Tag_Find_SeeClaimed, TRUE,
-			USB2Tag_Find_Index, index, USB2Tag_Find_Copy, &target.Interface, TAG_END ) )
+		if ( ! USB2_Ifc_FindTags( USB2Tag_Find_Index, index, USB2Tag_Find_SeeClaimed, FALSE,
+			USB2Tag_Find_Copy, &target.Interface, TAG_END ) )
 		{
 			break;
 		}
@@ -214,6 +308,140 @@ InterfaceChanged( struct MsgPort *events )
 // --
 
 static S32
+ResetInterface( void )
+{
+	struct Task *task;
+	struct MCTPLink *link;
+	struct USB2_EPResource *resource;
+
+	U32 direction;
+	U32 cleared;
+	U8 address;
+
+	task = FindTask( NULL );
+	link = task->tc_UserData;
+
+	if ( link->Opening )
+	{
+		return ( USB2_Ifc_SetAlt( link->Reg, &link->USBInterface, link->Alternate ) );
+	}
+
+	if ( USB2_Ifc_SetAlt( link->Reg, &link->USBInterface, link->Alternate | USB2_IFC_ALT_FORCE ) )
+	{
+		return ( TRUE );
+	}
+
+	// A default-only interface may reject SET_INTERFACE. Clear the bulk halts.
+	for ( direction = 0; direction < 2; direction++ )
+	{
+		address = direction ? link->Input : link->Output;
+
+		resource = Legacy_BulkEndpoint( link->Reg, link->Identity.Number, address );
+
+		if ( ! resource )
+		{
+			return ( FALSE );
+		}
+
+		cleared = USB2_EPRes_Destall( resource );
+
+		USB2_EPRes_Release( resource );
+
+		if ( ! cleared )
+		{
+			return ( FALSE );
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+CompleteRecovery( struct MCTPOwner *owner, U64 now )
+{
+	struct MCTPLink *link;
+	struct DeathMessage *death;
+
+	if ( ! owner->Recovering )
+	{
+		return;
+	}
+
+	death = (PTR) GetMsg( owner->RecoveryPort );
+
+	if ( ! death )
+	{
+		return;
+	}
+
+	link = owner->Recovering;
+	owner->Recovering = NULL;
+	link->Ready = now + MCTP_MT4;
+
+	if ( ( link->Opening ) && ( death->dm_ReturnCode ) )
+	{
+		link->Opening = FALSE;
+		link->Restore = TRUE;
+	}
+
+	if ( ( link->Detached ) || ( ! death->dm_ReturnCode ) || ( ! OpenPipes( owner, link ) ) )
+	{
+		return;
+	}
+
+	link->Faulted = FALSE;
+	link->Stage = MCTP_STAGE_PREPARE;
+	link->Full = TRUE;
+	link->Attempt = 0;
+	link->RequestLength = 0;
+	link->ReplyLength = 0;
+	link->ResponseLength = 0;
+	link->Notified = FALSE;
+	link->Drain = FALSE;
+	link->RxOffset = 0;
+	link->RxSize = 0;
+	link->FrameUsed = 0;
+	link->FrameSize = 0;
+	link->RxMore = FALSE;
+	link->Aggregate = FALSE;
+	link->Deadline = 0;
+	link->Ready = now;
+
+	printf( "MCTP %04X:%04X interface %lu reopened. Rediscovering.\n", (unsigned) link->Identity.Vendor,
+		(unsigned) link->Identity.Product, (unsigned long) link->Identity.Number );
+}
+
+// --
+
+static void
+RecoverLink( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
+{
+	struct Process *process;
+
+	if ( ( owner->Recovering ) || ( link->Detached ) || ( now < link->Ready ) )
+	{
+		return;
+	}
+
+	link->Ready = now + MCTP_MT4;
+	owner->RecoveryDeath.dm_Msg.mn_Node.ln_Type = NT_MESSAGE;
+	owner->RecoveryDeath.dm_Msg.mn_ReplyPort = owner->RecoveryPort;
+	owner->RecoveryDeath.dm_Msg.mn_Length = sizeof( owner->RecoveryDeath );
+
+	process = CreateNewProcTags( NP_Name, "USB2 MCTP recovery", NP_Entry, ResetInterface,
+		NP_UserData, link, NP_Child, FALSE, NP_NotifyOnDeathMessage, &owner->RecoveryDeath, TAG_END );
+
+	if ( process )
+	{
+		owner->Recovering = link;
+	}
+}
+
+// --
+
+static S32
 RunOwner( struct MCTPOwner *owner, struct MsgPort *events )
 {
 	struct MCTPLink **entry;
@@ -239,8 +467,9 @@ RunOwner( struct MCTPOwner *owner, struct MsgPort *events )
 	complete = FALSE;
 	reported = FALSE;
 
-	printf( "MCTP USB bus owner EID %u, pool %u-%u. Press Ctrl-C to stop.\n",
-		(unsigned) owner->EID, (unsigned) owner->First, (unsigned) owner->Last );
+	printf( "MCTP USB %s EID %u, pool %u-%u. Press Ctrl-C to stop.\n",
+		owner->Bridge ? "bridge" : "bus owner", (unsigned) owner->EID, (unsigned) owner->First,
+		(unsigned) owner->Last );
 
 	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
 	{
@@ -251,15 +480,24 @@ RunOwner( struct MCTPOwner *owner, struct MsgPort *events )
 			return ( FALSE );
 		}
 
+		CompleteRecovery( owner, now );
+
 		scan = InterfaceChanged( events ) || ( now >= next_scan );
 
 		entry = &owner->Links;
 
 		while ( ( link = *entry ) )
 		{
-			if ( Detached( link ) )
+			link->Detached |= Detached( link );
+
+			if ( ( link->Detached ) && ( owner->Recovering != link ) )
 			{
 				*entry = link->Next;
+
+				if ( owner->ClientLink == link )
+				{
+					MCTP_ClientDone( owner, USB2MCTP_TransferFailed, now );
+				}
 
 				MCTP_ReleaseLink( owner, link, now );
 
@@ -291,7 +529,7 @@ RunOwner( struct MCTPOwner *owner, struct MsgPort *events )
 			}
 			else if ( ! reported )
 			{
-				fputs( "MCTP allocation paused because an interface could not be read or claimed.\n", stderr );
+				fputs( "An MCTP interface could not be read or claimed. It will be retried.\n", stderr );
 
 				reported = TRUE;
 			}
@@ -299,11 +537,13 @@ RunOwner( struct MCTPOwner *owner, struct MsgPort *events )
 			MCTP_CheckLeases( owner, now );
 		}
 
-		owner->CanAssign = complete && ( now >= owner->Startup );
+		MCTP_PollClients( owner, now );
+
+		owner->CanAssign = ( now >= owner->Startup ) && ( complete || ( now >= owner->Startup + MCTP_MT4 ) );
 
 		for ( link = owner->Links; link; link = link->Next )
 		{
-			owner->CanAssign &= link->Known;
+			owner->CanAssign &= ( link->Known ) || ( link->Faulted ) || ( link->Quarantined );
 		}
 
 		for ( link = owner->Links; link; link = link->Next )
@@ -314,19 +554,34 @@ RunOwner( struct MCTPOwner *owner, struct MsgPort *events )
 				next_scan = 0;
 			}
 
-			if ( ( ! link->Faulted ) && ( ! MCTP_PumpLink( owner, link, now ) ) )
+			if ( link->Faulted )
 			{
-				// Leave a failed interface reserved until USB reports detach.
+				RecoverLink( owner, link, now );
+			}
+			else if ( ! MCTP_PumpLink( owner, link, now ) )
+			{
+				if ( owner->ClientLink == link )
+				{
+					MCTP_ClientDone( owner, USB2MCTP_TransferFailed, now );
+				}
+
 				link->Faulted = TRUE;
+				link->Known = FALSE;
+				link->PoolActive = FALSE;
+				link->PoolQuery = link->PoolCount != 0;
+				link->ForwardCount = 0;
+				link->MessageUsed = 0;
+				link->MessageComplete = FALSE;
+				link->Ready = now + MCTP_MT4;
 
-				MCTP_StopLink( link );
+				ClosePipes( link );
 
-				fprintf( stderr, "MCTP %04X:%04X interface %lu stopped after a USB transfer error.\n",
+				fprintf( stderr, "MCTP %04X:%04X interface %lu will retry after a USB transfer error.\n",
 					(unsigned) link->Identity.Vendor, (unsigned) link->Identity.Product,
 					(unsigned long) link->Identity.Number );
 			}
 
-			owner->CanAssign &= link->Known;
+			owner->CanAssign &= ( link->Known ) || ( link->Faulted ) || ( link->Quarantined );
 		}
 
 		Delay( 1 );
@@ -338,7 +593,99 @@ RunOwner( struct MCTPOwner *owner, struct MsgPort *events )
 // --
 
 S32
-Legacy_MCTPOwner( const char *owner_text, const char *first_text, const char *last_text )
+Legacy_MCTPEndpoint( struct USB2_Register *reg, const struct LegacyTarget *target )
+{
+	struct MCTPOwner *owner;
+	struct MCTPLink *link;
+
+	U64 now;
+	S32 result;
+
+	owner = calloc( 1, sizeof( *owner ) );
+
+	link = calloc( 1, sizeof( *link ) );
+
+	result = FALSE;
+
+	if ( ( ! owner ) || ( ! link ) )
+	{
+		goto bailout;
+	}
+
+	owner->Port = AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! owner->Port )
+	{
+		goto bailout;
+	}
+
+	owner->Passive = TRUE;
+	owner->Links = link;
+	link->Reg = reg;
+	link->Spanning = target->MCTPSpanning;
+	link->Input = target->Inputs[0];
+	link->Output = target->Outputs[0];
+	link->Identity.Number = target->Interface.IFC_Num;
+
+	if ( ( ! OpenPipes( owner, link ) ) || ( ! MCTP_OpenClients( owner ) ) )
+	{
+		goto bailout;
+	}
+
+	puts( "Waiting for the USB device to assign an MCTP endpoint ID. Press Ctrl-C to stop." );
+
+	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
+	{
+		if ( Detached( link ) )
+		{
+			break;
+		}
+
+		now = Legacy_MCTPNow();
+
+		if ( ( ! now ) || ( ! MCTP_PumpLink( owner, link, now ) ) )
+		{
+			goto bailout;
+		}
+
+		MCTP_PollClients( owner, now );
+
+		Delay( 1 );
+	}
+
+	result = TRUE;
+
+bailout:
+
+	if ( owner )
+	{
+		MCTP_CloseClients( owner );
+	}
+
+	if ( link )
+	{
+		ClosePipes( link );
+
+		free( link );
+	}
+
+	if ( owner )
+	{
+		if ( owner->Port )
+		{
+			FreeSysObject( ASOT_PORT, owner->Port );
+		}
+
+		free( owner );
+	}
+
+	return ( result );
+}
+
+// --
+
+S32
+Legacy_MCTPOwner( const char *owner_text, const char *first_text, const char *last_text, S32 bridge )
 {
 	struct SignalSemaphore singleton;
 	struct MCTPOwner *owner;
@@ -394,14 +741,17 @@ Legacy_MCTPOwner( const char *owner_text, const char *first_text, const char *la
 	}
 
 	owner->EID = eid;
+	owner->Bridge = bridge;
 	owner->First = first;
 	owner->Last = last;
 
 	owner->Port = AllocSysObjectTags( ASOT_PORT, TAG_END );
 
+	owner->RecoveryPort = AllocSysObjectTags( ASOT_PORT, TAG_END );
+
 	events = AllocSysObjectTags( ASOT_PORT, TAG_END );
 
-	if ( ( ! owner->Port ) || ( ! events ) )
+	if ( ( ! owner->Port ) || ( ! owner->RecoveryPort ) || ( ! events ) || ( ! MCTP_OpenClients( owner ) ) )
 	{
 		goto bailout;
 	}
@@ -424,6 +774,20 @@ bailout:
 
 	if ( owner )
 	{
+		MCTP_CloseClients( owner );
+
+		if ( owner->Recovering )
+		{
+			WaitPort( owner->RecoveryPort );
+
+			GetMsg( owner->RecoveryPort );
+		}
+
+		if ( owner->RecoveryPort )
+		{
+			FreeSysObject( ASOT_PORT, owner->RecoveryPort );
+		}
+
 		while ( ( link = owner->Links ) )
 		{
 			owner->Links = link->Next;

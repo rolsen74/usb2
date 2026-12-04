@@ -65,7 +65,8 @@ MCTP_Conflict( const struct MCTPOwner *owner, const struct MCTPLink *link )
 S32
 MCTP_CanSet( const struct MCTPOwner *owner, const struct MCTPLink *link )
 {
-	return ( ( ( link->Static ) && ( link->Assigned == link->Current ) ) ||
+	return ( ( owner->Leases[link->Assigned].Interface == link->Interface ) &&
+		( ! owner->Leases[link->Assigned].Pooled ) &&
 		( ! Observed( owner, link, link->Assigned ) ) );
 }
 
@@ -79,8 +80,9 @@ Claim( struct MCTPOwner *owner, struct MCTPLink *link, U8 eid )
 	lease = &owner->Leases[eid];
 	lease->Identity = link->Identity;
 	lease->Interface = link->Interface;
-	lease->Function = link->Function;
-	lease->Static = link->Static;
+	lease->Function = link->USBInterface.FKT_ID;
+	lease->Static = link->StaticEID == eid;
+	lease->Pooled = FALSE;
 	lease->MissingChecks = 0;
 	lease->CheckAt = 0;
 	lease->Reclaimed = 0;
@@ -109,7 +111,8 @@ MCTP_Reserve( struct MCTPOwner *owner, struct MCTPLink *link )
 	{
 		lease = &owner->Leases[eid];
 
-		if ( ( eid != owner->EID ) && ( ( ! link->Static ) || ( eid == link->Current ) ) &&
+		if ( ( eid != owner->EID ) && ( ! lease->Pooled ) && ( ( ! link->Static ) || ( eid == link->Current ) ) &&
+			( ( eid < link->PoolFirst ) || ( eid >= (U32) link->PoolFirst + link->PoolCount ) ) &&
 			( ( lease->Interface == link->Interface ) ||
 				( ( lease->CheckAt ) && ( SameIdentity( &lease->Identity, &link->Identity ) ) ) ) &&
 			( ! Observed( owner, link, eid ) ) )
@@ -121,8 +124,8 @@ MCTP_Reserve( struct MCTPOwner *owner, struct MCTPLink *link )
 	eid = link->Current;
 
 	if ( ( eid >= MCTP_EID_MIN ) && ( eid <= MCTP_EID_MAX ) && ( eid != owner->EID ) &&
-		( ! owner->Leases[eid].Interface ) && ( ( link->Static ) ||
-		( ( ! owner->Leases[eid].Reclaimed ) && ( ! Observed( owner, link, eid ) ) ) ) )
+		( ! owner->Leases[eid].Interface ) && ( ! Observed( owner, link, eid ) ) &&
+		( ( link->Static ) || ( ! owner->Leases[eid].Reclaimed ) ) )
 	{
 		return ( Claim( owner, link, eid ) );
 	}
@@ -159,6 +162,75 @@ MCTP_Reserve( struct MCTPOwner *owner, struct MCTPLink *link )
 
 // --
 
+S32
+MCTP_ReservePool( struct MCTPOwner *owner, struct MCTPLink *link, U8 count )
+{
+	struct MCTPLease *lease;
+
+	U32 eid;
+	U32 first;
+	U32 run;
+	U32 pass;
+	S32 available;
+
+	if ( link->PoolCount )
+	{
+		return ( link->PoolCount == count );
+	}
+
+	for ( pass = 0; pass < 3; pass++ )
+	{
+		run = 0;
+
+		for ( eid = owner->First; eid <= owner->Last; eid++ )
+		{
+			lease = &owner->Leases[eid];
+
+			if ( ! pass )
+			{
+				available = ( lease->Pooled ) && ( lease->CheckAt ) && ( SameIdentity( &lease->Identity, &link->Identity ) );
+			}
+			else
+			{
+				available = ( ! lease->Interface ) && ( ( pass == 2 ) || ( ! lease->Reclaimed ) );
+			}
+
+			if ( ( ! available ) || ( eid == owner->EID ) || ( eid == link->Current ) || ( Observed( owner, link, eid ) ) )
+			{
+				run = 0;
+				continue;
+			}
+
+			run++;
+
+			if ( run == count )
+			{
+				first = eid + 1 - count;
+				link->PoolFirst = first;
+				link->PoolCount = count;
+
+				for ( eid = first; eid < first + count; eid++ )
+				{
+					lease = &owner->Leases[eid];
+					lease->Identity = link->Identity;
+					lease->Interface = link->Interface;
+					lease->Function = link->USBInterface.FKT_ID;
+					lease->Reclaimed = 0;
+					lease->CheckAt = 0;
+					lease->MissingChecks = 0;
+					lease->Pooled = TRUE;
+				}
+
+				return ( TRUE );
+			}
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 void
 MCTP_ConfirmLease( struct MCTPOwner *owner, const struct MCTPLink *link, U64 now )
 {
@@ -170,7 +242,8 @@ MCTP_ConfirmLease( struct MCTPOwner *owner, const struct MCTPLink *link, U64 now
 	{
 		lease = &owner->Leases[eid];
 
-		if ( ( lease->Interface == link->Interface ) && ( eid != link->Assigned ) && ( ! lease->Static ) )
+		if ( ( lease->Interface == link->Interface ) && ( eid != link->Assigned ) && ( ! lease->Static ) && ( ! lease->Pooled ) &&
+			( ( eid < link->PoolFirst ) || ( eid >= (U32) link->PoolFirst + link->PoolCount ) ) )
 		{
 			// A fresh readback confirms this interface no longer uses the old EID.
 			memset( lease, 0, sizeof( *lease ) );
@@ -204,12 +277,40 @@ MCTP_ReleaseLink( struct MCTPOwner *owner, const struct MCTPLink *link, U64 now 
 // --
 
 void
-MCTP_CheckLeases( struct MCTPOwner *owner, U64 now )
+MCTP_ReclaimLink( struct MCTPOwner *owner, struct MCTPLink *link, U64 now )
 {
 	struct MCTPLease *lease;
 
 	U32 eid;
-	U32 descriptor_size;
+
+	for ( eid = MCTP_EID_MIN; eid <= MCTP_EID_MAX; eid++ )
+	{
+		lease = &owner->Leases[eid];
+
+		if ( ( lease->Interface == link->Interface ) && ( ! lease->Static ) )
+		{
+			memset( lease, 0, sizeof( *lease ) );
+
+			lease->Reclaimed = now;
+		}
+	}
+
+	link->Assigned = 0;
+	link->Current = 0;
+	link->PoolFirst = 0;
+	link->PoolCount = 0;
+	link->PoolActive = FALSE;
+}
+
+// --
+
+void
+MCTP_CheckLeases( struct MCTPOwner *owner, U64 now )
+{
+	struct MCTPLease *lease;
+	struct USB2_Interface info;
+
+	U32 eid;
 
 	for ( eid = MCTP_EID_MIN; eid <= MCTP_EID_MAX; eid++ )
 	{
@@ -220,8 +321,10 @@ MCTP_CheckLeases( struct MCTPOwner *owner, U64 now )
 			continue;
 		}
 
-		// Once USB has removed the function there is no pipe to query with Get EID.
-		if ( USB2_Attr_Get( lease->Function, USB2Tag_Attr_DeviceSize, &descriptor_size, sizeof( descriptor_size ) ) )
+		// Another interface on the same USB device can still be present.
+		if ( ( USB2_Ifc_FindTags( USB2Tag_Find_FunctionID, &lease->Function,
+			USB2Tag_Find_InterfaceNumber, lease->Identity.Number, USB2Tag_Find_SeeClaimed, TRUE,
+			USB2Tag_Find_Copy, &info, TAG_END ) ) && ( info.IFC_ID == lease->Interface ) )
 		{
 			lease->MissingChecks = 0;
 		}
