@@ -24,6 +24,10 @@
 #define AMP_READS 12U
 #define AMP_WAIT_DEFAULT_MS 5120U
 #define AMP_WAIT_MAX_MS 41000U
+#define AMP_KEY_MAX 32U
+#define AMP_PHYSICAL_COMPLETE 0x40
+#define AMP_CHANNEL_SELECTED 0x41
+#define AMP_PHYSICAL_DISCONNECTED 0x42
 
 struct AMPEvent
 {
@@ -44,6 +48,13 @@ struct AMPSession
 	U16 Interface;
 	U16 MaxAssoc;
 	U8 Credits;
+	U8 PhysicalHandle;
+	U8 UsedHandles[32];
+	U8 CommandStatus;
+	S32 CommandSent;
+	S32 PhysicalCompleteSeen;
+	S32 PhysicalDisconnected;
+	S32 Detached;
 };
 
 // --
@@ -126,21 +137,18 @@ Attached( struct AMPSession *session )
 {
 	struct USB2_NotifyMessage *message;
 
-	S32 attached;
-
-	attached = TRUE;
 
 	while ( ( message = (PTR) GetMsg( session->Registration->Stack_MsgPort ) ) )
 	{
 		if ( message->nm_Command == USBNC_Detached )
 		{
-			attached = FALSE;
+			session->Detached = TRUE;
 		}
 
 		ReplyMsg( (PTR) message );
 	}
 
-	return ( attached );
+	return ( ! session->Detached );
 }
 
 // --
@@ -269,6 +277,16 @@ ReadEvent( struct AMPSession *session, struct AMPEvent *event, U64 deadline )
 	{
 		session->Credits = event->Bytes[3];
 	}
+	else if ( ( session->PhysicalHandle ) && ( actual == 4 ) && ( event->Bytes[0] == AMP_PHYSICAL_COMPLETE ) &&
+		( event->Bytes[3] == session->PhysicalHandle ) )
+	{
+		session->PhysicalCompleteSeen = TRUE;
+	}
+	else if ( ( session->PhysicalHandle ) && ( actual == 5 ) && ( event->Bytes[0] == AMP_PHYSICAL_DISCONNECTED ) &&
+		( ! event->Bytes[2] ) && ( event->Bytes[3] == session->PhysicalHandle ) )
+	{
+		session->PhysicalDisconnected = TRUE;
+	}
 
 	return ( TRUE );
 }
@@ -304,14 +322,52 @@ KeepEvent( struct AMPSession *session, const struct AMPEvent *event )
 // --
 
 static S32
-NextEvent( struct AMPSession *session, U8 wanted, struct AMPEvent *event )
+MatchEvent( const struct AMPEvent *event, U8 wanted, U8 handle )
+{
+	if ( ! wanted )
+	{
+		return ( TRUE );
+	}
+
+	if ( event->Bytes[0] != wanted )
+	{
+		return ( FALSE );
+	}
+
+	if ( ! handle )
+	{
+		return ( TRUE );
+	}
+
+	switch ( wanted )
+	{
+		case AMP_CHANNEL_SELECTED: return ( ( event->Length == 3 ) && ( event->Bytes[2] == handle ) );
+		case AMP_PHYSICAL_COMPLETE: return ( ( event->Length == 4 ) && ( event->Bytes[3] == handle ) );
+		case AMP_PHYSICAL_DISCONNECTED: return ( ( event->Length == 5 ) && ( event->Bytes[3] == handle ) );
+		default: return ( FALSE );
+	}
+}
+
+// --
+
+static S32
+ManagedEvent( const struct AMPEvent *event, U8 handle )
+{
+	return ( ( handle ) && ( event->Bytes[0] ) && ( MatchEvent( event, event->Bytes[0], handle ) ) );
+}
+
+// --
+
+static S32
+NextEvent( struct AMPSession *session, U8 wanted, U8 handle, struct AMPEvent *event )
 {
 	U64 deadline;
 	U32 idx;
 
 	for ( idx = 0; idx < session->Count; idx++ )
 	{
-		if ( ( ! wanted ) || ( session->Queued[idx].Bytes[0] == wanted ) )
+		if ( ( MatchEvent( session->Queued + idx, wanted, handle ) ) &&
+			( ( handle ) || ( ! ManagedEvent( session->Queued + idx, session->PhysicalHandle ) ) ) )
 		{
 			*event = session->Queued[idx];
 			session->Count--;
@@ -332,7 +388,8 @@ NextEvent( struct AMPSession *session, U8 wanted, struct AMPEvent *event )
 			return ( FALSE );
 		}
 
-		if ( ( ! wanted ) || ( event->Bytes[0] == wanted ) )
+		if ( ( MatchEvent( event, wanted, handle ) ) &&
+			( ( handle ) || ( ! ManagedEvent( event, session->PhysicalHandle ) ) ) )
 		{
 			return ( TRUE );
 		}
@@ -355,6 +412,9 @@ Command( struct AMPSession *session, U8 *command, U32 length, struct AMPEvent *e
 	U32 tries;
 	U16 opcode;
 	U8 status;
+
+	session->CommandSent = FALSE;
+	session->CommandStatus = 0;
 
 	if ( ( length < 3 ) || ( length != 3U + command[2] ) )
 	{
@@ -386,6 +446,9 @@ Command( struct AMPSession *session, U8 *command, U32 length, struct AMPEvent *e
 
 		return ( FALSE );
 	}
+
+	// The controller may receive the command even if the transfer reports an error.
+	session->CommandSent = TRUE;
 
 	if ( Legacy_Control( session->Registration, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
 		0x2b, 0, session->Interface, command, length ) != (S32) length )
@@ -424,6 +487,8 @@ Command( struct AMPSession *session, U8 *command, U32 length, struct AMPEvent *e
 		{
 			return ( FALSE );
 		}
+
+		session->CommandStatus = status;
 
 		if ( status )
 		{
@@ -524,22 +589,14 @@ ReadAssoc( struct AMPSession *session, U8 handle, U16 limit, const char *path, U
 // --
 
 static S32
-WriteAssoc( struct AMPSession *session, U8 handle, const char *path, U8 *data )
+WriteAssoc( struct AMPSession *session, U8 handle, const U8 *data, U32 size )
 {
 	struct AMPEvent event;
 
 	U8 command[8 + AMP_ASSOC_FRAGMENT];
-	U32 size;
 	U32 used;
 	U32 remaining;
 	U32 fragment;
-
-	size = Load( path, data, session->MaxAssoc );
-
-	if ( ! size )
-	{
-		return ( FALSE );
-	}
 
 	command[0] = 0x0b;
 	command[1] = 0x14;
@@ -567,6 +624,150 @@ WriteAssoc( struct AMPSession *session, U8 handle, const char *path, U8 *data )
 	}
 
 	return ( TRUE );
+}
+
+// --
+
+static void
+ReleasePhysical( struct AMPSession *session )
+{
+	U32 read;
+	U32 keep;
+
+	keep = 0;
+
+	for ( read = 0; read < session->Count; read++ )
+	{
+		if ( ! ManagedEvent( session->Queued + read, session->PhysicalHandle ) )
+		{
+			session->Queued[keep++] = session->Queued[read];
+		}
+	}
+
+	session->Count = keep;
+	session->PhysicalHandle = 0;
+	session->PhysicalCompleteSeen = FALSE;
+	session->PhysicalDisconnected = FALSE;
+}
+
+// --
+
+static S32
+StopPhysical( struct AMPSession *session )
+{
+	struct AMPEvent event;
+
+	U8 command[5];
+	U8 handle;
+
+	handle = session->PhysicalHandle;
+	command[0] = 0x37;
+	command[1] = 0x04;
+	command[2] = 2;
+	command[3] = handle;
+	command[4] = 0x13;
+
+	if ( ! session->PhysicalDisconnected )
+	{
+		if ( ! Command( session, command, sizeof( command ), &event ) )
+		{
+			// Unknown Connection Identifier means the controller has no link to tear down.
+			if ( session->CommandStatus != 0x02 )
+			{
+				return ( FALSE );
+			}
+		}
+		else
+		{
+			if ( ( event.Bytes[0] != 0x0f ) ||
+				( ! NextEvent( session, AMP_PHYSICAL_DISCONNECTED, handle, &event ) ) || ( event.Bytes[2] ) )
+			{
+				return ( FALSE );
+			}
+
+			// Cancelling an unfinished setup yields a completion after disconnection.
+			if ( ( ! session->PhysicalCompleteSeen ) &&
+				( ( ! NextEvent( session, AMP_PHYSICAL_COMPLETE, handle, &event ) ) || ( event.Bytes[2] != 0x02 ) ) )
+			{
+				return ( FALSE );
+			}
+		}
+	}
+
+	ReleasePhysical( session );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+StartPhysical( struct AMPSession *session, U8 handle, S32 accept, const char *key, const U8 *assoc, U32 size )
+{
+	struct AMPEvent event;
+
+	// Page 2 starts with all events disabled after reset.
+	U8 mask[11];
+	U8 command[6 + AMP_KEY_MAX];
+	U32 length;
+	U32 byte;
+	U8 handleBit;
+	S32 started;
+
+	handleBit = 1U << ( handle & 7 );
+
+	if ( ( session->PhysicalHandle ) || ( session->UsedHandles[handle >> 3] & handleBit ) || ( ! size ) )
+	{
+		return ( FALSE );
+	}
+
+	memset( mask, 0, sizeof( mask ) );
+
+	mask[0] = 0x63;
+	mask[1] = 0x0c;
+	mask[2] = 8;
+	mask[3] = 7;
+
+	if ( ( ! Command( session, mask, sizeof( mask ), &event ) ) || ( event.Bytes[0] != 0x0e ) )
+	{
+		fputs( "Could not enable HCI physical link events.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	length = Load( key, command + 5, 1 + AMP_KEY_MAX );
+	started = FALSE;
+
+	if ( ( length >= 2 ) && ( ( command[5] == 4 ) || ( command[5] == 5 ) ) )
+	{
+		command[0] = accept ? 0x36 : 0x35;
+		command[1] = 0x04;
+		command[2] = 2 + length;
+		command[3] = handle;
+		command[4] = length - 1;
+
+		started = ( Command( session, command, 5 + length, &event ) ) && ( event.Bytes[0] == 0x0f );
+
+		if ( ( session->CommandSent ) && ( ! session->CommandStatus ) )
+		{
+			session->PhysicalHandle = handle;
+			session->UsedHandles[handle >> 3] |= handleBit;
+		}
+	}
+
+	for ( byte = 0; byte < sizeof( command ); byte++ )
+	{
+		( (volatile U8 *) command )[byte] = 0;
+	}
+
+	if ( ! started )
+	{
+		fputs( "Could not start the AMP physical link. Check the controller status and dedicated key file.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	return ( WriteAssoc( session, handle, assoc, size ) );
 }
 
 // --
@@ -604,6 +805,35 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 
 	path = Argument( line );
 
+	if ( ( ! *path ) && ( session->PhysicalHandle ) )
+	{
+		if ( ! strcmp( line, "physical-wait" ) )
+		{
+			if ( ! NextEvent( session, AMP_PHYSICAL_COMPLETE, session->PhysicalHandle, &event ) )
+			{
+				return ( FALSE );
+			}
+
+			if ( event.Bytes[2] )
+			{
+				ReleasePhysical( session );
+
+				fprintf( stderr, "AMP physical link failed (HCI status $%02X).\n", (unsigned) event.Bytes[2] );
+
+				return ( FALSE );
+			}
+
+			printf( "AMP physical handle $%02X connected.\n", (unsigned) session->PhysicalHandle );
+
+			return ( TRUE );
+		}
+
+		if ( ! strcmp( line, "physical-stop" ) )
+		{
+			return ( StopPhysical( session ) );
+		}
+	}
+
 	if ( ! *path )
 	{
 		return ( FALSE );
@@ -625,7 +855,20 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 	{
 		length = Load( path, data, AMP_COMMAND_SIZE );
 
-		if ( ( ! length ) || ( ! Command( session, data, length, &event ) ) )
+		if ( length < 3 )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( session->PhysicalHandle ) && ( ( Word( data ) == 0x0c03 ) ||
+			( ( Word( data ) == 0x0c63 ) && ( ( length != 11 ) || ( ( data[3] & 7 ) != 7 ) ) ) ) )
+		{
+			fputs( "Stop the managed AMP link before changing its controller state.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		if ( ! Command( session, data, length, &event ) )
 		{
 			return ( FALSE );
 		}
@@ -644,7 +887,7 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 
 	if ( ! strcmp( line, "event" ) )
 	{
-		return ( ( NextEvent( session, 0, &event ) ) && ( Save( path, event.Bytes, event.Length ) ) );
+		return ( ( NextEvent( session, 0, 0, &event ) ) && ( Save( path, event.Bytes, event.Length ) ) );
 	}
 
 	if ( ! strcmp( line, "send" ) )
@@ -692,7 +935,14 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 
 	if ( ( ! strcmp( line, "wait" ) ) && ( count ) )
 	{
-		return ( ( NextEvent( session, count, &event ) ) && ( Save( path, event.Bytes, event.Length ) ) );
+		if ( ( session->PhysicalHandle ) && ( count >= AMP_PHYSICAL_COMPLETE ) && ( count <= AMP_PHYSICAL_DISCONNECTED ) )
+		{
+			fputs( "Use the managed AMP operations for physical link events.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		return ( ( NextEvent( session, count, 0, &event ) ) && ( Save( path, event.Bytes, event.Length ) ) );
 	}
 
 	if ( ! strcmp( line, "read-assoc" ) )
@@ -715,7 +965,38 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 
 	if ( ( ! strcmp( line, "write-assoc" ) ) && ( count ) )
 	{
-		return ( WriteAssoc( session, count, path, data ) );
+		length = Load( path, data, session->MaxAssoc );
+
+		return ( ( length ) && ( WriteAssoc( session, count, data, length ) ) );
+	}
+
+	if ( ( count ) && ( ( ! strcmp( line, "physical-create" ) ) || ( ! strcmp( line, "physical-accept" ) ) ) )
+	{
+		arg = path;
+		path = Argument( arg );
+
+		if ( ( ! *path ) || ( ! session->MaxAssoc ) || ( session->PhysicalHandle ) )
+		{
+			return ( FALSE );
+		}
+
+		length = Load( path, data, session->MaxAssoc );
+
+		return ( StartPhysical( session, count, ! strcmp( line, "physical-accept" ), arg, data, length ) );
+	}
+
+	if ( ( ! strcmp( line, "physical-local" ) ) && ( count == session->PhysicalHandle ) && ( count ) )
+	{
+		arg = path;
+		path = Argument( arg );
+
+		if ( ( ! Legacy_Number( arg, LEGACY_LIMIT, &limit ) ) || ( ! limit ) || ( ! *path ) ||
+			( ! NextEvent( session, AMP_CHANNEL_SELECTED, count, &event ) ) )
+		{
+			return ( FALSE );
+		}
+
+		return ( ReadAssoc( session, count, limit, path, data ) );
 	}
 
 	return ( FALSE );
@@ -827,6 +1108,26 @@ Legacy_AMPSession( struct USB2_Register *reg, const struct LegacyTarget *target,
 	success = ! ferror( script );
 
 done:
+	if ( ( session.PhysicalHandle ) && ( Attached( &session ) ) )
+	{
+		// Give teardown its own bounded wait after a cancelled script.
+		SetSignal( 0, SIGBREAKF_CTRL_C );
+
+		session.WaitMS = AMP_WAIT_DEFAULT_MS;
+
+		if ( ! StopPhysical( &session ) )
+		{
+			fputs( "Could not confirm AMP physical link teardown. Reset the controller before retrying.\n", stderr );
+
+			success = FALSE;
+		}
+	}
+
+	if ( session.Detached )
+	{
+		success = FALSE;
+	}
+
 	if ( session.Output )
 	{
 		USB2_EPRes_Release( session.Output );

@@ -20,6 +20,7 @@ host = r"""
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef uint8_t U8;
@@ -35,6 +36,14 @@ typedef int32_t S32;
 #define USBCLASS_Vendor_Specific 0xff
 #define WAMP_RPIPE_ABORT 14
 #define TEST_PIPE 0x0a34
+#define REQTYPE_Read 0x80
+#define REQTYPE_Device 0
+#define REQTYPE_Standard 0
+#define REQCODE_Get_Descriptor 6
+#define DSCTYPE_Device 1
+#define DSCTYPE_Configuration 2
+#define DSCTYPE_Interface 4
+#define DSCTYPE_EndPoint 5
 #define MIN(a,b) ((a) < (b) ? (a) : (b))
 struct USB2_Register;
 struct USB2_EPResource { U32 EndPointMax; };
@@ -53,11 +62,58 @@ static S32 WAMP_PipeControl(struct USB2_Register *reg, U16 pipe, U8 request, U16
     return TRUE;
 }
 
+static U32 probeRequests, probeShort;
+static S32 ProbeIO(struct WAMPTransfer *transfer, struct USB2_EPResource *resource,
+                  U8 *data, U32 size, S32 read)
+{
+    static const U8 device[18] = {18,1,0,2,0,0,0,64,0x45,0x23,0x67,0x89,0,0,0,0,0,1};
+    static const U8 config[18] = {9,2,18,0,1,1,0,0x80,50, 9,4,0,0,0,3,0,0,0};
+    U32 length = probeRequests == 2 ? 9 : 18;
+
+    if (!step) {
+        probeRequests++;
+        length = probeRequests == 2 ? 9 : 18;
+        assert(resource == &out && !read && size == 24);
+        assert(LongWord(data + 4) == 100U + probeRequests);
+        assert(LongWord(data + 8) == length && data[12] == 0x80);
+        assert(data[16] == 0x80 && data[17] == 6 && !data[18]);
+        assert(data[19] == (probeRequests == 1 ? 1 : 2) && !data[20] && !data[21]);
+        assert(data[22] == length && !data[23]);
+        step++;
+        return size;
+    }
+    assert(read);
+    if (step == 1) {
+        assert(resource == &notify && size == 64);
+        memcpy(data, (const U8[]){4, 0x93, 2, 0}, 4);
+        step++;
+        return 4;
+    }
+    assert(resource == &in);
+    if (step == 2) {
+        assert(size == 16);
+        memset(data, 0, size);
+        data[0] = 16;
+        data[1] = 0x83;
+        PutLongWord(data + 2, transfer->ID);
+        PutLongWord(data + 6, length - probeShort);
+        data[10] = 0x80;
+        step++;
+        return size;
+    }
+    assert(size == length - probeShort);
+    memcpy(data, probeRequests == 1 ? device : config, size);
+    step = 0;
+    return size;
+}
+
 static S32 TransferIO(struct WAMPTransfer *transfer, struct USB2_EPResource *resource,
     U8 *data, U32 size, S32 read)
 {
     U32 amount = mode ? 8 : segment ? 7 : 8;
 
+    if (mode == 5)
+        return ProbeIO(transfer, resource, data, size, read);
     if (resource == &out) {
         assert(!read);
         if (!step) {
@@ -155,6 +211,28 @@ int main(void)
     assert(RecoverTransfer(&transfer, TEST_PIPE, TRUE));
     assert(aborts == 2 && step == 4 && !transfer.ResultPending && !transfer.Available);
     assert(transfer.Deadline == 1000100 && !memcmp(data, "abc", 3));
+    mode = 5;
+    step = 0;
+    transfer.ID = 0;
+    assert(ProbeDevice(&transfer, TEST_PIPE, 64) && probeRequests == 3 && !step);
+    transfer.ID = 0;
+    probeRequests = 0;
+    probeShort = 1;
+    assert(!ProbeDevice(&transfer, TEST_PIPE, 64) && probeRequests == 1 && !step);
+
+    U8 config[] = {
+        9, 2, 34, 0, 1, 1, 0, 0x80, 50,
+        9, 4, 0, 0, 0, 3, 0, 0, 0,
+        9, 4, 0, 1, 1, 3, 0, 0, 0,
+        7, 5, 0x81, 3, 16, 0, 4
+    };
+    assert(ShowConfiguration(config, sizeof(config)));
+    assert(!ShowConfiguration(config, sizeof(config) - 1));
+    config[22] = 2;
+    assert(!ShowConfiguration(config, sizeof(config)));
+    config[22] = 1;
+    config[4] = 2;
+    assert(!ShowConfiguration(config, sizeof(config)));
     return 0;
 }
 """
@@ -170,6 +248,8 @@ with tempfile.TemporaryDirectory() as temporary:
         transport, section("static S32\nWaitResult("), section("static S32\nReadResult("),
         section("static S32\nRecoverTransfer("), section("static S32\nTransferSegments("),
         section("static S32\nMatchInterface(", matching),
+        section("static S32\nExecute("), section("static S32\nReadDescriptor("),
+        section("static S32\nShowConfiguration("), section("static S32\nProbeDevice("),
         checks,
     ]))
     subprocess.run([

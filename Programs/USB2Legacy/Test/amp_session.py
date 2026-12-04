@@ -49,6 +49,7 @@ struct USB2_Register { U32 Stack_MsgPort, Stack_MsgPortBit; };
 struct USB2_NotifyMessage { U32 nm_Command; };
 
 static U32 kind, count, malformed, eventPending, firstFragment = 248;
+static U32 pendingDisconnect, pendingComplete;
 static U32 readCount, waitTimeouts, partialTimeout, cancelOnWait, abortCount;
 static U32 readHandle, readLimit = 65535;
 static U64 now = 1000000;
@@ -76,6 +77,17 @@ static S32 Legacy_Control(struct USB2_Register *reg, U8 type, U8 code, U16 value
     assert(length == data[2] + 3 && length <= sizeof(request));
     memcpy(request, data, length);
     count++;
+    if (kind == 3) {
+        if (count == 1)
+            assert(length == 11 && data[0] == 0x63 && data[1] == 0x0c && data[3] == 7 && !data[4]);
+        if (count == 2)
+            assert(data[0] == 0x35 && data[1] == 0x04 && data[3] == 7 && data[4] == 2 &&
+                   data[5] == 4 && data[6] == 0x66 && data[7] == 0x77);
+        if (count == 3)
+            assert(data[0] == 0x0b && data[1] == 0x14 && data[3] == 7 && data[6] == 2);
+        if (count == 4)
+            assert(data[0] == 0x37 && data[1] == 0x04 && data[3] == 7 && data[4] == 0x13);
+    }
     if (kind == 2) {
         assert(data[0] == 0x0b && data[1] == 0x14 && data[3] == 7);
         if (count == 1) {
@@ -121,6 +133,28 @@ static S32 GenerateEvent(U8 *data, U32 capacity)
         data[1] = 7 + fragment;
         memset(data + 9, 0x44, fragment);
         return data[1] + 2;
+    }
+    if (kind == 3) {
+        if (pendingComplete) {
+            pendingComplete = 0;
+            memcpy(data, (const U8[]){0x40, 2, 0x02, 7}, 4);
+            return 4;
+        }
+        if (pendingDisconnect) {
+            pendingDisconnect = 0;
+            pendingComplete = 1;
+            memcpy(data, (const U8[]){0x42, 3, 0, 7, 0x16}, 5);
+            return 5;
+        }
+        if (request[1] == 4) {
+            memcpy(data, (const U8[]){0x0f, 4, 0, 1, request[0], 4}, 6);
+            pendingDisconnect = request[0] == 0x37;
+            return 6;
+        }
+        if (request[0] == 0x63) {
+            data[1] = 4;
+            return 6;
+        }
     }
     data[1] = 5;
     data[6] = 7;
@@ -171,7 +205,7 @@ int main(void)
     eventPending = 1;
     assert(ReadAssoc(&state, 0, 65535, path, data));
     assert(count == 2 && state.Count == 1 && state.Queued[0].Bytes[0] == 0x40);
-    assert(NextEvent(&state, 0x40, &event) && event.Length == 2 && state.Count == 0);
+    assert(NextEvent(&state, 0x40, 0, &event) && event.Length == 2 && state.Count == 0);
     file = fopen(path, "rb");
     assert(file && fread(data, 1, sizeof(data), file) == 250 && data[249] == 0x44);
     fclose(file);
@@ -193,28 +227,37 @@ int main(void)
 
     count = 0;
     kind = 2;
-    assert(WriteAssoc(&state, 7, path, data) && count == 2);
-    state.MaxAssoc = 249;
-    assert(!WriteAssoc(&state, 7, path, data) && count == 2);
+    U32 assocSize = Load(path, data, state.MaxAssoc);
+    assert(assocSize == 250 && WriteAssoc(&state, 7, data, assocSize) && count == 2);
+    assert(!Load(path, data, 249) && count == 2);
+
+    kind = 3;
+    count = 0;
+    file = fopen("key.bin", "wb");
+    assert(file && fwrite((const U8[]){4, 0x66, 0x77}, 1, 3, file) == 3 && !fclose(file));
+    assert(StartPhysical(&state, 7, FALSE, "key.bin", (const U8[]){0x22, 0x33}, 2));
+    assert(state.PhysicalHandle == 7 && count == 3);
+    assert(StopPhysical(&state) && !state.PhysicalHandle && count == 4);
+    assert(!StartPhysical(&state, 7, FALSE, "key.bin", (const U8[]){0x22, 0x33}, 2) && count == 4);
 
     eventPending = 1;
     waitTimeouts = 2;
     readCount = 0;
-    assert(NextEvent(&state, 0x40, &event) && readCount == 3);
+    assert(NextEvent(&state, 0x40, 0, &event) && readCount == 3);
 
     waitTimeouts = 10;
     readCount = 0;
-    assert(!NextEvent(&state, 0x40, &event) && readCount == 3);
+    assert(!NextEvent(&state, 0x40, 0, &event) && readCount == 3);
     assert(io.io_TimeOut == 1120000);
 
     waitTimeouts = 1;
     partialTimeout = 1;
     readCount = 0;
-    assert(!NextEvent(&state, 0x40, &event) && readCount == 1);
+    assert(!NextEvent(&state, 0x40, 0, &event) && readCount == 1);
 
     readCount = 0;
     cancelOnWait = 1;
-    assert(!NextEvent(&state, 0x40, &event) && readCount == 1 && abortCount == 1);
+    assert(!NextEvent(&state, 0x40, 0, &event) && readCount == 1 && abortCount == 1);
     return 0;
 }
 """

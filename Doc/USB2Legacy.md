@@ -53,6 +53,7 @@ USB2Legacy wamp INDEX abort|pipe-reset|pause|resume RPIPE
 USB2Legacy wamp INDEX read RPIPE LIMIT OUTPUT
 USB2Legacy wamp INDEX write RPIPE INPUT
 USB2Legacy wamp INDEX control RPIPE SETUPFILE [FILE]
+USB2Legacy wamp INDEX probe RPIPE
 USB2Legacy wamp INDEX port PORT
 ```
 
@@ -75,9 +76,16 @@ attempts to abort the remote pipe, then allows up to one second to drain
 a pending result when its framing is known. Reset the adapter before
 retrying if the tool cannot synchronize the result stream.
 
-These controls operate on USB-visible Wire Adapter interfaces. Wireless USB
-association, downstream enumeration as USB2 devices, and Device Wire
+`probe` reads and displays the downstream device descriptor, configuration
+descriptors, interface alternates, and endpoints. First configure an idle
+remote pipe targeting endpoint zero of the addressed device. The probe
+uses read-only descriptor requests. Each request has the transfer budget
+described above. The probe does not publish devices to the USB2 stack.
+
+These controls operate on USB-visible Wire Adapter interfaces. Radio
+association, automatic downstream device publication, and Device Wire
 Adapter isochronous streaming still require a Wireless USB host backend.
+Physical testing is pending.
 [Wireless USB 1.0, chapter 8](https://studylib.net/doc/18886786/wireless-universal-serial-bus-specification)
 
 ## Wireless USB Cable-Based Association (EF 03 01)
@@ -87,14 +95,25 @@ USB2Legacy cbaf
 USB2Legacy cbaf INDEX
 USB2Legacy cbaf INDEX get DATAINDEX FILE
 USB2Legacy cbaf INDEX send DATAINDEX FILE
+USB2Legacy cbaf INDEX associate CONTEXT BANDMASK
 ```
 
 The first command lists association interfaces. Selecting one displays
 its association request table. Use the advertised data index for
 `get` or `send`. The tool reads an association request into a file or
-sends an Association Models Supplement response from a file. The calling
-application supplies host information and the connection context and
-manages the Wireless USB radio session.
+sends an Association Models Supplement response from a file.
+
+`associate` performs host-information exchange and provisions the device
+over the cable. Supply a binary 48-byte connection context in USB byte
+order, with the host ID, device ID, and secret connection key in that
+order, each 16 bytes. Obtain these values from the Wireless USB host that
+will use the association. Give that host's 16-bit band-group mask, for
+example `0x0001`. The command verifies that the device shares a band
+group before sending the key. It can replace an existing context for that
+host ID, including one reporting a different device ID. Use a fresh
+connection key when re-associating. The host still needs to establish the wireless session. Physical
+testing is pending.
+[USB-IF Wireless USB connection context storage](https://www.usb.org/sites/default/files/WUSB_host_connection_context_v1.0.pdf)
 
 ## USB Content Security (0D 00 00)
 
@@ -1125,6 +1144,11 @@ beginning with `#` are ignored.
 | `read-assoc 0 FILE` | Read and assemble the local association outside link creation. |
 | `read-assoc HANDLE PEERMAX FILE` | Read the local association for a nonzero physical link handle. Give the peer's advertised maximum association length. |
 | `write-assoc HANDLE FILE` | Send a binary remote association in confirmed fragments for a nonzero physical link handle. |
+| `physical-create HANDLE KEYFILE REMOTE` | Start an initiating physical link and upload the peer's association. |
+| `physical-local HANDLE PEERMAX FILE` | Wait for channel selection and export the initiating link's local association for delivery to the peer. |
+| `physical-accept HANDLE KEYFILE REMOTE` | Accept a physical link using the initiator's exported association. |
+| `physical-wait` | Wait for the managed handle's Physical Link Complete event. |
+| `physical-stop` | Stop or cancel the managed physical link and wait for confirmation. |
 | `send FILE` | Send one complete AMP ACL frame, including its four-byte HCI header. |
 | `receive CAPACITY FILE` | Receive one AMP ACL frame. Give the expected frame size when a controller ends a full-size USB packet without a short packet or zero-length terminator. |
 
@@ -1132,11 +1156,23 @@ Scripts stop on the first failure. Ctrl+C and USB detach end a pending
 event read. A successful Command Status means the
 controller accepted the operation. For asynchronous commands, read the
 subsequent completion event to determine whether the operation succeeded.
-Scripts can issue physical and logical link commands but supply their own
-peer associations, dedicated keys, flow specifications, and ACL flow
-control. The session releases the USB interface at exit. End active links
-through HCI before ending a script. Bluetooth2's automatic AMP Manager
-signaling and L2CAP channel migration remain pending.
+The managed commands use one physical handle at a time. Use a fresh
+handle (1–255) for each attempt within the same script. Each managed start
+sets HCI event mask page 2 to bits 0–2 on the claimed AMP controller.
+That mask remains set after the script ends. Raw commands may enable
+additional page-two events while keeping bits 0–2 set. Use the managed
+wait operations for physical-link events. The script
+must supply the peer association, exchange the exported local association
+with the peer, and supply a matching dedicated AMP key. The key file is
+one type byte (4 for unauthenticated or 5 for authenticated) followed by
+1–32 bytes of key material, with the length required by the PAL.
+
+An explicit stop or script exit attempts to disconnect the managed
+physical link before releasing the USB interface. Scripts that create
+logical links with raw HCI commands must tear them down first. Raw
+physical links also remain the script's responsibility. The host-side AMP
+Manager (A2MP) and automatic L2CAP channel migration remain pending.
+Physical testing is pending.
 [Bluetooth Core 5.2 USB transport](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=1743) · [Bluetooth Core 5.2 connection timeout](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=1903) · [Bluetooth Core 5.2 association commands](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=2262)
 
 ## DVB Common Interface Discovery

@@ -374,18 +374,27 @@ main( void )
 		return ( RETURN_FAIL );
 	}
 
-	if ( ( ! rfcommAddress ) && ( ( options[12] ) || ( text ) || ( reply ) || ( file ) || ( save ) || ( options[17] ) || ( push ) ) )
+	if ( ( ! rfcommAddress ) && ( ( options[12] ) || ( text ) || ( reply ) || ( options[17] ) || ( push ) ) )
 	{
-		Printf( "CHANNEL, TEXT, REPLY, FILE, SAVE, BYTES, and PUSH require RFCOMM.\n" );
+		Printf( "CHANNEL, TEXT, REPLY, BYTES, and PUSH require RFCOMM.\n" );
 
 		FreeArgs( args );
 
 		return ( RETURN_FAIL );
 	}
 
-	if ( !!file + !!save + !!push + !!( text || reply ) > 1 )
+	if ( ( ! rfcommAddress ) && ( ! scoAddress ) && ( ( file ) || ( save ) ) )
 	{
-		Printf( "Choose one of FILE, SAVE, PUSH, or TEXT/REPLY.\n" );
+		Printf( "FILE and SAVE require RFCOMM or SCO.\n" );
+
+		FreeArgs( args );
+
+		return ( RETURN_FAIL );
+	}
+
+	if ( ( rfcommAddress ) && ( !!file + !!save + !!push + !!( text || reply ) > 1 ) )
+	{
+		Printf( "Choose one of FILE, SAVE, PUSH, or TEXT/REPLY for RFCOMM.\n" );
 
 		FreeArgs( args );
 
@@ -468,7 +477,7 @@ main( void )
 		}
 		else if ( scoAddress )
 		{
-			result = TestSCO( request, unit, scoAddress, options[8] ? seconds : 1 );
+			result = TestSCO( request, unit, scoAddress, options[8] ? seconds : 1, file, save );
 
 			CloseDevice( request );
 		}

@@ -389,6 +389,199 @@ TransferSegments( struct WAMPTransfer *transfer, U16 pipe, const U8 *setup,
 // --
 
 static S32
+Execute( struct WAMPTransfer *transfer, U16 pipe, const U8 *setup, U8 *data, U32 length, U32 limit, S32 read )
+{
+	U64 now;
+	S32 actual;
+
+	now = Now();
+
+	if ( ! now )
+	{
+		return ( -1 );
+	}
+
+	if ( ! transfer->ID )
+	{
+		transfer->ID = (U32) now ^ (U32) ( now >> 32 );
+	}
+
+	transfer->ID++;
+	transfer->Deadline = now + WAMP_TRANSFER_TIMEOUT;
+
+	actual = TransferSegments( transfer, pipe, setup, data, length, limit, read );
+
+	if ( actual < 0 )
+	{
+		if ( RecoverTransfer( transfer, pipe, read ) )
+		{
+			fputs( "Remote-pipe abort completed and the pending result was drained.\n", stderr );
+		}
+		else if ( ! transfer->Detached )
+		{
+			fputs( "The result stream could not be synchronized. Reset the adapter before retrying.\n", stderr );
+		}
+	}
+
+	return ( actual );
+}
+
+// --
+
+static S32
+ReadDescriptor( struct WAMPTransfer *transfer, U16 pipe, U8 type, U8 index, U8 *data, U32 size, U32 limit )
+{
+	U8 setup[8];
+
+	setup[0] = REQTYPE_Read | REQTYPE_Standard | REQTYPE_Device;
+	setup[1] = REQCODE_Get_Descriptor;
+	setup[2] = index;
+	setup[3] = type;
+	setup[4] = 0;
+	setup[5] = 0;
+	setup[6] = size;
+	setup[7] = size >> 8;
+
+	return ( Execute( transfer, pipe, setup, data, size, limit, TRUE ) == (S32) size );
+}
+
+// --
+
+static S32
+ShowConfiguration( const U8 *data, U32 size )
+{
+	U32 offset;
+	U32 length;
+	U32 interfaces;
+	U8 endpoints;
+	S32 haveInterface;
+
+	haveInterface = FALSE;
+	interfaces = 0;
+	endpoints = 0;
+	offset = data[0];
+
+	printf( "  Configuration %u, %u interfaces\n", (unsigned) data[5], (unsigned) data[4] );
+
+	while ( offset < size )
+	{
+		length = data[offset];
+
+		if ( ( length < 2 ) || ( length > size - offset ) )
+		{
+			return ( FALSE );
+		}
+
+		switch ( data[offset + 1] )
+		{
+			case DSCTYPE_Interface:
+			{
+				if ( ( length < 9 ) || ( endpoints ) )
+				{
+					return ( FALSE );
+				}
+
+				haveInterface = TRUE;
+				endpoints = data[offset + 4];
+				interfaces += data[offset + 3] == 0;
+
+				printf( "    Interface %u alt %u, class %02X %02X %02X\n",
+					(unsigned) data[offset + 2], (unsigned) data[offset + 3],
+					(unsigned) data[offset + 5], (unsigned) data[offset + 6], (unsigned) data[offset + 7] );
+
+				break;
+			}
+
+			case DSCTYPE_EndPoint:
+			{
+				if ( ( length < 7 ) || ( ! haveInterface ) || ( ! endpoints ) )
+				{
+					return ( FALSE );
+				}
+
+				endpoints--;
+
+				printf( "      Endpoint $%02X, type %u, max packet $%04X, interval %u\n",
+					(unsigned) data[offset + 2], (unsigned) ( data[offset + 3] & 3 ),
+					(unsigned) WAMP_Word( data + offset + 4 ), (unsigned) data[offset + 6] );
+
+				break;
+			}
+		}
+
+		offset += length;
+	}
+
+	return ( ( ! endpoints ) && ( interfaces == data[4] ) );
+}
+
+// --
+
+static S32
+ProbeDevice( struct WAMPTransfer *transfer, U16 pipe, U32 limit )
+{
+	U8 header[18];
+	U8 *config;
+	U32 count;
+	U32 index;
+	U32 size;
+	S32 valid;
+
+	if ( ( ! ReadDescriptor( transfer, pipe, DSCTYPE_Device, 0, header, sizeof( header ), limit ) ) ||
+		( header[0] != sizeof( header ) ) || ( header[1] != DSCTYPE_Device ) )
+	{
+		fputs( "Could not read the downstream device descriptor.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	count = header[17];
+
+	printf( "Downstream device %04X:%04X, class %02X %02X %02X, %u configurations\n",
+		(unsigned) WAMP_Word( header + 8 ), (unsigned) WAMP_Word( header + 10 ),
+		(unsigned) header[4], (unsigned) header[5], (unsigned) header[6], (unsigned) count );
+
+	for ( index = 0; index < count; index++ )
+	{
+		if ( ( ! ReadDescriptor( transfer, pipe, DSCTYPE_Configuration, index, header, 9, limit ) ) ||
+			( header[0] != 9 ) || ( header[1] != DSCTYPE_Configuration ) )
+		{
+			return ( FALSE );
+		}
+
+		size = WAMP_Word( header + 2 );
+
+		if ( ( size < 9 ) || ( size > limit * WAMP_TRANSFER_SEGMENTS ) )
+		{
+			return ( FALSE );
+		}
+
+		config = malloc( size );
+
+		if ( ! config )
+		{
+			return ( FALSE );
+		}
+
+		valid = ( ReadDescriptor( transfer, pipe, DSCTYPE_Configuration, index, config, size, limit ) ) &&
+			( ! memcmp( header, config, 9 ) ) && ( ShowConfiguration( config, size ) );
+
+		free( config );
+
+		if ( ! valid )
+		{
+			fprintf( stderr, "Could not read a valid downstream configuration at index %u.\n", (unsigned) index );
+
+			return ( FALSE );
+		}
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
 ReadFile( const char *path, U8 *data, U32 limit )
 {
 	FILE *file;
@@ -484,11 +677,11 @@ WAMP_Transfer( struct USB2_Register *reg, const struct LegacyTarget *target, U16
 	U8 type;
 	U8 block_code;
 	U8 *data;
-	U64 now;
 	U64 available;
 	U32 packet;
 	U32 length;
 	U32 limit;
+	S32 probe;
 	S32 control;
 	S32 read;
 	S32 actual;
@@ -504,9 +697,23 @@ WAMP_Transfer( struct USB2_Register *reg, const struct LegacyTarget *target, U16
 	}
 
 	type = descriptor[23] & 3;
+	probe = ! strcmp( argv[0], "probe" );
 	control = ! strcmp( argv[0], "control" );
 
-	if ( control )
+	if ( probe )
+	{
+		if ( ( argc != 2 ) || ( type != EPATT_Type_Control ) || ( EPADR_Dir_Number( descriptor[14] ) ) )
+		{
+			fputs( "Probe requires a configured remote pipe targeting endpoint zero.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		length = 0;
+		read = TRUE;
+		path = NULL;
+	}
+	else if ( control )
 	{
 		if ( ( type != EPATT_Type_Control ) || ( ( argc != 3 ) && ( argc != 4 ) ) ||
 			( ReadFile( argv[2], setup, sizeof( setup ) ) != sizeof( setup ) ) )
@@ -571,9 +778,9 @@ WAMP_Transfer( struct USB2_Register *reg, const struct LegacyTarget *target, U16
 		return ( FALSE );
 	}
 
-	data = malloc( MAX( 1U, length ) );
+	data = probe ? NULL : malloc( MAX( 1U, length ) );
 
-	if ( ! data )
+	if ( ( ! probe ) && ( ! data ) )
 	{
 		return ( FALSE );
 	}
@@ -610,29 +817,17 @@ WAMP_Transfer( struct USB2_Register *reg, const struct LegacyTarget *target, U16
 		goto bailout;
 	}
 
-	now = Now();
-
-	if ( ! now )
+	if ( probe )
 	{
+		result = ProbeDevice( &transfer, index, limit );
+
 		goto bailout;
 	}
 
-	transfer.ID = (U32) now ^ (U32) ( now >> 32 );
-	transfer.Deadline = now + WAMP_TRANSFER_TIMEOUT;
-
-	actual = TransferSegments( &transfer, index, control ? setup : NULL, data, length, limit, read );
+	actual = Execute( &transfer, index, control ? setup : NULL, data, length, limit, read );
 
 	if ( actual < 0 )
 	{
-		if ( RecoverTransfer( &transfer, index, read ) )
-		{
-			fputs( "Remote-pipe abort completed and the pending result was drained.\n", stderr );
-		}
-		else if ( ! transfer.Detached )
-		{
-			fputs( "The result stream could not be synchronized. Reset the adapter before retrying.\n", stderr );
-		}
-
 		goto bailout;
 	}
 

@@ -307,7 +307,7 @@ Legacy_WAMP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 			return ( PipeCommand( reg, index, argv[0] ) );
 		}
 
-		if ( ( ! status ) && ( argc >= 3 ) )
+		if ( ( ! status ) && ( ( argc >= 3 ) || ( ! strcmp( argv[0], "probe" ) ) ) )
 		{
 			return ( WAMP_Transfer( reg, target, index, argc, argv ) );
 		}

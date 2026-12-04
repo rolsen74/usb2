@@ -14,15 +14,24 @@ Native SCO/eSCO voice transport uses the companion isochronous interface.
 
 ```text
 USB2Bluetooth UNIT=1 SCO=AA:BB:CC:DD:EE:FF SECONDS=1
+USB2Bluetooth UNIT=1 SCO=AA:BB:CC:DD:EE:FF SECONDS=10 FILE=RAM:out.pcm SAVE=RAM:in.pcm
 ```
 
 Install the matching `bluetooth2.kmod` and USB2 archive. Save a bond with
 the peer first. The peer must accept a host-initiated synchronous link
 over an encrypted Classic ACL link. This diagnostic requests CVSD with a
-16-bit PCM host path, sends silence, and counts received HCI packets for
-the negotiated handle. `SECONDS` accepts 1–60. Ctrl+C cancels the session.
-Headset call control through HSP or HFP and Amiga audio device integration
-remain pending. Physical SCO/eSCO testing is pending.
+16-bit PCM host path and counts received HCI packets for the negotiated
+handle. Use `FILE` for playback or `SAVE` for capture, independently or
+together. Both use raw signed little-endian PCM at 8 kHz, mono. Without
+`FILE`, or when input runs out, the tool sends silence. It may add up to
+two USB intervals to finish the last packet. Capture saves complete,
+unflagged PCM payloads after a successful session. It skips flagged data
+and USB gaps without inserting silence. Controllers with Erroneous Data
+Reporting disabled may leave damaged air packets unflagged.
+
+`SECONDS` accepts 1–60. Ctrl+C cancels the session. Headset call control
+through HSP or HFP and Amiga audio device integration remain pending.
+Physical SCO/eSCO testing is pending.
 
 Native clients can get version 1 of the `sco` interface from
 `bluetooth2.device` and call `Connect` with a `BTSCOSession`. The client
