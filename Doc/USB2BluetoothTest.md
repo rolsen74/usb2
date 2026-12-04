@@ -24,7 +24,9 @@ over an encrypted Classic ACL link. This diagnostic requests CVSD with a
 handle. Use `FILE` for playback or `SAVE` for capture, independently or
 together. Both use raw signed little-endian PCM at 8 kHz, mono. Without
 `FILE`, or when input runs out, the tool sends silence. It may add up to
-two USB intervals to finish the last packet. Capture saves complete,
+two USB intervals to finish the last packet. If the controller limits the
+SCO payload, the diagnostic may reconnect once and request a higher
+minimum packet size on both USB endpoints. Capture saves complete,
 unflagged PCM payloads after a successful session. It skips flagged data
 and USB gaps without inserting silence. Controllers with Erroneous Data
 Reporting disabled may leave damaged air packets unflagged.

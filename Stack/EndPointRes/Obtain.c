@@ -283,6 +283,7 @@ __EndPointRes_ObtainList ( struct USBBase * usbbase, struct RealRegister * reg, 
 						if ( ( ( epnr == -1U )
 							   || ( ( epn->ep_Number == EPADR_Dir_Number ( epnr ) ) && ( epn->ep_Direction == dir ) ) )
 							 && ( ( eptype == -1U ) || ( epn->ep_Type == eptype ) )
+								 && ( ( epn->ep_Type != EPATT_Type_Interrupt ) || ( epn->ep_MaxPacketSize ) )
 							 && ( ( epdir == EPDIR_Both ) || ( epn->ep_Direction == epdir ) ) )
 						{
 							break;

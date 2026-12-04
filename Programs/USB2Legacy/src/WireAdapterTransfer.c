@@ -41,6 +41,7 @@ struct WAMPTransfer
 	U32 SegmentIndex;
 	U8 ReadEndpoint;
 	S32 ResultPending;
+	S32 WriteComplete;
 	S32 Cancelled;
 	S32 Detached;
 };
@@ -115,6 +116,8 @@ TransferIO( struct WAMPTransfer *transfer, struct USB2_EPResource *resource, U8 
 	U32 mask;
 	U64 now;
 
+	transfer->WriteComplete = FALSE;
+
 	signals = SetSignal( 0, SIGBREAKF_CTRL_C );
 
 	if ( CheckStop( transfer, signals ) )
@@ -163,6 +166,8 @@ TransferIO( struct WAMPTransfer *transfer, struct USB2_EPResource *resource, U8 
 	{
 		transfer->Detached = TRUE;
 	}
+
+	transfer->WriteComplete = ( ! read ) && ( ! io->io_Error ) && ( io->io_Actual == size );
 
 	now = Now();
 
@@ -299,6 +304,7 @@ TransferSegments( struct WAMPTransfer *transfer, U16 pipe, const U8 *setup,
 	U32 actual;
 	U32 segment;
 	S32 last;
+	S32 written;
 
 	header = setup ? sizeof( request ) : 16;
 	offset = 0;
@@ -331,19 +337,30 @@ TransferSegments( struct WAMPTransfer *transfer, U16 pipe, const U8 *setup,
 			}
 		}
 
-		if ( ( TransferIO( transfer, transfer->Output, request, header, FALSE ) != (S32) header ) ||
-			( ( ! read ) && ( size ) &&
-			  ( TransferIO( transfer, transfer->Output, data + offset, size, FALSE ) != (S32) size ) ) )
+		written = TransferIO( transfer, transfer->Output, request, header, FALSE );
+
+		if ( ( written == (S32) header ) || ( transfer->WriteComplete ) )
 		{
-			fputs( "Could not send the Wire Adapter transfer segment.\n", stderr );
+			transfer->SegmentData = data + offset;
+			transfer->SegmentSize = size;
+			transfer->SegmentIndex = segment;
+			transfer->ResultPending = TRUE;
+		}
+
+		if ( written != (S32) header )
+		{
+			fputs( "Could not send the Wire Adapter transfer header.\n", stderr );
 
 			return ( -1 );
 		}
 
-		transfer->SegmentData = data + offset;
-		transfer->SegmentSize = size;
-		transfer->SegmentIndex = segment;
-		transfer->ResultPending = TRUE;
+		if ( ( ! read ) && ( size ) &&
+			( TransferIO( transfer, transfer->Output, data + offset, size, FALSE ) != (S32) size ) )
+		{
+			fputs( "Could not send the Wire Adapter transfer payload.\n", stderr );
+
+			return ( -1 );
+		}
 
 		if ( ! ReadResult( transfer, result ) )
 		{

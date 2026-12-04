@@ -97,11 +97,45 @@ Capture( struct UWBController *controller, const U8 *data, U32 length )
 // --
 
 void
+UWB_RecoverEvents( struct UWBController *controller )
+{
+	if ( controller->EventStall )
+	{
+		if ( controller->USB->USB2_EPRes_Destall( controller->Events ) )
+		{
+			controller->EventStall = FALSE;
+		}
+		else
+		{
+			controller->EventRetry = TRUE;
+
+			if ( ++controller->EventErrors > 3 )
+			{
+				controller->Stopped = TRUE;
+			}
+		}
+	}
+
+	if ( controller->EventRetry )
+	{
+		controller->ClockRequest->Request.io_Command = TR_ADDREQUEST;
+		controller->ClockRequest->Time.Seconds = 0;
+		controller->ClockRequest->Time.Microseconds = UWB_RETRY_US;
+
+		IExec->DoIO( &controller->ClockRequest->Request );
+
+		controller->EventRetry = FALSE;
+	}
+}
+
+// --
+
+void
 UWB_StartEvents( struct UWBController *controller )
 {
 	struct USB2_IORequest *io;
 
-	if ( ( controller->EventPending ) || ( controller->EventRetry ) || ( controller->EventStall ) )
+	if ( ( controller->Stopped ) || ( controller->EventPending ) || ( controller->EventRetry ) || ( controller->EventStall ) )
 	{
 		return;
 	}

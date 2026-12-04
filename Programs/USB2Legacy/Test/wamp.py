@@ -112,6 +112,15 @@ static S32 TransferIO(struct WAMPTransfer *transfer, struct USB2_EPResource *res
 {
     U32 amount = mode ? 8 : segment ? 7 : 8;
 
+    if (mode == 6) {
+        assert(resource == &out && !read);
+        if (!step++) {
+            assert(size == 16 && data[1] == 0x81);
+            return size;
+        }
+        assert(size == 8);
+        return -1;
+    }
     if (mode == 5)
         return ProbeIO(transfer, resource, data, size, read);
     if (resource == &out) {
@@ -211,6 +220,15 @@ int main(void)
     assert(RecoverTransfer(&transfer, TEST_PIPE, TRUE));
     assert(aborts == 2 && step == 4 && !transfer.ResultPending && !transfer.Available);
     assert(transfer.Deadline == 1000100 && !memcmp(data, "abc", 3));
+    mode = 6;
+    step = 0;
+    segment = 0;
+    assert(TransferSegments(&transfer, TEST_PIPE, NULL, data, 8, 8, FALSE) < 0);
+    assert(step == 2 && transfer.ResultPending && transfer.SegmentSize == 8);
+    mode = 4;
+    step = 1;
+    assert(RecoverTransfer(&transfer, TEST_PIPE, FALSE) && !transfer.ResultPending);
+
     mode = 5;
     step = 0;
     transfer.ID = 0;

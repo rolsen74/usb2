@@ -54,7 +54,8 @@ USB2Legacy wamp INDEX read RPIPE LIMIT OUTPUT
 USB2Legacy wamp INDEX write RPIPE INPUT
 USB2Legacy wamp INDEX control RPIPE SETUPFILE [FILE]
 USB2Legacy wamp INDEX probe RPIPE
-USB2Legacy wamp INDEX port PORT
+USB2Legacy wamp INDEX port PORT [reset | ack FEATURE]
+USB2Legacy wamp INDEX port-event
 ```
 
 `descriptor` saves the 28-byte RPipe descriptor in USB byte order.
@@ -62,7 +63,13 @@ USB2Legacy wamp INDEX port PORT
 request count, capability bits, and any fixed block count. The pipe must
 be idle or unconfigured. Abort or finish traffic before using `pipe-reset`.
 On a visible Device Wire Adapter, `port` reports the status and change
-bitmaps of a downstream port. Port numbers start at one.
+bitmaps of a downstream port. Port numbers start at one. Use `port-event`
+to read one notification transfer and query the ports it names. Use it with
+no remote-pipe transfer in progress. `port PORT reset` requests a reset and
+reports the immediate status. The reset can still be in progress. Use
+`port PORT ack FEATURE` to clear one change. USB feature selectors 16–20
+acknowledge connection, enable, suspend, over-current, and reset changes
+respectively.
 
 The transfer commands use a configured pipe that already targets a device.
 `read` and `write` accept bulk and interrupt pipes of the matching direction.

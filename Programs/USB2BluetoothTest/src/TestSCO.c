@@ -42,6 +42,7 @@ struct SCOTest
 	UBYTE HeaderUsed;
 	UBYTE PacketStatus;
 	UBYTE Disconnected;
+	UBYTE RequiredStride;
 };
 
 // --
@@ -239,7 +240,6 @@ ExchangePCM( void *context, const struct BTSCOLink *link, const struct BTSCOWire
 
 	test = context;
 	test->Link = *link;
-	test->Wire = wire;
 
 	if ( ( ! wire->Stream ) || ( ! wire->PollEvent ) )
 	{
@@ -248,11 +248,22 @@ ExchangePCM( void *context, const struct BTSCOLink *link, const struct BTSCOWire
 
 	stream.BatchAlignment = wire->OutStride >= 19 ? 1 : ( wire->OutStride == 18 ? 2 : 3 );
 
-	if ( ( link->AirMode != SCO_AIR_CVSD ) || ( link->TxPayloadMax < 16 * stream.BatchAlignment ) )
+	if ( link->AirMode != SCO_AIR_CVSD )
 	{
 		return ( BT_HCI_UNSUPPORTED );
 	}
 
+	if ( link->TxPayloadMax < 16 * stream.BatchAlignment )
+	{
+		if ( link->TxPayloadMax >= 16 )
+		{
+			test->RequiredStride = link->TxPayloadMax >= 32 ? 18 : 19;
+		}
+
+		return ( BT_HCI_UNSUPPORTED );
+	}
+
+	test->Wire = wire;
 	stream.Context = test;
 	stream.Intervals = ( ( test->Intervals + stream.BatchAlignment - 1 ) / stream.BatchAlignment ) * stream.BatchAlignment;
 	stream.Produce = SendPCM;
@@ -294,6 +305,13 @@ Connect( struct IORequest *io, ULONG unit, struct BTSCOSession *session, struct 
 	session->PacketTypes = 0x03ff;
 
 	result = sco->Connect( unit, session, &error );
+
+	if ( ( result == BT_HCI_UNSUPPORTED ) && ( test->RequiredStride > session->MinimumBytesPerInterval ) )
+	{
+		session->MinimumBytesPerInterval = test->RequiredStride;
+
+		result = sco->Connect( unit, session, &error );
+	}
 
 	DropInterface( (APTR) sco );
 

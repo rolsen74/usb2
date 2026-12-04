@@ -61,7 +61,9 @@ UWB_Exchange( struct UWBController *controller, struct UWBRequest *command )
 	U32 signals;
 	U32 mask;
 	U32 contexts;
+	U32 attempts;
 	S32 expired;
+	S32 notificationResponse;
 
 	signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
 
@@ -81,31 +83,77 @@ UWB_Exchange( struct UWBController *controller, struct UWBRequest *command )
 		return;
 	}
 
+	notificationResponse = command->Input[3] == 0xff;
+
+	if ( ! notificationResponse )
+	{
+		// Restore receive ownership before issuing a command that expects a confirmation.
+		UWB_RecoverEvents( controller );
+
+		signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
+
+		if ( UWB_Check_Stop( controller, signals ) )
+		{
+			command->Result = USB2_UWB_DETACHED;
+
+			return;
+		}
+
+		for ( attempts = 0; attempts < 4; attempts++ )
+		{
+			UWB_StartEvents( controller );
+
+			if ( ( controller->EventPending ) && ( ! IExec->CheckIO( (PTR) controller->Events->IORequests[0] ) ) )
+			{
+				break;
+			}
+
+			UWB_PollEvents( controller, NULL, NULL );
+
+			if ( ( controller->Stopped ) || ( controller->EventStall ) || ( controller->EventRetry ) )
+			{
+				break;
+			}
+		}
+
+		if ( ! controller->EventPending )
+		{
+			command->Result = controller->Stopped ? USB2_UWB_DETACHED : USB2_UWB_IO_ERROR;
+
+			return;
+		}
+	}
+
 	input = controller->CommandData;
 
 	IExec->CopyMem( command->Input, input, command->Length );
 
-	for ( contexts = 0; contexts < 254; contexts++ )
+
+	if ( ! notificationResponse )
 	{
-		if ( ++controller->Context == 255 )
+		for ( contexts = 0; contexts < 254; contexts++ )
 		{
-			controller->Context = 1;
+			if ( ++controller->Context == 255 )
+			{
+				controller->Context = 1;
+			}
+
+			if ( ! controller->RetiredContext[controller->Context] )
+			{
+				break;
+			}
 		}
 
-		if ( ! controller->RetiredContext[controller->Context] )
+		if ( contexts == 254 )
 		{
-			break;
+			command->Result = USB2_UWB_CONTEXT_EXHAUSTED;
+
+			return;
 		}
+
+		input[3] = controller->Context;
 	}
 
-	if ( contexts == 254 )
-	{
-		command->Result = USB2_UWB_CONTEXT_EXHAUSTED;
-
-		return;
-	}
-
-	input[3] = controller->Context;
 	control = controller->Registration->Res_Control;
 	out = control->IORequests[0];
 	setup = control->SetupData;
@@ -129,8 +177,6 @@ UWB_Exchange( struct UWBController *controller, struct UWBRequest *command )
 	mask = controller->Registration->Stack_MsgPortBit |
 		SIGBREAKF_CTRL_C | ( 1UL << controller->ClockPort->mp_SigBit );
 	command->Result = USB2_UWB_TIMEOUT;
-
-	UWB_StartEvents( controller );
 
 	IExec->SendIO( &clock->Request );
 
@@ -171,6 +217,13 @@ UWB_Exchange( struct UWBController *controller, struct UWBRequest *command )
 		goto retire;
 	}
 
+	if ( notificationResponse )
+	{
+		command->Result = USB2_UWB_OK;
+
+		goto finish;
+	}
+
 	mask |= controller->Events->MsgPortBit;
 
 	while ( ! IExec->CheckIO( &clock->Request ) )
@@ -198,7 +251,7 @@ UWB_Exchange( struct UWBController *controller, struct UWBRequest *command )
 	}
 
 retire:
-	if ( ! command->Actual )
+	if ( ( ! notificationResponse ) && ( ! command->Actual ) )
 	{
 		controller->RetiredContext[controller->Context] = TRUE;
 	}

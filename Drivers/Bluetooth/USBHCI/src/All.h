@@ -32,6 +32,8 @@ struct BTUSBACLTrace
 	U8 DisconnectReason;
 };
 
+#define BTUSB_DEFERRED_EVENTS 8
+
 struct BTUSB
 {
 	struct USB2IFace *USB2;
@@ -47,6 +49,7 @@ struct BTUSB
 	struct TimerIFace *Timer;
 	U32 *Cancel;
 	U64 ResponseDeadline;
+	U64 ReadDeadline;
 	U32 RequestSignal;
 	U32 InterfaceNumber;
 	U32 EventOffset;
@@ -54,6 +57,12 @@ struct BTUSB
 	U32 FrameUsed;
 	U32 FrameLength;
 	U16 CommandOpcode;
+	U16 DeferredLength[BTUSB_DEFERRED_EVENTS];
+	U8 DeferredEvents[BTUSB_DEFERRED_EVENTS][257];
+	U8 DeferredHead;
+	U8 DeferredCount;
+	U8 CommandCredits;
+	U8 CommandCreditUnknown;
 	U8 EventFrame[257];
 	U8 CommandRecipient;
 	U8 EventEndpoint;
@@ -92,6 +101,7 @@ S32 BTUSB_WriteACL( PTR context, const U8 *data, U32 length );
 void BTUSB_Close( struct BTUSB *usb );
 U32 BTUSB_Entry( struct USB2DriverIFace *self, struct USB2_DriverMessage *message );
 S32 BTUSB_StartCommand( PTR context, const U8 *command, U32 length );
+S32 BTUSB_ReadWireEvent( struct BTUSB *usb, const U8 **data, U32 *length );
 S32 BTUSB_ReadEventChunk( PTR context, const U8 **data, U32 *length );
 S32 BTUSB_PollEvent( PTR context, const U8 **data, U32 *length );
 void BTUSB_QueueEvent( struct BTUSB *usb, enum BTUSBEventRead kind );

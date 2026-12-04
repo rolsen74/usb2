@@ -240,6 +240,18 @@ int main(void)
     assert(StopPhysical(&state) && !state.PhysicalHandle && count == 4);
     assert(!StartPhysical(&state, 7, FALSE, "key.bin", (const U8[]){0x22, 0x33}, 2) && count == 4);
 
+    state.PhysicalHandle = 7;
+    state.Count = AMP_EVENT_QUEUE;
+    state.Closing = TRUE;
+    for (U32 i = 0; i < state.Count; i++) {
+        state.Queued[i].Length = 2;
+        state.Queued[i].Bytes[0] = 0x01;
+    }
+    DropScriptEvents(&state);
+    assert(!state.Count && KeepEvent(&state, &(struct AMPEvent){2, {0x01, 0}}) && !state.Count);
+    state.PhysicalHandle = 0;
+    state.Closing = FALSE;
+
     eventPending = 1;
     waitTimeouts = 2;
     readCount = 0;

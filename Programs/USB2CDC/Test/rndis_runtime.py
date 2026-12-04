@@ -53,9 +53,11 @@ struct USB2_IORequest {
 };
 struct devUnit {
     struct USB2_IORequest *unit_USBControlIOReq;
-    struct { struct { struct USB2_SetupData *SetupData; } *Res_Control; } *unit_USBRegister;
+    struct { struct { struct USB2_SetupData *SetupData; U32 MsgPortBit; } *Res_Control; } *unit_USBRegister;
+    struct { U32 MsgPortBit; } *unit_ECMNotify;
     struct { U8 IFC_Num; } *unit_USBInterface;
-    U64 unit_RNDISActivity, unit_RNDISRetry, unit_RNDISDeadline, unit_RNDISMediaPoll;
+    U64 unit_RNDISActivity, unit_RNDISRetry, unit_RNDISDeadline, unit_RNDISMediaPoll, unit_RNDISResponsePoll, unit_RNDISNotifyRetry;
+    S32 unit_RNDISNotifyDisabled, unit_ECMPending;
     U32 unit_RNDISOperation, unit_RNDISPhase, unit_RNDISRequest;
     U8 unit_RNDISShorts, unit_RNDISAborting, unit_RNDISNotices, unit_RNDISControl[1024];
     S32 unit_RNDISResetPending, unit_RNDISFilterPending, unit_ECMLink;
@@ -116,17 +118,22 @@ int main(void)
     struct USB2_IORequest io = {.io_AllowShortPackets = 0};
     struct devUnit unit = {.unit_USBControlIOReq = &io};
     __typeof__(*unit.unit_USBRegister) reg;
-    __typeof__(*reg.Res_Control) resource = {&setup};
+    __typeof__(*reg.Res_Control) resource = {&setup, 8};
+    __typeof__(*unit.unit_ECMNotify) notify = {16};
     __typeof__(*unit.unit_USBInterface) interface = {3};
     unit.unit_USBRegister = &reg;
     unit.unit_USBInterface = &interface;
     reg.Res_Control = &resource;
+    unit.unit_ECMNotify = &notify;
+    unit.unit_ECMPending = TRUE;
+    assert(RNDIS_Signals(&unit) == 16);
 
     unit.unit_ECMLink = TRUE;
     unit.unit_RNDISMediaPoll = 1;
     now = 100;
     RNDIS_Service(&unit, FALSE);
     assert(pending && setup.RequestType == 0x21 && setup.Index == 3);
+    assert(RNDIS_Signals(&unit) == 24);
     assert(CDC_Get32(io.io_Data) == RNDIS_QUERY);
     RNDIS_Service(&unit, TRUE);
     assert(pending && !completed && unit.unit_RNDISNotices == 1);
@@ -181,6 +188,20 @@ int main(void)
     assert(pending);
     RNDIS_CancelControl(&unit);
     assert(!pending && aborted == 2 && !io.io_Data && !io.io_AllowShortPackets);
+    unit.unit_RNDISResetPending = FALSE;
+    unit.unit_RNDISNotifyDisabled = TRUE;
+    unit.unit_ECMPending = FALSE;
+    unit.unit_RNDISMediaPoll = now + 5000000;
+    unit.unit_RNDISActivity = now;
+    RNDIS_Service(&unit, FALSE);
+    assert(pending && setup.RequestType == 0xa1 && RNDIS_Signals(&unit) == 8);
+    complete(&io, 0, 0);
+    RNDIS_Service(&unit, FALSE);
+    assert(!pending && !RNDIS_Signals(&unit));
+    now += RNDIS_POLL_INTERVAL;
+    RNDIS_Service(&unit, FALSE);
+    assert(pending && setup.RequestType == 0xa1);
+    RNDIS_CancelControl(&unit);
     return 0;
 }
 """

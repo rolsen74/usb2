@@ -181,17 +181,9 @@ PipeCommand( struct USB2_Register *reg, U16 index, const char *action )
 // --
 
 static S32
-PortStatus( struct USB2_Register *reg, const struct LegacyTarget *target, const char *text )
+PortStatus( struct USB2_Register *reg, U32 port )
 {
 	U8 reply[4];
-	U32 port;
-
-	if ( ( target->Protocol != 2 ) || ( ! Legacy_Number( text, target->Adapter[4], &port ) ) || ( ! port ) )
-	{
-		fputs( "Port status requires an existing downstream Device Wire Adapter port.\n", stderr );
-
-		return ( FALSE );
-	}
 
 	if ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Class | 0x04, REQCODE_Get_Status,
 		0, port, reply, sizeof( reply ) ) != sizeof( reply ) )
@@ -205,6 +197,131 @@ PortStatus( struct USB2_Register *reg, const struct LegacyTarget *target, const 
 		(unsigned) WAMP_Word( reply ), (unsigned) WAMP_Word( reply + 2 ) );
 
 	return ( TRUE );
+}
+
+// --
+
+static S32
+PortCommand( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
+{
+	U32 port;
+	U32 feature;
+	U8 request;
+
+	if ( ( target->Protocol != 2 ) || ( ! Legacy_Number( argv[1], target->Adapter[4], &port ) ) || ( ! port ) )
+	{
+		fputs( "Port commands require an existing downstream Device Wire Adapter port.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( argc == 2 )
+	{
+		return ( PortStatus( reg, port ) );
+	}
+
+	if ( ( argc == 3 ) && ( ! strcmp( argv[2], "reset" ) ) )
+	{
+		feature = 4;
+		request = REQCODE_Set_Feature;
+	}
+	else if ( ( argc == 4 ) && ( ! strcmp( argv[2], "ack" ) ) &&
+		( Legacy_Number( argv[3], 20, &feature ) ) && ( feature >= 16 ) )
+	{
+		request = REQCODE_Clear_Feature;
+	}
+	else
+	{
+		return ( FALSE );
+	}
+
+	if ( Legacy_Control( reg, REQTYPE_Write | REQTYPE_Class | 0x04, request, feature, port, NULL, 0 ) != 0 )
+	{
+		fputs( "The Device Wire Adapter rejected the port request.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	return ( PortStatus( reg, port ) );
+}
+
+// --
+
+static S32
+PortEvent( struct USB2_Register *reg, const struct LegacyTarget *target )
+{
+	struct USB2_EPResource *resource;
+
+	U8 events[1024];
+	U32 offset;
+	U32 size;
+	U32 port;
+	S32 length;
+	S32 changed;
+
+	if ( ( target->Protocol != 2 ) || ( ! target->InterruptIn ) )
+	{
+		return ( FALSE );
+	}
+
+	resource = Legacy_InterruptInput( reg, target );
+
+	if ( ! resource )
+	{
+		return ( FALSE );
+	}
+
+	length = -1;
+
+	if ( ( resource->EndPointMax >= 3 ) && ( resource->EndPointMax <= sizeof( events ) ) )
+	{
+		length = Legacy_InterruptRead( resource, events, resource->EndPointMax );
+	}
+
+	USB2_EPRes_Release( resource );
+
+	if ( length <= 0 )
+	{
+		fputs( "No Device Wire Adapter notification received.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	changed = FALSE;
+
+	for ( offset = 0; offset < (U32) length; offset += size )
+	{
+		size = events[offset];
+
+		if ( ( size < 2 ) || ( size > (U32) length - offset ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( events[offset + 1] == 0x92 )
+		{
+			if ( size != 3 )
+			{
+				return ( FALSE );
+			}
+
+			port = events[offset + 2];
+
+			if ( ( ! port ) || ( port > target->Adapter[4] ) || ( ! PortStatus( reg, port ) ) )
+			{
+				return ( FALSE );
+			}
+
+			changed = TRUE;
+		}
+	}
+
+	if ( ! changed )
+	{
+		fputs( "No downstream port change in the notification.\n", stderr );
+	}
+
+	return ( changed );
 }
 
 // --
@@ -262,9 +379,14 @@ Legacy_WAMP( struct USB2_Register *reg, const struct LegacyTarget *target, int a
 		return ( TRUE );
 	}
 
-	if ( ( argc == 2 ) && ( ! strcmp( argv[0], "port" ) ) )
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "port-event" ) ) )
 	{
-		return ( PortStatus( reg, target, argv[1] ) );
+		return ( PortEvent( reg, target ) );
+	}
+
+	if ( ( argc >= 2 ) && ( ! strcmp( argv[0], "port" ) ) )
+	{
+		return ( PortCommand( reg, target, argc, argv ) );
 	}
 
 	if ( ( ! pipes ) ||

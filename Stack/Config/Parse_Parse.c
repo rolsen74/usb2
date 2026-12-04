@@ -134,6 +134,18 @@ ValidEndPointSize( U32 speed, const struct USB2_EndPoint_Desc *ep )
 
 // --
 
+SEC_CODE static S32
+IsIdleRCIEndPoint( U32 speed, const struct USB2_Interface_Desc *ifcdsc, const struct USB2_EndPoint_Desc *epdsc )
+{
+	// Wireless USB RCI can advertise a zero-capacity interrupt endpoint on alternate zero.
+	return ( ( speed == USBSPEED_High ) && ( ! ifcdsc->AlternateSetting ) &&
+		( ifcdsc->InterfaceClass == USBCLASS_Wireless_Controller ) && ( ifcdsc->InterfaceSubClass == 1 ) &&
+		( ifcdsc->InterfaceProtocol == 2 ) && ( epdsc->EndPointAddress & EPADR_Dir_In ) &&
+		( ( epdsc->Attributes & EPATT_Type_Mask ) == EPATT_Type_Interrupt ) && ( ! epdsc->MaxPacketSize ) );
+}
+
+// --
+
 SEC_CODE static S32 __Parse( struct USBBase *usbbase, struct RealFunctionNode *fn )
 {
 struct USB2_InterfaceHeader *ih;
@@ -307,7 +319,8 @@ U32 owners[32];
 				slot = EPADR_Dir_Number( epdsc->EndPointAddress );
 
 				if ( ( ! slot ) || ( epdsc->EndPointAddress & 0x70 ) ||
-					( ! ValidEndPointSize( fn->fkt_Speed, epdsc ) ) )
+					( ( ! ValidEndPointSize( fn->fkt_Speed, epdsc ) ) &&
+						  ( ! IsIdleRCIEndPoint( fn->fkt_Speed, in->in_Descriptor, epdsc ) ) ) )
 				{
 					USBERROR( "__Parse: Invalid endpoint descriptor" );
 					goto bailout;

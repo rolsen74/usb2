@@ -69,6 +69,7 @@ struct USB2UWBControlIFace
 	void APICALL (*Expunge)( struct USB2UWBControlIFace *Self );
 	struct Interface *APICALL (*Clone)( struct USB2UWBControlIFace *Self );
 	// The driver assigns context and starts the timeout at dispatch. Zero means 2000 ms.
+	// Context 0xff sends a notification response and returns zero reply bytes.
 	// SHORT_BUFFER reports the reply length after execution. Supply MAX_MESSAGE for any reply.
 	// The returned record contains the controller's wire result, including unknown-command replies.
 	// CONTEXT_EXHAUSTED means every context has an uncertain reply outstanding.

@@ -73,6 +73,8 @@ BTUSB_ResetController( struct Bluetooth2IFace *bt2, struct BTUSB *usb, const str
 	enum BTHCIResult result;
 
 	usb->ResetRetried = FALSE;
+	// Each probe owns a new controller session. Earlier queued events cannot belong to it.
+	usb->DeferredCount = 0;
 
 	result = bt2->ResetController( transport, error );
 

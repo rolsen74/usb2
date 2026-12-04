@@ -12,38 +12,81 @@
 
 // --
 
+static void
+DeferEvent( struct BTUSB *usb, const U8 *event, U32 length )
+{
+	U32 index;
+
+	// Opcode zero updates command credits without completing a command.
+	if ( ( ( event[0] == 0x0e ) && ( length >= 5 ) && ( ! event[3] ) && ( ! event[4] ) ) ||
+		( ( event[0] == 0x0f ) && ( length == 6 ) && ( ! event[4] ) && ( ! event[5] ) ) )
+	{
+		return;
+	}
+
+	index = ( usb->DeferredHead + usb->DeferredCount ) % BTUSB_DEFERRED_EVENTS;
+
+	CopyMem( event, usb->DeferredEvents[index], length );
+
+	usb->DeferredLength[index] = length;
+	usb->DeferredCount++;
+}
+
+// --
+
 static S32
-BTUSB_RetireResponse( struct BTUSB *usb, U16 opcode )
+WaitForCommandState( struct BTUSB *usb, S32 retire )
 {
 	const U8 *event;
 
 	U32 length;
-	U32 reads;
 	S32 error;
 
-	usb->CommandOpcode = opcode;
-	usb->ResponsePending = TRUE;
+	usb->ReadDeadline = BTUSB_Now( usb ) + HCI_USB_TIMEOUT;
+	error = 0;
 
-	usb->ResponseDeadline = BTUSB_Now( usb ) + HCI_USB_TIMEOUT;
-
-	for( reads = 0; ( reads < 8 ) && ( usb->UncertainResponse ); reads++ )
+	while ( retire ? usb->UncertainResponse : ! usb->CommandCredits )
 	{
-		error = BTUSB_ReadEventChunk( usb, & event, & length );
+		if ( usb->DeferredCount == BTUSB_DEFERRED_EVENTS )
+		{
+			error = USB2Err_Host_Overflow;
+
+			break;
+		}
+
+		if ( BTUSB_Now( usb ) >= usb->ReadDeadline )
+		{
+			error = BT_HCI_TRANSPORT_TIMEOUT;
+
+			break;
+		}
+
+		error = BTUSB_ReadWireEvent( usb, &event, &length );
 
 		if ( error )
 		{
-			return ( error );
+			break;
+		}
+
+		if ( ( ! retire ) || ( usb->UncertainResponse ) )
+		{
+			DeferEvent( usb, event, length );
 		}
 	}
 
-	if ( usb->UncertainResponse )
-	{
-		usb->ResponsePending = FALSE;
+	usb->ReadDeadline = 0;
 
-		return ( BT_HCI_TRANSPORT_TIMEOUT );
-	}
+	return ( error );
+}
 
-	return ( 0 );
+// --
+
+static S32
+CanRetryReset( const struct BTUSB *usb, U16 opcode, S32 error )
+{
+	// Preserve the one-shot adapter readiness workaround only when no explicit zero was received.
+	return ( ( error == BT_HCI_TRANSPORT_TIMEOUT ) && ( opcode == HCI_RESET_OPCODE ) &&
+		( ! usb->ResetRetried ) && ( ( usb->CommandCredits ) || ( usb->CommandCreditUnknown ) ) );
 }
 
 // --
@@ -57,6 +100,7 @@ BTUSB_StartCommand( PTR context, const U8 *command, U32 length )
 	struct USB2_SetupData *setup;
 
 	S32 error;
+	S32 retryReset;
 	U16 opcode;
 
 	usb = context;
@@ -67,20 +111,30 @@ BTUSB_StartCommand( PTR context, const U8 *command, U32 length )
 	}
 
 	opcode = command[0] | ( (U16) command[1] << 8 );
+	retryReset = FALSE;
 
 	if ( ( usb->UncertainResponse ) && ( opcode == usb->UncertainOpcode ) )
 	{
-		error = BTUSB_RetireResponse( usb, opcode );
+		error = WaitForCommandState( usb, TRUE );
 
-		if ( ( error == BT_HCI_TRANSPORT_TIMEOUT ) && ( opcode == HCI_RESET_OPCODE ) )
+		if ( CanRetryReset( usb, opcode, error ) )
 		{
 			// Reset can be repeated after a bounded drain of the event endpoint.
 			BTUSB_CancelEvent( usb );
 
-			usb->UncertainResponse = FALSE;
-			usb->ResetRetried = TRUE;
+			retryReset = TRUE;
 		}
 		else if ( error )
+		{
+			return ( error );
+		}
+	}
+
+	if ( ( ! usb->CommandCredits ) && ( ! retryReset ) )
+	{
+		error = WaitForCommandState( usb, FALSE );
+
+		if ( error )
 		{
 			return ( error );
 		}
@@ -102,6 +156,7 @@ BTUSB_StartCommand( PTR context, const U8 *command, U32 length )
 	request->io_Data = (PTR) command;
 	request->io_Length = length;
 	request->io_TimeOut = HCI_USB_TIMEOUT;
+	request->io_Actual = 0;
 
 	error = BTUSB_Do( usb, request );
 	request->io_Data = NULL;
@@ -111,8 +166,29 @@ BTUSB_StartCommand( PTR context, const U8 *command, U32 length )
 		error = USB2Err_Host_RuntPacket;
 	}
 
-	if ( ! error )
+	if ( ( ! error ) || ( request->io_Actual == length ) )
 	{
+		if ( usb->CommandCredits )
+		{
+			usb->CommandCredits--;
+		}
+
+		usb->CommandCreditUnknown = usb->CommandCredits == 0;
+
+		if ( retryReset )
+		{
+			usb->ResetRetried = TRUE;
+			usb->UncertainResponse = FALSE;
+		}
+
+		if ( error )
+		{
+			usb->UncertainResponse = TRUE;
+			usb->UncertainOpcode = opcode;
+
+			return ( error );
+		}
+
 		usb->CommandOpcode = opcode;
 		usb->ResponsePending = TRUE;
 

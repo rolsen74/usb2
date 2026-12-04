@@ -21,6 +21,13 @@ BTUSB_Open( struct BTUSB *usb, struct USB2_DriverMessage *message, U8 endpoint, 
 	usb->InterfaceNumber = message->Interface->IFC_Num;
 	usb->CommandRecipient = recipient;
 	usb->EventPending = BTUSB_EVENT_IDLE;
+	usb->EventPollOnly = FALSE;
+	usb->ACLTrace = (struct BTUSBACLTrace) { .Handle = 0xffff };
+	usb->CommandCredits = 1;
+	usb->CommandCreditUnknown = FALSE;
+	usb->ReadDeadline = 0;
+	usb->DeferredHead = 0;
+	usb->DeferredCount = 0;
 	usb->PrefetchEvents = FALSE;
 	usb->TimerPort = NULL;
 	usb->TimerRequest = NULL;
@@ -36,9 +43,12 @@ BTUSB_Open( struct BTUSB *usb, struct USB2_DriverMessage *message, U8 endpoint, 
 	usb->Detached = FALSE;
 	usb->Stopping = FALSE;
 	usb->CheckingReadiness = FALSE;
+	usb->ResetRetried = FALSE;
 	usb->Events = NULL;
 	usb->ACLIn = NULL;
 	usb->ACLOut = NULL;
+	usb->SCOIn = NULL;
+	usb->SCOOut = NULL;
 
 	usb->Registration = usb->USB2->USB2_Reg_RegisterTags( USB2Tag_Reg_DriverMessage, message,
 		USB2Tag_Reg_Title, "Bluetooth USB HCI", TAG_END );

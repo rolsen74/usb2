@@ -389,6 +389,47 @@ enum RNDISControlPhase
 
 // --
 
+S32
+RNDIS_NotificationReady( struct devUnit *unit, S32 failed )
+{
+	U64 now;
+
+	now = Now();
+
+	if ( failed )
+	{
+		unit->unit_RNDISNotifyRetry = now + RNDIS_POLL_INTERVAL;
+
+		return ( FALSE );
+	}
+
+	return ( now >= unit->unit_RNDISNotifyRetry );
+}
+
+// --
+
+U32
+RNDIS_Signals( struct devUnit *unit )
+{
+	U32 signals;
+
+	signals = 0;
+
+	if ( ( unit->unit_ECMNotify ) && ( ! unit->unit_RNDISNotifyDisabled ) && ( unit->unit_ECMPending ) )
+	{
+		signals |= unit->unit_ECMNotify->MsgPortBit;
+	}
+
+	if ( ( unit->unit_RNDISPhase != RNDIS_IDLE ) && ( unit->unit_RNDISPhase != RNDIS_WAIT ) )
+	{
+		signals |= unit->unit_USBRegister->Res_Control->MsgPortBit;
+	}
+
+	return ( signals );
+}
+
+// --
+
 static void
 SubmitControl( struct devUnit *unit, U32 phase, U16 length, U64 now )
 {
@@ -417,9 +458,14 @@ SubmitControl( struct devUnit *unit, U32 phase, U16 length, U64 now )
 	unit->unit_RNDISPhase = phase;
 	unit->unit_RNDISAborting = FALSE;
 
-	if ( ( phase == RNDIS_READ ) && ( unit->unit_RNDISNotices ) )
+	if ( phase == RNDIS_READ )
 	{
-		unit->unit_RNDISNotices--;
+		unit->unit_RNDISResponsePoll = now + RNDIS_POLL_INTERVAL;
+
+		if ( unit->unit_RNDISNotices )
+		{
+			unit->unit_RNDISNotices--;
+		}
 	}
 
 	IExec->SendIO( (PTR) io );
@@ -465,6 +511,7 @@ StartRuntime( struct devUnit *unit, U32 operation, U64 now )
 	id = operation == RNDIS_RESET ? 0 : ++unit->unit_RNDISRequest;
 	unit->unit_RNDISOperation = operation;
 	unit->unit_RNDISDeadline = now + RNDIS_CONTROL_TIMEOUT;
+	unit->unit_RNDISResponsePoll = now;
 
 	memset( request, 0, size );
 
@@ -637,7 +684,7 @@ RNDIS_Service( struct devUnit *unit, S32 notified )
 					( ( unit->unit_RNDISOperation == RNDIS_RESET ) ||
 					  ( CDC_Get32( response + 8 ) == unit->unit_RNDISRequest ) ) )
 				{
-					FinishRuntime( unit, response, now < unit->unit_RNDISDeadline ? length : 0, now );
+					FinishRuntime( unit, response, unit->unit_RNDISAborting ? 0 : length, now );
 
 					return;
 				}
@@ -647,13 +694,13 @@ RNDIS_Service( struct devUnit *unit, S32 notified )
 
 	if ( unit->unit_RNDISOperation )
 	{
-		if ( now < unit->unit_RNDISDeadline )
-		{
-			SubmitControl( unit, RNDIS_READ, sizeof( unit->unit_RNDISControl ), now );
-		}
-		else
+		if ( now >= unit->unit_RNDISDeadline )
 		{
 			FinishRuntime( unit, response, 0, now );
+		}
+		else if ( ( unit->unit_RNDISNotices ) || ( now >= unit->unit_RNDISResponsePoll ) )
+		{
+			SubmitControl( unit, RNDIS_READ, sizeof( unit->unit_RNDISControl ), now );
 		}
 
 		return;
@@ -665,24 +712,26 @@ RNDIS_Service( struct devUnit *unit, S32 notified )
 	{
 		SubmitControl( unit, RNDIS_READ, sizeof( unit->unit_RNDISControl ), now );
 	}
-	else if ( unit->unit_RNDISResetPending )
+	else if ( ( unit->unit_RNDISResetPending ) && ( now >= unit->unit_RNDISRetry ) )
 	{
-		if ( now >= unit->unit_RNDISRetry )
-		{
-			StartRuntime( unit, unit->unit_RNDISFilterPending ? RNDIS_SET : RNDIS_RESET, now );
-		}
+		StartRuntime( unit, unit->unit_RNDISFilterPending ? RNDIS_SET : RNDIS_RESET, now );
 	}
-	else if ( now - unit->unit_RNDISActivity >= 5000000U )
+	else if ( ( ! unit->unit_RNDISResetPending ) && ( now - unit->unit_RNDISActivity >= 5000000U ) )
 	{
 		unit->unit_RNDISActivity = now;
 
 		StartRuntime( unit, RNDIS_KEEPALIVE, now );
 	}
-	else if ( now >= unit->unit_RNDISMediaPoll )
+	else if ( ( ! unit->unit_RNDISResetPending ) && ( now >= unit->unit_RNDISMediaPoll ) )
 	{
 		unit->unit_RNDISMediaPoll = now + 5000000U;
 
 		StartRuntime( unit, RNDIS_QUERY, now );
+	}
+	else if ( ( ( ! unit->unit_ECMPending ) || ( unit->unit_RNDISNotifyDisabled ) ) &&
+		( now >= unit->unit_RNDISResponsePoll ) )
+	{
+		SubmitControl( unit, RNDIS_READ, sizeof( unit->unit_RNDISControl ), now );
 	}
 }
 

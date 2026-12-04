@@ -131,26 +131,7 @@ Run( struct UWBController *controller )
 			break;
 		}
 
-		if ( controller->EventStall )
-		{
-			controller->EventStall = FALSE;
-
-			if ( ! controller->USB->USB2_EPRes_Destall( controller->Events ) )
-			{
-				controller->EventRetry = TRUE;
-			}
-		}
-
-		if ( controller->EventRetry )
-		{
-			controller->ClockRequest->Request.io_Command = TR_ADDREQUEST;
-			controller->ClockRequest->Time.Seconds = 0;
-			controller->ClockRequest->Time.Microseconds = UWB_RETRY_US;
-
-			IExec->DoIO( &controller->ClockRequest->Request );
-
-			controller->EventRetry = FALSE;
-		}
+		UWB_RecoverEvents( controller );
 
 		UWB_StartEvents( controller );
 
@@ -164,9 +145,13 @@ Run( struct UWBController *controller )
 
 			signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
 		}
-		else
+		else if ( ! controller->EventStall )
 		{
 			signals = IExec->Wait( mask );
+		}
+		else
+		{
+			signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
 		}
 
 		UWB_Check_Stop( controller, signals );
@@ -184,6 +169,91 @@ Run( struct UWBController *controller )
 
 		IExec->ReplyMsg( &request->Message );
 	}
+}
+
+// --
+
+static S32
+OpenEvents( struct UWBController *controller, struct USB2_DriverMessage *msg )
+{
+	const U8 *descriptor;
+
+	U32 size;
+	U32 length;
+	U8 alternate;
+	U8 chosen;
+	U8 endpoint;
+	S32 matched;
+	S32 found;
+
+	descriptor = (PTR) msg->ConfigDescriptors;
+	alternate = 0;
+	chosen = 0;
+	endpoint = 0;
+	matched = FALSE;
+	found = FALSE;
+
+	if ( ( ! descriptor ) ||
+		( controller->USB->USB2_Attr_Get( controller->Registration->FKT_ID,
+			USB2Tag_Attr_ConfigSize, &size, sizeof( size ) ) != sizeof( size ) ) )
+	{
+		return ( FALSE );
+	}
+
+	while ( size >= 2 )
+	{
+		length = descriptor[0];
+
+		if ( ( length < 2 ) || ( length > size ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( descriptor[1] == DSCTYPE_Interface )
+		{
+			matched = ( length >= 9 ) && ( descriptor[2] == controller->Info.InterfaceNumber ) &&
+				( descriptor[5] == USBCLASS_Wireless_Controller ) &&
+				( descriptor[6] == USB2_UWB_CLASS_SUBCLASS ) && ( descriptor[7] == USB2_UWB_CLASS_PROTOCOL );
+
+			if ( matched )
+			{
+				alternate = descriptor[3];
+			}
+		}
+		else if ( ( matched ) && ( length >= 7 ) && ( descriptor[1] == DSCTYPE_EndPoint ) &&
+			( descriptor[2] & EPADR_Dir_In ) && ( EPADR_Dir_Number( descriptor[2] ) ) &&
+			( ( descriptor[3] & EPATT_Type_Mask ) == EPATT_Type_Interrupt ) &&
+			( descriptor[4] || ( descriptor[5] & 7 ) ) && ( ( ! found ) || ( alternate < chosen ) ) )
+		{
+			found = TRUE;
+			chosen = alternate;
+			endpoint = descriptor[2];
+		}
+
+		descriptor += length;
+		size -= length;
+	}
+
+	if ( ( size ) || ( ! found ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( chosen != msg->InterfaceDescriptor->AlternateSetting ) &&
+		( ! controller->USB->USB2_Ifc_SetAlt( controller->Registration, msg->Interface, chosen ) ) )
+	{
+		return ( FALSE );
+	}
+
+	controller->Events = controller->USB->USB2_EPRes_ObtainTags( controller->Registration,
+		USB2Tag_EPRes_InterfaceNr, controller->Info.InterfaceNumber, USB2Tag_EPRes_EndPointNr, endpoint,
+		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_AllowShortPackets, TRUE,
+		USB2Tag_EPRes_BufferSize, UWB_EVENT_BUFFER_SIZE, TAG_END );
+
+	return ( ( controller->Events ) && ( controller->Events->EndPointMax ) &&
+		( controller->Events->Buffers ) && ( controller->Events->Buffers[0] ) &&
+		( controller->Events->BufferSize >= 11 ) && ( controller->Events->IORequests ) &&
+		( controller->Events->IORequests[0] ) );
 }
 
 // --
@@ -245,15 +315,7 @@ UWB_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 		goto bailout;
 	}
 
-	controller->Events = usb->USB2_EPRes_ObtainTags( controller->Registration,
-		USB2Tag_EPRes_InterfaceNr, desc->InterfaceNumber,
-		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_EPDirection, EPADR_Dir_In,
-		USB2Tag_EPRes_AllowShortPackets, TRUE, USB2Tag_EPRes_BufferSize, UWB_EVENT_BUFFER_SIZE,
-		TAG_END );
-
-	if ( ( ! controller->Events ) || ( ! controller->Events->Buffers ) || ( ! controller->Events->Buffers[0] ) ||
-		( controller->Events->BufferSize < 11 ) || ( ! controller->Events->IORequests ) ||
-		( ! controller->Events->IORequests[0] ) )
+	if ( ! OpenEvents( controller, msg ) )
 	{
 		goto bailout;
 	}

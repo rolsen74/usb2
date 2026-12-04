@@ -55,6 +55,7 @@ struct AMPSession
 	S32 PhysicalCompleteSeen;
 	S32 PhysicalDisconnected;
 	S32 Detached;
+	S32 Closing;
 };
 
 // --
@@ -294,34 +295,6 @@ ReadEvent( struct AMPSession *session, struct AMPEvent *event, U64 deadline )
 // --
 
 static S32
-KeepEvent( struct AMPSession *session, const struct AMPEvent *event )
-{
-	const U8 *bytes;
-
-	bytes = event->Bytes;
-
-	// An opcode of zero grants command credits without completing a command.
-	if ( ( ( bytes[0] == 0x0e ) && ( ! Word( bytes + 3 ) ) ) ||
-		( ( bytes[0] == 0x0f ) && ( ! Word( bytes + 4 ) ) ) )
-	{
-		return ( TRUE );
-	}
-
-	if ( session->Count == AMP_EVENT_QUEUE )
-	{
-		fputs( "AMP event queue full. Read events before issuing more commands.\n", stderr );
-
-		return ( FALSE );
-	}
-
-	session->Queued[session->Count++] = *event;
-
-	return ( TRUE );
-}
-
-// --
-
-static S32
 MatchEvent( const struct AMPEvent *event, U8 wanted, U8 handle )
 {
 	if ( ! wanted )
@@ -354,6 +327,45 @@ static S32
 ManagedEvent( const struct AMPEvent *event, U8 handle )
 {
 	return ( ( handle ) && ( event->Bytes[0] ) && ( MatchEvent( event, event->Bytes[0], handle ) ) );
+}
+
+// --
+
+static S32
+KeepEvent( struct AMPSession *session, const struct AMPEvent *event )
+{
+	const U8 *bytes;
+
+	bytes = event->Bytes;
+
+	// An opcode of zero grants command credits without completing a command.
+	if ( ( ( bytes[0] == 0x0e ) && ( ! Word( bytes + 3 ) ) ) ||
+		( ( bytes[0] == 0x0f ) && ( ! Word( bytes + 4 ) ) ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( ( session->Closing ) &&
+		( ! ManagedEvent( event, session->PhysicalHandle ) ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( session->Count == AMP_EVENT_QUEUE )
+	{
+		if ( session->Closing )
+		{
+			return ( TRUE );
+		}
+
+		fputs( "AMP event queue full. Read events before issuing more commands.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	session->Queued[session->Count++] = *event;
+
+	return ( TRUE );
 }
 
 // --
@@ -624,6 +636,27 @@ WriteAssoc( struct AMPSession *session, U8 handle, const U8 *data, U32 size )
 	}
 
 	return ( TRUE );
+}
+
+// --
+
+static void
+DropScriptEvents( struct AMPSession *session )
+{
+	U32 read;
+	U32 keep;
+
+	keep = 0;
+
+	for ( read = 0; read < session->Count; read++ )
+	{
+		if ( ManagedEvent( session->Queued + read, session->PhysicalHandle ) )
+		{
+			session->Queued[keep++] = session->Queued[read];
+		}
+	}
+
+	session->Count = keep;
 }
 
 // --
@@ -1114,6 +1147,9 @@ done:
 		SetSignal( 0, SIGBREAKF_CTRL_C );
 
 		session.WaitMS = AMP_WAIT_DEFAULT_MS;
+		session.Closing = TRUE;
+
+		DropScriptEvents( &session );
 
 		if ( ! StopPhysical( &session ) )
 		{

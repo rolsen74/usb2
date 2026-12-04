@@ -159,6 +159,8 @@ struct NCMRxOffloads
 	U64 unit_RNDISRetry; \
 	U64 unit_RNDISDeadline; \
 	U64 unit_RNDISMediaPoll; \
+	U64 unit_RNDISResponsePoll; \
+	U64 unit_RNDISNotifyRetry; \
 	U32 unit_RNDISOperation; \
 	U32 unit_RNDISPhase; \
 	U8 unit_RNDISShorts; \
@@ -253,8 +255,9 @@ struct NCMRxOffloads
 #define WIRED_RELEASE_RX_OWNER NCM_ReleaseRXOwner
 #define WIRED_SERVICE_RX_OWNER NCM_ServiceRXOwner
 #define WIRED_ACCOUNT_TX(entry) ( (entry)->Request->ios2_Req.io_Command != USB2_ETH_CMD_MBIM_STREAM )
-#define WIRED_LINK_NOTIFY_SIGNAL(unit) ( ( (unit)->unit_NCMExternal || (unit)->unit_MBIMRecovery.Step || (unit)->unit_MBIMStreamControl ) && (unit)->unit_ECMNotify ? \
-	( unit )->unit_ECMNotify->MsgPortBit : 0 )
+#define WIRED_LINK_NOTIFY_SIGNAL(unit) ( ( (unit)->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) ? RNDIS_Signals( unit ) : \
+	( ( ( (unit)->unit_NCMExternal || (unit)->unit_MBIMRecovery.Step || (unit)->unit_MBIMStreamControl ) && \
+	  (unit)->unit_ECMNotify ) ? (unit)->unit_ECMNotify->MsgPortBit : 0 ) )
 #define WIRED_PAYLOAD_MTU(unit) ( ( unit )->unit_CDCSubclass == CDC_SUBCLASS_MBIM ? \
 	( unit )->unit_MBIMMTU : ETHERNET_PAYLOAD_MTU )
 
@@ -345,6 +348,8 @@ U32 RNDIS_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 void RNDIS_CancelControl( struct devUnit *unit );
 void RNDIS_Activity( struct devUnit *unit );
 void RNDIS_Halt( struct devUnit *unit );
+S32 RNDIS_NotificationReady( struct devUnit *unit, S32 failed );
+U32 RNDIS_Signals( struct devUnit *unit );
 void RNDIS_Service( struct devUnit *unit, S32 notified );
 S32 Wired_LocalMAC( struct devUnit *unit );
 S32 EEM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );

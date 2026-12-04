@@ -214,13 +214,18 @@ Wired_PHYLink( struct devUnit *unit )
 		{
 			unit->unit_NCMNotifyLength = 0;
 
-			if ( ( error == USB2Err_Host_Stall ) && ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) )
+			if ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS )
 			{
-				unit->unit_RNDISNotifyDisabled = TRUE;
+				if ( error == USB2Err_Host_Stall )
+				{
+					unit->unit_RNDISNotifyDisabled = TRUE;
+				}
 
-			RNDIS_Service( unit, FALSE );
+				RNDIS_NotificationReady( unit, TRUE );
 
-			return ( unit->unit_ECMLink );
+				RNDIS_Service( unit, FALSE );
+
+				return ( unit->unit_ECMLink );
 			}
 		}
 		else if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_NCM ) ||
@@ -249,6 +254,10 @@ Wired_PHYLink( struct devUnit *unit )
 				mbim_notified = MBIM_ResponseAvailable( unit, io );
 			}
 		}
+		if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) && ( ! rndis_notified ) )
+		{
+			RNDIS_NotificationReady( unit, TRUE );
+		}
 	}
 
 	if ( mbim_notified )
@@ -263,6 +272,13 @@ Wired_PHYLink( struct devUnit *unit )
 	if ( unit->unit_CDCSubclass == CDC_SUBCLASS_MBIM )
 	{
 		MBIM_UpdateLink( unit );
+	}
+
+	if ( ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) && ( ! RNDIS_NotificationReady( unit, FALSE ) ) )
+	{
+		RNDIS_Service( unit, rndis_notified );
+
+		return ( unit->unit_ECMLink );
 	}
 
 	io->io_Command = CMD_READ;

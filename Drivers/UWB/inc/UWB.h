@@ -78,6 +78,7 @@ S32 UWB_Check_Stop( struct UWBController *controller, U32 signals );
 void UWB_Read_Info( struct UWBController *controller );
 void UWB_Exchange( struct UWBController *controller, struct UWBRequest *command );
 void UWB_PollEvents( struct UWBController *controller, const U8 *match, struct UWBRequest *command );
+void UWB_RecoverEvents( struct UWBController *controller );
 void UWB_StartEvents( struct UWBController *controller );
 void UWB_StopEvents( struct UWBController *controller );
 U32 UWB_Command( struct USB2UWBControlIFace *Self, USB2_ID function, U8 interface,

@@ -87,8 +87,8 @@ Each class registers an Ethernet unit on `usb2ethernet.device`.
   connectionless Ethernet, reads the MAC, and sets the receive filter.
   It handles link notifications and idle keepalives, sends one frame per
   message, and accepts bundled Ethernet messages. Runtime control requests
-  progress asynchronously so the Ethernet worker can continue handling
-  packets and detach while an exchange is pending. The driver checks media
+  progress on USB completion signals so the Ethernet worker can continue
+  handling packets and detach while an exchange is pending. The driver checks media
   state periodically and polls control replies when notifications are
   unavailable. It reports the permanent and active MAC addresses separately
   when the device supplies both.
