@@ -17,6 +17,7 @@
 
 #define AMP_COMMAND_SIZE 258U
 #define AMP_ACL_SIZE ( LEGACY_LIMIT + 4U )
+#define AMP_ACL_COMPLETE 0x30
 #define AMP_ASSOC_FRAGMENT 248U
 #define AMP_EVENT_QUEUE 8U
 #define AMP_READS 12U
@@ -26,11 +27,20 @@
 #define AMP_PHYSICAL_COMPLETE 0x40
 #define AMP_CHANNEL_SELECTED 0x41
 #define AMP_PHYSICAL_DISCONNECTED 0x42
+#define AMP_LOGICAL_COMPLETE 0x45
+#define AMP_LOGICAL_DISCONNECTED 0x46
+#define AMP_COMPLETED_BLOCKS 0x48
+#define AMP_PHYSICAL_EVENTS 0x07
+#define AMP_LOGICAL_EVENTS 0x60
+#define AMP_BLOCK_EVENTS 0x01
+#define AMP_LOGICAL_HANDLE_MAX 0x0eff
+#define AMP_FLOW_SPEC_SIZE 16
 
 struct AMPEvent
 {
 	U32 Length;
 	U8 Bytes[AMP_EVENT_SIZE];
+	S32 ManagedLogical;
 };
 
 struct AMPSession
@@ -45,12 +55,23 @@ struct AMPSession
 	U32 WaitMS;
 	U16 Interface;
 	U16 MaxAssoc;
+	U16 LogicalHandle;
 	U8 Credits;
 	U8 PhysicalHandle;
+	U8 LogicalFlow;
+	U8 EventMask[8];
 	U8 UsedHandles[32];
 	U8 CommandStatus;
 	S32 CommandSent;
 	S32 PhysicalCompleteSeen;
+	S32 PhysicalReady;
+	S32 LogicalPending;
+	S32 LogicalActive;
+	S32 LogicalDisconnected;
+	S32 LogicalStopSent;
+	S32 ManagedLogical;
+	S32 RawLogical;
+	S32 RawACLSent;
 	S32 PhysicalDisconnected;
 	S32 Detached;
 	S32 Closing;
@@ -152,6 +173,7 @@ ReadEvent( struct AMPSession *session, struct AMPEvent *event, U64 deadline )
 	}
 
 	event->Length = actual;
+	event->ManagedLogical = FALSE;
 
 	if ( event->Bytes[0] == 0x0e )
 	{
@@ -166,6 +188,29 @@ ReadEvent( struct AMPSession *session, struct AMPEvent *event, U64 deadline )
 	{
 		session->PhysicalCompleteSeen = TRUE;
 	}
+	else if ( ( session->LogicalPending ) && ( actual == 7 ) &&
+		( event->Bytes[0] == AMP_LOGICAL_COMPLETE ) && ( event->Bytes[5] == session->PhysicalHandle ) &&
+		( event->Bytes[6] == session->LogicalFlow ) )
+	{
+		event->ManagedLogical = TRUE;
+
+		if ( ( ! event->Bytes[2] ) && ( Word( event->Bytes + 3 ) <= AMP_LOGICAL_HANDLE_MAX ) )
+		{
+			session->LogicalHandle = Word( event->Bytes + 3 );
+			session->LogicalActive = TRUE;
+		}
+	}
+	else if ( ( session->LogicalActive ) && ( actual == 6 ) &&
+		( event->Bytes[0] == AMP_LOGICAL_DISCONNECTED ) &&
+		( Word( event->Bytes + 3 ) == session->LogicalHandle ) )
+	{
+		event->ManagedLogical = TRUE;
+
+		if ( ! event->Bytes[2] )
+		{
+			session->LogicalDisconnected = TRUE;
+		}
+	}
 	else if ( ( session->PhysicalHandle ) && ( actual == 5 ) && ( event->Bytes[0] == AMP_PHYSICAL_DISCONNECTED ) &&
 		( ! event->Bytes[2] ) && ( event->Bytes[3] == session->PhysicalHandle ) )
 	{
@@ -178,7 +223,7 @@ ReadEvent( struct AMPSession *session, struct AMPEvent *event, U64 deadline )
 // --
 
 static S32
-MatchEvent( const struct AMPEvent *event, U8 wanted, U8 handle )
+MatchEvent( const struct AMPEvent *event, U8 wanted, U16 selector )
 {
 	if ( ! wanted )
 	{
@@ -190,16 +235,26 @@ MatchEvent( const struct AMPEvent *event, U8 wanted, U8 handle )
 		return ( FALSE );
 	}
 
-	if ( ! handle )
+	if ( ! selector )
 	{
 		return ( TRUE );
 	}
 
 	switch ( wanted )
 	{
-		case AMP_CHANNEL_SELECTED: return ( ( event->Length == 3 ) && ( event->Bytes[2] == handle ) );
-		case AMP_PHYSICAL_COMPLETE: return ( ( event->Length == 4 ) && ( event->Bytes[3] == handle ) );
-		case AMP_PHYSICAL_DISCONNECTED: return ( ( event->Length == 5 ) && ( event->Bytes[3] == handle ) );
+		case AMP_CHANNEL_SELECTED: return ( ( event->Length == 3 ) && ( event->Bytes[2] == selector ) );
+		case AMP_PHYSICAL_COMPLETE: return ( ( event->Length == 4 ) && ( event->Bytes[3] == selector ) );
+		case AMP_PHYSICAL_DISCONNECTED: return ( ( event->Length == 5 ) && ( event->Bytes[3] == selector ) );
+		case AMP_LOGICAL_COMPLETE:
+		{
+			return ( ( event->ManagedLogical ) && ( event->Bytes[5] == ( selector >> 8 ) ) &&
+				( event->Bytes[6] == (U8) selector ) );
+		}
+		case AMP_LOGICAL_DISCONNECTED:
+		{
+			// A zero selector is a wildcard, while logical handle zero is valid.
+			return ( ( event->ManagedLogical ) && ( Word( event->Bytes + 3 ) == selector - 1 ) );
+		}
 		default: return ( FALSE );
 	}
 }
@@ -207,9 +262,19 @@ MatchEvent( const struct AMPEvent *event, U8 wanted, U8 handle )
 // --
 
 static S32
-ManagedEvent( const struct AMPEvent *event, U8 handle )
+ManagedEvent( const struct AMPSession *session, const struct AMPEvent *event )
 {
-	return ( ( handle ) && ( event->Bytes[0] ) && ( MatchEvent( event, event->Bytes[0], handle ) ) );
+	U8 code;
+
+	code = event->Bytes[0];
+
+	if ( ( code == AMP_LOGICAL_COMPLETE ) || ( code == AMP_LOGICAL_DISCONNECTED ) )
+	{
+		return ( event->ManagedLogical );
+	}
+
+	return ( ( session->PhysicalHandle ) && ( code ) &&
+		( MatchEvent( event, code, session->PhysicalHandle ) ) );
 }
 
 // --
@@ -229,7 +294,7 @@ KeepEvent( struct AMPSession *session, const struct AMPEvent *event )
 	}
 
 	if ( ( session->Closing ) &&
-		( ! ManagedEvent( event, session->PhysicalHandle ) ) )
+		( ! ManagedEvent( session, event ) ) )
 	{
 		return ( TRUE );
 	}
@@ -254,15 +319,23 @@ KeepEvent( struct AMPSession *session, const struct AMPEvent *event )
 // --
 
 static S32
-NextEvent( struct AMPSession *session, U8 wanted, U8 handle, struct AMPEvent *event )
+NextEvent( struct AMPSession *session, U8 wanted, U16 selector, struct AMPEvent *event )
 {
 	U64 deadline;
 	U32 idx;
+	S32 logicalWait;
+
+	logicalWait = ( selector ) && ( ( wanted == AMP_LOGICAL_COMPLETE ) || ( wanted == AMP_LOGICAL_DISCONNECTED ) );
+
+	if ( ( logicalWait ) && ( session->PhysicalDisconnected ) )
+	{
+		return ( FALSE );
+	}
 
 	for ( idx = 0; idx < session->Count; idx++ )
 	{
-		if ( ( MatchEvent( session->Queued + idx, wanted, handle ) ) &&
-			( ( handle ) || ( ! ManagedEvent( session->Queued + idx, session->PhysicalHandle ) ) ) )
+		if ( ( MatchEvent( session->Queued + idx, wanted, selector ) ) &&
+			( ( selector ) || ( ! ManagedEvent( session, session->Queued + idx ) ) ) )
 		{
 			*event = session->Queued[idx];
 			session->Count--;
@@ -283,8 +356,15 @@ NextEvent( struct AMPSession *session, U8 wanted, U8 handle, struct AMPEvent *ev
 			return ( FALSE );
 		}
 
-		if ( ( MatchEvent( event, wanted, handle ) ) &&
-			( ( handle ) || ( ! ManagedEvent( event, session->PhysicalHandle ) ) ) )
+		if ( ( logicalWait ) && ( session->PhysicalDisconnected ) )
+		{
+			KeepEvent( session, event );
+
+			return ( FALSE );
+		}
+
+		if ( ( MatchEvent( event, wanted, selector ) ) &&
+			( ( selector ) || ( ! ManagedEvent( session, event ) ) ) )
 		{
 			return ( TRUE );
 		}
@@ -524,6 +604,331 @@ WriteAssoc( struct AMPSession *session, U8 handle, const U8 *data, U32 size )
 // --
 
 static void
+ReleaseLogical( struct AMPSession *session )
+{
+	U32 read;
+	U32 keep;
+
+	keep = 0;
+
+	for ( read = 0; read < session->Count; read++ )
+	{
+		if ( session->Queued[read].ManagedLogical )
+		{
+			continue;
+		}
+
+		session->Queued[keep++] = session->Queued[read];
+	}
+
+	session->Count = keep;
+	session->LogicalPending = FALSE;
+	session->LogicalActive = FALSE;
+	session->LogicalDisconnected = FALSE;
+	session->LogicalStopSent = FALSE;
+}
+
+// --
+
+static S32
+StopLogical( struct AMPSession *session )
+{
+	struct AMPEvent event;
+
+	U8 command[5];
+	U16 handle;
+	S32 accepted;
+
+	handle = session->LogicalHandle;
+
+	if ( ( ! session->LogicalDisconnected ) && ( ! session->PhysicalDisconnected ) )
+	{
+		if ( session->LogicalStopSent )
+		{
+			return ( FALSE );
+		}
+
+		command[0] = 0x3a;
+		command[1] = 0x04;
+		command[2] = 2;
+		command[3] = handle;
+		command[4] = handle >> 8;
+
+		accepted = Command( session, command, sizeof( command ), &event );
+
+		session->LogicalStopSent = ( session->CommandSent ) && ( ! session->CommandStatus );
+
+		if ( ! accepted )
+		{
+			if ( session->CommandStatus != 0x02 )
+			{
+				return ( FALSE );
+			}
+		}
+		else if ( ( event.Bytes[0] != 0x0f ) ||
+			( ( ! session->LogicalDisconnected ) &&
+			  ( ( ! NextEvent( session, AMP_LOGICAL_DISCONNECTED, handle + 1, &event ) ) || ( event.Bytes[2] ) ) ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	ReleaseLogical( session );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+StartLogical( struct AMPSession *session, S32 accept, const char *flows )
+{
+	struct AMPEvent event;
+
+	U8 command[4 + AMP_FLOW_SPEC_SIZE * 2];
+	U8 mask[11];
+
+	if ( ( ! session->PhysicalReady ) || ( session->PhysicalDisconnected ) ||
+		( session->LogicalPending ) || ( ( session->LogicalActive ) && ( ! session->LogicalDisconnected ) ) ||
+		( session->RawLogical ) )
+	{
+		fputs( "A connected managed physical link with no active logical link is required.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( Load( flows, command + 4, sizeof( command ) - 4 ) != sizeof( command ) - 4 )
+	{
+		fputs( "Expected a 32-byte file with transmit and receive AMP flow specifications.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	ReleaseLogical( session );
+
+	if ( ! session->ManagedLogical )
+	{
+		memcpy( mask + 3, session->EventMask, sizeof( session->EventMask ) );
+
+		mask[0] = 0x63;
+		mask[1] = 0x0c;
+		mask[2] = 8;
+		mask[3] |= AMP_PHYSICAL_EVENTS | AMP_LOGICAL_EVENTS;
+		mask[4] |= AMP_BLOCK_EVENTS;
+
+		if ( ( ! Command( session, mask, sizeof( mask ), &event ) ) || ( event.Bytes[0] != 0x0e ) )
+		{
+			return ( FALSE );
+		}
+
+		memcpy( session->EventMask, mask + 3, sizeof( session->EventMask ) );
+
+		session->ManagedLogical = TRUE;
+	}
+
+	if ( session->PhysicalDisconnected )
+	{
+		return ( FALSE );
+	}
+
+	command[0] = accept ? 0x39 : 0x38;
+	command[1] = 0x04;
+	command[2] = sizeof( command ) - 3;
+	command[3] = session->PhysicalHandle;
+	session->LogicalFlow = command[4];
+	session->LogicalPending = TRUE;
+
+	if ( ! Command( session, command, sizeof( command ), &event ) )
+	{
+		if ( ( ! session->CommandSent ) || ( session->CommandStatus ) )
+		{
+			session->LogicalPending = FALSE;
+		}
+
+		return ( FALSE );
+	}
+
+	if ( ( event.Bytes[0] != 0x0f ) ||
+		( ! NextEvent( session, AMP_LOGICAL_COMPLETE,
+			( (U16) session->PhysicalHandle << 8 ) | session->LogicalFlow, &event ) ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( event.Bytes[2] )
+	{
+		fprintf( stderr, "AMP logical link failed (HCI status $%02X).\n", (unsigned) event.Bytes[2] );
+
+		return ( FALSE );
+	}
+
+	if ( ( ! session->LogicalActive ) || ( session->PhysicalDisconnected ) || ( session->LogicalDisconnected ) )
+	{
+		fputs( "The AMP logical completion did not establish a usable link.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	session->LogicalPending = FALSE;
+
+	printf( "AMP logical handle $%04X connected.\n", (unsigned) session->LogicalHandle );
+
+	return ( TRUE );
+}
+
+// --
+
+static S32
+CompletedBlocks( const struct AMPEvent *event, U16 handle, U32 expected )
+{
+	const U8 *bytes;
+
+	U32 offset;
+	U32 packets;
+	U32 blocks;
+
+	bytes = event->Bytes;
+
+	if ( ( event->Length < 5 ) || ( event->Length != 5U + 6U * bytes[4] ) )
+	{
+		return ( -1 );
+	}
+
+	packets = 0;
+	blocks = 0;
+
+	for ( offset = 5; offset < event->Length; offset += 6 )
+	{
+		if ( Word( bytes + offset ) == handle )
+		{
+			packets += Word( bytes + offset + 2 );
+			blocks += Word( bytes + offset + 4 );
+		}
+	}
+
+	if ( ( ! packets ) && ( ! blocks ) )
+	{
+		return ( 0 );
+	}
+
+	return ( ( ( packets == 1 ) && ( blocks == expected ) ) ? 1 : -1 );
+}
+
+// --
+
+static S32
+SendLogical( struct AMPSession *session, U8 *data, U32 length )
+{
+	struct AMPEvent event;
+
+	U8 mode[3];
+	U8 limits[3];
+	U64 deadline;
+	U32 payload;
+	U32 blockSize;
+	U32 blocks;
+	S32 completed;
+
+	mode[0] = 0x66;
+	mode[1] = 0x0c;
+	mode[2] = 0;
+	limits[0] = 0x0a;
+	limits[1] = 0x10;
+	limits[2] = 0;
+
+	if ( ( length <= 4 ) || ( ( data[1] & 0xf0 ) != AMP_ACL_COMPLETE ) )
+	{
+		fputs( "Managed AMP ACL requires a complete point-to-point PDU.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( ( ! session->LogicalActive ) || ( session->LogicalDisconnected ) || ( session->PhysicalDisconnected ) )
+	{
+		fputs( "No connected managed AMP logical link.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( session->RawACLSent )
+	{
+		fputs( "Managed ACL sends require a session without previous raw ACL sends.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( ( ! Command( session, mode, sizeof( mode ), &event ) ) || ( event.Bytes[0] != 0x0e ) ||
+		( event.Length != 7 ) || ( event.Bytes[6] != 1 ) ||
+		( ! Command( session, limits, sizeof( limits ), &event ) ) || ( event.Bytes[0] != 0x0e ) ||
+		( event.Length != 12 ) || ( session->LogicalDisconnected ) || ( session->PhysicalDisconnected ) )
+	{
+		fputs( "Could not read the AMP controller's data-block flow control limits.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	payload = length - 4;
+	blockSize = Word( event.Bytes + 8 );
+
+	if ( ( ! blockSize ) || ( payload > Word( event.Bytes + 6 ) ) )
+	{
+		fputs( "AMP ACL payload exceeds the controller limits or block size is invalid.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	blocks = ( payload + blockSize - 1 ) / blockSize;
+
+	if ( blocks > Word( event.Bytes + 10 ) )
+	{
+		fputs( "The AMP controller has too few data blocks for this ACL frame.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	data[0] = session->LogicalHandle;
+	data[1] = ( data[1] & 0xf0 ) | ( session->LogicalHandle >> 8 );
+
+	if ( Legacy_BulkTransfer( session->Output, data, length, FALSE ) != (S32) length )
+	{
+		return ( FALSE );
+	}
+
+	deadline = Legacy_AMPNow() + (U64) session->WaitMS * 1000U;
+
+	// One managed frame may be outstanding. Refresh the block pool size before the next send.
+	for ( ;; )
+	{
+		if ( ! ReadEvent( session, &event, deadline ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( event.Bytes[0] == AMP_COMPLETED_BLOCKS )
+		{
+			completed = CompletedBlocks( &event, session->LogicalHandle, blocks );
+
+			if ( completed )
+			{
+				if ( completed < 0 )
+				{
+					fputs( "Invalid AMP data-block completion.\n", stderr );
+				}
+
+				return ( completed > 0 );
+			}
+		}
+
+		if ( ( ! KeepEvent( session, &event ) ) || ( session->LogicalDisconnected ) || ( session->PhysicalDisconnected ) )
+		{
+			return ( FALSE );
+		}
+	}
+}
+
+// --
+
+static void
 DropScriptEvents( struct AMPSession *session )
 {
 	U32 read;
@@ -533,7 +938,7 @@ DropScriptEvents( struct AMPSession *session )
 
 	for ( read = 0; read < session->Count; read++ )
 	{
-		if ( ManagedEvent( session->Queued + read, session->PhysicalHandle ) )
+		if ( ManagedEvent( session, session->Queued + read ) )
 		{
 			session->Queued[keep++] = session->Queued[read];
 		}
@@ -554,15 +959,20 @@ ReleasePhysical( struct AMPSession *session )
 
 	for ( read = 0; read < session->Count; read++ )
 	{
-		if ( ! ManagedEvent( session->Queued + read, session->PhysicalHandle ) )
+		if ( ! ManagedEvent( session, session->Queued + read ) )
 		{
 			session->Queued[keep++] = session->Queued[read];
 		}
 	}
 
 	session->Count = keep;
+	ReleaseLogical( session );
+
 	session->PhysicalHandle = 0;
 	session->PhysicalCompleteSeen = FALSE;
+	session->PhysicalReady = FALSE;
+	session->ManagedLogical = FALSE;
+	session->RawLogical = FALSE;
 	session->PhysicalDisconnected = FALSE;
 }
 
@@ -575,6 +985,12 @@ StopPhysical( struct AMPSession *session )
 
 	U8 command[5];
 	U8 handle;
+
+	if ( session->LogicalActive )
+	{
+		// Physical teardown also removes any remaining logical links.
+		StopLogical( session );
+	}
 
 	handle = session->PhysicalHandle;
 	command[0] = 0x37;
@@ -642,7 +1058,7 @@ StartPhysical( struct AMPSession *session, U8 handle, S32 accept, const char *ke
 	mask[0] = 0x63;
 	mask[1] = 0x0c;
 	mask[2] = 8;
-	mask[3] = 7;
+	mask[3] = AMP_PHYSICAL_EVENTS;
 
 	if ( ( ! Command( session, mask, sizeof( mask ), &event ) ) || ( event.Bytes[0] != 0x0e ) )
 	{
@@ -650,6 +1066,8 @@ StartPhysical( struct AMPSession *session, U8 handle, S32 accept, const char *ke
 
 		return ( FALSE );
 	}
+
+	memcpy( session->EventMask, mask + 3, sizeof( session->EventMask ) );
 
 	length = Load( key, command + 5, 1 + AMP_KEY_MAX );
 	started = FALSE;
@@ -718,6 +1136,8 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 	U32 index;
 	U32 length;
 	U32 limit;
+	U16 opcode;
+	U8 eventMask;
 
 	path = Argument( line );
 
@@ -739,6 +1159,8 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 				return ( FALSE );
 			}
 
+			session->PhysicalReady = TRUE;
+
 			printf( "AMP physical handle $%02X connected.\n", (unsigned) session->PhysicalHandle );
 
 			return ( TRUE );
@@ -747,6 +1169,11 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 		if ( ! strcmp( line, "physical-stop" ) )
 		{
 			return ( StopPhysical( session ) );
+		}
+
+		if ( ( ! strcmp( line, "logical-stop" ) ) && ( session->LogicalActive ) )
+		{
+			return ( StopLogical( session ) );
 		}
 	}
 
@@ -767,6 +1194,11 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 		return ( TRUE );
 	}
 
+	if ( ( ! strcmp( line, "logical-create" ) ) || ( ! strcmp( line, "logical-accept" ) ) )
+	{
+		return ( StartLogical( session, ! strcmp( line, "logical-accept" ), path ) );
+	}
+
 	if ( ! strcmp( line, "command" ) )
 	{
 		length = Load( path, data, AMP_COMMAND_SIZE );
@@ -776,17 +1208,39 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 			return ( FALSE );
 		}
 
-		if ( ( session->PhysicalHandle ) && ( ( Word( data ) == 0x0c03 ) ||
-			( ( Word( data ) == 0x0c63 ) && ( ( length != 11 ) || ( ( data[3] & 7 ) != 7 ) ) ) ) )
+		opcode = Word( data );
+		eventMask = AMP_PHYSICAL_EVENTS | ( session->ManagedLogical ? AMP_LOGICAL_EVENTS : 0 );
+
+		if ( ( session->PhysicalHandle ) && ( ( opcode == 0x0c03 ) ||
+			( ( opcode == 0x0c63 ) && ( ( length != 11 ) || ( ( data[3] & eventMask ) != eventMask ) ||
+			  ( ( session->ManagedLogical ) && ( ! ( data[4] & AMP_BLOCK_EVENTS ) ) ) ) ) ||
+			( ( session->ManagedLogical ) && ( opcode == 0x0c67 ) ) ) )
 		{
 			fputs( "Stop the managed AMP link before changing its controller state.\n", stderr );
 
 			return ( FALSE );
 		}
 
+		if ( ( session->PhysicalHandle ) && ( opcode >= 0x0438 ) && ( opcode <= 0x043c ) )
+		{
+			if ( session->ManagedLogical )
+			{
+				fputs( "Use the managed AMP operations for logical link control.\n", stderr );
+
+				return ( FALSE );
+			}
+
+			session->RawLogical = TRUE;
+		}
+
 		if ( ! Command( session, data, length, &event ) )
 		{
 			return ( FALSE );
+		}
+
+		if ( ( session->PhysicalHandle ) && ( opcode == 0x0c63 ) && ( event.Bytes[0] == 0x0e ) )
+		{
+			memcpy( session->EventMask, data + 3, sizeof( session->EventMask ) );
 		}
 
 		fputs( "AMP HCI event", stdout );
@@ -806,7 +1260,7 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 		return ( ( NextEvent( session, 0, 0, &event ) ) && ( Save( path, event.Bytes, event.Length ) ) );
 	}
 
-	if ( ! strcmp( line, "send" ) )
+	if ( ( ! strcmp( line, "send" ) ) || ( ! strcmp( line, "logical-send" ) ) )
 	{
 		length = Load( path, data, AMP_ACL_SIZE );
 
@@ -816,6 +1270,20 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 
 			return ( FALSE );
 		}
+
+		if ( ! strcmp( line, "logical-send" ) )
+		{
+			return ( SendLogical( session, data, length ) );
+		}
+
+		if ( session->ManagedLogical )
+		{
+			fputs( "Use logical-send for data on the managed AMP link.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		session->RawACLSent = TRUE;
 
 		actual = Legacy_BulkTransfer( session->Output, data, length, FALSE );
 

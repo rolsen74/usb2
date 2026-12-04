@@ -1148,8 +1148,8 @@ beginning with `#` are ignored.
 | Operation | Input or output |
 | --- | --- |
 | `command FILE` | Send one binary HCI command with its three-byte header and no H4 prefix. Print its matching Command Complete or Command Status event in hexadecimal. |
-| `event FILE` | Save the next complete HCI event, including its header. Events encountered while waiting for a command are queued for this operation. |
-| `wait CODE FILE` | Save the next HCI event with the specified event code. Other events remain queued. |
+| `event FILE` | Save the next HCI event available to the script, including its header. Managed link events are reserved for the link operations. |
+| `wait CODE FILE` | Save the next event with the specified code that is available to the script. Other events remain queued. |
 | `timeout MS` | Change the event wait budget, from 1 to 41000 milliseconds. The default is 5120 ms. This leaves the shorter command acknowledgment timeout in place. |
 | `read-assoc 0 FILE` | Read and assemble the local association outside link creation. |
 | `read-assoc HANDLE PEERMAX FILE` | Read the local association for a nonzero physical link handle. Give the peer's advertised maximum association length. |
@@ -1159,7 +1159,11 @@ beginning with `#` are ignored.
 | `physical-accept HANDLE KEYFILE REMOTE` | Accept a physical link using the initiator's exported association. |
 | `physical-wait` | Wait for the managed handle's Physical Link Complete event. |
 | `physical-stop` | Stop or cancel the managed physical link and wait for confirmation. |
-| `send FILE` | Send one complete AMP ACL frame, including its four-byte HCI header. |
+| `logical-create FILE` | Create one logical link on the connected managed physical link. |
+| `logical-accept FILE` | Accept the peer's logical link on the connected managed physical link. |
+| `logical-stop` | Disconnect the managed logical link. |
+| `logical-send FILE` | Send one ACL frame after filling in the managed logical handle. Wait for the controller to complete or flush that frame. |
+| `send FILE` | Send a complete ACL frame with its four-byte HCI header before managed logical mode starts. |
 | `receive CAPACITY FILE` | Receive one AMP ACL frame. Give the expected frame size when a controller ends a full-size USB packet without a short packet or zero-length terminator. |
 
 Scripts stop on the first failure. Ctrl+C and USB detach end a pending
@@ -1177,13 +1181,37 @@ with the peer, and supply a matching dedicated AMP key. The key file is
 one type byte (4 for unauthenticated or 5 for authenticated) followed by
 1–32 bytes of key material, with the length required by the PAL.
 
-An explicit stop or script exit attempts to disconnect the managed
-physical link before releasing the USB interface. Scripts that create
-logical links with raw HCI commands must tear them down first. Raw
-physical links also remain the script's responsibility. The host-side AMP
-Manager (A2MP) and automatic L2CAP channel migration remain pending.
-Physical testing is pending.
-[Bluetooth Core 5.2 USB transport](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=1743) · [Bluetooth Core 5.2 connection timeout](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=1903) · [Bluetooth Core 5.2 association commands](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=2262)
+Run `physical-wait` successfully before starting a logical link. For
+`logical-create` and `logical-accept`, supply 32 bytes. The first 16 bytes
+are the local transmit HCI Flow Spec and the next 16 are the local receive
+HCI Flow Spec. Agree on the flow parameters and coordinate disconnection
+with the peer.
+
+For `logical-send`, supply a complete point-to-point ACL PDU with its
+four-byte HCI header and a nonempty payload. Set the packet boundary
+flags to `11` and the broadcast flags to `00`. The tool fills in the
+handle. Use an otherwise idle AMP controller in data-block mode and a session
+without earlier raw ACL sends. Before each frame the tool reads the
+controller's limits. It waits for the expected number of blocks and one
+completed packet on the managed handle. The controller may transmit or
+flush a completed frame. The `receive` command saves AMP ACL bytes as
+delivered by the controller.
+
+The first managed logical operation enables page-two event bits 5, 6 and
+8 while preserving the previous bits. These events and the controller
+flow-control mode are protected for the life of that physical link. Raw
+logical control commands and managed logical operations require separate
+physical links. One managed logical link can be active at a time.
+
+`physical-stop` and script exit try to disconnect a known managed logical
+link before tearing down its physical link. If logical setup could have
+reached the controller but cannot be confirmed, script exit attempts
+physical teardown while the controller is attached. Reset the controller
+before retrying if the tool cannot confirm teardown. Raw scripts manage
+their own controller transmit credits and link cleanup. A2MP and
+automatic L2CAP channel migration are pending. Physical testing is
+pending.
+[Bluetooth Core 5.2 USB transport](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=1743) · [Bluetooth Core 5.2 connection timeout](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=1903) · [Bluetooth Core 5.2 association commands](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=2262) · [Bluetooth Core 5.2 data-block flow control](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=1880) · [Bluetooth Core 5.2 logical-link commands](https://faculty-web.msoe.edu/johnsontimoj/EE4980/files4980/Core_v5.2.pdf#page=2006)
 
 ## DVB Common Interface Discovery
 

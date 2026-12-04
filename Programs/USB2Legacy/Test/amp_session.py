@@ -10,11 +10,16 @@ import tempfile
 source = (Path(__file__).resolve().parents[1] / "src/AMP_Session.c").read_text()
 reader = (Path(__file__).resolve().parents[1] / "src/AMP_Event.c").read_text()
 reader = reader[reader.index("S32\nLegacy_AMPAttached("):]
-session = source[source.index("#define AMP_COMMAND_SIZE"):source.index("static char *\nArgument")]
+session = source[source.index("#define AMP_COMMAND_SIZE"):source.index("S32\nLegacy_AMPSession(")]
+legacy_main = (Path(__file__).resolve().parents[1] / "src/Main.c").read_text()
+number = legacy_main[legacy_main.index("S32\nLegacy_Number("):]
+number = number[:number.index("\n// --")]
 
 stubs = r"""
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include <ctype.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,6 +60,7 @@ struct USB2_NotifyMessage { U32 nm_Command; };
 
 static U32 kind, count, malformed, eventPending, firstFragment = 248;
 static U32 pendingDisconnect, pendingComplete;
+static U32 logicalSequence, logicalCase, bulkWrites, blockCase;
 static U32 readCount, waitTimeouts, partialTimeout, cancelOnWait, abortCount;
 static U32 readHandle, readLimit = 65535;
 static U64 now = 1000000;
@@ -83,6 +89,15 @@ static S32 Legacy_Control(struct USB2_Register *reg, U8 type, U8 code, U16 value
     assert(length == data[2] + 3 && length <= sizeof(request));
     memcpy(request, data, length);
     count++;
+    if (kind == 5) {
+        logicalSequence = 0;
+        if (data[0] == 0x63)
+            assert(length == 11 && data[3] == 0x67 && data[4] == 0x81);
+        if (data[0] == 0x38 || data[0] == 0x39)
+            assert(length == 36 && data[3] == 7 && data[4] == 1 && data[20] == 1);
+        if (data[0] == 0x3a)
+            assert(length == 5 && !data[3] && !data[4]);
+    }
     if (kind == 3) {
         if (count == 1)
             assert(length == 11 && data[0] == 0x63 && data[1] == 0x0c && data[3] == 7 && !data[4]);
@@ -143,6 +158,82 @@ static S32 GenerateEvent(U8 *data, U32 capacity)
         data[1] = 7 + fragment;
         memset(data + 9, 0x44, fragment);
         return data[1] + 2;
+    }
+    if (kind == 5) {
+        U32 step = logicalSequence++;
+        if (request[0] == 0x66) {
+            data[1] = 5;
+            data[6] = 1;
+            return 7;
+        }
+        if (request[0] == 0x0a && request[1] == 0x10) {
+            if (step) {
+                if (blockCase == 3) {
+                    memcpy(data, (const U8[]){0x42, 3, 0, 7, 0x16}, 5);
+                    return 5;
+                }
+                memcpy(data, (const U8[]){0x48, 9, 0, 0, 1, 0, 0, 1, 0, 2, 0}, 11);
+                if (blockCase == 2)
+                    data[9] = 3;
+                return 11;
+            }
+            data[1] = 10;
+            data[6] = 64;
+            data[8] = 4;
+            data[10] = blockCase == 1 ? 1 : 8;
+            return 12;
+        }
+        if (request[0] == 0x63) {
+            if (logicalCase == 5 && !step) {
+                memcpy(data, (const U8[]){0x42, 3, 0, 7, 0x16}, 5);
+                return 5;
+            }
+            data[1] = 4;
+            return 6;
+        }
+        if (request[0] == 0x38 || request[0] == 0x39) {
+            if (logicalCase == 6) {
+                if (!step) {
+                    memcpy(data, (const U8[]){0x42, 3, 0, 7, 0x16}, 5);
+                    return 5;
+                }
+                assert(step == 1);
+                memcpy(data, (const U8[]){0x0f, 4, 0, 1, request[0], 4}, 6);
+                return 6;
+            }
+            if (logicalCase == 1 && step == 1) {
+                memcpy(data, (const U8[]){0x46, 4, 0, 0, 0, 0x16}, 6);
+                return 6;
+            }
+            if ((logicalCase != 1 && step == 0) || (logicalCase == 1 && step == 2)) {
+                memcpy(data, (const U8[]){0x0f, 4, 0, 1, request[0], 4}, 6);
+                if (logicalCase == 4)
+                    waitTimeouts = 3;
+                return 6;
+            }
+            if (logicalCase == 2) {
+                memcpy(data, (const U8[]){0x42, 3, 0, 7, 0x13}, 5);
+                return 5;
+            }
+            U8 flow = logicalCase == 0 && step == 1 ? 8 : 1;
+            memcpy(data, (const U8[]){0x45, 5, 0, 0, 0, 7, flow}, 7);
+            return 7;
+        }
+        if (request[0] == 0x37 && logicalCase == 4 && !step) {
+            memcpy(data, (const U8[]){0x45, 5, 0, 0, 0, 7, 1}, 7);
+            return 7;
+        }
+        if (!step || (request[0] == 0x37 && logicalCase == 4 && step == 1)) {
+            memcpy(data, (const U8[]){0x0f, 4, 0, 1, request[0], 4}, 6);
+            return 6;
+        }
+        if (request[0] == 0x3a) {
+            memcpy(data, (const U8[]){0x46, 4, 0, 0, 0, 0x16}, 6);
+            return 6;
+        }
+        assert(request[0] == 0x37);
+        memcpy(data, (const U8[]){0x42, 3, 0, 7, 0x16}, 5);
+        return 5;
     }
     if (kind == 3) {
         if (pendingComplete) {
@@ -215,6 +306,16 @@ static S32 USB2_EPRes_Destall(struct USB2_EPResource *resource)
     return TRUE;
 }
 
+static S32 Legacy_BulkTransfer(struct USB2_EPResource *resource, U8 *data, U32 size, S32 read)
+{
+    assert(resource && !read && size == 9);
+    assert(data[0] == 0 && data[1] == 0x30 && data[2] == 5 && data[3] == 0);
+    bulkWrites++;
+    if (blockCase == 4)
+        waitTimeouts = 3;
+    return size;
+}
+
 static S32 CheckIO(PTR io) { assert(io); return ioComplete; }
 static S32 WaitIO(struct USB2_IORequest *io) { assert(ioComplete); return io->io_Error; }
 static void AbortIO(PTR io) { assert(io); ioComplete = TRUE; abortCount++; }
@@ -275,6 +376,111 @@ int main(void)
     assert(StopPhysical(&state) && !state.PhysicalHandle && count == 4);
     assert(!StartPhysical(&state, 7, FALSE, "key.bin", (const U8[]){0x22, 0x33}, 2) && count == 4);
 
+    kind = 5;
+    count = 0;
+    state.PhysicalHandle = 7;
+    state.EventMask[0] = 7;
+    state.EventMask[1] = 0x80;
+
+    U8 flows[32];
+    memset(flows, 0xff, sizeof(flows));
+    flows[0] = flows[1] = flows[16] = flows[17] = 1;
+    assert(Save("flows.bin", flows, sizeof(flows)));
+    assert(!StartLogical(&state, FALSE, "flows.bin") && !count);
+    state.PhysicalReady = TRUE;
+    state.PhysicalCompleteSeen = TRUE;
+    state.RawLogical = TRUE;
+    assert(!StartLogical(&state, FALSE, "flows.bin") && !count);
+    state.RawLogical = FALSE;
+    assert(!StartLogical(&state, FALSE, path) && !count);
+    state.Queued[state.Count++] = (struct AMPEvent){.Length = 7, .Bytes = {0x45, 5, 0, 9, 0, 7, 1}};
+    state.Queued[state.Count++] = (struct AMPEvent){.Length = 6, .Bytes = {0x46, 4, 0, 0, 0, 0x16}};
+    assert(StartLogical(&state, FALSE, "flows.bin") && count == 2);
+    assert(state.LogicalActive && state.LogicalHandle == 0 && state.Count == 3);
+    assert(NextEvent(&state, 0x45, 0, &event) && event.Bytes[3] == 9);
+    assert(NextEvent(&state, 0x45, 0, &event) && event.Bytes[6] == 8);
+    char rawLink[] = "command raw-link.bin";
+    char rawMask[] = "command raw-mask.bin";
+    char rawMode[] = "command raw-mode.bin";
+    assert(Save("raw-link.bin", (const U8[]){0x3a, 4, 2, 0, 0}, 5));
+    assert(Save("raw-mask.bin", (const U8[]){0x63, 0x0c, 8, 0x67, 0, 0, 0, 0, 0, 0, 0}, 11));
+    assert(Save("raw-mode.bin", (const U8[]){0x67, 0x0c, 1, 0}, 4));
+    assert(!Operation(&state, rawLink, data) && !Operation(&state, rawMask, data) &&
+           !Operation(&state, rawMode, data) && count == 2);
+    assert(StopLogical(&state) && count == 3 && !state.LogicalActive && state.ManagedLogical);
+    assert(NextEvent(&state, 0x46, 0, &event) && event.Bytes[5] == 0x16 && !state.Count);
+
+    logicalCase = 1;
+    assert(!StartLogical(&state, TRUE, "flows.bin") && count == 4);
+    assert(state.LogicalActive && state.LogicalDisconnected && state.LogicalHandle == 0);
+    assert(StopLogical(&state) && count == 4 && !state.Count);
+
+    logicalCase = 2;
+    assert(!StartLogical(&state, FALSE, "flows.bin") && count == 5 && state.PhysicalDisconnected);
+    assert(StopPhysical(&state) && count == 5 && !state.PhysicalHandle && !state.LogicalPending);
+
+    state.PhysicalHandle = 7;
+    state.PhysicalReady = TRUE;
+    state.PhysicalCompleteSeen = TRUE;
+    state.EventMask[0] = 7;
+    logicalCase = 3;
+    assert(StartLogical(&state, TRUE, "flows.bin") && count == 7);
+    assert(StopPhysical(&state) && count == 9 && !state.LogicalActive && !state.PhysicalHandle);
+
+    state.PhysicalHandle = 7;
+    state.PhysicalReady = TRUE;
+    state.PhysicalCompleteSeen = TRUE;
+    state.EventMask[0] = 7;
+    logicalCase = 4;
+    assert(!StartLogical(&state, FALSE, "flows.bin") && count == 11 && state.LogicalPending);
+    assert(!state.PhysicalDisconnected && !state.LogicalActive);
+    assert(StopPhysical(&state) && count == 12 && !state.PhysicalHandle && !state.LogicalPending);
+
+    state.PhysicalHandle = 7;
+    state.PhysicalReady = TRUE;
+    state.PhysicalCompleteSeen = TRUE;
+    state.EventMask[0] = 7;
+    state.Output = &events;
+    logicalCase = 3;
+    assert(StartLogical(&state, FALSE, "flows.bin"));
+    U8 acl[] = {0xaa, 0x2a, 5, 0, 1, 2, 3, 4, 5};
+    U32 beforeBadACL = count;
+    assert(!SendLogical(&state, acl, sizeof(acl)) && count == beforeBadACL && !bulkWrites);
+    acl[1] = 0x3a;
+    char managedSend[] = "logical-send acl.bin";
+    char rawSend[] = "send acl.bin";
+    char logicalStop[] = "logical-stop";
+    assert(Save("acl.bin", acl, sizeof(acl)));
+    assert(!Operation(&state, rawSend, data) && !bulkWrites);
+    assert(Operation(&state, managedSend, data) && bulkWrites == 1);
+    blockCase = 1;
+    assert(!SendLogical(&state, acl, sizeof(acl)) && bulkWrites == 1);
+    blockCase = 0;
+    state.RawACLSent = TRUE;
+    assert(!SendLogical(&state, acl, sizeof(acl)) && bulkWrites == 1);
+    state.RawACLSent = FALSE;
+    assert(SendLogical(&state, acl, sizeof(acl)) && bulkWrites == 2);
+    blockCase = 2;
+    assert(!SendLogical(&state, acl, sizeof(acl)) && bulkWrites == 3);
+    blockCase = 4;
+    assert(!SendLogical(&state, acl, sizeof(acl)) && bulkWrites == 4);
+    blockCase = 3;
+    assert(!SendLogical(&state, acl, sizeof(acl)) && bulkWrites == 5 && state.PhysicalDisconnected);
+    assert(Operation(&state, logicalStop, data));
+    assert(StopPhysical(&state));
+
+    for (logicalCase = 5; logicalCase <= 6; logicalCase++) {
+        state.PhysicalHandle = 7;
+        state.PhysicalReady = TRUE;
+        state.PhysicalCompleteSeen = TRUE;
+        state.EventMask[0] = 7;
+        count = 0;
+        readCount = 0;
+        assert(!StartLogical(&state, FALSE, "flows.bin") && state.PhysicalDisconnected);
+        assert(count == logicalCase - 4 && readCount == logicalCase - 3);
+        assert(StopPhysical(&state) && !state.PhysicalHandle);
+    }
+
     state.PhysicalHandle = 7;
     state.Count = AMP_EVENT_QUEUE;
     state.Closing = TRUE;
@@ -283,7 +489,7 @@ int main(void)
         state.Queued[i].Bytes[0] = 0x01;
     }
     DropScriptEvents(&state);
-    assert(!state.Count && KeepEvent(&state, &(struct AMPEvent){2, {0x01, 0}}) && !state.Count);
+    assert(!state.Count && KeepEvent(&state, &(struct AMPEvent){.Length = 2, .Bytes = {0x01, 0}}) && !state.Count);
     state.PhysicalHandle = 0;
     state.Closing = FALSE;
 
@@ -328,7 +534,7 @@ with tempfile.TemporaryDirectory() as temporary:
     directory = Path(temporary)
     program = directory / "amp.c"
     binary = directory / "amp"
-    program.write_text(stubs + reader + session + tests)
+    program.write_text(stubs + reader + number + session + tests)
     subprocess.run(
         [os.environ.get("CC", "cc"), "-std=c99", "-Wall", "-Wextra", "-Werror",
          str(program), "-o", str(binary)],
