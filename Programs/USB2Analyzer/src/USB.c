@@ -1139,9 +1139,24 @@ STR name;
 		{
 			name = "Wireless Controller";
 
-			if ( ( subclass == 0x01 ) && ( protocol == 0x02 ) )
+			if ( subclass == 0x01 )
 			{
-				name = "UWB Radio Control Interface";
+				switch ( protocol )
+				{
+					case 1: name = "Bluetooth HCI"; break;
+					case 2: name = "UWB Radio Control Interface"; break;
+					case 3: name = "Remote NDIS"; break;
+					case 4: name = "Bluetooth AMP Controller"; break;
+				}
+			}
+			else if ( subclass == 0x02 )
+			{
+				switch ( protocol )
+				{
+					case 1: name = "Wireless USB Host Wire Adapter"; break;
+					case 2: name = "Wireless USB Device Wire Adapter"; break;
+					case 3: name = "Wireless USB Device Wire Adapter Isochronous"; break;
+				}
 			}
 
 			break;

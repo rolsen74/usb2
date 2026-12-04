@@ -9,6 +9,8 @@
 // --
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <dos/dos.h>
 #include <proto/exec.h>
 #include <interfaces/usb2uwb.h>
@@ -49,8 +51,79 @@ Show_Controller( const struct USB2_UWBInfo *info )
 
 // --
 
+static int
+RunControl( struct Library *base, const struct USB2_UWBInfo *info, const char *action )
+{
+	struct USB2UWBControlIFace *control;
+
+	static const U8 request[] = { 0, 18, 0, 0 };
+	U8 *reply;
+	U32 result;
+	U32 actual;
+	U32 index;
+
+	control = (PTR) GetInterface( base, USB2_UWB_CONTROL_INTERFACE, USB2_UWB_CONTROL_VERSION, NULL );
+
+	if ( ! control )
+	{
+		fputs( "Could not open the UWB control interface.\n", stderr );
+
+		return ( RETURN_FAIL );
+	}
+
+	reply = malloc( USB2_UWB_MAX_MESSAGE );
+
+	if ( ! reply )
+	{
+		DropInterface( (PTR) control );
+
+		return ( RETURN_FAIL );
+	}
+
+	if ( ! strcmp( action, "ie" ) )
+	{
+		result = control->Command( info->FunctionID, info->InterfaceNumber, request,
+			sizeof( request ), reply, USB2_UWB_MAX_MESSAGE, &actual, 0 );
+	}
+	else
+	{
+		result = control->ReadEvent( info->FunctionID, info->InterfaceNumber, reply,
+			USB2_UWB_MAX_MESSAGE, &actual );
+	}
+
+	if ( ( result == USB2_UWB_OK ) && ( ! strcmp( action, "ie" ) ) &&
+		( ( actual < 6 ) || ( reply[0] ) || ( reply[1] != 18 ) || ( reply[2] ) ) )
+	{
+		fputs( "The controller did not return a GET_IE confirmation.\n", stderr );
+		result = USB2_UWB_IO_ERROR;
+	}
+	else if ( result == USB2_UWB_OK )
+	{
+		for ( index = 0; index < actual; index++ )
+		{
+			printf( "%02X%s", (unsigned) reply[index], ( index % 16 == 15 ) || ( index + 1 == actual ) ? "\n" : " " );
+		}
+	}
+	else if ( result == USB2_UWB_NO_EVENT )
+	{
+		puts( "No UWB indications queued." );
+	}
+	else
+	{
+		fprintf( stderr, "UWB control operation failed (result %lu).\n", (unsigned long) result );
+	}
+
+	free( reply );
+
+	DropInterface( (PTR) control );
+
+	return ( result == USB2_UWB_OK ? RETURN_OK : ( result == USB2_UWB_NO_EVENT ? RETURN_WARN : RETURN_FAIL ) );
+}
+
+// --
+
 int
-main( void )
+main( int argc, char **argv )
 {
 	struct Library *base;
 	struct USB2UWBIFace *uwb;
@@ -59,6 +132,28 @@ main( void )
 	U32 count;
 	U32 index;
 	U32 capacity;
+	unsigned long selected;
+	char *end;
+	int result;
+
+	selected = 0;
+
+	if ( argc != 1 )
+	{
+		if ( ( argc != 3 ) || ( ( strcmp( argv[2], "ie" ) ) && ( strcmp( argv[2], "event" ) ) ) )
+		{
+			fputs( "Usage: USB2UWB [INDEX ie|event]\n", stderr );
+
+			return ( RETURN_FAIL );
+		}
+
+		selected = strtoul( argv[1], &end, 10 );
+
+		if ( ( argv[1][0] < '0' ) || ( argv[1][0] > '9' ) || ( *end ) )
+		{
+			return ( RETURN_FAIL );
+		}
+	}
 
 	base = OpenLibrary( USB2_UWB_DRIVER, 1 );
 
@@ -94,12 +189,32 @@ main( void )
 		puts( "No bound UWB radio controllers found." );
 	}
 
-	for ( index = 0; ( index < count ) && ( index < capacity ); index++ )
+	result = count ? RETURN_OK : RETURN_WARN;
+
+	if ( argc == 3 )
 	{
-		Show_Controller( &entries[index] );
+		if ( ( selected >= count ) || ( selected >= capacity ) )
+		{
+			fputs( "UWB controller index is out of range.\n", stderr );
+
+			result = RETURN_FAIL;
+		}
+		else
+		{
+			result = RunControl( base, &entries[selected], argv[2] );
+		}
+	}
+	else
+	{
+		for ( index = 0; ( index < count ) && ( index < capacity ); index++ )
+		{
+			printf( "[%lu] ", (unsigned long) index );
+
+			Show_Controller( &entries[index] );
+		}
 	}
 
-	if ( count > capacity )
+	if ( ( argc == 1 ) && ( count > capacity ) )
 	{
 		printf( "%lu more controllers attached.\n", (unsigned long) ( count - capacity ) );
 	}
@@ -108,7 +223,7 @@ main( void )
 
 	CloseLibrary( base );
 
-	return ( count ? RETURN_OK : RETURN_WARN );
+	return ( result );
 }
 
 // --

@@ -112,34 +112,6 @@ KeepaliveReply( struct devUnit *unit, const U8 *response, U32 timeout )
 
 // --
 
-void
-RNDIS_Status( struct devUnit *unit )
-{
-	U8 response[1024];
-	U32 length;
-	U32 type;
-
-	length = ReadResponse( unit, response, sizeof( response ), 1000000U );
-
-	if ( ! length )
-	{
-		return;
-	}
-
-	type = CDC_Get32( response );
-
-	if ( type == RNDIS_INDICATE )
-	{
-		Indication( unit, response, length );
-	}
-	else if ( ( type == RNDIS_KEEPALIVE ) && ( length >= 12 ) )
-	{
-		KeepaliveReply( unit, response, 1000000U );
-	}
-}
-
-// --
-
 S32
 RNDIS_ResponseAvailable( const U8 *data, U32 length )
 {
@@ -356,78 +328,24 @@ SetPacketFilter( struct devUnit *unit )
 
 // --
 
-static S32 Query( struct devUnit *unit, U32 oid, U8 *data, U32 size );
-
-// --
-
-void
-RNDIS_Keepalive( struct devUnit *unit )
+static const U8 *
+QueryValue( const U8 *response, U32 length, U32 size )
 {
-	U8 request[12];
-	U8 response[1024];
-	U8 medium[4];
-	U64 now;
-	U32 length;
+	U32 offset;
 
-	now = Now();
-
-	if ( ! unit->unit_RNDISResetPending )
+	if ( ( length < 24 ) || ( CDC_Get32( response + 12 ) ) || ( CDC_Get32( response + 16 ) != size ) )
 	{
-		if ( now - unit->unit_RNDISActivity < 5000000U )
-		{
-			return;
-		}
-
-		unit->unit_RNDISActivity = now;
-
-		length = Command( unit, request, sizeof( request ), RNDIS_KEEPALIVE, response );
-
-		if ( ( length ) && ( ! CDC_Get32( response + 12 ) ) )
-		{
-			if ( ( ! unit->unit_ECMLink ) && ( Query( unit, 0x00010114, medium, sizeof( medium ) ) ) )
-			{
-				unit->unit_ECMLink = CDC_Get32( medium ) == 0;
-			}
-
-			return;
-		}
-
-		unit->unit_ECMLink = FALSE;
-		unit->unit_RNDISResetPending = TRUE;
-		unit->unit_RNDISRetry = now;
+		return ( NULL );
 	}
 
-	if ( now < unit->unit_RNDISRetry )
+	offset = CDC_Get32( response + 20 );
+
+	if ( ( offset < 16 ) || ( offset > length - 8 ) || ( size > length - 8 - offset ) )
 	{
-		return;
+		return ( NULL );
 	}
 
-	unit->unit_RNDISRetry = now + 5000000U;
-
-	if ( ! unit->unit_RNDISFilterPending )
-	{
-		length = Command( unit, request, sizeof( request ), RNDIS_RESET, response );
-
-		if ( ( ! length ) || ( CDC_Get32( response + 8 ) ) )
-		{
-			return;
-		}
-
-		unit->unit_RNDISFilterPending = CDC_Get32( response + 12 ) != 0;
-	}
-
-	if ( ( unit->unit_RNDISFilterPending ) && ( ! SetPacketFilter( unit ) ) )
-	{
-		return;
-	}
-
-	unit->unit_RNDISFilterPending = FALSE;
-	unit->unit_RNDISResetPending = FALSE;
-
-	if ( Query( unit, 0x00010114, medium, sizeof( medium ) ) )
-	{
-		unit->unit_ECMLink = CDC_Get32( medium ) == 0;
-	}
+	return ( response + 8 + offset );
 }
 
 // --
@@ -435,10 +353,10 @@ RNDIS_Keepalive( struct devUnit *unit )
 static S32
 Query( struct devUnit *unit, U32 oid, U8 *data, U32 size )
 {
+	const U8 *value;
 	U8 request[28];
 	U8 response[1024];
 	U32 length;
-	U32 offset;
 
 	memset( request, 0, sizeof( request ) );
 
@@ -446,21 +364,326 @@ Query( struct devUnit *unit, U32 oid, U8 *data, U32 size )
 
 	length = Command( unit, request, sizeof( request ), RNDIS_QUERY, response );
 
-	if ( ( length < 24 ) || ( CDC_Get32( response + 12 ) ) || ( CDC_Get32( response + 16 ) != size ) )
+	value = QueryValue( response, length, size );
+
+	if ( ! value )
 	{
 		return ( FALSE );
 	}
 
-	offset = CDC_Get32( response + 20 );
-
-	if ( ( offset < 16 ) || ( offset > length - 8 ) || ( size > length - 8 - offset ) )
-	{
-		return ( FALSE );
-	}
-
-	memcpy( data, response + 8 + offset, size );
+	memcpy( data, value, size );
 
 	return ( TRUE );
+}
+
+// --
+
+enum RNDISControlPhase
+{
+	RNDIS_IDLE,
+	RNDIS_SEND,
+	RNDIS_READ,
+	RNDIS_WAIT,
+	RNDIS_KEEPALIVE_REPLY
+};
+
+// --
+
+static void
+SubmitControl( struct devUnit *unit, U32 phase, U16 length, U64 now )
+{
+	struct USB2_SetupData *setup;
+	struct USB2_IORequest *io;
+
+	S32 read;
+
+	io = unit->unit_USBControlIOReq;
+	setup = unit->unit_USBRegister->Res_Control->SetupData;
+	read = phase == RNDIS_READ;
+	setup->RequestType = ( read ? REQTYPE_Read : REQTYPE_Write ) | REQTYPE_Class | REQTYPE_Interface;
+	setup->RequestCode = read ? 1 : 0;
+	setup->Value = 0;
+	setup->Index = LE_SWAP16( unit->unit_USBInterface->IFC_Num );
+	setup->Length = LE_SWAP16( length );
+	io->io_Command = read ? CMD_READ : CMD_WRITE;
+	io->io_Data = unit->unit_RNDISControl;
+	io->io_Length = length;
+	io->io_SetupData = setup;
+	io->io_SetupLength = sizeof( *setup );
+	io->io_TimeOut = unit->unit_RNDISOperation ?
+		MIN( 1000000U, unit->unit_RNDISDeadline > now ? unit->unit_RNDISDeadline - now : 1U ) : 1000000U;
+	unit->unit_RNDISShorts = io->io_AllowShortPackets;
+	io->io_AllowShortPackets = read;
+	unit->unit_RNDISPhase = phase;
+	unit->unit_RNDISAborting = FALSE;
+
+	if ( ( phase == RNDIS_READ ) && ( unit->unit_RNDISNotices ) )
+	{
+		unit->unit_RNDISNotices--;
+	}
+
+	IExec->SendIO( (PTR) io );
+}
+
+// --
+
+void
+RNDIS_CancelControl( struct devUnit *unit )
+{
+	struct USB2_IORequest *io;
+
+	if ( ( unit->unit_RNDISPhase != RNDIS_IDLE ) && ( unit->unit_RNDISPhase != RNDIS_WAIT ) )
+	{
+		io = unit->unit_USBControlIOReq;
+
+		if ( ! IExec->CheckIO( (PTR) io ) )
+		{
+			IExec->AbortIO( (PTR) io );
+		}
+
+		IExec->WaitIO( (PTR) io );
+
+		io->io_Data = NULL;
+		io->io_AllowShortPackets = unit->unit_RNDISShorts;
+	}
+
+	unit->unit_RNDISPhase = RNDIS_IDLE;
+	unit->unit_RNDISOperation = 0;
+}
+
+// --
+
+static void
+StartRuntime( struct devUnit *unit, U32 operation, U64 now )
+{
+	U8 *request;
+	U16 size;
+	U32 id;
+
+	request = unit->unit_RNDISControl;
+	size = operation == RNDIS_SET ? 32 : ( operation == RNDIS_QUERY ? 28 : 12 );
+	id = operation == RNDIS_RESET ? 0 : ++unit->unit_RNDISRequest;
+	unit->unit_RNDISOperation = operation;
+	unit->unit_RNDISDeadline = now + RNDIS_CONTROL_TIMEOUT;
+
+	memset( request, 0, size );
+
+	CDC_Put32( request, operation );
+	CDC_Put32( request + 4, size );
+	CDC_Put32( request + 8, id );
+
+	if ( operation == RNDIS_SET )
+	{
+		CDC_Put32( request + 12, 0x0001010e );
+		CDC_Put32( request + 16, 4 );
+		CDC_Put32( request + 20, 20 );
+		CDC_Put32( request + 28, 0x0d );
+	}
+	else if ( operation == RNDIS_QUERY )
+	{
+		CDC_Put32( request + 12, 0x00010114 );
+	}
+
+	SubmitControl( unit, RNDIS_SEND, size, now );
+}
+
+// --
+
+static void
+FinishRuntime( struct devUnit *unit, const U8 *response, U32 length, U64 now )
+{
+	const U8 *value;
+	U32 operation;
+	S32 success;
+
+	operation = unit->unit_RNDISOperation;
+	unit->unit_RNDISOperation = 0;
+	unit->unit_RNDISPhase = RNDIS_IDLE;
+
+	if ( ! operation )
+	{
+		return;
+	}
+
+	success = ( length >= 16 ) && ( ! CDC_Get32( response + ( operation == RNDIS_RESET ? 8 : 12 ) ) );
+
+	switch( operation )
+	{
+		case RNDIS_KEEPALIVE:
+			if ( ! success )
+			{
+				unit->unit_ECMLink = FALSE;
+				unit->unit_RNDISResetPending = TRUE;
+				unit->unit_RNDISRetry = now;
+			}
+			break;
+
+		case RNDIS_RESET:
+			unit->unit_RNDISFilterPending = success && ( CDC_Get32( response + 12 ) != 0 );
+
+			if ( ! unit->unit_RNDISFilterPending )
+			{
+				unit->unit_RNDISResetPending = ! success;
+			}
+
+			unit->unit_RNDISRetry = success ? now : now + 5000000U;
+			unit->unit_RNDISMediaPoll = now;
+			break;
+
+		case RNDIS_SET:
+			unit->unit_RNDISFilterPending = ! success;
+			unit->unit_RNDISResetPending = ! success;
+			unit->unit_RNDISRetry = now + 5000000U;
+			unit->unit_RNDISMediaPoll = now;
+			break;
+
+		case RNDIS_QUERY:
+			value = QueryValue( response, length, 4 );
+
+			if ( value )
+			{
+				unit->unit_ECMLink = CDC_Get32( value ) == 0;
+			}
+			break;
+	}
+}
+
+// --
+
+void
+RNDIS_Service( struct devUnit *unit, S32 notified )
+{
+	struct USB2_IORequest *io;
+
+	U8 *response;
+	U64 now;
+	U32 length;
+	U32 type;
+	U32 phase;
+
+	now = Now();
+	io = unit->unit_USBControlIOReq;
+	response = unit->unit_RNDISControl;
+	phase = unit->unit_RNDISPhase;
+
+	if ( ( notified ) && ( unit->unit_RNDISNotices < 255 ) )
+	{
+		unit->unit_RNDISNotices++;
+	}
+
+	if ( ( phase != RNDIS_IDLE ) && ( phase != RNDIS_WAIT ) )
+	{
+		if ( ! IExec->CheckIO( (PTR) io ) )
+		{
+			if ( ( unit->unit_RNDISOperation ) && ( now >= unit->unit_RNDISDeadline ) &&
+				( ! unit->unit_RNDISAborting ) )
+			{
+				unit->unit_RNDISAborting = TRUE;
+
+				IExec->AbortIO( (PTR) io );
+			}
+
+			return;
+		}
+
+		IExec->WaitIO( (PTR) io );
+
+		io->io_Data = NULL;
+		io->io_AllowShortPackets = unit->unit_RNDISShorts;
+		unit->unit_RNDISPhase = RNDIS_WAIT;
+
+		if ( io->io_Error == USB2Err_Device_Detached )
+		{
+			FinishRuntime( unit, response, 0, now );
+
+			return;
+		}
+
+		if ( phase == RNDIS_SEND )
+		{
+			if ( ( io->io_Error ) || ( io->io_Actual != io->io_Length ) )
+			{
+				FinishRuntime( unit, response, 0, now );
+
+				return;
+			}
+		}
+		else if ( ( phase == RNDIS_READ ) && ( ! io->io_Error ) &&
+			( io->io_Actual >= 8 ) && ( io->io_Actual <= sizeof( unit->unit_RNDISControl ) ) )
+		{
+			length = CDC_Get32( response + 4 );
+			type = CDC_Get32( response );
+
+			if ( ( length >= 8 ) && ( length <= io->io_Actual ) )
+			{
+				unit->unit_RNDISActivity = now;
+
+				if ( type == RNDIS_INDICATE )
+				{
+					Indication( unit, response, length );
+				}
+				else if ( ( type == RNDIS_KEEPALIVE ) && ( length >= 12 ) )
+				{
+					CDC_Put32( response, RNDIS_KEEPALIVE | RNDIS_COMPLETE );
+					CDC_Put32( response + 4, 16 );
+					CDC_Put32( response + 12, 0 );
+
+					SubmitControl( unit, RNDIS_KEEPALIVE_REPLY, 16, now );
+
+					return;
+				}
+				else if ( ( unit->unit_RNDISOperation ) && ( length >= 16 ) &&
+					( type == ( unit->unit_RNDISOperation | RNDIS_COMPLETE ) ) &&
+					( ( unit->unit_RNDISOperation == RNDIS_RESET ) ||
+					  ( CDC_Get32( response + 8 ) == unit->unit_RNDISRequest ) ) )
+				{
+					FinishRuntime( unit, response, now < unit->unit_RNDISDeadline ? length : 0, now );
+
+					return;
+				}
+			}
+		}
+	}
+
+	if ( unit->unit_RNDISOperation )
+	{
+		if ( now < unit->unit_RNDISDeadline )
+		{
+			SubmitControl( unit, RNDIS_READ, sizeof( unit->unit_RNDISControl ), now );
+		}
+		else
+		{
+			FinishRuntime( unit, response, 0, now );
+		}
+
+		return;
+	}
+
+	unit->unit_RNDISPhase = RNDIS_IDLE;
+
+	if ( unit->unit_RNDISNotices )
+	{
+		SubmitControl( unit, RNDIS_READ, sizeof( unit->unit_RNDISControl ), now );
+	}
+	else if ( unit->unit_RNDISResetPending )
+	{
+		if ( now >= unit->unit_RNDISRetry )
+		{
+			StartRuntime( unit, unit->unit_RNDISFilterPending ? RNDIS_SET : RNDIS_RESET, now );
+		}
+	}
+	else if ( now - unit->unit_RNDISActivity >= 5000000U )
+	{
+		unit->unit_RNDISActivity = now;
+
+		StartRuntime( unit, RNDIS_KEEPALIVE, now );
+	}
+	else if ( now >= unit->unit_RNDISMediaPoll )
+	{
+		unit->unit_RNDISMediaPoll = now + 5000000U;
+
+		StartRuntime( unit, RNDIS_QUERY, now );
+	}
 }
 
 // --
@@ -492,19 +715,27 @@ RNDIS_Setup( struct devUnit *unit )
 		return ( FALSE );
 	}
 
-	if ( ( ! Query( unit, 0x01010102, unit->unit_DefaultAddress, 6 ) ) &&
-		( ! Query( unit, 0x01010101, unit->unit_DefaultAddress, 6 ) ) )
+	if ( ( ! Query( unit, 0x01010101, unit->unit_DefaultAddress, 6 ) ) ||
+		( unit->unit_DefaultAddress[0] & 1 ) || ( ! memcmp( unit->unit_DefaultAddress, zero, sizeof( zero ) ) ) )
+	{
+		memset( unit->unit_DefaultAddress, 0, 6 );
+	}
+
+	if ( ( ! Query( unit, 0x01010102, unit->unit_CurrentAddress, 6 ) ) ||
+		( unit->unit_CurrentAddress[0] & 1 ) || ( ! memcmp( unit->unit_CurrentAddress, zero, sizeof( zero ) ) ) )
+	{
+		memcpy( unit->unit_CurrentAddress, unit->unit_DefaultAddress, 6 );
+	}
+
+	if ( ! memcmp( unit->unit_CurrentAddress, zero, sizeof( zero ) ) )
 	{
 		return ( FALSE );
 	}
 
-	if ( ( unit->unit_DefaultAddress[0] & 1 ) ||
-		( ! memcmp( unit->unit_DefaultAddress, zero, sizeof( zero ) ) ) )
+	if ( ! memcmp( unit->unit_DefaultAddress, zero, sizeof( zero ) ) )
 	{
-		return ( FALSE );
+		memcpy( unit->unit_DefaultAddress, unit->unit_CurrentAddress, 6 );
 	}
-
-	memcpy( unit->unit_CurrentAddress, unit->unit_DefaultAddress, 6 );
 
 	if ( ! SetPacketFilter( unit ) )
 	{
@@ -516,6 +747,7 @@ RNDIS_Setup( struct devUnit *unit )
 		unit->unit_ECMLink = CDC_Get32( medium ) == 0;
 	}
 
+	unit->unit_RNDISMediaPoll = Now() + 5000000U;
 	unit->unit_ControlNeedsSetup = FALSE;
 
 	return ( TRUE );

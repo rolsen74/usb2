@@ -472,7 +472,7 @@ Mode( int argc, char **argv )
 		return ( 0 );
 	}
 
-	if ( ( ! strcmp( argv[1], "wamp" ) ) && ( argc <= 4 ) )
+	if ( ( ! strcmp( argv[1], "wamp" ) ) && ( argc <= 5 ) )
 	{
 		return ( LEGACY_WAMP );
 	}
@@ -778,7 +778,7 @@ main( int argc, char **argv )
 
 	if ( ! mode )
 	{
-		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE]]"
+		puts( "USB2Legacy activesync|palm [INDEX INPUT OUTPUT LIMIT [PAIR]]\nUSB2Legacy wamp [INDEX [RPIPE | status [RPIPE] | enable | disable | reset]]"
 			"\nUSB2Legacy cbaf [INDEX [get|send DATAINDEX FILE]]"
 			"\nUSB2Legacy content [INDEX [get CHANNEL | set CHANNEL METHOD | notify | watch [COUNT]]]"
 			"\nUSB2Legacy content INDEX dtcp CHANNEL {get-command|get-response|get-data} FILE LENGTH"

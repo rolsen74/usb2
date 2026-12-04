@@ -12,8 +12,8 @@
 
 // --
 
-#define DRIVER_REVISION 0
-#define DRIVER_ID USB2_UWB_DRIVER " 1.0 (30.11.2026)\r\n"
+#define DRIVER_REVISION 1
+#define DRIVER_ID USB2_UWB_DRIVER " 1.1 (04.12.2026)\r\n"
 
 struct Library *SysBase;
 struct ExecIFace *IExec;
@@ -86,6 +86,19 @@ static const PTR UWBVectors[] =
 	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) UWB_GetControllers, (PTR) -1
 };
 
+static const PTR ControlVectors[] =
+{
+	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) UWB_Command, (PTR) UWB_ReadEvent, (PTR) -1
+};
+
+static const struct TagItem ControlTags[] =
+{
+	{ MIT_Name, (Tag) USB2_UWB_CONTROL_INTERFACE },
+	{ MIT_VectorTable, (Tag) ControlVectors },
+	{ MIT_Version, USB2_UWB_CONTROL_VERSION },
+	{ TAG_END, 0 }
+};
+
 static const struct TagItem ManagerTags[] =
 {
 	{ MIT_Name, (Tag) "__library" },
@@ -112,7 +125,7 @@ static const struct TagItem UWBTags[] =
 
 static const PTR Interfaces[] =
 {
-	(PTR) ManagerTags, (PTR) DriverTags, (PTR) UWBTags, NULL
+	(PTR) ManagerTags, (PTR) DriverTags, (PTR) UWBTags, (PTR) ControlTags, NULL
 };
 
 // --

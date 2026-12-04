@@ -431,8 +431,9 @@ BTUSB_Entry( struct USB2DriverIFace *self __attribute__((unused)), struct USB2_D
 
 		if ( unit >= 0 )
 		{
-			DebugPrintF( "Bluetooth USB: unit %ld attached (%04lx:%04lx)\n",
-				unit, (U32) location.VendorID, (U32) location.ProductID );
+			DebugPrintF( "Bluetooth USB: unit %ld attached (%04lx:%04lx), %s\n",
+				unit, (U32) location.VendorID, (U32) location.ProductID,
+				usb.ACLIn ? "HCI and bulk ACL ready" : "HCI commands and events only" );
 
 			RunController( bt2, audio, & usb, requests, & location, unit );
 

@@ -23,6 +23,8 @@ BTUSB_OpenACL( struct BTUSB *usb )
 
 	if ( ! usb->ACLIn )
 	{
+		DebugPrintF( "Bluetooth USB: interface %lu could not open bulk ACL IN\n", (U32) usb->InterfaceNumber );
+
 		return ( FALSE );
 	}
 
@@ -33,6 +35,8 @@ BTUSB_OpenACL( struct BTUSB *usb )
 
 	if ( ! usb->ACLOut )
 	{
+		DebugPrintF( "Bluetooth USB: interface %lu could not open bulk ACL OUT\n", (U32) usb->InterfaceNumber );
+
 		usb->USB2->USB2_EPRes_Release( usb->ACLIn );
 
 		usb->ACLIn = NULL;

@@ -163,7 +163,7 @@ Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S3
 				target->OutputCount = 0;
 			}
 
-			if ( ( selected ) && ( protocol < 0 ) )
+			if ( ( selected ) && ( ( protocol < 0 ) || ( wire_adapter ) ) )
 			{
 				target->Protocol = desc[7];
 			}

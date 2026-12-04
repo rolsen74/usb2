@@ -19,38 +19,38 @@ UWB_Read_Info( struct UWBController *controller )
 	static const U8 addressQuery[] = { 0, UWB_DEV_ADDR, 0, 1, 2, 0, 0, 0, 0, 0, 0 };
 	static const U8 ieQuery[] = { 0, UWB_GET_IE, 0, 2 };
 
-	U8 addressCommand[sizeof( addressQuery )];
-	U8 ieCommand[sizeof( ieQuery )];
-	const U8 *reply;
-	S32 length;
+	struct UWBRequest command;
+
+	U8 reply[11];
 	U16 ieLength;
 
-	reply = controller->Events->Buffers[0];
+	command.Input = addressQuery;
+	command.Output = reply;
+	command.Capacity = sizeof( reply );
+	command.Length = sizeof( addressQuery );
+	command.Actual = 0;
+	command.Timeout = UWB_TRANSFER_TIMEOUT;
 
-	IExec->CopyMem( addressQuery, addressCommand, sizeof( addressCommand ) );
+	UWB_Exchange( controller, &command );
 
-	length = UWB_Exchange( controller, addressCommand, sizeof( addressCommand ) );
-
-	if ( ( length >= 11 ) && ( ! reply[10] ) )
+	if ( ( command.Result == USB2_UWB_OK ) && ( command.Actual == 11 ) && ( ! reply[10] ) )
 	{
 		IExec->CopyMem( reply + 4, controller->Info.Address, sizeof( controller->Info.Address ) );
 
 		controller->Info.Flags |= USB2_UWB_HAS_ADDRESS;
 	}
 
-	IExec->CopyMem( ieQuery, ieCommand, sizeof( ieCommand ) );
+	command.Input = ieQuery;
+	command.Length = sizeof( ieQuery );
+	command.Actual = 0;
 
-	length = UWB_Exchange( controller, ieCommand, sizeof( ieCommand ) );
+	UWB_Exchange( controller, &command );
 
-	if ( length >= 6 )
+	if ( ( ( command.Result == USB2_UWB_OK ) || ( command.Result == USB2_UWB_SHORT_BUFFER ) ) && ( command.Actual >= 6 ) )
 	{
-		ieLength = reply[4] | ( (U16) reply[5] << 8 );
-
-		if ( ieLength <= length - 6 )
-		{
-			controller->Info.InformationBytes = ieLength;
-			controller->Info.Flags |= USB2_UWB_HAS_IES;
-		}
+		ieLength = command.Actual - 6;
+		controller->Info.InformationBytes = ieLength;
+		controller->Info.Flags |= USB2_UWB_HAS_IES;
 	}
 }
 

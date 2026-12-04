@@ -38,10 +38,15 @@ application supplies the Palm HotSync protocol.
 Wire Adapter Multifunction Peripheral device code.
 `USB2Legacy wamp INDEX` shows the wire adapter descriptor.
 `USB2Legacy wamp INDEX RPIPE` reads a remote-pipe descriptor from the
-adapter. RPIPE is zero-based.
+adapter. RPIPE is zero-based. `USB2Legacy wamp INDEX status` reads the
+adapter's enabled and reset state. Add a remote-pipe index to read that
+pipe's configured, idle, and paused flags.
 
-Adapter inspection is available over wired USB. Downstream Wireless USB
-enumeration and transfers require a Wireless USB host controller driver.
+`USB2Legacy wamp INDEX enable`, `disable`, and `reset` send the corresponding
+adapter feature requests. Use `status` to check the resulting state.
+Controls are available on matching USB-visible WAMP interfaces.
+Downstream Wireless USB enumeration, forwarding and isochronous
+streaming require a Wireless USB host controller driver.
 
 ## Wireless USB Cable-Based Association (EF 03 01)
 
@@ -1073,8 +1078,10 @@ USB2Legacy amp 0
 ```
 
 Select an AMP controller to send the HCI Read Local AMP Info command.
-The tool reports controller status, type, and PAL capabilities.
-Bluetooth AMP link management and network traffic are outside the tool.
+The tool reports controller status, type, and PAL capabilities. It
+distinguishes endpoint and USB read failures, malformed HCI events,
+controller rejection and missing completions. AMP link management
+and network traffic still require a resident backend.
 [Bluetooth Core 5.1, Volumes 2 and 4](https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/538/Core_5F00_v5.1.pdf)
 
 ## DVB Common Interface Discovery

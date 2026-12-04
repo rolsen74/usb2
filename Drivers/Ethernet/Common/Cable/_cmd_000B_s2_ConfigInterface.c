@@ -52,7 +52,16 @@ s2_ConfigInterface( struct devUnit *unit, struct IOSana2Req *ioreq )
 		goto bailout;
 	}
 
-	memcpy( unit->unit_CurrentAddress, ioreq->ios2_SrcAddr, 6 );
+#ifdef WIRED_FIXED_ADDRESS
+	if ( WIRED_FIXED_ADDRESS( unit ) )
+	{
+		memcpy( ioreq->ios2_SrcAddr, unit->unit_CurrentAddress, 6 );
+	}
+	else
+#endif
+	{
+		memcpy( unit->unit_CurrentAddress, ioreq->ios2_SrcAddr, 6 );
+	}
 
 	ITimer->GetSysTime( & unit->unit_LastStart );
 

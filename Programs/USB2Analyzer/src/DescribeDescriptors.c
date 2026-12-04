@@ -106,6 +106,8 @@ Descriptor_Name ( U32 type )
 			return ( "Debug descriptor" );
 		case DSCTYPE_Interface_Association:
 			return ( "Interface association" );
+		case 0x11:
+			return ( "Wireless USB endpoint companion" );
 		case DESC_CLASS_INTERFACE:
 			return ( "Class-specific interface descriptor" );
 		case DESC_CLASS_ENDPOINT:
@@ -1189,6 +1191,13 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 				}
 				break;
 
+			case 0x11:
+				if ( ( endpoint ) && ( previous == DSCTYPE_EndPoint ) )
+				{
+					level++;
+				}
+				break;
+
 			case DESC_CLASS_ENDPOINT:
 			case 0x30:
 			case 0x31:
@@ -1338,6 +1347,20 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 				decoded = Bulk_Display_Map ( out, descriptor, length, decoded, interface,
 					( total < scope_end ) ? scope_end - total : 0 );
+			}
+		}
+		else if ( type == 0x11 )
+		{
+			if ( ( endpoint ) && ( previous == DSCTYPE_EndPoint ) && ( length == 10 ) )
+			{
+				decoded = Descriptor_Fields ( out, descriptor, length, 2,
+					DESC_FIELDS ( DESC_BYTE ( bMaxBurst ), DESC_BYTE ( bMaxSequence ),
+						DESC_WORD ( wMaxStreamDelay ), DESC_WORD ( wOverTheAirPacketSize ),
+						DESC_BYTE ( bOverTheAirInterval ), DESC_BITS ( bmCompAttributes, 1 ) ) );
+			}
+			else
+			{
+				Note ( out, "Wireless endpoint companion", "Invalid length or misplaced descriptor" );
 			}
 		}
 		else if ( ( type == 0x30 ) && ( ( ! phdc ) || ( ( speed >= USBSPEED_Super ) && ( endpoint_seen ) ) ) )

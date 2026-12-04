@@ -5,6 +5,11 @@ It sends HCI Reset, Read Local Version Information, and Read BD_ADDR.
 The Shell output shows the USB ID, interrupt event endpoint, controller
 version, manufacturer ID, and Bluetooth address.
 
+The attach log distinguishes controllers with working bulk ACL endpoints
+from controllers limited to HCI commands and events. A successful HCI
+probe confirms only the command and event path. A2DP playback uses ACL.
+Legacy SCO/eSCO voice transport remains pending.
+
 ## Install and test
 
 1. Get `bluetooth2.kmod` from the companion Bluetooth2 repository or its

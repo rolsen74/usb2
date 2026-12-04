@@ -38,6 +38,156 @@ UWB_Check_Stop( struct UWBController *controller, U32 signals )
 
 // --
 
+static S32
+OpenClock( struct UWBController *controller )
+{
+	struct TimeRequest *request;
+
+	controller->ClockPort = IExec->AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! controller->ClockPort )
+	{
+		return ( FALSE );
+	}
+
+	request = IExec->AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *request ),
+		ASOIOR_ReplyPort, controller->ClockPort, TAG_END );
+
+	controller->ClockRequest = request;
+
+	if ( ! request )
+	{
+		return ( FALSE );
+	}
+
+	if ( IExec->OpenDevice( "timer.device", UNIT_MICROHZ, (PTR) request, 0 ) )
+	{
+		request->Request.io_Device = NULL;
+
+		return ( FALSE );
+	}
+
+	return ( TRUE );
+}
+
+// --
+
+static void
+CloseClock( struct UWBController *controller )
+{
+	struct TimeRequest *request;
+
+	request = controller->ClockRequest;
+
+	if ( request )
+	{
+		if ( request->Request.io_Device )
+		{
+			IExec->CloseDevice( (PTR) request );
+		}
+
+		IExec->FreeSysObject( ASOT_IOREQUEST, request );
+	}
+
+	if ( controller->ClockPort )
+	{
+		IExec->FreeSysObject( ASOT_PORT, controller->ClockPort );
+	}
+}
+
+// --
+
+static void
+Run( struct UWBController *controller )
+{
+	struct UWBDriver *base;
+	struct UWBRequest *request;
+
+	U32 signals;
+	U32 mask;
+
+	base = controller->Base;
+	mask = controller->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C |
+		controller->Events->MsgPortBit | ( 1UL << controller->Commands->mp_SigBit );
+	signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
+
+	if ( UWB_Check_Stop( controller, signals ) )
+	{
+		return;
+	}
+
+	IExec->ObtainSemaphore( &base->Lock );
+
+	IExec->AddTail( &base->Controllers, &controller->Node );
+
+	IExec->ReleaseSemaphore( &base->Lock );
+
+	while ( ! controller->Stopped )
+	{
+		UWB_PollEvents( controller, NULL, NULL );
+
+		if ( controller->Stopped )
+		{
+			break;
+		}
+
+		if ( controller->EventStall )
+		{
+			controller->EventStall = FALSE;
+
+			if ( ! controller->USB->USB2_EPRes_Destall( controller->Events ) )
+			{
+				controller->EventRetry = TRUE;
+			}
+		}
+
+		if ( controller->EventRetry )
+		{
+			controller->ClockRequest->Request.io_Command = TR_ADDREQUEST;
+			controller->ClockRequest->Time.Seconds = 0;
+			controller->ClockRequest->Time.Microseconds = UWB_RETRY_US;
+
+			IExec->DoIO( &controller->ClockRequest->Request );
+
+			controller->EventRetry = FALSE;
+		}
+
+		UWB_StartEvents( controller );
+
+		request = (PTR) IExec->GetMsg( controller->Commands );
+
+		if ( request )
+		{
+			UWB_Exchange( controller, request );
+
+			IExec->ReplyMsg( &request->Message );
+
+			signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
+		}
+		else
+		{
+			signals = IExec->Wait( mask );
+		}
+
+		UWB_Check_Stop( controller, signals );
+	}
+
+	IExec->ObtainSemaphore( &base->Lock );
+
+	IExec->Remove( &controller->Node );
+
+	IExec->ReleaseSemaphore( &base->Lock );
+
+	while ( ( request = (PTR) IExec->GetMsg( controller->Commands ) ) )
+	{
+		request->Result = USB2_UWB_DETACHED;
+
+		IExec->ReplyMsg( &request->Message );
+	}
+}
+
+// --
+
 U32
 UWB_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 {
@@ -47,8 +197,6 @@ UWB_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	struct USB2_EPResource *control;
 	struct USB2IFace *usb;
 
-	U32 signals;
-	U32 mask;
 	U32 result;
 
 	if ( ( ! msg ) || ( ! msg->IUSB2 ) || ( ! msg->Interface ) || ( ! msg->InterfaceDescriptor ) )
@@ -75,7 +223,9 @@ UWB_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 		return ( FALSE );
 	}
 
-		controller->Info.VendorID = msg->VendorID;
+	controller->Base = base;
+	controller->USB = usb;
+	controller->Info.VendorID = msg->VendorID;
 	controller->Info.ProductID = msg->DeviceID;
 	controller->Info.InterfaceNumber = desc->InterfaceNumber;
 
@@ -108,36 +258,29 @@ UWB_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 		goto bailout;
 	}
 
+	controller->Commands = IExec->AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ( ! controller->Commands ) || ( ! OpenClock( controller ) ) )
+	{
+		goto bailout;
+	}
+
 	UWB_Read_Info( controller );
 
-	mask = controller->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C;
+	Run( controller );
 
-	signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
-
-	if ( ! UWB_Check_Stop( controller, signals ) )
-	{
-		IExec->ObtainSemaphore( &base->Lock );
-
-		IExec->AddTail( &base->Controllers, &controller->Node );
-
-		IExec->ReleaseSemaphore( &base->Lock );
-
-		do
-		{
-			signals = IExec->Wait( mask );
-		}
-		while ( ! UWB_Check_Stop( controller, signals ) );
-
-		IExec->ObtainSemaphore( &base->Lock );
-
-		IExec->Remove( &controller->Node );
-
-		IExec->ReleaseSemaphore( &base->Lock );
-	}
+	UWB_StopEvents( controller );
 
 	result = TRUE;
 
 bailout:
+	CloseClock( controller );
+
+	if ( controller->Commands )
+	{
+		IExec->FreeSysObject( ASOT_PORT, controller->Commands );
+	}
+
 	if ( controller->Registration )
 	{
 		usb->USB2_Reg_Unregister( controller->Registration );

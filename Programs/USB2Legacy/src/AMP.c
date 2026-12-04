@@ -32,6 +32,8 @@ ReadInfo( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number 
 	if ( Legacy_Control( reg, REQTYPE_Class | REQTYPE_Interface, 0x2b, 0, number,
 		command, sizeof( command ) ) != sizeof( command ) )
 	{
+		fputs( "AMP USB control request failed.\n", stderr );
+
 		return ( FALSE );
 	}
 
@@ -39,8 +41,25 @@ ReadInfo( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number 
 	{
 		actual = Legacy_InterruptRead( events, event, sizeof( event ) );
 
+		if ( actual < 0 )
+		{
+			fprintf( stderr, "AMP event read failed (USB error %ld).\n", (long) events->IORequests[0]->io_Error );
+
+			return ( FALSE );
+		}
+
 		if ( ( actual < 2 ) || ( actual != (S32) event[1] + 2 ) )
 		{
+			fputs( "AMP returned a malformed HCI event.\n", stderr );
+
+			return ( FALSE );
+		}
+
+		if ( ( actual == 6 ) && ( event[0] == 0x0f ) && ( event[4] == command[0] ) &&
+			( event[5] == command[1] ) && ( event[2] ) )
+		{
+			fprintf( stderr, "Read Local AMP Info rejected (HCI status 0x%02X).\n", (unsigned) event[2] );
+
 			return ( FALSE );
 		}
 
@@ -50,9 +69,16 @@ ReadInfo( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number 
 			continue;
 		}
 
-		if ( ( event[5] ) || ( actual != AMP_INFO_EVENT_SIZE ) )
+		if ( event[5] )
 		{
 			fprintf( stderr, "Read Local AMP Info failed (HCI status 0x%02X).\n", (unsigned) event[5] );
+
+			return ( FALSE );
+		}
+
+		if ( actual != AMP_INFO_EVENT_SIZE )
+		{
+			fputs( "Read Local AMP Info returned a malformed completion.\n", stderr );
 
 			return ( FALSE );
 		}
@@ -62,6 +88,8 @@ ReadInfo( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number 
 
 		return ( TRUE );
 	}
+
+	fputs( "No matching AMP command completion.\n", stderr );
 
 	return ( FALSE );
 }
@@ -79,6 +107,8 @@ Legacy_AMP( struct USB2_Register *reg, const struct LegacyTarget *target )
 
 	if ( ! events )
 	{
+		fputs( "Could not open the AMP event endpoint.\n", stderr );
+
 		return ( FALSE );
 	}
 

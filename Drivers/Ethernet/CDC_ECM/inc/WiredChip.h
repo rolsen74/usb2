@@ -157,6 +157,15 @@ struct NCMRxOffloads
 	S32 unit_RNDISResetPending; \
 	S32 unit_RNDISFilterPending; \
 	U64 unit_RNDISRetry; \
+	U64 unit_RNDISDeadline; \
+	U64 unit_RNDISMediaPoll; \
+	U32 unit_RNDISOperation; \
+	U32 unit_RNDISPhase; \
+	U8 unit_RNDISShorts; \
+	U8 unit_RNDISAborting; \
+	U8 unit_RNDISNotices; \
+	U8 unit_RNDISNotifyDisabled; \
+	U8 unit_RNDISControl[1024]; \
 	S32 unit_CDCNegotiating; \
 	S32 unit_CDCDataActive; \
 	U32 unit_RNDISRequest; \
@@ -229,6 +238,7 @@ struct NCMRxOffloads
 #define WIRED_UNIT_REGISTERED MBIM_Publish
 #define WIRED_PREPARE_ONLINE CDC_PrepareOnline
 #define WIRED_PREPARE_RECONFIGURE CDC_ResumePower
+#define WIRED_FIXED_ADDRESS(unit) ( (unit)->unit_CDCSubclass == CDC_SUBCLASS_RNDIS )
 #define WIRED_POWER_PAUSED CDC_PowerPaused
 #define WIRED_LINK_UNCONFIGURED( u ) ( (u)->unit_NCMExternal )
 #define WIRED_UNIT_UNREGISTERING MBIM_Unpublish
@@ -332,10 +342,10 @@ S32 RNDIS_ResponseAvailable( const U8 *data, U32 length );
 S32 RNDIS_Setup( struct devUnit *unit );
 S32 RNDIS_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 RNDIS_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
-void RNDIS_Status( struct devUnit *unit );
+void RNDIS_CancelControl( struct devUnit *unit );
 void RNDIS_Activity( struct devUnit *unit );
 void RNDIS_Halt( struct devUnit *unit );
-void RNDIS_Keepalive( struct devUnit *unit );
+void RNDIS_Service( struct devUnit *unit, S32 notified );
 S32 Wired_LocalMAC( struct devUnit *unit );
 S32 EEM_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 void EEM_ResetRX( struct devUnit *unit );

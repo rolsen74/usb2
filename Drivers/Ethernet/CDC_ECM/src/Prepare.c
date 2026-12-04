@@ -468,8 +468,7 @@ ECM_Prepare( struct devUnit *unit, U32 *number )
 		USB2Tag_EPRes_EPType, EPATT_Type_Interrupt, USB2Tag_EPRes_AllowShortPackets, TRUE,
 		USB2Tag_EPRes_BufferSize, USB2Val_BufferSize_MaxPacketSize, TAG_END );
 
-	unit->unit_ECMLink = ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) ||
-		( ( unit->unit_CDCSubclass == CDC_SUBCLASS_ECM ) && ( ! unit->unit_ECMNotify ) );
+	unit->unit_ECMLink = ( unit->unit_CDCSubclass == CDC_SUBCLASS_ECM ) && ( ! unit->unit_ECMNotify );
 
 	return ( ( ( unit->unit_CDCSubclass != CDC_SUBCLASS_MBIM ) && ( unit->unit_CDCSubclass != CDC_SUBCLASS_NCM ) ) || ( unit->unit_ECMNotify ) );
 }
@@ -488,6 +487,8 @@ ECM_Free( struct devUnit *unit )
 
 	if ( unit->unit_RNDISInitialized )
 	{
+		RNDIS_CancelControl( unit );
+
 		RNDIS_Halt( unit );
 	}
 

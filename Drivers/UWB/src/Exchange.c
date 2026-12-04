@@ -13,125 +13,208 @@
 
 // --
 
-static S32
-Wait_Transfer( struct UWBController *controller, struct USB2_EPResource *endpoint )
+static void
+WaitControl( struct UWBController *controller, struct USB2_EPResource *endpoint, U32 mask )
 {
 	struct USB2_IORequest *request;
+	struct IORequest *clock;
 
 	U32 signals;
-	U32 mask;
 
 	request = endpoint->IORequests[0];
-	mask = endpoint->MsgPortBit | controller->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C;
+	clock = &controller->ClockRequest->Request;
+	mask |= endpoint->MsgPortBit;
 
-	while ( ! IExec->CheckIO( (PTR) request ) )
+	while ( ( ! IExec->CheckIO( (PTR) request ) ) && ( ! IExec->CheckIO( clock ) ) )
 	{
 		signals = IExec->Wait( mask );
 
 		if ( UWB_Check_Stop( controller, signals ) )
 		{
-			if ( ! IExec->CheckIO( (PTR) request ) )
-			{
-				IExec->AbortIO( (PTR) request );
-			}
-
 			break;
 		}
+	}
+
+	if ( ! IExec->CheckIO( (PTR) request ) )
+	{
+		IExec->AbortIO( (PTR) request );
 	}
 
 	IExec->WaitIO( (PTR) request );
 
 	signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
 
-	return ( ( ! UWB_Check_Stop( controller, signals ) ) && ( ! request->io_Error ) );
+	UWB_Check_Stop( controller, signals );
 }
 
 // --
 
-S32
-UWB_Exchange( struct UWBController *controller, U8 *command, U16 length )
+void
+UWB_Exchange( struct UWBController *controller, struct UWBRequest *command )
 {
 	struct USB2_EPResource *control;
 	struct USB2_IORequest *out;
-	struct USB2_IORequest *in;
 	struct USB2_SetupData *setup;
+	struct TimeRequest *clock;
 
-	const U8 *reply;
-	U32 tries;
+	U8 *input;
 	U32 signals;
-	S32 sent;
+	U32 mask;
+	U32 contexts;
+	S32 expired;
 
 	signals = IExec->SetSignal( 0, SIGBREAKF_CTRL_C );
 
 	if ( UWB_Check_Stop( controller, signals ) )
 	{
-		return ( -1 );
+		command->Result = USB2_UWB_DETACHED;
+
+		return;
 	}
 
+	UWB_PollEvents( controller, NULL, NULL );
+
+	if ( controller->Stopped )
+	{
+		command->Result = USB2_UWB_DETACHED;
+
+		return;
+	}
+
+	input = controller->CommandData;
+
+	IExec->CopyMem( command->Input, input, command->Length );
+
+	for ( contexts = 0; contexts < 254; contexts++ )
+	{
+		if ( ++controller->Context == 255 )
+		{
+			controller->Context = 1;
+		}
+
+		if ( ! controller->RetiredContext[controller->Context] )
+		{
+			break;
+		}
+	}
+
+	if ( contexts == 254 )
+	{
+		command->Result = USB2_UWB_CONTEXT_EXHAUSTED;
+
+		return;
+	}
+
+	input[3] = controller->Context;
 	control = controller->Registration->Res_Control;
 	out = control->IORequests[0];
-	in = controller->Events->IORequests[0];
 	setup = control->SetupData;
-	reply = controller->Events->Buffers[0];
-
 	setup->RequestType = REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface;
 	setup->RequestCode = UWB_EXEC_RC_CMD;
 	setup->Value = 0;
 	setup->Index = LE_SWAP16( controller->Info.InterfaceNumber );
-	setup->Length = LE_SWAP16( length );
+	setup->Length = LE_SWAP16( command->Length );
 	out->io_Command = CMD_WRITE;
 	out->io_SetupData = setup;
 	out->io_SetupLength = sizeof( *setup );
-	out->io_Data = command;
-	out->io_Length = length;
-	out->io_TimeOut = UWB_TRANSFER_TIMEOUT;
-	in->io_Command = CMD_READ;
-	in->io_Data = (PTR) reply;
-	in->io_Length = controller->Events->BufferSize;
-	in->io_TimeOut = UWB_TRANSFER_TIMEOUT;
+	out->io_Data = input;
+	out->io_Length = command->Length;
+	out->io_Actual = 0;
+	out->io_TimeOut = MIN( command->Timeout, UWB_TRANSFER_TIMEOUT );
 
-	// Post the notification read before issuing EXEC_RC_CMD on endpoint zero.
-	IExec->SendIO( (PTR) in );
+	clock = controller->ClockRequest;
+	clock->Request.io_Command = TR_ADDREQUEST;
+	clock->Time.Seconds = command->Timeout / 1000000U;
+	clock->Time.Microseconds = command->Timeout % 1000000U;
+	mask = controller->Registration->Stack_MsgPortBit |
+		SIGBREAKF_CTRL_C | ( 1UL << controller->ClockPort->mp_SigBit );
+	command->Result = USB2_UWB_TIMEOUT;
+
+	UWB_StartEvents( controller );
+
+	IExec->SendIO( &clock->Request );
+
+	if ( IExec->CheckIO( &clock->Request ) )
+	{
+		out->io_Data = NULL;
+
+		IExec->WaitIO( &clock->Request );
+
+		return;
+	}
 
 	IExec->SendIO( (PTR) out );
 
-	sent = Wait_Transfer( controller, control );
+	WaitControl( controller, control, mask );
 
 	out->io_Data = NULL;
 
-	if ( ( ! sent ) || ( out->io_Actual != length ) )
+	expired = IExec->CheckIO( &clock->Request ) != NULL;
+
+	if ( out->io_Error == USB2Err_Device_Detached )
 	{
-		if ( ! IExec->CheckIO( (PTR) in ) )
-		{
-			IExec->AbortIO( (PTR) in );
-		}
-
-		IExec->WaitIO( (PTR) in );
-
-		return ( -1 );
+		controller->Stopped = TRUE;
 	}
 
-	// Ignore indications and stale replies without allowing an unbounded probe.
-	for ( tries = 0; ; tries++ )
+	if ( ( controller->Stopped ) || ( expired ) || ( out->io_Error ) || ( out->io_Actual != command->Length ) )
 	{
-		if ( ! Wait_Transfer( controller, controller->Events ) )
+		command->Result = ( expired || ( out->io_Error == USB2Err_Host_Timeout ) ) ?
+			USB2_UWB_TIMEOUT : USB2_UWB_IO_ERROR;
+
+		// A rejected command with no accepted bytes cannot produce a confirmation.
+		if ( ( ! out->io_Actual ) && ( ( out->io_Error == USB2Err_Host_Stall ) ||
+			( out->io_Error == USB2Err_Device_Nak ) ) )
 		{
-			return ( -1 );
+			goto finish;
 		}
 
-		if ( ( in->io_Actual >= 4 ) && ( in->io_Actual <= in->io_Length ) &&
-			( reply[0] == command[0] ) && ( reply[1] == command[1] ) &&
-			( reply[2] == command[2] ) && ( reply[3] == command[3] ) )
+		goto retire;
+	}
+
+	mask |= controller->Events->MsgPortBit;
+
+	while ( ! IExec->CheckIO( &clock->Request ) )
+	{
+		UWB_PollEvents( controller, input, command );
+
+		if ( ( command->Actual ) || ( controller->Stopped ) || ( command->Result == USB2_UWB_IO_ERROR ) )
 		{
-			return ( in->io_Actual );
+			break;
 		}
 
-		if ( tries == 3 )
+		UWB_StartEvents( controller );
+
+		if ( ( controller->EventPending ) && ( IExec->CheckIO( (PTR) controller->Events->IORequests[0] ) ) )
 		{
-			return ( -1 );
+			continue;
 		}
 
-		IExec->SendIO( (PTR) in );
+		signals = IExec->Wait( mask );
+
+		if ( UWB_Check_Stop( controller, signals ) )
+		{
+			break;
+		}
+	}
+
+retire:
+	if ( ! command->Actual )
+	{
+		controller->RetiredContext[controller->Context] = TRUE;
+	}
+
+finish:
+	if ( ! IExec->CheckIO( &clock->Request ) )
+	{
+		IExec->AbortIO( &clock->Request );
+	}
+
+	IExec->WaitIO( &clock->Request );
+
+	if ( controller->Stopped )
+	{
+		command->Result = USB2_UWB_DETACHED;
+		command->Actual = 0;
 	}
 }
 

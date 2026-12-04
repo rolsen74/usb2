@@ -138,7 +138,9 @@ Driver_Setup( struct devUnit *unit )
 S32
 Wired_SetMacAddress( struct devUnit *unit, const U8 *address )
 {
-	return ( memcmp( unit->unit_DefaultAddress, address, 6 ) == 0 );
+	return ( ( ! memcmp( unit->unit_DefaultAddress, address, 6 ) ) ||
+		( ( unit->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) &&
+		  ( ! memcmp( unit->unit_CurrentAddress, address, 6 ) ) ) );
 }
 
 // --
