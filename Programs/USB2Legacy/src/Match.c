@@ -69,12 +69,25 @@ Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S3
 	S32 selected;
 	S32 wire_adapter;
 	S32 mctp;
+	S32 i3c;
+	U32 i3c_speed;
+	U32 i3c_endpoints;
+	U32 i3c_descriptor;
 	S32 complete;
 
 	device = &target->Device;
 	target->Protocol = protocol < 0 ? 0 : protocol;
 	wire_adapter = ( base_class == USBCLASS_Miscellaneous ) && ( subclass == 2 );
 	mctp = base_class == 0x14;
+	i3c = base_class == USBCLASS_I3C;
+	i3c_endpoints = 0;
+	i3c_descriptor = 0;
+	i3c_speed = USBSPEED_High;
+
+	if ( i3c )
+	{
+		USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_Speed, &i3c_speed, sizeof( i3c_speed ) );
+	}
 
 	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_DeviceDesc, &target->Device, sizeof( target->Device ) ) !=
 		sizeof( target->Device ) )
@@ -120,6 +133,32 @@ Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S3
 				( MatchInterface( desc, base_class, subclass, protocol, device_code ) );
 			matched |= selected;
 
+			if ( ( selected ) && ( i3c ) )
+			{
+				if ( desc[4] != 3 )
+				{
+					break;
+				}
+
+				// Version 1.0 predated the class-specific descriptor.
+				if ( ( size - offset - length >= 2 ) && ( desc[length + 1] == USBCLASS_I3C ) )
+				{
+					if ( ( size - offset - length < 6 ) || ( desc[length] != 6 ) )
+					{
+						break;
+					}
+
+					i3c_descriptor = offset + length;
+					target->I3CVersion = desc[length + 2] | ( (U16) desc[length + 3] << 8 );
+					target->I3CAttributes = desc[length + 4] | ( (U16) desc[length + 5] << 8 );
+
+					if ( ( target->I3CVersion < 0x0110 ) || ( target->I3CAttributes & ~0x003eU ) )
+					{
+						break;
+					}
+				}
+			}
+
 			if ( ( mctp ) && ( length >= 9 ) && ( desc[2] == target->Interface.IFC_Num ) &&
 				( ( desc[3] ) || ( desc[4] != 2 ) ) )
 			{
@@ -136,6 +175,54 @@ Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S3
 			if ( ( selected ) && ( protocol < 0 ) )
 			{
 				target->Protocol = desc[7];
+			}
+		}
+		else if ( ( selected ) && ( i3c ) && ( desc[1] == USBCLASS_I3C ) && ( offset != i3c_descriptor ) )
+		{
+			break;
+		}
+		else if ( ( selected ) && ( i3c ) && ( desc[1] == DSCTYPE_EndPoint ) )
+		{
+			if ( ( ++i3c_endpoints > 3 ) || ( length < 7 ) || ( ! ( desc[2] & 15 ) ) || ( desc[2] & 0x70 ) )
+			{
+				break;
+			}
+
+			if ( desc[3] == EPATT_Type_Bulk )
+			{
+				if ( ( ! ( desc[4] | desc[5] ) ) ||
+					( ( i3c_speed == USBSPEED_Full ) && ( ( desc[4] != 64 ) || ( desc[5] ) ) ) )
+				{
+					break;
+				}
+
+				if ( desc[2] & EPADR_Dir_In )
+				{
+					if ( target->InputCount )
+					{
+						break;
+					}
+
+					target->Inputs[target->InputCount++] = desc[2];
+				}
+				else
+				{
+					if ( target->OutputCount )
+					{
+						break;
+					}
+
+					target->Outputs[target->OutputCount++] = desc[2];
+				}
+			}
+			else if ( ( desc[3] == EPATT_Type_Interrupt ) && ( desc[2] & EPADR_Dir_In ) &&
+				( ! target->InterruptIn ) && ( ! desc[5] ) && ( desc[4] >= 4 ) && ( desc[4] <= 64 ) )
+			{
+				target->InterruptIn = desc[2];
+			}
+			else
+			{
+				break;
 			}
 		}
 		else if ( ( selected ) && ( mctp ) && ( desc[1] == DSCTYPE_EndPoint ) &&
@@ -173,7 +260,9 @@ Match( struct LegacyTarget *target, U8 base_class, U8 subclass, S32 protocol, S3
 
 	free( config );
 
-	return ( ( offset == size ) && ( matched ) && ( ( ! wire_adapter ) || ( target->Adapter[0] ) ) );
+	return ( ( offset == size ) && ( matched ) && ( ( ! wire_adapter ) || ( target->Adapter[0] ) ) &&
+		( ( ! i3c ) || ( ( i3c_endpoints == 3 ) && ( target->InputCount == 1 ) && ( target->OutputCount == 1 ) &&
+		  ( target->InterruptIn ) && ( target->InterruptIn != target->Inputs[0] ) ) ) );
 }
 
 // --

@@ -32,7 +32,6 @@
 #define I3C_UNCONFIRMED 17U
 #define I3C_MAX_COMMANDS 16U
 #define I3C_REPLY_TIMEOUT 5000000U
-#define I3C_REPLY_CHUNK 16384U
 #define I3C_RECEIVE_MIN 65536U
 
 struct I3COperation
@@ -41,6 +40,12 @@ struct I3COperation
 	U8 *Data;
 	U32 Length;
 	U32 Actual;
+	U16 Command;
+	U8 Address;
+	U8 Type;
+	S32 Variable;
+	S32 Indeterminate;
+	S32 Overflow;
 	U8 Status;
 	S32 Read;
 };
@@ -48,8 +53,11 @@ struct I3COperation
 struct I3CTransfer
 {
 	struct I3COperation Operations[I3C_MAX_COMMANDS];
-	U32 Address;
+	struct I3CEvents Events;
 	U32 Rate;
+	U8 Mode;
+	U8 ErrorPolicy;
+	S32 RateSpecified;
 	U32 Count;
 	U32 Completed;
 	U32 FirstID;
@@ -60,8 +68,8 @@ struct I3CTransfer
 
 // --
 
-static U32
-DWord( const U8 *data )
+U32
+Legacy_I3CDWord( const U8 *data )
 {
 	return ( data[0] | ( (U32) data[1] << 8 ) | ( (U32) data[2] << 16 ) | ( (U32) data[3] << 24 ) );
 }
@@ -78,15 +86,15 @@ Legacy_I3CBufferAvailable( struct USB2_Register *reg, U16 number, U32 *size )
 		return ( FALSE );
 	}
 
-	*size = DWord( data );
+	*size = Legacy_I3CDWord( data );
 
 	return ( TRUE );
 }
 
 // --
 
-static void
-PutDWord( U8 *data, U32 value )
+void
+Legacy_I3CPutDWord( U8 *data, U32 value )
 {
 	data[0] = value;
 	data[1] = value >> 8;
@@ -104,8 +112,8 @@ Aligned( U32 length )
 
 // --
 
-static U64
-Now( void )
+U64
+Legacy_I3CNow( void )
 {
 	struct timespec time;
 
@@ -119,8 +127,8 @@ Now( void )
 
 // --
 
-static S32
-TargetAddress( U32 address )
+S32
+Legacy_I3CTargetAddress( U32 address )
 {
 	U32 distance;
 
@@ -143,37 +151,53 @@ Controller( struct USB2_Register *reg, U16 number, struct I3CTransfer *transfer 
 	U32 offset;
 	U32 matches;
 	U32 rates;
+	U32 index;
+	U32 address;
+	U32 type;
+	S32 valid;
 
-	if ( ! Legacy_I3CReadCapabilities( reg, number, &capabilities ) )
+	if ( ( ! Legacy_I3CReadCapabilities( reg, number, &capabilities ) ) || ( ! capabilities.Usable ) )
 	{
 		return ( FALSE );
 	}
 
 	rates = 0;
 
-	if ( capabilities.Basic )
+	if ( ( capabilities.Basic ) && ( ! transfer->Mode ) )
 	{
-		// The specification treats a missing capability table as basic I3C.
 		rates = 1;
 	}
-	else if ( ( capabilities.Role == I3C_CONTROLLER ) && ( capabilities.Modes & 1 ) )
+	else if ( capabilities.Role == I3C_CONTROLLER )
 	{
-		rates = capabilities.Rates & 0x1f;
-
-		if ( capabilities.CustomRate[0] )
+		if ( transfer->Mode == 8 )
 		{
-			rates |= 0x20;
+			rates = capabilities.I2CRates & 7;
+
+			for ( index = 0; index < 3; index++ )
+			{
+				if ( capabilities.I2CCustomRate[index] )
+				{
+					rates |= capabilities.I2CRates & ( 8U << index );
+				}
+			}
 		}
-
-		if ( capabilities.CustomRate[1] )
+		else if ( capabilities.Modes & ( 1U << transfer->Mode ) )
 		{
-			rates |= 0x40;
+			rates = capabilities.Rates & 0x1f;
+
+			for ( index = 0; index < 2; index++ )
+			{
+				if ( capabilities.CustomRate[index] )
+				{
+					rates |= capabilities.Rates & ( 0x20U << index );
+				}
+			}
 		}
 	}
 
-	if ( ! rates )
+	if ( ( ! rates ) || ( ( transfer->RateSpecified ) && ( ! ( rates & ( 1U << transfer->Rate ) ) ) ) )
 	{
-		fputs( "No supported SDR rate advertised by the I3C controller.\n", stderr );
+		fputs( "The I3C controller does not advertise the requested transfer mode and rate.\n", stderr );
 
 		return ( FALSE );
 	}
@@ -192,37 +216,48 @@ Controller( struct USB2_Register *reg, U16 number, struct I3CTransfer *transfer 
 		return ( FALSE );
 	}
 
-	matches = 0;
+	valid = ( ! table[2] ) && ( ! table[3] ) && ( ! ( ( length - 4 ) % I3C_TARGET_ENTRY_SIZE ) );
+	type = ( transfer->Mode == 8 ) ? 1 : 0;
 
-	if ( ( ! table[2] ) && ( ! table[3] ) && ( ! ( ( length - 4 ) % I3C_TARGET_ENTRY_SIZE ) ) )
+	for ( index = 0; ( valid ) && ( index < transfer->Count ); index++ )
 	{
+		address = transfer->Operations[index].Address;
+
+		if ( ( address == 0x7e ) || ( transfer->Operations[index].Type == 3 ) )
+		{
+			continue;
+		}
+
+		matches = 0;
+
 		for ( offset = 4; offset < length; offset += I3C_TARGET_ENTRY_SIZE )
 		{
-			flags = DWord( table + offset );
+			flags = Legacy_I3CDWord( table + offset );
 
-			if ( ( flags & 0xff ) == transfer->Address )
+			if ( ( flags & 0xff ) == address )
 			{
-				if ( flags & 0x00f00000U )
+				if ( ( ( flags >> 20 ) & 15 ) != type )
 				{
 					matches = 0;
+
 					break;
 				}
 
 				matches++;
 			}
 		}
+
+		valid = matches == 1;
+
+		if ( ! valid )
+		{
+			fprintf( stderr, "Address 0x%02X does not identify a unique target of the requested type.\n", (unsigned) address );
+		}
 	}
 
 	free( table );
 
-	if ( matches != 1 )
-	{
-		fprintf( stderr, "Address 0x%02X is not a unique I3C target in the current table.\n", (unsigned) transfer->Address );
-
-		return ( FALSE );
-	}
-
-	return ( TRUE );
+	return ( valid );
 }
 
 // --
@@ -269,49 +304,223 @@ LoadOperation( struct I3COperation *operation, const char *path, U32 limit )
 // --
 
 static S32
+BusMode( const char *name, U8 *mode )
+{
+	static const char *const modes[] = { "sdr", "hdr-ddr", "hdr-ts", "hdr-bt" };
+
+	U32 index;
+
+	for ( index = 0; index < sizeof( modes ) / sizeof( *modes ); index++ )
+	{
+		if ( ! strcmp( name, modes[index] ) )
+		{
+			*mode = index;
+
+			return ( TRUE );
+		}
+	}
+
+	*mode = 8;
+
+	return ( ! strcmp( name, "i2c" ) );
+}
+
+// --
+
+static S32
 ParseOperations( struct I3CTransfer *transfer, int argc, char **argv )
 {
 	struct I3COperation *operation;
 
+	const char *verb;
 	U32 available;
 	U32 index;
-	const char *verb;
+	U32 address;
+	U32 value;
+	U32 defining;
+	S32 bus;
 	S32 list;
+	S32 ccc;
+	S32 reset_ccc;
+	S32 reset_started;
 
-	if ( ( argc < 3 ) || ( ! Legacy_Number( argv[1], 127, &transfer->Address ) ) || ( ! TargetAddress( transfer->Address ) ) )
+	if ( argc < 3 )
 	{
 		return ( FALSE );
 	}
 
+	bus = ! strcmp( argv[0], "bus" );
+	list = bus || ! strcmp( argv[0], "transfer" );
+	reset_ccc = TRUE;
+	reset_started = FALSE;
+	address = 0;
 	available = LEGACY_LIMIT;
-	list = ! strcmp( argv[0], "transfer" );
-	verb = list ? argv[2] : argv[0];
-	argv += list ? 3 : 2;
-	argc -= list ? 3 : 2;
+	verb = list ? NULL : argv[0];
+
+	if ( bus )
+	{
+		if ( ( argc < 4 ) || ( ! BusMode( argv[1], &transfer->Mode ) ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( strcmp( argv[2], "auto" ) )
+		{
+			if ( ! Legacy_Number( argv[2], 6, &transfer->Rate ) )
+			{
+				return ( FALSE );
+			}
+
+			transfer->RateSpecified = TRUE;
+		}
+
+		argv += 3;
+		argc -= 3;
+
+		if ( ( argc > 2 ) && ( ! strcmp( argv[0], "error-policy" ) ) )
+		{
+			if ( ! Legacy_Number( argv[1], 4, &value ) )
+			{
+				return ( FALSE );
+			}
+
+			transfer->ErrorPolicy = value;
+			argv += 2;
+			argc -= 2;
+		}
+	}
+	else
+	{
+		if ( ( ! Legacy_Number( argv[1], 127, &address ) ) || ( ! Legacy_I3CTargetAddress( address ) ) )
+		{
+			return ( FALSE );
+		}
+
+		argv += 2;
+		argc -= 2;
+	}
 
 	while ( transfer->Count < I3C_MAX_COMMANDS )
 	{
+		if ( list )
+		{
+			if ( ! argc )
+			{
+				return ( FALSE );
+			}
+
+			verb = *argv++;
+			argc--;
+		}
+
 		operation = &transfer->Operations[transfer->Count++];
 		operation->Status = I3C_UNCONFIRMED;
 
-		if ( ( ! strcmp( verb, "read" ) ) && ( argc >= 2 ) )
+		if ( ( bus ) && ( ! strcmp( verb, "reset-pattern" ) ) )
 		{
+			if ( ( transfer->Mode ) || ( transfer->ErrorPolicy ) || ( ! reset_ccc ) )
+			{
+				return ( FALSE );
+			}
+
+			operation->Type = 3;
+			transfer->RequestSize += I3C_COMMAND_BLOCK;
+			transfer->ResponseSize += I3C_RESPONSE_HEADER + I3C_RESPONSE_DESCRIPTOR;
+			transfer->WireMax += I3C_RESPONSE_HEADER + I3C_RESPONSE_DESCRIPTOR;
+
+			reset_started = TRUE;
+
+			if ( ! argc )
+			{
+				return ( TRUE );
+			}
+
+			continue;
+		}
+
+		if ( reset_started )
+		{
+			return ( FALSE );
+		}
+
+		ccc = bus && ( ! strncmp( verb, "ccc-", 4 ) );
+
+		if ( bus )
+		{
+			if ( ( argc < 2 ) || ( ! Legacy_Number( argv[0], 127, &address ) ) )
+			{
+				return ( FALSE );
+			}
+
+			argv++;
+			argc--;
+
+			if ( ( transfer->Mode == 8 ) ? ( address < 8 || address > 0x77 ) :
+				( ! Legacy_I3CTargetAddress( address ) && ( ! ccc || address != 0x7e ) ) )
+			{
+				return ( FALSE );
+			}
+		}
+
+		operation->Address = address;
+
+		if ( ccc )
+		{
+			if ( ( transfer->Mode ) || ( argc < 3 ) || ( ! Legacy_Number( argv[0], 255, &value ) ) ||
+				( ( ( value & 0x80 ) == 0 ) != ( address == 0x7e ) ) )
+			{
+				return ( FALSE );
+			}
+
+			operation->Type = 1;
+			operation->Command = value << 8;
+
+			if ( strcmp( argv[1], "-" ) )
+			{
+				if ( ! Legacy_Number( argv[1], 255, &defining ) )
+				{
+					return ( FALSE );
+				}
+
+				operation->Type = 2;
+				operation->Command |= defining;
+			}
+
+			verb += 4;
+			argv += 2;
+			argc -= 2;
+		}
+		else if ( transfer->Mode && transfer->Mode != 8 )
+		{
+			if ( ( argc < 2 ) || ( ! Legacy_Number( argv[0], 65535, &value ) ) )
+			{
+				return ( FALSE );
+			}
+
+			operation->Command = value;
+			argv++;
+			argc--;
+		}
+
+		if ( ( ! strcmp( verb, "read" ) ) || ( bus && ( ! strcmp( verb, "read-up-to" ) || ! strcmp( verb, "read-variable" ) ) ) )
+		{
+			if ( ( argc < 2 ) || ( address == 0x7e ) ||
+				( ! Legacy_Number( argv[0], available, &operation->Length ) ) || ( ! operation->Length ) )
+			{
+				return ( FALSE );
+			}
+
 			operation->Read = TRUE;
+			operation->Variable = strcmp( verb, "read" ) != 0;
+			operation->Indeterminate = ! strcmp( verb, "read-variable" );
 			operation->Path = argv[1];
 
 			for ( index = 0; index + 1 < transfer->Count; index++ )
 			{
 				if ( ( transfer->Operations[index].Read ) && ( ! strcasecmp( transfer->Operations[index].Path, operation->Path ) ) )
 				{
-					fputs( "Choose a separate output file for each I3C read.\n", stderr );
-
 					return ( FALSE );
 				}
-			}
-
-			if ( ( ! Legacy_Number( argv[0], available, &operation->Length ) ) || ( ! operation->Length ) )
-			{
-				return ( FALSE );
 			}
 
 			operation->Data = malloc( operation->Length );
@@ -324,12 +533,10 @@ ParseOperations( struct I3CTransfer *transfer, int argc, char **argv )
 			argv += 2;
 			argc -= 2;
 		}
-		else if ( ( ! strcmp( verb, "write" ) ) && ( argc >= 1 ) )
+		else if ( ( ! strcmp( verb, "write" ) ) && ( argc ) )
 		{
-			if ( ! LoadOperation( operation, argv[0], available ) )
+			if ( ( ! ccc || strcmp( argv[0], "-" ) ) && ( ! LoadOperation( operation, argv[0], available ) ) )
 			{
-				fprintf( stderr, "Could not load I3C write input %s within the remaining payload limit.\n", argv[0] );
-
 				return ( FALSE );
 			}
 
@@ -341,6 +548,15 @@ ParseOperations( struct I3CTransfer *transfer, int argc, char **argv )
 			return ( FALSE );
 		}
 
+		if ( transfer->ErrorPolicy == 3 && ! operation->Read )
+		{
+			return ( FALSE );
+		}
+
+		// Target reset lists may only contain RSTACT commands before the pattern.
+		reset_ccc = reset_ccc && operation->Type == 2 && ! operation->Read && ! operation->Length &&
+			( ( operation->Command >> 8 ) == 0x2a || ( operation->Command >> 8 ) == 0x9a );
+
 		available -= operation->Length;
 		transfer->RequestSize += I3C_COMMAND_BLOCK;
 		transfer->ResponseSize += I3C_RESPONSE_HEADER + I3C_RESPONSE_DESCRIPTOR;
@@ -349,7 +565,6 @@ ParseOperations( struct I3CTransfer *transfer, int argc, char **argv )
 		if ( operation->Read )
 		{
 			transfer->ResponseSize += Aligned( operation->Length );
-			// A byte can occupy its own padded in-progress response block.
 			transfer->WireMax += operation->Length * ( I3C_RESPONSE_HEADER + I3C_RESPONSE_DESCRIPTOR + 4 );
 		}
 		else
@@ -366,9 +581,6 @@ ParseOperations( struct I3CTransfer *transfer, int argc, char **argv )
 		{
 			return ( FALSE );
 		}
-
-		verb = *argv++;
-		argc--;
 	}
 
 	return ( FALSE );
@@ -389,17 +601,26 @@ Encode( const struct I3CTransfer *transfer, U8 *data )
 	for ( index = 0; index < transfer->Count; index++ )
 	{
 		operation = &transfer->Operations[index];
-		flags = ( transfer->Address << 8 ) | ( transfer->Rate << 21 ) | ( operation->Read ? I3C_COMMAND_READ : 0 );
+		flags = operation->Type;
 
-		PutDWord( data, ( transfer->FirstID + index ) | ( operation->Read ? 0 : I3C_REQUEST_DATA ) );
+		if ( operation->Type != 3 )
+		{
+			flags |= ( (U32) operation->Address << 8 ) | ( (U32) transfer->Mode << 16 ) | ( transfer->Rate << 21 ) |
+				( (U32) transfer->ErrorPolicy << 4 ) | ( operation->Read ? I3C_COMMAND_READ : 0 );
+		}
 
-		PutDWord( data + 4, flags );
+		Legacy_I3CPutDWord( data, ( transfer->FirstID + index ) |
+			( ( ! operation->Read && operation->Length ) ? I3C_REQUEST_DATA : 0 ) );
 
-		PutDWord( data + 12, operation->Length );
+		Legacy_I3CPutDWord( data + 4, flags );
+
+		Legacy_I3CPutDWord( data + 8, operation->Command );
+
+		Legacy_I3CPutDWord( data + 12, operation->Indeterminate ? I3C_LENGTH_MASK : operation->Length );
 
 		data += I3C_COMMAND_BLOCK;
 
-		if ( ! operation->Read )
+		if ( ( ! operation->Read ) && ( operation->Length ) )
 		{
 			memcpy( data, operation->Data, operation->Length );
 
@@ -429,11 +650,18 @@ Decode( struct I3CTransfer *transfer, const U8 *data, U32 size )
 		return ( FALSE );
 	}
 
-	header = DWord( data );
+	header = Legacy_I3CDWord( data );
 
-	if ( header & 3 )
+	if ( ( header & 3 ) == 1 || ( header & 3 ) == 3 )
 	{
-		// An unrelated interrupt or vendor transfer is not a command response.
+		return ( Legacy_I3CBulkEvent( &transfer->Events, data, size ) );
+	}
+
+	if ( ( header & 3 ) == 2 )
+	{
+		fprintf( stderr, "I3C vendor response for request %04X (%u bytes).\n",
+			(unsigned) ( header >> 16 ), (unsigned) size );
+
 		return ( TRUE );
 	}
 
@@ -442,7 +670,7 @@ Decode( struct I3CTransfer *transfer, const U8 *data, U32 size )
 		return ( FALSE );
 	}
 
-	id = DWord( data + I3C_TRANSFER_HEADER ) & 0xffff;
+	id = Legacy_I3CDWord( data + I3C_TRANSFER_HEADER ) & 0xffff;
 
 	if ( ( id < transfer->FirstID ) || ( id >= transfer->FirstID + transfer->Count ) )
 	{
@@ -458,7 +686,7 @@ Decode( struct I3CTransfer *transfer, const U8 *data, U32 size )
 			return ( FALSE );
 		}
 
-		header = DWord( data + offset );
+		header = Legacy_I3CDWord( data + offset );
 
 		id = header & 0xffff;
 		offset += I3C_RESPONSE_HEADER;
@@ -493,9 +721,9 @@ Decode( struct I3CTransfer *transfer, const U8 *data, U32 size )
 			return ( FALSE );
 		}
 
-		descriptor = DWord( data + offset );
+		descriptor = Legacy_I3CDWord( data + offset );
 
-		if ( ( descriptor & 0x0fc00000U ) || ( DWord( data + offset + 4 ) ) )
+		if ( ( descriptor & 0x0fc00000U ) || ( Legacy_I3CDWord( data + offset + 4 ) ) )
 		{
 			return ( FALSE );
 		}
@@ -506,8 +734,8 @@ Decode( struct I3CTransfer *transfer, const U8 *data, U32 size )
 		padded = Aligned( length );
 
 		if ( ( padded > size - offset ) || ( ( length != 0 ) != ( ( header & I3C_RESPONSE_DATA ) != 0 ) ) ||
-			( ( length ) && ( ! operation->Read ) ) || ( length > operation->Length - operation->Actual ) ||
-			( ( code == I3C_PENDING ) && ( ! length ) ) )
+			( ( length ) && ( ! operation->Read ) ) ||
+			( ( code == I3C_PENDING ) && ( ! operation->Read ) ) )
 		{
 			return ( FALSE );
 		}
@@ -518,6 +746,12 @@ Decode( struct I3CTransfer *transfer, const U8 *data, U32 size )
 			{
 				return ( FALSE );
 			}
+		}
+
+		if ( length > operation->Length - operation->Actual )
+		{
+			operation->Overflow = TRUE;
+			length = operation->Length - operation->Actual;
 		}
 
 		if ( length )
@@ -559,7 +793,27 @@ CheckOrder( const struct I3CTransfer *transfer )
 			return ( FALSE );
 		}
 
-		failed = status != 0;
+		if ( status == I3C_SKIPPED )
+		{
+			continue;
+		}
+
+		switch ( transfer->ErrorPolicy )
+		{
+			case 1:
+				failed = status && status != 5;
+				break;
+			case 2:
+				failed = FALSE;
+				break;
+			case 3:
+				failed = ( status == 7 ) || ( ! status && ! transfer->Operations[index].Variable &&
+					( transfer->Operations[index].Actual != transfer->Operations[index].Length ) );
+				break;
+			default:
+				failed = status != 0;
+				break;
+		}
 	}
 
 	return ( TRUE );
@@ -568,92 +822,45 @@ CheckOrder( const struct I3CTransfer *transfer )
 // --
 
 static S32
-ReadTransfer( struct USB2_EPResource *in, U8 *response, U32 capacity, U64 deadline )
-{
-	U64 now;
-	U32 received;
-	U32 size;
-	S32 amount;
-
-	received = 0;
-
-	do
-	{
-		now = Now();
-
-		if ( ( ! now ) || ( now >= deadline ) || ( CheckSignal( SIGBREAKF_CTRL_C ) ) )
-		{
-			return ( -1 );
-		}
-
-		size = capacity - received;
-
-		if ( size > I3C_REPLY_CHUNK )
-		{
-			size = I3C_REPLY_CHUNK - I3C_REPLY_CHUNK % in->EndPointMax;
-		}
-
-		amount = Legacy_BulkTransferTimeout( in, response + received, size, TRUE, deadline - now );
-
-		if ( ( amount < 0 ) || ( (U32) amount > size ) )
-		{
-			return ( -1 );
-		}
-
-		received += amount;
-
-		if ( (U32) amount < size )
-		{
-			return ( received );
-		}
-	}
-	while ( received < capacity );
-
-	return ( -1 );
-}
-
-// --
-
-static S32
 Exchange( struct I3CTransfer *transfer, struct USB2_EPResource *in, struct USB2_EPResource *out, USB2_ID interface )
 {
-	char marker[48];
-	char pending[4];
 	U8 *request;
 	U8 *response;
 	U64 now;
 	U64 deadline;
 	U32 capacity;
-	S32 found;
+	U32 index;
+	U16 completed;
+	U16 saved;
 	S32 actual;
+	S32 valid;
 	S32 result;
 
-	if ( ( ! in->EndPointMax ) || ( in->EndPointMax > I3C_REPLY_CHUNK ) )
+	if ( Legacy_I3CBlocked( interface ) )
 	{
 		return ( FALSE );
 	}
 
-	snprintf( marker, sizeof( marker ), USB2_ENV( "USB2-I3C-%016llX" ), (unsigned long long) interface );
+	capacity = Legacy_I3CFrameCapacity( in, transfer->WireMax > I3C_RECEIVE_MIN ? transfer->WireMax : I3C_RECEIVE_MIN );
 
-	found = GetVar( marker, pending, sizeof( pending ), GVF_GLOBAL_ONLY );
-
-	if ( found >= 0 )
+	for ( index = 0; index < transfer->Count; index++ )
 	{
-		fputs( "A previous I3C request is unresolved. Reconnect the controller before issuing more commands.\n", stderr );
+		if ( transfer->Operations[index].Indeterminate )
+		{
+			capacity = Legacy_I3CFrameCapacity( in, I3C_LENGTH_MASK + 16 );
 
+			break;
+		}
+	}
+
+	if ( ! capacity )
+	{
 		return ( FALSE );
 	}
 
-	if ( ! USB2_EnvMissing( IDOS, found ) )
-	{
-		fputs( "Could not check the outstanding I3C request record in ENV:USB2.\n", stderr );
-
-		return ( FALSE );
-	}
-
-	capacity = transfer->WireMax > I3C_RECEIVE_MIN ? transfer->WireMax : I3C_RECEIVE_MIN;
-	capacity += in->EndPointMax - capacity % in->EndPointMax;
 	result = FALSE;
+	saved = 0;
+	transfer->Events.Interface = interface;
 
 	request = calloc( 1, transfer->RequestSize );
 
@@ -664,7 +871,7 @@ Exchange( struct I3CTransfer *transfer, struct USB2_EPResource *in, struct USB2_
 		goto bailout;
 	}
 
-	now = Now();
+	now = Legacy_I3CNow();
 
 	if ( ! now )
 	{
@@ -683,7 +890,7 @@ Exchange( struct I3CTransfer *transfer, struct USB2_EPResource *in, struct USB2_
 	}
 
 	// Hold this interface's ID range across invocations if the exchange fails.
-	if ( ! USB2_SetEnv( IDOS, marker, "1", 1, GVF_GLOBAL_ONLY ) )
+	if ( ! Legacy_I3CRecord( interface, transfer->FirstID, transfer->Count ) )
 	{
 		fputs( "Could not record the outstanding I3C request in ENV:USB2.\n", stderr );
 
@@ -695,7 +902,7 @@ Exchange( struct I3CTransfer *transfer, struct USB2_EPResource *in, struct USB2_
 		goto bailout;
 	}
 
-	now = Now();
+	now = Legacy_I3CNow();
 
 	if ( ! now )
 	{
@@ -704,26 +911,57 @@ Exchange( struct I3CTransfer *transfer, struct USB2_EPResource *in, struct USB2_
 
 	deadline = now + I3C_REPLY_TIMEOUT;
 
-	while ( transfer->Completed < transfer->Count )
+	while ( ( transfer->Completed < transfer->Count ) || ( transfer->Events.Sequence ) )
 	{
-		actual = ReadTransfer( in, response, capacity, deadline );
+		actual = Legacy_I3CReadFrame( in, response, capacity, deadline );
+		valid = ( actual >= 0 ) && ( ( ! actual ) || ( Decode( transfer, response, actual ) ) );
+		completed = 0;
 
-		if ( ( actual < 0 ) || ( ( actual ) && ( ! Decode( transfer, response, actual ) ) ) )
+		for ( index = 0; index < transfer->Count; index++ )
 		{
+			if ( transfer->Operations[index].Status != I3C_UNCONFIRMED )
+			{
+				completed |= 1U << index;
+			}
+		}
+
+		if ( saved != completed )
+		{
+			if ( ! Legacy_I3CRecordProgress( interface, transfer->FirstID, transfer->Count, completed ) )
+			{
+				goto bailout;
+			}
+
+			saved = completed;
+		}
+
+		if ( ! valid )
+		{
+			if ( actual == -2 )
+			{
+				fputs( "I3C response exceeded the available frame buffer. Use drain or reset.\n", stderr );
+			}
+			else if ( transfer->ErrorPolicy == 4 && actual < 0 )
+			{
+				fputs( "Use notify to check for a stalled I3C Request ID before cancel or resume.\n", stderr );
+			}
+
 			goto bailout;
 		}
 	}
 
-	if ( ! CheckOrder( transfer ) )
+	if ( ! Legacy_I3CForget( interface ) )
 	{
-		fputs( "I3C command results disagree with the stop-on-error policy.\n", stderr );
+		fputs( "Could not clear the I3C request record in ENV:USB2. Use drain.\n", stderr );
 
 		goto bailout;
 	}
 
-	if ( ! DeleteVar( marker, GVF_GLOBAL_ONLY ) )
+	if ( ! CheckOrder( transfer ) )
 	{
-		fputs( "Could not clear the I3C request record in ENV:USB2.\n", stderr );
+		fputs( "I3C command results disagree with the requested error policy.\n", stderr );
+
+		goto bailout;
 	}
 
 	result = TRUE;
@@ -750,7 +988,8 @@ Run( struct USB2_Register *reg, const struct LegacyTarget *target, struct I3CTra
 
 	number = target->Interface.IFC_Num;
 
-	if ( ! Controller( reg, number, transfer ) )
+	if ( ( transfer->Mode == 8 && target->I3CVersion && ! ( target->I3CAttributes & I3C_DESC_I2C ) ) ||
+		( ! Controller( reg, number, transfer ) ) )
 	{
 		return ( FALSE );
 	}
@@ -815,7 +1054,12 @@ Report( const struct I3CTransfer *transfer, S32 complete )
 			fprintf( stderr, "I3C command %u failed with status 0x%X%s.\n", (unsigned) index + 1,
 				(unsigned) operation->Status, operation->Status == 5 ? " (target NACK)" : "" );
 		}
-		else if ( ( operation->Read ) && ( operation->Actual != operation->Length ) )
+		else if ( operation->Overflow )
+		{
+			fprintf( stderr, "I3C command %u exceeded its output limit of %u bytes.\n",
+				(unsigned) index + 1, (unsigned) operation->Length );
+		}
+		else if ( ( operation->Read ) && ( ! operation->Variable ) && ( operation->Actual != operation->Length ) )
 		{
 			fprintf( stderr, "I3C command %u returned %u of %u requested bytes.\n",
 				(unsigned) index + 1, (unsigned) operation->Actual, (unsigned) operation->Length );
@@ -825,7 +1069,7 @@ Report( const struct I3CTransfer *transfer, S32 complete )
 		else
 		{
 			printf( "I3C command %u %s %u bytes.\n", (unsigned) index + 1,
-				operation->Read ? "read" : "wrote", (unsigned) operation->Length );
+				operation->Read ? "read" : "wrote", (unsigned) ( operation->Read ? operation->Actual : operation->Length ) );
 			continue;
 		}
 		result = FALSE;
@@ -879,7 +1123,7 @@ SaveReads( const struct I3CTransfer *transfer )
 // --
 
 S32
-Legacy_I3CPrivate( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
+Legacy_I3CPrivate( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
 {
 	struct I3CTransfer transfer;
 
@@ -896,9 +1140,12 @@ Legacy_I3CPrivate( struct USB2_Register *reg, const struct LegacyTarget *target,
 
 	if ( ParseOperations( &transfer, argc, argv ) )
 	{
-		complete = Run( reg, target, &transfer );
+		if ( Legacy_I3CPrepare( reg, target, FALSE ) )
+		{
+			complete = Run( reg, target, &transfer );
 
-		result = Report( &transfer, complete ) && SaveReads( &transfer );
+			result = Report( &transfer, complete ) && SaveReads( &transfer );
+		}
 	}
 	else
 	{
@@ -909,6 +1156,8 @@ Legacy_I3CPrivate( struct USB2_Register *reg, const struct LegacyTarget *target,
 	{
 		free( transfer.Operations[index].Data );
 	}
+
+	free( transfer.Events.Data );
 
 	return ( result );
 }

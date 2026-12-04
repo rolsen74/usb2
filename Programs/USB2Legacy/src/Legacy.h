@@ -64,6 +64,8 @@ struct LegacyTarget
 	U8 OutputCount;
 	U8 InterruptIn;
 	U8 ICCDAPDU;
+	U16 I3CVersion;
+	U16 I3CAttributes;
 	U32 ICCDAPDULimit;
 	U32 ICCDBlockLimit;
 };
@@ -172,7 +174,7 @@ S32 Legacy_DVBMedia( struct USB2_Register *reg, const struct LegacyTarget *targe
 S32 Legacy_DVBCI( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_AMP( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_IrDA( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
-S32 Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
+S32 Legacy_I3C( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_MCTP( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );
 S32 Legacy_MCTPOwner( const char *owner, const char *first, const char *last );
 S32 Legacy_Bridge( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv );

@@ -1090,6 +1090,12 @@ STR name;
 			break;
 		}
 
+		case USBCLASS_I3C:
+		{
+			name = "I3C Device";
+			break;
+		}
+
 		case USBCLASS_Diagnostic_Device:
 		{
 			name = "Diagnostic Device";

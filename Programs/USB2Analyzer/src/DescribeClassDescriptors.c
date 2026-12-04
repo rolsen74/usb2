@@ -55,6 +55,12 @@ static const struct ClassDescriptor WireAdapterDescriptor =
 	NULL
 };
 
+static const struct ClassDescriptor I3CDescriptor =
+{
+	"USB I3C class descriptor",
+	DESC_FIELDS( DESC_VERSION(bcdUSBI3CVersion), DESC_BITS(bmAttributes, 2) ), NULL
+};
+
 static const struct ClassDescriptor TypeCBridge =
 {
 	"USB Type-C Bridge capability",
@@ -291,6 +297,13 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 			if ( ( data[1] == 0x21 ) && ( ! interface[6] ) && ( ! interface[7] ) )
 			{
 				return ( &TypeCBridge );
+			}
+			break;
+
+		case USBCLASS_I3C:
+			if ( ( data[1] == USBCLASS_I3C ) && ( length == 6 ) && ( ! interface[6] ) && ( ! interface[7] ) )
+			{
+				return ( &I3CDescriptor );
 			}
 			break;
 

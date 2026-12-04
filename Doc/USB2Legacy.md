@@ -427,63 +427,116 @@ command's scope. Physical validation is pending.
 ```text
 USB2Legacy i3c
 USB2Legacy i3c INDEX capabilities [FILE]
-USB2Legacy i3c INDEX targets
-USB2Legacy i3c INDEX targets FILE
+USB2Legacy i3c INDEX targets [FILE]
 USB2Legacy i3c INDEX target-details
 USB2Legacy i3c INDEX buffer-available
 USB2Legacy i3c INDEX init
+USB2Legacy i3c INDEX init-table FILE [MODE]
+USB2Legacy i3c INDEX retry-init
+USB2Legacy i3c INDEX retry-init-table FILE [MODE]
+USB2Legacy i3c INDEX discover
+USB2Legacy i3c INDEX address OLD NEW
+USB2Legacy i3c INDEX target-config ADDRESS FLAGS MAX-IBI-BYTES
+USB2Legacy i3c INDEX target-config-clear ADDRESS
+USB2Legacy i3c INDEX feature FEATURE on|off
+USB2Legacy i3c INDEX credits ADDRESS add|subtract COUNT
+USB2Legacy i3c INDEX credits-drain ADDRESS
 USB2Legacy i3c INDEX notify
-USB2Legacy i3c INDEX exchange INPUT OUTPUT LIMIT
+USB2Legacy i3c INDEX watch
 USB2Legacy i3c INDEX read ADDRESS LENGTH OUTPUT
 USB2Legacy i3c INDEX write ADDRESS INPUT
 USB2Legacy i3c INDEX transfer ADDRESS write INPUT read LENGTH OUTPUT
+USB2Legacy i3c INDEX bus MODE RATE [error-policy N] COMMAND [COMMAND ...]
+USB2Legacy i3c INDEX handoff ADDRESS OUTPUT
+USB2Legacy i3c INDEX vendor INPUT OUTPUT LIMIT
+USB2Legacy i3c INDEX exchange INPUT OUTPUT LIMIT
+USB2Legacy i3c INDEX drain|abort|cancel|resume|raw-finish|reset
 ```
 
-`capabilities` reports the advertised device role and the primary
-controller's target knowledge, bus initialization mode, handoff, Hot-Join,
-in-band interrupts, single-lane SDR support and rates, and advertised single-lane
-HDR modes. Private transfers use SDR. The no-table reply is
-reported as an assumed basic I3C primary controller. A short table or
-a table with a reserved header field is marked partial. The summary
-reports the advertised initialization mode. Use the separate `init`
-command to send a software trigger.
-`capabilities FILE` and `targets FILE` save the raw USB I3C tables.
-`targets` without a file lists the current addresses and device types.
-`target-details` also reports the Bus and Device Characteristic Registers
-for I3C targets and the Legacy Virtual Register for I2C targets. Run it
-after the controller is initialized and active.
-`buffer-available` reports the shared capacity currently available for
-I3C bulk requests and responses, in bytes. It takes a snapshot without
-initializing the controller or starting an I3C transfer.
-`init` starts dynamic address assignment on an uninitialized primary
-controller that already knows its targets and waits for its result.
-`notify` reads an interrupt notification. The tool names initialization,
-address-change and bus-error notifications and displays their numeric
-codes. During `init` it waits for the initialization result within the
-existing notification limit and stops on a malformed known notification.
-`exchange` sends and receives
-caller-supplied I3C command blocks once the bus is initialized.
+The first command that opens an uninitialized function selects USB alternate
+setting zero and records the session under `ENV:USB2`. `reset` repeats that
+USB function initialization and clears the outstanding bulk request record.
+It can reset the downstream bus state. Use exclusive control of the bridge.
 
-Use the listed I3C address in decimal or hexadecimal for SDR private
-transfers on an initialized bus. `read` requests an exact byte count.
-`write` sends the bytes of a nonempty file. `transfer` submits up to
-16 dependent commands for one address, where each command is
-`read LENGTH OUTPUT` or `write INPUT`. Commands stop after a bus error.
-The combined input and requested output size is limited to 65,535 bytes.
-The controller's buffer must also hold the command and response headers.
-Use a separate output file for each read. Read files are saved after the
-whole bus transfer succeeds. Earlier writes may take effect before a
-later command fails.
+`init` runs controller-selected address assignment for a software-triggered
+controller that knows its targets. For a bridge that advertises automatic
+initialization, it waits for the bridge to finish. `init-table` supplies the
+binary USB I3C Target Device Table for controllers that need host information.
+The mode defaults to 0 for controller-selected assignment. Mode 1 selects
+ENTDAA and mode 2 uses known static addresses as dynamic addresses. The
+`retry-init` and `retry-init-table` variants disable the bus before trying
+again. A successful initialization fetches the updated target table.
 
-Use the structured commands with exclusive control of the bridge.
-Reading its full target table clears the device's change flags. If a
-submitted request has no confirmed result, reconnect the bridge and
-initialize the bus if required before running another structured command.
-USB2Legacy uses a volatile record under `ENV:USB2` to prevent reuse of that
-interface's outstanding request IDs.
+`discover` triggers discovery on an active 1.1 controller. `address` changes
+one listed I3C target address and checks the address-change result.
+`target-config` uses bits 0–3 for interrupt rejection, controller-role request
+rejection, IBI timestamping and finishing an IBI after credits reach zero.
+A zero payload limit means unlimited on the bridge. The `feature` names are `ibi`, `hot-join`, `handoff`,
+`ibi-wake`, `hot-join-wake` or `role-wake`. The target configuration command sets the per-target IBI policy.
+Wake selectors configure the I3C function. System USB remote-wake policy
+also needs to allow wake. `handoff` submits the directed GETACCCR command on
+a capable primary controller and saves its response byte.
 
-Applications manage target configuration and controller ownership.
-Physical controller testing is pending.
+`capabilities FILE` and `targets FILE` export the raw tables. A complete
+target table read clears the bridge's change flags. The text view reports
+target type, capabilities, change flags and PID where the device supplies one.
+USB2Analyzer shows the class descriptor version and attributes.
+`buffer-available` reports the bridge's available bulk buffer space.
+
+`notify` reads one interrupt and any associated IBI bulk payload, while
+`watch` repeats until Ctrl-C. The tool decodes controller, Hot-Join, fault,
+discovery and stall notifications, refreshes the target table after a
+successful Hot-Join, and assembles split IBI payloads or controller-generated
+pending reads. `credits` sends a per-target increment or decrement and waits
+for the bridge's acknowledgement. One credit corresponds to 16 bytes.
+Credit-capable bridges may require an initial credit grant before accepting
+the target's interrupts. Applications manage credit updates. After an
+unconfirmed update, `credits-drain ADDRESS` waits for the previous
+acknowledgement without applying the change again.
+
+The original `read`, `write` and `transfer` commands remain available for
+one SDR target. `bus` allows multiple targets within one command list.
+Modes are `sdr`, `i2c`, `hdr-ddr`, `hdr-ts` and `hdr-bt`. Supply a
+USB I3C rate code or choose `auto` for the first usable rate. The bridge
+and target determine which modes and commands succeed.
+
+| Command in a `bus` list | Arguments |
+| --- | --- |
+| `read` | `ADDRESS [HDR-COMMAND] LENGTH OUTPUT` |
+| `read-up-to` | `ADDRESS [HDR-COMMAND] LIMIT OUTPUT` |
+| `read-variable` | `ADDRESS [HDR-COMMAND] LOCAL-LIMIT OUTPUT` |
+| `write` | `ADDRESS [HDR-COMMAND] INPUT` |
+| `ccc-read` | `ADDRESS OPCODE DB LENGTH OUTPUT` |
+| `ccc-write` | `ADDRESS OPCODE DB INPUT` |
+| `reset-pattern` | One or more reset patterns in an SDR list, optionally preceded by RSTACT CCCs |
+
+HDR commands require the command word. SDR CCCs use `-` for no defining
+byte or no write payload. Use address `0x7E` for a broadcast CCC. A list can
+contain up to 16 commands with at most 65,535 bytes of combined input and
+requested output. The bridge must also have room for headers. The default
+policy stops at the first bus error. Alternate policies use the numeric
+values from USB I3C 1.1 Table 3-38. Read results are saved only after the
+whole list succeeds. Earlier writes may take effect before a later failure.
+
+`exchange` sends a caller-built aligned frame and saves one complete
+short-packet-terminated response within `LIMIT`, including its header.
+Use `-` as the input for receive-only capture, including after a send-only
+request with a zero limit. Once all solicited frames have been captured,
+`raw-finish` releases the raw exchange. `vendor` adds a vendor request
+header and saves the matching response frame, including its header.
+Raw traffic also carries device-specific commands.
+
+If structured work has no confirmed result, `drain` collects outstanding
+terminal responses without submitting new work. `abort` requests abort for
+unresolved IDs on a 1.1 bridge. `cancel` and `resume` apply to a list
+stalled by its NACK policy. Recovery tracks completion and discards
+recovered read payloads. A bridge that cannot confirm completion may require `reset` or
+reconnecting. `read-variable` requests an indeterminate transfer length.
+The tool reports an error if the reply exceeds the local output limit.
+
+Host-controlled pending-read recipes, target-role application services, and
+automatic Secondary Controller role acquisition remain outside the Shell
+tool's implemented scope. Physical controller testing is pending.
 
 [USB-IF I3C Device Class 1.1](https://www.usb.org/sites/default/files/USB%20I3C%20Device%20Class%20Revision%201.1.pdf)
 

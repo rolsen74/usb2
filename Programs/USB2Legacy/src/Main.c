@@ -64,7 +64,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_HEALTHCARE] = { "Personal Healthcare", USBCLASS_Personal_Healthcase, 0, 0 },
 		[LEGACY_BRIDGE] = { "USB Type-C Bridge", 0x12, 0, 0 },
 		[LEGACY_MCTP] = { "MCTP over USB", 0x14, 0, 1 },
-		[LEGACY_I3C] = { "I3C Device", 0x3c, 0, 0 },
+		[LEGACY_I3C] = { "I3C Device", USBCLASS_I3C, 0, 0 },
 		[LEGACY_IRDA] = { "USB IrDA Bridge", USBCLASS_Application_Specific, 2, 0 },
 		[LEGACY_RECOVERY] = { "OCP Secure Firmware Recovery", USBCLASS_Miscellaneous, 8, 1 },
 		[LEGACY_OBMF] = { "OCP OBMF-ICP", USBCLASS_Miscellaneous, 9, 1 },
@@ -794,7 +794,13 @@ main( int argc, char **argv )
 			"\nUSB2Legacy mctp INDEX get-routing-table OWNER EID [HANDLE]"
 			"\nUSB2Legacy mctp INDEX discover OWNER EID"
 			"\nUSB2Legacy mctp owner OWNER FIRST LAST"
-			"\nUSB2Legacy i3c [INDEX [capabilities [FILE] | targets [FILE] | target-details | buffer-available | init | notify | exchange INPUT OUTPUT LIMIT]]"
+			"\nUSB2Legacy i3c [INDEX [capabilities [FILE] | targets [FILE] | target-details | buffer-available]]"
+			"\nUSB2Legacy i3c INDEX init | init-table FILE [MODE] | retry-init | retry-init-table FILE [MODE]"
+			"\nUSB2Legacy i3c INDEX discover | address OLD NEW | target-config ADDRESS FLAGS LIMIT | target-config-clear ADDRESS"
+			"\nUSB2Legacy i3c INDEX notify | watch | feature FEATURE on|off | credits ADDRESS add|subtract COUNT | credits-drain ADDRESS"
+			"\nUSB2Legacy i3c INDEX exchange INPUT OUTPUT LIMIT | vendor INPUT OUTPUT LIMIT | handoff ADDRESS OUTPUT"
+			"\nUSB2Legacy i3c INDEX bus MODE RATE [error-policy N] COMMAND [COMMAND ...]"
+			"\nUSB2Legacy i3c INDEX drain | abort | cancel | resume | raw-finish | reset"
 			"\nUSB2Legacy i3c INDEX read ADDRESS LENGTH OUTPUT"
 			"\nUSB2Legacy i3c INDEX write ADDRESS INPUT"
 			"\nUSB2Legacy i3c INDEX transfer ADDRESS COMMAND [COMMAND ...]"

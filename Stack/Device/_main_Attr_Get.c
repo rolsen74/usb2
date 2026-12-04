@@ -218,6 +218,16 @@ PTR mem;
 
 	switch( tag )
 	{
+		case USB2Tag_Stack_StartupTime:
+		{
+			if ( ! id )
+			{
+				len = sizeof( usbbase->usb_StartupTime );
+				mem = &usbbase->usb_StartupTime;
+			}
+			break;
+		}
+
 		case USB2Tag_Attr_AHIPlaybackRoute:
 		{
 			len = sizeof( usbbase->usb_AHIPlaybackRoute );

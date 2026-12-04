@@ -13,20 +13,8 @@
 
 // --
 
-#define I3C_INITIALIZE_BUS 0x05
-#define I3C_CLASS_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
-#define I3C_BUS_INITIALIZATION_STATUS 1
-#define I3C_ADDRESS_CHANGE_STATUS 2
-#define I3C_BUS_ERROR 3
-#define I3C_CAP_HANDOFF 0x10
-#define I3C_CAP_HOT_JOIN 0x20
-#define I3C_CAP_IBI 0x40
-#define I3C_CAP_AUTO_INIT 0x80
-
-// --
-
-static U32
-Word( const U8 *data )
+U32
+Legacy_I3CWord( const U8 *data )
 {
 	return ( data[0] | ( (U32) data[1] << 8 ) );
 }
@@ -45,7 +33,7 @@ Legacy_I3CReadTable( struct USB2_Register *reg, U16 number, U8 request, U32 *siz
 		return ( NULL );
 	}
 
-	length = Word( header );
+	length = Legacy_I3CWord( header );
 
 	if ( ( length < sizeof( header ) ) || ( length & 3 ) )
 	{
@@ -60,7 +48,7 @@ Legacy_I3CReadTable( struct USB2_Register *reg, U16 number, U8 request, U32 *siz
 	}
 
 	if ( ( Legacy_Control( reg, I3C_CLASS_IN, request, 0, number, data, length ) != (S32) length ) ||
-		( Word( data ) != length ) )
+		( Legacy_I3CWord( data ) != length ) )
 	{
 		free( data );
 
@@ -93,6 +81,7 @@ Legacy_I3CReadCapabilities( struct USB2_Register *reg, U16 number, struct I3CCap
 	}
 
 	capabilities->Basic = ( length == 4 ) && ( ! data[2] ) && ( data[3] == 0xff );
+	capabilities->Usable = capabilities->Basic;
 	capabilities->Role = data[2] & 3;
 	capabilities->Partial = ( length < 40 ) || ( ! ( data[2] & 0x0c ) ) || ( data[2] & 0xf0 );
 	valid = ( ! data[3] ) && ( capabilities->Role ) && ( length > 4 );
@@ -107,6 +96,18 @@ Legacy_I3CReadCapabilities( struct USB2_Register *reg, U16 number, struct I3CCap
 			capabilities->ControllerFlags = data[6] & 0xf0;
 			capabilities->Modes = data[24];
 			capabilities->Rates = data[25] & 0x7f;
+			capabilities->I2CRates = data[16] & 0x3f;
+			capabilities->MIPIMinor = Legacy_I3CWord( data + 8 );
+			capabilities->MIPIMajor = Legacy_I3CWord( data + 10 );
+			capabilities->DisCoMinor = Legacy_I3CWord( data + 12 );
+			capabilities->DisCoMajor = Legacy_I3CWord( data + 14 );
+			capabilities->PendingRead = data[7];
+			capabilities->Usable = ( capabilities->DataType ) && ( ! ( data[2] & 0xf0 ) );
+
+			capabilities->I2CCustomRate[0] = Legacy_I3CWord( data + 18 );
+			capabilities->I2CCustomRate[1] = Legacy_I3CWord( data + 20 );
+
+			capabilities->I2CCustomRate[2] = Legacy_I3CWord( data + 22 );
 
 			for ( idx = 0; idx < 2; idx++ )
 			{
@@ -114,7 +115,7 @@ Legacy_I3CReadCapabilities( struct USB2_Register *reg, U16 number, struct I3CCap
 
 				if ( ( length >= offset + 4 ) && ( capabilities->Rates & ( 0x20U << idx ) ) )
 				{
-					capabilities->CustomRate[idx] = Word( data + offset ) | ( Word( data + offset + 2 ) << 16 );
+					capabilities->CustomRate[idx] = Legacy_I3CDWord( data + offset );
 				}
 			}
 		}
@@ -128,20 +129,25 @@ Legacy_I3CReadCapabilities( struct USB2_Register *reg, U16 number, struct I3CCap
 // --
 
 static S32
-ShowCapabilities( struct USB2_Register *reg, U16 number )
+ShowCapabilities( struct USB2_Register *reg, const struct LegacyTarget *target )
 {
 	struct I3CCapabilities capabilities;
 
 	static const char *const roles[] = { NULL, "primary controller", "target", "secondary-controller-capable target" };
 	static const char *const rates[] = { "2 MHz", "4 MHz", "6 MHz", "8 MHz", "up to 12.5 MHz" };
-	static const char *const knowledge[] = { "unspecified", "known to controller", "unknown to controller", "supplied by host" };
+	static const char *const knowledge[] = { "unspecified", "known to controller", "unknown to controller", "previously supplied by host" };
 	U32 idx;
 
-	if ( ! Legacy_I3CReadCapabilities( reg, number, &capabilities ) )
+	if ( ! Legacy_I3CReadCapabilities( reg, target->Interface.IFC_Num, &capabilities ) )
 	{
 		fputs( "Could not read a valid I3C capability table.\n", stderr );
 
 		return ( FALSE );
+	}
+
+	if ( target->I3CVersion )
+	{
+		printf( "USB I3C version 0x%04X, attributes 0x%04X\n", target->I3CVersion, target->I3CAttributes );
 	}
 
 	if ( capabilities.Basic )
@@ -162,6 +168,10 @@ ShowCapabilities( struct USB2_Register *reg, U16 number )
 	{
 		return ( TRUE );
 	}
+
+	printf( "MIPI I3C %u.%u, DisCo %u.%u, I2C rates 0x%02X, pending-read flags 0x%02X\n",
+		capabilities.MIPIMajor, capabilities.MIPIMinor, capabilities.DisCoMajor,
+		capabilities.DisCoMinor, capabilities.I2CRates, capabilities.PendingRead );
 
 	printf( "Target knowledge: %s\n", knowledge[ capabilities.DataType ] );
 
@@ -243,8 +253,8 @@ SaveTable( struct USB2_Register *reg, U16 number, U8 request, const char *path )
 
 // --
 
-static S32
-ListTargets( struct USB2_Register *reg, U16 number, S32 details )
+S32
+Legacy_I3CListTargets( struct USB2_Register *reg, U16 number, S32 details )
 {
 	U8 *data;
 	const U8 *entry;
@@ -288,6 +298,19 @@ ListTargets( struct USB2_Register *reg, U16 number, S32 details )
 		{
 			printf( "0x%02X  unknown type 0x%X\n", (unsigned) entry[0], (unsigned) type );
 		}
+
+		if ( details )
+		{
+			printf( "  change %u", entry[2] & 15 );
+
+			if ( ( ! type ) && ( entry[3] & 2 ) )
+			{
+				printf( ", PID %02X%02X%02X%02X%02X%02X",
+					entry[15], entry[14], entry[13], entry[12], entry[11], entry[10] );
+			}
+
+			putchar( '\n' );
+		}
 	}
 
 	free( data );
@@ -298,139 +321,70 @@ ListTargets( struct USB2_Register *reg, U16 number, S32 details )
 // --
 
 static S32
-ShowNotification( const U8 *event, U32 size )
+ValidInvocation( int argc, char **argv )
 {
-	static const char *const types[] =
+	static const struct
 	{
-		[I3C_BUS_INITIALIZATION_STATUS] = "bus initialization",
-		[I3C_ADDRESS_CHANGE_STATUS] = "address change",
-		[I3C_BUS_ERROR] = "bus error"
+		const char *Name;
+		int Min;
+		int Max;
+	} commands[] =
+	{
+		{ "reset", 1, 1 }, { "capabilities", 1, 2 }, { "notify", 1, 1 },
+		{ "watch", 1, 1 }, { "targets", 1, 2 }, { "target-details", 1, 1 },
+		{ "buffer-available", 1, 1 }, { "exchange", 4, 4 }, { "vendor", 4, 4 },
+		{ "read", 4, 4 }, { "write", 3, 3 }, { "transfer", 4, 0 }, { "bus", 4, 0 },
+		{ "abort", 1, 1 }, { "cancel", 1, 1 }, { "resume", 1, 1 }, { "drain", 1, 1 },
+		{ "raw-finish", 1, 1 }, { "init", 1, 1 }, { "retry-init", 1, 1 }, { "init-table", 2, 3 },
+		{ "retry-init-table", 2, 3 }, { "discover", 1, 1 }, { "address", 3, 3 },
+		{ "target-config", 4, 4 }, { "target-config-clear", 2, 2 }, { "credits", 4, 4 },
+		{ "credits-drain", 2, 2 }, { "feature", 3, 3 }, { "handoff", 3, 3 }
 	};
-	static const char *const codes[][5] =
-	{
-		[I3C_BUS_INITIALIZATION_STATUS] = { "successful", "could not enable bus",
-			"discovery or address assignment failed", "target table update failed" },
-		[I3C_ADDRESS_CHANGE_STATUS] = { "all addresses changed", "address change failed",
-			"Hot-Join address assigned", "Hot-Join address assignment failed" },
-		[I3C_BUS_ERROR] = { NULL, "incorrect CCC format", "incorrect transmitted data",
-			"broadcast address NACK", "new controller failed to drive the bus" }
-	};
-	const char *type;
-	const char *description;
-	U8 kind;
-	U32 code;
+	U32 index;
 
-	kind = event[0];
-	type = kind < sizeof( types ) / sizeof( *types ) ? types[kind] : NULL;
-
-	if ( ( type ) && ( size != 4 ) )
-	{
-		fprintf( stderr, "Malformed I3C %s notification.\n", type );
-
-		return ( FALSE );
-	}
-
-	code = Word( event + 1 );
-
-	printf( "I3C notification %02X code %04X", (unsigned) kind, (unsigned) code );
-
-	if ( type )
-	{
-		description = code < sizeof( codes[kind] ) / sizeof( *codes[kind] ) ? codes[kind][code] : NULL;
-
-		printf( " (%s: %s)", type, description ? description : "reserved code" );
-	}
-
-	putchar( '\n' );
-
-	return ( TRUE );
-}
-
-// --
-
-static S32
-Notify( struct USB2_Register *reg, U16 number, S32 initialize )
-{
-	struct USB2_EPResource *resource;
-	struct USB2_IORequest *io;
-
-	U8 capability[4];
-	U8 event[64];
-	U32 attempt;
-	S32 result;
-	S32 error;
-
-	if ( initialize )
-	{
-		if ( ( Legacy_Control( reg, I3C_CLASS_IN, I3C_GET_CAPABILITY, 0, number, capability, sizeof( capability ) ) !=
-			sizeof( capability ) ) || ( capability[3] ) || ( ( capability[2] & 3 ) != I3C_CONTROLLER ) ||
-			( ( capability[2] & 12 ) != 4 && ( capability[2] & 12 ) != 12 ) )
-		{
-			return ( FALSE );
-		}
-	}
-
-	resource = USB2_EPRes_ObtainTags( reg, USB2Tag_EPRes_InterfaceNr, number, USB2Tag_EPRes_EPType, EPATT_Type_Interrupt,
-		USB2Tag_EPRes_EPDirection, EPADR_Dir_In, TAG_END );
-
-	if ( ! resource )
+	if ( ! argc )
 	{
 		return ( FALSE );
 	}
 
-	result = FALSE;
-
-	if ( ( ! initialize ) || ( Legacy_Control( reg, I3C_CLASS_OUT, I3C_INITIALIZE_BUS, 1, number, NULL, 0 ) == 0 ) )
+	for ( index = 0; index < sizeof( commands ) / sizeof( *commands ); index++ )
 	{
-		io = resource->IORequests[0];
-
-		for ( attempt = 0; attempt < 8; attempt++ )
+		if ( ! strcmp( commands[index].Name, argv[0] ) )
 		{
-			io->io_Command = CMD_READ;
-			io->io_Data = event;
-			io->io_Length = resource->EndPointMax < sizeof( event ) ? resource->EndPointMax : sizeof( event );
-			io->io_TimeOut = LEGACY_TIMEOUT;
-			io->io_AllowShortPackets = TRUE;
-
-			error = DoIO( (PTR) io );
-
-			io->io_Data = NULL;
-
-			if ( error == USB2Err_Host_Stall )
-			{
-				USB2_EPRes_Destall( resource );
-			}
-
-			if ( ( error ) || ( io->io_Actual < 4 ) || ( io->io_Actual > io->io_Length ) )
-			{
-				break;
-			}
-
-			if ( ! ShowNotification( event, io->io_Actual ) )
-			{
-				break;
-			}
-
-			if ( ( ! initialize ) || ( event[0] == I3C_BUS_INITIALIZATION_STATUS ) )
-			{
-				result = ( ! initialize ) || ( ( ! event[1] ) && ( ! event[2] ) );
-
-				break;
-			}
+			return ( argc >= commands[index].Min && ( ! commands[index].Max || argc <= commands[index].Max ) );
 		}
 	}
 
-	USB2_EPRes_Release( resource );
-
-	return ( result );
+	return ( FALSE );
 }
 
 // --
 
 S32
-Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int argc, char **argv )
+Legacy_I3C( struct USB2_Register *reg, struct LegacyTarget *target, int argc, char **argv )
 {
 	U16 number;
+
+	if ( ! ValidInvocation( argc, argv ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( ( argc == 1 ) && ( ! strcmp( argv[0], "reset" ) ) )
+	{
+		return ( Legacy_I3CPrepare( reg, target, TRUE ) );
+	}
+
+	if ( ( ! strcmp( argv[0], "transfer" ) ) || ( ! strcmp( argv[0], "read" ) ) ||
+		( ! strcmp( argv[0], "write" ) ) || ( ! strcmp( argv[0], "bus" ) ) )
+	{
+		return ( Legacy_I3CPrivate( reg, target, argc, argv ) );
+	}
+
+	if ( ! Legacy_I3CPrepare( reg, target, FALSE ) )
+	{
+		return ( FALSE );
+	}
 
 	number = target->Interface.IFC_Num;
 
@@ -438,26 +392,21 @@ Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int ar
 	{
 		if ( ! strcmp( argv[0], "capabilities" ) )
 		{
-			return ( ShowCapabilities( reg, number ) );
-		}
-
-		if ( ! strcmp( argv[0], "init" ) )
-		{
-			return ( Notify( reg, number, TRUE ) );
+			return ( ShowCapabilities( reg, target ) );
 		}
 
 		if ( ! strcmp( argv[0], "notify" ) )
 		{
-			return ( Notify( reg, number, FALSE ) );
+			return ( Legacy_I3CWatch( reg, target, FALSE ) );
 		}
 		if ( ! strcmp( argv[0], "targets" ) )
 		{
-			return ( ListTargets( reg, number, FALSE ) );
+			return ( Legacy_I3CListTargets( reg, number, FALSE ) );
 		}
 
 		if ( ! strcmp( argv[0], "target-details" ) )
 		{
-			return ( ListTargets( reg, number, TRUE ) );
+			return ( Legacy_I3CListTargets( reg, number, TRUE ) );
 		}
 
 		if ( ! strcmp( argv[0], "buffer-available" ) )
@@ -486,12 +435,12 @@ Legacy_I3C( struct USB2_Register *reg, const struct LegacyTarget *target, int ar
 			return ( SaveTable( reg, number, I3C_GET_TARGETS, argv[1] ) );
 		}
 	}
-	else if ( ( argc == 4 ) && ( ! strcmp( argv[0], "exchange" ) ) )
+	else if ( ( argc == 4 ) && ( ( ! strcmp( argv[0], "exchange" ) ) || ( ! strcmp( argv[0], "vendor" ) ) ) )
 	{
-		return ( Legacy_ExchangeFiles( reg, target, argc - 1, argv + 1, 0 ) );
+		return ( Legacy_I3CRaw( reg, target, argv + 1, ! strcmp( argv[0], "vendor" ) ) );
 	}
 
-	return ( Legacy_I3CPrivate( reg, target, argc, argv ) );
+	return ( Legacy_I3CControlCommand( reg, target, argc, argv ) );
 }
 
 // --

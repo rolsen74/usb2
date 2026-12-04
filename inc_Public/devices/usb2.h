@@ -118,6 +118,7 @@ enum USBCLASS
 	USBCLASS_Billboard_Device,
 	// ..
 	USBCLASS_Bulk_Display = 0x13,
+	USBCLASS_I3C = 0x3c,
 	// ..
 	USBCLASS_Diagnostic_Device = 0xDC,
 	// ..
@@ -711,9 +712,9 @@ struct USB2_EndPointStatus
 
 #define USB2Tag_Dummy			 ( 0x84140000 )
 
-#if 0
-#define USB2Tag_Stack_StartupTime ( USB2Tag_Dummy + 0 ) // v1.1  - struct TimeVal *
+#define USB2Tag_Stack_StartupTime ( USB2Tag_Dummy + 0 ) // [G.] struct TimeVal (ID 0)
 
+#if 0
 #define USB2Tag_Stack_Status	  ( USB2Tag_Dummy + 1 ) // v1.1  - U32
 
 enum
