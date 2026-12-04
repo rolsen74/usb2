@@ -10,6 +10,7 @@
 
 #include "inc/All.h"
 #include "../../../inc_Private/USB2BulkDisplay.h"
+#include "../../../inc_Private/USB2TypeCBridge.h"
 #include "inc/DescriptorFields.h"
 
 // --
@@ -1058,6 +1059,8 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 			total = Read_Word ( descriptor + 2 );
 			scope_end = ( total <= size - offset ) ? offset + total : size;
+			first_interface = 0;
+			last_interface = 0;
 
 			if ( total > size - offset )
 			{
@@ -1070,6 +1073,24 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 		else if ( ( type == DSCTYPE_Interface ) && ( length >= 9 ) )
 		{
 			Interface_Fields ( out, descriptor );
+
+			if ( USB2_BridgeInterface( descriptor, length ) )
+			{
+				const char *problem;
+				U8 address;
+
+				if ( ( descriptor[2] >= first_interface ) && ( descriptor[2] < last_interface ) )
+				{
+					Note ( out, "USB Type-C Bridge", "Bridge interface belongs to another function" );
+				}
+
+				problem = USB2_BridgeValidate( descriptor, offset < scope_end ? scope_end - offset : 0, speed, &address );
+
+				if ( problem )
+				{
+					Note ( out, "USB Type-C Bridge", problem );
+				}
+			}
 
 			if ( USB2_BDPInterface( descriptor, length ) )
 			{

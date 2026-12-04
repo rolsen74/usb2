@@ -1084,6 +1084,12 @@ STR name;
 			break;
 		}
 
+		case USBCLASS_TypeC_Bridge:
+		{
+			name = "USB Type-C Bridge";
+			break;
+		}
+
 		case USBCLASS_Bulk_Display:
 		{
 			name = "USB Bulk Display";

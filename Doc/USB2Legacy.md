@@ -220,6 +220,8 @@ USB2Legacy bridge INDEX capabilities
 USB2Legacy bridge INDEX connector-capabilities CONNECTOR
 USB2Legacy bridge INDEX status CONNECTOR
 USB2Legacy bridge INDEX watch COUNT [SECONDS]
+USB2Legacy bridge INDEX reset
+USB2Legacy bridge INDEX billboard [COUNT]
 USB2Legacy bridge INDEX source-pdo CONNECTOR
 USB2Legacy bridge INDEX source-pdo CONNECTOR OFFSET COUNT
 USB2Legacy bridge INDEX source-pdo-advertised CONNECTOR [OFFSET COUNT]
@@ -232,33 +234,49 @@ USB2Legacy bridge INDEX partner-sink-pdo CONNECTOR
 USB2Legacy bridge INDEX partner-sink-pdo CONNECTOR OFFSET COUNT
 ```
 
-`watch` reads up to 64 connector changes. For each change it prints the
-status-change bitmap and current connection, partner, and power state.
-The timeout defaults to 30 seconds and accepts values from 1 to 120.
-Ctrl+C also ends the watch. The tool acknowledges a connector only after
-reading its status and tries to restore command-completion-only
-notifications on exit while the bridge is attached. If an outstanding
-acknowledgment cannot be resolved, the tool reports an unconfirmed restore.
-Additional connector changes that arrive as the watch ends remain pending
-on the bridge.
+`watch` accepts 1–64 events and a timeout of 1–120 seconds (default 30).
+Ctrl+C ends the watch. Each connector event prints the change bits, their
+names, and live status. The tool fetches the relevant Source PDOs on
+provider-capability changes and retrieves saved PPM error details. It
+acknowledges a connector after retrieving its details. Cleanup can process
+additional events already delivered, including changes reported during
+restoration of command-completion-only notifications.
 
-The descriptor lists the bridge version and connector mask. Each set bit
-identifies a connector by its bit position. For example, mask `000A`
-advertises connectors 1 and 3. `capabilities` shows the platform's connector
+`reset` sends `PPM_RESET`, waits for Reset Completed, and enables
+command-completion notifications. Use it to recover an unconfirmed PPM
+state when this host owns the bridge. Reset discards prior notifications
+on the bridge and can affect platform power policy.
+
+`billboard` waits up to 30 seconds for 1–64 Billboard changes (default 1).
+Each four-byte notification triggers a live BOS read and reports the
+advertised modes and their configuration status. The USB interrupt
+transfer acknowledges the Billboard event. The tool disables Billboard
+notifications on exit while the bridge remains attached. The command
+also works with a Billboard-only bridge. On a mixed bridge, leave PPM
+command completion enabled if the bridge is already sending PPM events
+as they are handled through the same endpoint.
+
+USB2Analyzer names class `12 00 00` and checks the Bridge capability and
+Interrupt IN endpoint. USB2Legacy requires a standalone Full or High Speed
+interface with the capability immediately after alternate zero. It accepts
+both the seven defined endpoint descriptor bytes and the nine-byte
+length printed in Bridge 1.1 Table 3-2. The connector mask uses bit
+positions. For example, `000A` advertises connectors 1 and 3.
+`capabilities` shows the platform's connector
 count, raw attributes, power sources, and the USB Type-C revision. It shows
 the Battery Charging and Power Delivery revisions when the bridge advertises
 those features. `connector-capabilities` reports supported
 modes, power roles, and role swaps for an advertised connector. `status`
 reports the connector's current attachment, named power mode, and
 reported partner type and flags. Attached PD connections include the raw
-Request Data Object. Attached providers include the power limitation flags.
+Request Data Object, source PDO position, and capability mismatch flag. Attached providers include the power limitation flags.
 `source-pdo` reads the first current local Source Power Data Object
 when the bridge advertises Power Delivery and the connector can supply
 power. `sink-pdo` reads the first local Sink Power Data Object when the
 bridge advertises Power Delivery and the connector can consume power.
 Both commands report the raw 32-bit value or an empty result.
 Pass `OFFSET COUNT` to either command to request one page of local PDOs.
-The offset is zero-based (0–255) and the count is 1–14.
+The offset is zero-based (0–255) and the count is 1–14, up to the last addressable entry.
 The bridge may return fewer entries or none. The command prints each
 returned PDO with its zero-based index and raw 32-bit value.
 
@@ -289,19 +307,22 @@ maximum current, and whether the PDO reports a power limit. SPR AVS
 Source PDOs show the maximum current for each advertised voltage range
 and the peak current code. Other augmented PDOs are shown as raw words.
 
-Live queries set the bridge's Platform Policy Manager (PPM) notification
-mask to command completion only. Once the bridge confirms the acknowledgment
-of a failed command, USB2Legacy requests the saved error status. It prints
-the error flags and raw vendor bytes to standard error or reports that the
-details are unavailable. Acknowledging the error status clears the saved
-error on the bridge. USB2Legacy reports an unconfirmed acknowledgment
-alongside any details it received. The original command still fails.
+Live queries request command-completion notifications. Queries and
+watches share bounded I/O, halt recovery, and PPM command recovery.
+Cleanup can wait for a late reply or acknowledgment and can cancel a
+pending command before it has been acknowledged. The tool reports
+unconfirmed state when recovery cannot determine the outcome. It prints
+valid error details even when the acknowledgment is unconfirmed.
+Acknowledging `GET_ERROR_STATUS` clears the saved error on the bridge.
+For asynchronous errors without a connector number, the tool reads and
+acknowledges the error status. Bridge 1.1 defines a connector ACK only
+for a notification with an indicated connector.
 
-Run live queries when USB2 owns host-side policy for the bridge.
-Authentication, firmware update, and ongoing policy
-management are outside this tool.
-Bridge 1.1 reserves the cable-properties command code. For a supported
-native UCSI controller, use [USB2TypeC CABLE](USB2TypeC.md).
+Run live commands when USB2 owns host-side policy for the bridge.
+PAM authentication, PFUM firmware update, and a persistent policy service
+with suspend, remote wake, and resume remain pending. Bridge 1.1 reserves
+both connector reset and cable properties. For a supported native UCSI
+controller, use [USB2TypeC CABLE](USB2TypeC.md).
 Physical bridge testing is pending.
 [USB Type-C Bridge Class Specification v1.1](https://www.usb.org/document-library/usb-type-cr-bridge-specification-v11)
 

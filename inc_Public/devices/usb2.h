@@ -116,7 +116,7 @@ enum USBCLASS
 	USBCLASS_Personal_Healthcase,
 	USBCLASS_AV_Device,
 	USBCLASS_Billboard_Device,
-	// ..
+	USBCLASS_TypeC_Bridge = 0x12,
 	USBCLASS_Bulk_Display = 0x13,
 	USBCLASS_MCTP = 0x14,
 	USBCLASS_I3C = 0x3c,

@@ -62,7 +62,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 		[LEGACY_CBAF] = { "Wireless USB Cable Association", USBCLASS_Miscellaneous, 3, 1 },
 		[LEGACY_CONTENT_SECURITY] = { "Content Security", USBCLASS_Content_Security, 0, 0 },
 		[LEGACY_HEALTHCARE] = { "Personal Healthcare", USBCLASS_Personal_Healthcase, 0, 0 },
-		[LEGACY_BRIDGE] = { "USB Type-C Bridge", 0x12, 0, 0 },
+		[LEGACY_BRIDGE] = { "USB Type-C Bridge", USBCLASS_TypeC_Bridge, 0, 0 },
 		[LEGACY_MCTP] = { "MCTP over USB", USBCLASS_MCTP, 0, 1 },
 		[LEGACY_I3C] = { "I3C Device", USBCLASS_I3C, 0, 0 },
 		[LEGACY_IRDA] = { "USB IrDA Bridge", USBCLASS_Application_Specific, 2, 0 },
@@ -134,6 +134,11 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				Legacy_Match( &target, base_class, subclass, protocol,
 				( mode <= LEGACY_WAMP ) || ( mode == LEGACY_HEALTHCARE ),
 				( mode == LEGACY_IPP ) || ( mode == LEGACY_HEALTHCARE ) || ( mode == LEGACY_BULK_DISPLAY ) || ( mode == LEGACY_CONTENT_SECURITY ) ? -1 : 0 );
+		}
+
+		if ( ( matched ) && ( mode == LEGACY_BRIDGE ) )
+		{
+			matched = Legacy_BridgeMatch( &target );
 		}
 
 		if ( ( ! matched ) && ( mode == LEGACY_GDB ) )
@@ -783,6 +788,8 @@ main( int argc, char **argv )
 			"\nUSB2Legacy phdc INDEX interrupt ENDPOINT LIMIT OUTPUT"
 			"\nUSB2Legacy bridge [INDEX [capabilities | connector-capabilities CONNECTOR | status CONNECTOR | source-pdo CONNECTOR [OFFSET COUNT] | sink-pdo CONNECTOR [OFFSET COUNT] | partner-source-pdo CONNECTOR [OFFSET COUNT] | partner-sink-pdo CONNECTOR [OFFSET COUNT]]]"
 			"\nUSB2Legacy bridge INDEX watch COUNT [SECONDS]"
+			"\nUSB2Legacy bridge INDEX reset"
+			"\nUSB2Legacy bridge INDEX billboard [COUNT]"
 			"\nUSB2Legacy bridge INDEX source-pdo-advertised|source-pdo-maximum CONNECTOR [OFFSET COUNT]"
 			"\nUSB2Legacy mctp [INDEX send|send-13|send-frames|send-frames-13|receive FILE]"
 			"\nUSB2Legacy mctp INDEX get-eid OWNER"

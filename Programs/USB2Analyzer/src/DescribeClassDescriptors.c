@@ -293,8 +293,8 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 		case USBCLASS_Video:
 			return ( Video_Descriptor( interface, data, length ) );
 
-		case 0x12:
-			if ( ( data[1] == 0x21 ) && ( ! interface[6] ) && ( ! interface[7] ) )
+		case USBCLASS_TypeC_Bridge:
+			if ( ( length == 7 ) && ( data[1] == 0x21 ) && ( ! interface[6] ) && ( ! interface[7] ) )
 			{
 				return ( &TypeCBridge );
 			}
