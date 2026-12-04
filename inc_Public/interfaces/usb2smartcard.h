@@ -34,6 +34,9 @@
 #define USB2SMARTCARD_EXTENDED_RESPONSE_MAX 65538U
 #define USB2SMARTCARD_EXTENDED_REVISION 6
 #define USB2SMARTCARD_CONTROL_REVISION 7
+#define USB2SMARTCARD_READER_REVISION 8
+#define USB2SMARTCARD_READER_INTERFACE "ccid-reader"
+#define USB2SMARTCARD_READER_VERSION 1
 #define USB2SMARTCARD_RAW_MAX 261
 #define USB2SMARTCARD_ATR_MAX 33
 #define USB2SMARTCARD_SHORT_APDU 0x00020000UL
@@ -64,7 +67,17 @@ enum USB2SmartCardOperation
 	USB2SCC_ResetParameters,
 	// APDU-level PIN pad. Input is CCID 6.1.11 abPINOperationDataStructure
 	// with a short VERIFY or CHANGE REFERENCE DATA APDU template.
-	USB2SCC_Secure
+	USB2SCC_Secure,
+	// Revision 8 CommandInstance controls.
+	USB2SCC_SetRateClock,       // USB2SmartCardRateClock input and applied output.
+	USB2SCC_Escape,             // Opaque vendor input and output, up to RAW_MAX bytes.
+	USB2SCC_Clock,              // One byte, 0 to restart or 1 to stop. Returns clock status.
+	USB2SCC_T0Classes,          // Three bytes: change bitmap, GET RESPONSE CLA, ENVELOPE CLA.
+	USB2SCC_Mechanical,         // One byte, 4 to lock or 5 to unlock.
+	USB2SCC_ClockStatus,        // Returns the slot clock status as one byte.
+	USB2SCC_ExchangeT1TPDU,     // First input byte is bBWI, followed by wire bytes.
+	USB2SCC_ExchangeT1Character, // First input byte is bBWI, followed by wire bytes.
+	USB2SCC_GetParameters      // Returns USB2SmartCardParameters.
 };
 
 enum USB2SmartCardResult
@@ -79,7 +92,10 @@ enum USB2SmartCardResult
 	USB2SC_BufferTooSmall,
 	USB2SC_Unsupported,
 	USB2SC_NoEvent,
-	USB2SC_EventOverflow
+	USB2SC_EventOverflow,
+	USB2SC_Busy,
+	USB2SC_StaleSession,
+	USB2SC_Cancelled
 };
 
 enum USB2SmartCardState
@@ -89,6 +105,27 @@ enum USB2SmartCardState
 	USB2SC_NoCard,
 	USB2SC_Unknown
 };
+
+struct USB2SmartCardRateClock
+{
+	ULONG ClockKHz;
+	ULONG RateBps;
+};
+
+struct USB2SmartCardDescriptorInfo
+{
+	ULONG Protocols;
+	ULONG MaxIFSD;
+	ULONG Mechanical;
+	UWORD Revision;
+	UWORD LCDLayout;
+	UBYTE VoltageSupport;
+	UBYTE PINSupport;
+	UBYTE BusySlots;
+	UBYTE GetResponseCLA;
+	UBYTE EnvelopeCLA;
+};
+
 
 struct USB2SmartCardInfo
 {
@@ -145,6 +182,50 @@ struct USB2SmartCardIFace
 		APTR output, ULONG outputSize, struct USB2SmartCardReply *reply );
 };
 
+enum USB2SmartCardEventType
+{
+	USB2SC_SlotChanged,
+	USB2SC_HardwareError,
+	USB2SC_EventGap
+};
+
+struct USB2SmartCardEventRecord
+{
+	struct USB2SmartCardEvent Change;
+	UBYTE Type;
+	UBYTE Slot;
+	UBYTE Sequence;
+	UBYTE Error;
+	UBYTE SequenceValid;
+};
+
+
+struct USB2SmartCardReaderIFace
+{
+	struct InterfaceData Data;
+	ULONG APICALL (*Obtain)( struct USB2SmartCardReaderIFace *Self );
+	ULONG APICALL (*Release)( struct USB2SmartCardReaderIFace *Self );
+	void APICALL (*Expunge)( struct USB2SmartCardReaderIFace *Self );
+	struct Interface *APICALL (*Clone)( struct USB2SmartCardReaderIFace *Self );
+	LONG APICALL (*GetDescriptorInfo)( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+		struct USB2SmartCardDescriptorInfo *descriptor );
+	// Use a cursor obtained from ccid-events GetCursor.
+	LONG APICALL (*ReadEventRecord)( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+		uint64_t *cursor, struct USB2SmartCardEventRecord *event );
+	// Session ownership applies to one reader instance and slot. The
+	// worker invalidates it on observed removal, replacement or event loss.
+	LONG APICALL (*OpenSession)( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+		ULONG slot, ULONG *session );
+	LONG APICALL (*CloseSession)( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+		ULONG slot, ULONG session );
+	// timeoutMs is the wire budget after dequeue (0 for default, maximum 300000).
+	// Ctrl-C cancels the caller's command. A dispatched APDU may already have executed.
+	LONG APICALL (*CommandSession)( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+		ULONG slot, ULONG session, enum USB2SmartCardOperation operation, CONST_APTR input,
+		ULONG inputSize, APTR output, ULONG outputSize, struct USB2SmartCardReply *reply, ULONG timeoutMs );
+};
+
+
 struct USB2SmartCardEventIFace
 {
 	struct InterfaceData Data;
@@ -155,7 +236,7 @@ struct USB2SmartCardEventIFace
 
 	// GetCursor starts at the next event. Use the ccid-instance reader instance.
 	LONG APICALL (*GetCursor)( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uint64_t *cursor );
-	// Poll without blocking. Overflow moves the cursor to the oldest retained event.
+	// Poll without blocking. Overflow advances to the oldest retained record or past a capture gap.
 	LONG APICALL (*ReadEvent)( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance,
 		uint64_t *cursor, struct USB2SmartCardEvent *event );
 };

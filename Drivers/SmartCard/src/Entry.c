@@ -13,6 +13,113 @@
 
 // --
 
+static LONG
+Execute( struct SmartCardReader *reader, struct SmartCardCommand *command )
+{
+	struct SmartCardCommand query;
+
+	static const struct SmartCardCommand empty;
+	ULONG session;
+	LONG result;
+
+	if ( command->ValueList )
+	{
+		return ( SmartCard_QueryValues( reader, command ) );
+	}
+
+	session = reader->SlotSession[command->Slot];
+
+	if ( command->Operation == CCID_OP_OPEN_SESSION )
+	{
+		if ( ( reader->InterruptIn ) && ( reader->EventResult != USB2SC_Okay ) )
+		{
+			return ( reader->EventResult );
+		}
+
+		if ( reader->EventErrors )
+		{
+			return ( USB2SC_USBError );
+		}
+
+		if ( session )
+		{
+			return ( USB2SC_Busy );
+		}
+
+		if ( ! ++reader->NextSession )
+		{
+			reader->NextSession++;
+		}
+
+		session = reader->NextSession;
+		reader->SlotSession[command->Slot] = session;
+
+		IExec->CopyMem( &session, command->Output, sizeof( session ) );
+
+		command->Reply.Length = sizeof( session );
+
+		return ( USB2SC_Okay );
+	}
+
+	if ( command->Session != session )
+	{
+		return ( command->Session ? USB2SC_StaleSession : USB2SC_Busy );
+	}
+
+	if ( command->Operation == CCID_OP_CLOSE_SESSION )
+	{
+		reader->SlotSession[command->Slot] = 0;
+
+		return ( USB2SC_Okay );
+	}
+
+	if ( command->Cancelled )
+	{
+		return ( USB2SC_Cancelled );
+	}
+
+	if ( ( command->Operation == USB2SCC_ExchangeExtended ) || ( command->Operation == USB2SCC_Secure ) ||
+		( ( command->Operation == USB2SCC_Exchange ) && ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) ) )
+	{
+		return ( SmartCard_ExtendedExchange( reader, command ) );
+	}
+
+	result = SmartCard_Exchange( reader, command );
+
+	if ( ( result == USB2SC_Okay ) && ( command->Operation == USB2SCC_PowerOn ) &&
+		( ! command->Cancelled ) && ( ! SmartCard_SessionLost( reader ) ) )
+	{
+		IExec->CopyMem( &empty, &query, sizeof( query ) );
+
+		query.Operation = CCID_OP_PARAMETERS;
+		query.Slot = command->Slot;
+		query.StartUS = command->StartUS;
+		query.BudgetUS = command->BudgetUS;
+
+		// Best effort, within the original PowerOn budget.
+		if ( SmartCard_Now( reader ) - command->StartUS < command->BudgetUS )
+		{
+			reader->CommandSent = FALSE;
+
+			SmartCard_Exchange( reader, &query );
+
+			if ( reader->Stopped )
+			{
+				return ( USB2SC_NoReader );
+			}
+
+			if ( reader->Faulted )
+			{
+				return ( USB2SC_USBError );
+			}
+		}
+	}
+
+	return ( result );
+}
+
+// --
+
 static struct SmartCardCommand *
 Run( struct SmartCardReader *reader )
 {
@@ -49,19 +156,23 @@ Run( struct SmartCardReader *reader )
 			continue;
 		}
 
-		if ( command->ValueList )
+		reader->FirstWaitUS = 0;
+
+		reader->CommandSent = FALSE;
+		reader->Active = command;
+
+		command->StartUS = SmartCard_Now( reader );
+
+		command->Result = Execute( reader, command );
+
+		if ( ( command->Operation <= USB2SCC_GetParameters ) && ( command->Result != USB2SC_NoReader ) &&
+			( SmartCard_SessionLost( reader ) ) )
 		{
-			command->Result = SmartCard_QueryValues( reader, command );
+			command->Result = USB2SC_StaleSession;
 		}
-		else if ( ( command->Operation == USB2SCC_ExchangeExtended ) || ( command->Operation == USB2SCC_Secure ) ||
-			( ( command->Operation == USB2SCC_Exchange ) && ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) ) )
-		{
-			command->Result = SmartCard_ExtendedExchange( reader, command );
-		}
-		else
-		{
-			command->Result = SmartCard_Exchange( reader, command );
-		}
+
+		reader->WirePending = FALSE;
+		reader->Active = NULL;
 
 		if ( ( reader->Stopped ) || ( reader->Faulted ) )
 		{
@@ -209,9 +320,8 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 		TAG_END );
 
 	if ( ( ! reader->In ) || ( ! reader->Out ) ||
-		( reader->Info.MaxMessage < reader->Out->EndPointMax ) ||
-		( ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) &&
-		  ( reader->Info.MaxMessage < CCID_HEADER + USB2SMARTCARD_APDU_MAX ) ) )
+		( ( ! ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) ) &&
+		  ( reader->Info.MaxMessage < reader->Out->EndPointMax ) ) )
 	{
 		goto bailout;
 	}
@@ -235,6 +345,8 @@ SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg )
 	}
 
 	SmartCard_OpenEvents( reader );
+
+	reader->Owner = IExec->FindTask( NULL );
 
 	IExec->ObtainSemaphore( & base->Lock );
 

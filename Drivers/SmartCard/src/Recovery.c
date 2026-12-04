@@ -65,8 +65,8 @@ SendAbort( struct SmartCardReader *reader, U8 slot, U8 sequence, U32 start )
 
 // --
 
-BOOL
-SmartCard_Recover( struct SmartCardReader *reader, struct USB2_EPResource *endpoint,
+static BOOL
+Recover( struct SmartCardReader *reader, struct USB2_EPResource *endpoint,
 	S32 usbError, U8 slot, U8 sequence, U8 expected, U32 capacity, BOOL abortable )
 {
 	U32 start;
@@ -113,7 +113,30 @@ SmartCard_Recover( struct SmartCardReader *reader, struct USB2_EPResource *endpo
 		return ( ( result == USB2SC_Okay ) || ( result == USB2SC_ReaderError ) );
 	}
 
+	if ( expected == 0x84 )
+	{
+		return ( ( ( result == USB2SC_Okay ) && ( length == 8 ) ) ||
+			( ( result == USB2SC_ReaderError ) && ( ( ! length ) || ( length == 8 ) ) ) );
+	}
+
 	return ( ( ( result == USB2SC_Okay ) || ( result == USB2SC_ReaderError ) ) && ( ! length ) );
+}
+
+// --
+
+BOOL
+SmartCard_Recover( struct SmartCardReader *reader, struct USB2_EPResource *endpoint,
+	S32 usbError, U8 slot, U8 sequence, U8 expected, U32 capacity, BOOL abortable )
+{
+	BOOL result;
+
+	reader->Recovering = TRUE;
+
+	result = Recover( reader, endpoint, usbError, slot, sequence, expected, capacity, abortable );
+
+	reader->Recovering = FALSE;
+
+	return ( result );
 }
 
 // --

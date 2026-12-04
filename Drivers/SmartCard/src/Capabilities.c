@@ -47,6 +47,40 @@ SmartCard_GetCapabilities( struct USB2SmartCardCapabilitiesIFace *Self, ULONG un
 // --
 
 LONG
+SmartCard_GetDescriptorInfo( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+	struct USB2SmartCardDescriptorInfo *descriptor )
+{
+	struct SmartCardDriver *base;
+	struct SmartCardReader *reader;
+
+	LONG result;
+
+	if ( ( unit >= USB2SMARTCARD_UNITS ) || ( ! instance ) || ( ! descriptor ) )
+	{
+		return ( USB2SC_BadArgument );
+	}
+
+	base = (PTR) Self->Data.LibBase;
+	result = USB2SC_NoReader;
+
+	IExec->ObtainSemaphore( &base->Lock );
+
+	reader = base->Readers[unit];
+
+	if ( ( reader ) && ( reader->Instance == instance ) )
+	{
+		*descriptor = reader->Descriptor;
+		result = USB2SC_Okay;
+	}
+
+	IExec->ReleaseSemaphore( &base->Lock );
+
+	return ( result );
+}
+
+// --
+
+LONG
 SmartCard_GetValues( struct USB2SmartCardCapabilitiesIFace *Self, ULONG unit, ULONG instance,
 	enum USB2SmartCardValueList list, ULONG *values, ULONG capacity, ULONG *count )
 {

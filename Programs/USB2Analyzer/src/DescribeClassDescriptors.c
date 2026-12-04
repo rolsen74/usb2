@@ -49,18 +49,17 @@ static const struct ClassDescriptor CDCDescriptors[] =
 			DESC_WORD(wMTU) ), NULL }
 };
 
-static const struct ClassDescriptor CCIDDescriptor =
-{
-	"CCID class descriptor",
+static const struct DescriptorField *const SmartCardFields =
 	DESC_FIELDS( DESC_VERSION(bcdCCID), DESC_BYTE(bMaxSlotIndex), DESC_BITS(bVoltageSupport, 1),
 		DESC_BITS(dwProtocols, 4), DESC_LONG(dwDefaultClock), DESC_LONG(dwMaximumClock),
 		DESC_BYTE(bNumClockSupported), DESC_LONG(dwDataRate), DESC_LONG(dwMaxDataRate),
 		DESC_BYTE(bNumDataRatesSupported), DESC_LONG(dwMaxIFSD), DESC_BITS(dwSynchProtocols, 4),
 		DESC_BITS(dwMechanical, 4), DESC_BITS(dwFeatures, 4), DESC_LONG(dwMaxCCIDMessageLength),
 		DESC_BITS(bClassGetResponse, 1), DESC_BITS(bClassEnvelope, 1), DESC_WORD(wLcdLayout),
-		DESC_BITS(bPINSupport, 1), DESC_BYTE(bMaxCCIDBusySlots) ),
-	NULL
-};
+		DESC_BITS(bPINSupport, 1), DESC_BYTE(bMaxCCIDBusySlots) );
+
+static const struct ClassDescriptor CCIDDescriptor = { "CCID class descriptor", SmartCardFields, NULL };
+static const struct ClassDescriptor ICCDDescriptor = { "ICCD class descriptor", SmartCardFields, NULL };
 
 static const struct ClassDescriptor WireAdapterDescriptor =
 {
@@ -344,9 +343,9 @@ Class_Descriptor( const U8 *interface, const U8 *data, U32 length )
 			break;
 
 		case USBCLASS_Smart_Card:
-			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] == 0 ) )
+			if ( ( data[1] == 0x21 ) && ( interface[6] == 0 ) && ( interface[7] <= 2 ) )
 			{
-				return ( & CCIDDescriptor );
+				return ( interface[7] ? & ICCDDescriptor : & CCIDDescriptor );
 			}
 			break;
 

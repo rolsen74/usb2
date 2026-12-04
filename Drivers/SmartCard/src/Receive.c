@@ -29,6 +29,16 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 	buffer = reader->Buffer;
 	wait = reader->WaitUS[slot];
 	timeout = mode == CCID_RECEIVE_SECURE ? budget : MAX( CCID_IO_US, wait );
+
+	if ( ( ! wait ) && ( ! recovering ) && ( mode != CCID_RECEIVE_SECURE ) && ( expected == 0x80 ) )
+	{
+		timeout = MIN( budget, CCID_UNKNOWN_WAIT_US );
+	}
+	if ( ( ! recovering ) && ( reader->FirstWaitUS ) )
+	{
+		timeout = MAX( timeout, reader->FirstWaitUS );
+	}
+
 	window = SmartCard_Now( reader );
 
 	for( ;; )
@@ -132,6 +142,8 @@ SmartCard_Receive( struct SmartCardReader *reader, U8 slot, U8 sequence, U8 expe
 
 			continue;
 		}
+
+		reader->WirePending = FALSE;
 
 		return ( ( status == 1 ) ? USB2SC_ReaderError : USB2SC_Okay );
 	}

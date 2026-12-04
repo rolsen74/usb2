@@ -405,7 +405,14 @@ Run( enum LegacyMode mode, int argc, char **argv )
 			}
 			else if ( mode == LEGACY_ICCD_B )
 			{
-				if ( ( argc == 5 ) && ( ! strcmp( argv[3], "apdu-file" ) ) )
+				if ( ( argc == 5 ) && ( ! strcmp( argv[3], "watch" ) ) )
+				{
+					U32 seconds;
+
+					result = ( Legacy_Number( argv[4], 120, &seconds ) ) && ( seconds ) &&
+						( Legacy_ICCDBEvent( reg, &target, seconds ) );
+				}
+				else if ( ( argc == 5 ) && ( ! strcmp( argv[3], "apdu-file" ) ) )
 				{
 					result = Legacy_ICCDBExtended( reg, &target, argv[4] );
 				}
@@ -415,7 +422,7 @@ Run( enum LegacyMode mode, int argc, char **argv )
 				}
 				else if ( ! strcmp( argv[3], "event" ) )
 				{
-					result = Legacy_ICCDBEvent( reg, &target );
+					result = Legacy_ICCDBEvent( reg, &target, 0 );
 				}
 				else
 				{
@@ -615,7 +622,7 @@ Mode( int argc, char **argv )
 		( ( argc == 2 ) || ( ( argc == 4 ) &&
 			( ( ! strcmp( argv[3], "power-off-status" ) ) || ( ! strcmp( argv[3], "atr" ) ) ||
 				  ( ! strcmp( argv[3], "event" ) ) ) ) ||
-			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "apdu" ) ) || ( ! strcmp( argv[3], "apdu-file" ) ) ) ) ) )
+			( ( argc == 5 ) && ( ( ! strcmp( argv[3], "apdu" ) ) || ( ! strcmp( argv[3], "apdu-file" ) ) || ( ! strcmp( argv[3], "watch" ) ) ) ) ) )
 	{
 		return ( LEGACY_ICCD_B );
 	}
@@ -853,6 +860,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy iccd-b INDEX apdu HEX"
 			"\nUSB2Legacy iccd-b INDEX apdu-file FILE"
 			"\nUSB2Legacy iccd-b INDEX event"
+			"\nUSB2Legacy iccd-b INDEX watch SECONDS"
 			"\nUSB2Legacy ncm [INDEX capabilities|parameters|net-address|ntb-format|input-size|max-datagram|crc-mode]"
 			"\nUSB2Legacy vision-stream [INDEX FILE]"
 			"\nUSB2Legacy vision-stream INDEX --pgm|--ppm FILE"

@@ -13,10 +13,9 @@
 // --
 
 static LONG
-ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uint64_t *cursor,
-	struct USB2SmartCardEvent *event )
+ReadEvent( struct SmartCardDriver *base, ULONG unit, ULONG instance, uint64_t *cursor,
+	struct USB2SmartCardEventRecord *event, BOOL typed )
 {
-	struct SmartCardDriver *base;
 	struct SmartCardReader *reader;
 
 	uint64_t distance;
@@ -27,7 +26,6 @@ ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uin
 		return ( USB2SC_BadArgument );
 	}
 
-	base = (PTR) Self->Data.LibBase;
 	result = USB2SC_NoReader;
 
 	IExec->ObtainSemaphore( &base->Lock );
@@ -65,13 +63,20 @@ ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uin
 				}
 				else
 				{
-					IExec->CopyMem( &reader->EventHistory[*cursor % CCID_EVENT_HISTORY], event, sizeof( *event ) );
+					do
+					{
+						IExec->CopyMem( &reader->EventHistory[*cursor % CCID_EVENT_HISTORY], event, sizeof( *event ) );
+						( *cursor )++;
+					}
+					while ( ( ! typed ) && ( event->Type == USB2SC_HardwareError ) && ( *cursor < reader->EventNext ) );
 
-					( *cursor )++;
-
-					if ( ! event->Slots )
+					if ( ( ! typed ) && ( event->Type == USB2SC_EventGap ) )
 					{
 						result = USB2SC_EventOverflow;
+					}
+					else if ( ( ! typed ) && ( event->Type == USB2SC_HardwareError ) )
+					{
+						result = reader->EventResult == USB2SC_Okay ? USB2SC_NoEvent : reader->EventResult;
 					}
 				}
 			}
@@ -88,7 +93,7 @@ ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uin
 LONG
 SmartCard_GetCursor( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uint64_t *cursor )
 {
-	return ( ReadEvent( Self, unit, instance, cursor, NULL ) );
+	return ( ReadEvent( (PTR) Self->Data.LibBase, unit, instance, cursor, NULL, FALSE ) );
 }
 
 // --
@@ -97,12 +102,37 @@ LONG
 SmartCard_ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance,
 	uint64_t *cursor, struct USB2SmartCardEvent *event )
 {
+	struct USB2SmartCardEventRecord record;
+
+	LONG result;
+
 	if ( ! event )
 	{
 		return ( USB2SC_BadArgument );
 	}
 
-	return ( ReadEvent( Self, unit, instance, cursor, event ) );
+	result = ReadEvent( (PTR) Self->Data.LibBase, unit, instance, cursor, &record, FALSE );
+
+	if ( result == USB2SC_Okay )
+	{
+		IExec->CopyMem( &record.Change, event, sizeof( *event ) );
+	}
+
+	return ( result );
+}
+
+// --
+
+LONG
+SmartCard_ReadEventRecord( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+	uint64_t *cursor, struct USB2SmartCardEventRecord *event )
+{
+	if ( ! event )
+	{
+		return ( USB2SC_BadArgument );
+	}
+
+	return ( ReadEvent( (PTR) Self->Data.LibBase, unit, instance, cursor, event, TRUE ) );
 }
 
 // --

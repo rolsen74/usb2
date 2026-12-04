@@ -70,7 +70,7 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 	sent = 0;
 	received = 0;
 	chainOpen = FALSE;
-	budget = CCID_COMMAND_US;
+	budget = command->BudgetUS;
 
 	if ( secure )
 	{
@@ -80,10 +80,13 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 			return ( USB2SC_Unsupported );
 		}
 
-		budget = MAX( budget, ( input[1] + 2U ) * 1000000U );
+		if ( input[1] )
+		{
+			budget = MIN( budget, ( input[1] + 2U ) * 1000000U );
+		}
 	}
 
-	start = SmartCard_Now( reader );
+	start = command->StartUS;
 
 	for ( ;; )
 	{
@@ -159,6 +162,18 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 		}
 
 		reply->State = buffer[7] & 3;
+
+		if ( reply->State != USB2SC_Active )
+		{
+			SmartCard_ClearTiming( reader, slot );
+		}
+
+		if ( reply->State == USB2SC_NoCard )
+		{
+			reader->SlotSession[slot] = 0;
+			reader->Activated[slot] = FALSE;
+		}
+
 		reply->ReaderError = result == USB2SC_ReaderError ? buffer[8] : 0;
 
 		if ( result == USB2SC_ReaderError )
@@ -243,6 +258,11 @@ SmartCard_ExtendedExchange( struct SmartCardReader *reader, struct SmartCardComm
 	}
 
 recover:
+	if ( ! reader->CommandSent )
+	{
+		return ( usbError == IOERR_ABORTED ? USB2SC_Cancelled : result );
+	}
+
 	IExec->DebugPrintF( "USB2 CCID: extended APDU failed for slot %lu sequence %lu, result %ld USB %ld\n",
 		(U32) slot, (U32) sequence, result, usbError );
 
@@ -254,7 +274,7 @@ recover:
 		IExec->DebugPrintF( "USB2 CCID: recovery failed for slot %lu, reconnect reader\n", (U32) slot );
 	}
 
-	return ( reader->Stopped ? USB2SC_NoReader : result );
+	return ( reader->Stopped ? USB2SC_NoReader : ( command->Cancelled ? USB2SC_Cancelled : result ) );
 }
 
 // --

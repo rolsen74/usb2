@@ -170,7 +170,10 @@ Legacy_ICCDAtr( struct USB2_Register *reg, const struct LegacyTarget *target )
 	{
 		fputs( "ICCD Version A did not become ready to send the ATR.\n", stderr );
 
-		PowerOffA( reg, interface );
+		if ( ! PowerOffA( reg, interface ) )
+		{
+			fputs( "ICCD Version A recovery power-off could not be confirmed.\n", stderr );
+		}
 
 		return ( FALSE );
 	}
@@ -591,24 +594,23 @@ PrintAPDUResponse( const U8 *reply, S32 length )
 
 // --
 
-static S32
-ControlLimitA( const struct LegacyTarget *target, U32 limit )
+static U32
+ControllerLimitA( const struct LegacyTarget *target )
 {
 	U32 hcd;
 
-	if ( ( limit > 65535 ) ||
-		( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_HCDController, &hcd, sizeof( hcd ) ) != sizeof( hcd ) ) )
+	if ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_HCDController, &hcd, sizeof( hcd ) ) != sizeof( hcd ) )
 	{
-		return ( FALSE );
+		return ( 0 );
 	}
 
 	switch ( hcd )
 	{
-		case HCDTYPE_OHCI: return ( limit <= 2 * 4096 );
-		case HCDTYPE_EHCI: return ( limit <= 5 * 4096 );
+		case HCDTYPE_OHCI: return ( 2 * 4096 );
+		case HCDTYPE_EHCI: return ( 5 * 4096 );
 		case HCDTYPE_UHCI:
-		case HCDTYPE_XHCI: return ( TRUE );
-		default: return ( FALSE );
+		case HCDTYPE_XHCI: return ( 65535 );
+		default: return ( 0 );
 	}
 }
 
@@ -616,7 +618,7 @@ ControlLimitA( const struct LegacyTarget *target, U32 limit )
 
 static S32
 ExchangeAPDUA( struct USB2_Register *reg, U16 interface, U8 *command, U32 size, U8 *reply,
-	U32 capacity, U32 limit )
+	U32 capacity, U32 limit, U32 out_limit )
 {
 	U8 *block;
 	U64 now;
@@ -651,7 +653,7 @@ ExchangeAPDUA( struct USB2_Register *reg, U16 interface, U8 *command, U32 size, 
 
 	while ( offset < size )
 	{
-		count = MIN( limit, size - offset );
+		count = MIN( out_limit, size - offset );
 		final = count == size - offset;
 		level = offset ? ( final ? ICCD_B_LAST : ICCD_B_MORE ) : ( final ? ICCD_B_COMPLETE : ICCD_B_FIRST );
 
@@ -817,6 +819,67 @@ ExchangeCharacterA( struct USB2_Register *reg, U16 interface, U8 *command, U16 s
 
 // --
 
+static S32
+ExchangeShortT0A( struct USB2_Register *reg, U16 interface, U8 *command, U16 size, U8 *reply, U16 expected )
+{
+	U8 follow[5];
+	U16 received;
+	U16 count;
+	S32 length;
+
+	if ( ( size <= 5 ) || ( ! expected ) )
+	{
+		return ( ExchangeCharacterA( reg, interface, command, size, reply, expected ) );
+	}
+
+	length = ExchangeCharacterA( reg, interface, command, size - 1, reply, 0 );
+	received = 0;
+	follow[0] = command[0];
+	follow[1] = 0xc0;
+	follow[2] = 0;
+	follow[3] = 0;
+
+	while ( ( length >= 2 ) && ( received < expected ) && ( reply[received + length - 2] == 0x61 ) )
+	{
+		received += length - 2;
+
+		if ( received == expected )
+		{
+			return ( received + 2 );
+		}
+
+		count = reply[received + 1] ? reply[received + 1] : 256;
+		count = MIN( count, expected - received );
+		follow[4] = count;
+
+		length = ExchangeCharacterA( reg, interface, follow, sizeof( follow ), reply + received, count );
+
+		if ( ( length == 2 ) && ( reply[received] == 0x6c ) )
+		{
+			count = reply[received + 1] ? reply[received + 1] : 256;
+
+			if ( count > expected - received )
+			{
+				return ( received + length );
+			}
+
+			follow[4] = count;
+
+			length = ExchangeCharacterA( reg, interface, follow, sizeof( follow ), reply + received, count );
+		}
+
+		if ( ( length == 2 ) && ( reply[received] == 0x61 ) )
+		{
+			// A repeated empty continuation cannot make progress.
+			return ( 0 );
+		}
+	}
+
+	return ( length >= 2 ? received + length : 0 );
+}
+
+// --
+
 S32
 Legacy_ICCDAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, const char *text )
 {
@@ -843,15 +906,8 @@ Legacy_ICCDAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, c
 		return ( FALSE );
 	}
 
-	if ( ( ! target->ICCDAPDU ) && ( size > 5 ) && ( expected ) )
-	{
-		fputs( "ICCD Version A T=0 exchange accepts short cases 1 through 3.\n", stderr );
-
-		return ( FALSE );
-	}
-
 	if ( ( target->ICCDAPDU ) &&
-		( ! ControlLimitA( target, expected ? target->ICCDAPDULimit : size ) ) )
+		( ( expected ? target->ICCDAPDULimit : size ) > ControllerLimitA( target ) ) )
 	{
 		fputs( "ICCD Version A response limit exceeds the controller control-transfer capacity.\n", stderr );
 
@@ -879,11 +935,11 @@ Legacy_ICCDAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, c
 			{
 				if ( target->ICCDAPDU )
 				{
-					length = ExchangeAPDUA( reg, interface, command, size, reply, expected + 2, target->ICCDAPDULimit );
+					length = ExchangeAPDUA( reg, interface, command, size, reply, expected + 2, target->ICCDAPDULimit, size );
 				}
 				else
 				{
-					length = ExchangeCharacterA( reg, interface, command, size, reply, expected );
+					length = ExchangeShortT0A( reg, interface, command, size, reply, expected );
 				}
 			}
 		}
@@ -1240,6 +1296,7 @@ Legacy_ICCDAExtended( struct USB2_Register *reg, const struct LegacyTarget *targ
 	U8 *command;
 	U8 *reply;
 	U32 capacity;
+	U32 controller_limit;
 	U32 size;
 	S32 length;
 	S32 cleanup;
@@ -1270,7 +1327,9 @@ Legacy_ICCDAExtended( struct USB2_Register *reg, const struct LegacyTarget *targ
 		return ( FALSE );
 	}
 
-	if ( ! ControlLimitA( target, capacity > 2 ? target->ICCDAPDULimit : MIN( size, target->ICCDAPDULimit ) ) )
+	controller_limit = ControllerLimitA( target );
+
+	if ( ( ! controller_limit ) || ( ( capacity > 2 ) && ( target->ICCDAPDULimit > controller_limit ) ) )
 	{
 		fputs( "ICCD Version A APDU needs a control transfer larger than the controller supports.\n", stderr );
 
@@ -1296,10 +1355,20 @@ Legacy_ICCDAExtended( struct USB2_Register *reg, const struct LegacyTarget *targ
 	{
 		if ( ( PollStatusA( reg, interface, 0 ) == 0x10 ) && ( ReadATRA( reg, interface, atr ) ) )
 		{
-			length = ExchangeAPDUA( reg, interface, command, size, reply, capacity, target->ICCDAPDULimit );
+			length = ExchangeAPDUA( reg, interface, command, size, reply, capacity, target->ICCDAPDULimit,
+				MIN( controller_limit, target->ICCDAPDULimit ) );
 		}
 
 		cleanup = PowerOffA( reg, interface );
+
+		if ( ! cleanup )
+		{
+			fputs( "ICCD Version A final power-off could not be confirmed.\n", stderr );
+		}
+	}
+	else
+	{
+		fputs( "ICCD Version A initial power-off could not be confirmed.\n", stderr );
 	}
 
 	if ( length >= 2 )
@@ -1316,8 +1385,77 @@ Legacy_ICCDAExtended( struct USB2_Register *reg, const struct LegacyTarget *targ
 
 // --
 
+static S32
+WaitRemovalB( struct USB2_EPResource *resource, U32 seconds )
+{
+	struct USB2_IORequest *io;
+
+	U8 data[2];
+	U64 deadline;
+	U64 now;
+	S32 error;
+
+	io = resource->IORequests[0];
+
+	if ( ! MonotonicMs( &now ) )
+	{
+		return ( FALSE );
+	}
+
+	deadline = now + (U64) seconds * 1000;
+
+	while ( MonotonicMs( &now ) && ( now < deadline ) )
+	{
+		if ( CheckSignal( SIGBREAKF_CTRL_C ) )
+		{
+			return ( TRUE );
+		}
+
+		io->io_Command = CMD_READ;
+		io->io_Data = data;
+		io->io_Length = sizeof( data );
+		io->io_AllowShortPackets = TRUE;
+		io->io_TimeOut = MIN( 250, deadline - now ) * 1000;
+
+		error = DoIO( (PTR) io );
+
+		io->io_Data = NULL;
+
+		if ( CheckSignal( SIGBREAKF_CTRL_C ) )
+		{
+			return ( TRUE );
+		}
+
+		if ( ( error ) && ( error != USB2Err_Host_Timeout ) )
+		{
+			fprintf( stderr, "ICCD Version B removal watch failed (USB error %ld).\n", (long) error );
+
+			return ( FALSE );
+		}
+
+		if ( ( ! MonotonicMs( &now ) ) || ( now >= deadline ) )
+		{
+			break;
+		}
+
+		if ( ( ! error ) && ( io->io_Actual == sizeof( data ) ) && ( data[0] == 0x50 ) && ( data[1] == 2 ) )
+		{
+			puts( "ICC virtually absent (removal notification)." );
+
+			return ( TRUE );
+		}
+
+	}
+
+	fputs( "No ICCD Version B removal notification before the watch deadline.\n", stderr );
+
+	return ( FALSE );
+}
+
+// --
+
 S32
-Legacy_ICCDBEvent( struct USB2_Register *reg, const struct LegacyTarget *target )
+Legacy_ICCDBEvent( struct USB2_Register *reg, const struct LegacyTarget *target, U32 watch_seconds )
 {
 	struct USB2_EPResource *resource;
 	struct USB2_IORequest *io;
@@ -1377,6 +1515,11 @@ Legacy_ICCDBEvent( struct USB2_Register *reg, const struct LegacyTarget *target 
 		fputs( "ICCD Version B did not return the activation slot notification.\n", stderr );
 
 		activated = FALSE;
+	}
+
+	if ( ( activated ) && ( watch_seconds ) )
+	{
+		activated = WaitRemovalB( resource, watch_seconds );
 	}
 
 	USB2_EPRes_Release( resource );

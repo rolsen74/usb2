@@ -135,7 +135,7 @@ S32 Legacy_ICCDStatus( struct USB2_Register *reg, const struct LegacyTarget *tar
 S32 Legacy_ICCDAtr( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, const char *text );
 S32 Legacy_ICCDAExtended( struct USB2_Register *reg, const struct LegacyTarget *target, const char *path );
-S32 Legacy_ICCDBEvent( struct USB2_Register *reg, const struct LegacyTarget *target );
+S32 Legacy_ICCDBEvent( struct USB2_Register *reg, const struct LegacyTarget *target, U32 watch_seconds );
 S32 Legacy_ICCDBAtr( struct USB2_Register *reg, const struct LegacyTarget *target );
 S32 Legacy_ICCDBAPDU( struct USB2_Register *reg, const struct LegacyTarget *target, const char *text );
 S32 Legacy_ICCDBExtended( struct USB2_Register *reg, const struct LegacyTarget *target, const char *path );

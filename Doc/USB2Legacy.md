@@ -753,16 +753,19 @@ after activation even if the ATR exchange fails. An unconfirmed power-off
 is reported separately and causes a failing exit status.
 
 `apdu` accepts one short command as hexadecimal byte pairs with optional
-spaces. It supports T=1 APDU exchange and T=0 short cases 1–3. On T=1
-the tool assembles chained replies. Use `apdu-file` for one binary
+spaces. It supports T=1 APDU exchange and T=0 short cases 1–3.
+For T=0 case 4 it follows `61xx` with GET RESPONSE, up to the original Le,
+and retries a GET RESPONSE once on a compatible `6Cxx` corrected length.
+Application-specific warning-status procedures remain caller work.
+On T=1 the tool assembles chained replies. Use `apdu-file` for one binary
 extended APDU on a Version A interface that advertises T=1 extended
 exchange. The tool displays response data, then the two card status
 bytes. A complete card reply can report a card-level error.
 
 Data-bearing T=1 replies use the advertised maximum message length for
 the control read. The tool checks the 16-bit USB length and controller
-limits before sending a command that needs that read. Status-only
-short commands can still use their two-byte status read. USB errors,
+limits before sending a command that needs that read. Outgoing chain
+blocks are independently bounded by the controller. Status-only short commands can still use their two-byte status read. USB errors,
 incomplete replies and unconfirmed power-off cause the command to fail.
 [USB-IF ICCD Rev 1.0, §§4.3 and 6.2.1](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=26)
 
@@ -775,6 +778,7 @@ USB2Legacy iccd-b 0 atr
 USB2Legacy iccd-b 0 apdu "00 A4 00 00 02 3F 00"
 USB2Legacy iccd-b 0 apdu-file RAM:command.bin
 USB2Legacy iccd-b 0 event
+USB2Legacy iccd-b 0 watch 10
 ```
 
 The first command lists unclaimed Version B interfaces with their own
@@ -811,7 +815,9 @@ the complete response data and status words. Unconfirmed power-off
 causes the command to fail.
 
 `event` arms the optional interrupt endpoint, activates the card, checks
-for the insertion notification, and powers off. Version B T=0 character
+for the insertion notification, and powers off. `watch SECONDS` waits
+for virtual removal after insertion and powers off on removal, timeout,
+or Ctrl+C. A timeout is reported as a failure. Version B T=0 character
 exchanges remain unavailable.
 [USB-IF ICCD Rev 1.0, §§6.2.2.2–6.2.2.6](https://www.usb.org/sites/default/files/DWG_Smart-Card_USB-ICC_ICCD_rev10.pdf#page=33)
 

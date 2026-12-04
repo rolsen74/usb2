@@ -72,7 +72,7 @@ SmartCard_Parse( struct USB2_DriverMessage *msg, struct SmartCardReader *reader 
 		}
 		else if ( ( selected ) && ( desc[1] == 0x21 ) )
 		{
-			if ( ( found ) || ( length < 54 ) || ( desc[3] != 1 ) || ( desc[5] & 0xf8 ) ||
+			if ( ( found ) || ( length != 54 ) || ( desc[3] != 1 ) || ( ( desc[2] ) && ( desc[2] != 0x10 ) ) || ( desc[5] & 0xf8 ) ||
 				( ! desc[53] ) || ( desc[53] > (U32) desc[4] + 1 ) )
 			{
 				return ( FALSE );
@@ -83,6 +83,17 @@ SmartCard_Parse( struct USB2_DriverMessage *msg, struct SmartCardReader *reader 
 			reader->Protocols = CCID_Read32( desc + 6 );
 			reader->Voltages = desc[5];
 			reader->PINSupport = desc[52] & 3;
+
+			reader->Descriptor.Protocols = reader->Protocols;
+			reader->Descriptor.MaxIFSD = CCID_Read32( desc + 28 );
+			reader->Descriptor.Mechanical = CCID_Read32( desc + 36 );
+			reader->Descriptor.Revision = desc[2] | ( (U16) desc[3] << 8 );
+			reader->Descriptor.LCDLayout = desc[50] | ( (U16) desc[51] << 8 );
+			reader->Descriptor.VoltageSupport = reader->Voltages;
+			reader->Descriptor.PINSupport = reader->PINSupport;
+			reader->Descriptor.BusySlots = desc[53];
+			reader->Descriptor.GetResponseCLA = desc[48];
+			reader->Descriptor.EnvelopeCLA = desc[49];
 
 			if ( ( maximum < CCID_HEADER ) || ( maximum > CCID_MAX_MESSAGE ) )
 			{
@@ -96,7 +107,9 @@ SmartCard_Parse( struct USB2_DriverMessage *msg, struct SmartCardReader *reader 
 
 			if ( ( ! ( reader->Protocols & 3 ) ) || ( reader->Protocols & ~3U ) ||
 				( ( reader->Info.Features & 0xc0 ) == 0xc0 ) ||
-				( exchange && ( exchange & ( exchange - 1 ) ) ) )
+				( exchange && ( exchange & ( exchange - 1 ) ) ) ||
+			( ( desc[2] == 0x10 ) && ( exchange >= USB2SMARTCARD_SHORT_APDU ) &&
+			  ( ( ! ( reader->Info.Features & 2 ) ) || ( ! ( reader->Info.Features & 0xc0 ) ) ) ) )
 			{
 				return ( FALSE );
 			}
@@ -160,7 +173,9 @@ SmartCard_Parse( struct USB2_DriverMessage *msg, struct SmartCardReader *reader 
 	}
 
 	return ( ( found ) && ( ! remaining ) && ( endpoints == expected ) &&
-		( reader->BulkIn ) && ( reader->BulkOut ) && ( reader->Info.MaxMessage >= out_packet ) && ( reader->BulkIn != reader->InterruptIn ) );
+		( reader->BulkIn ) && ( reader->BulkOut ) && ( reader->BulkIn != reader->InterruptIn ) &&
+		( ( reader->Info.Features & USB2SMARTCARD_EXTENDED_APDU ) ?
+		  ( reader->Info.MaxMessage >= CCID_HEADER + USB2SMARTCARD_APDU_MAX ) : ( reader->Info.MaxMessage >= out_packet ) ) );
 }
 
 // --

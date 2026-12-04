@@ -1009,7 +1009,13 @@ STR name;
 
 		case USBCLASS_Smart_Card:
 		{
-			name = "Smart Card";
+			switch ( subclass ? 0xff : protocol )
+			{
+				case 0: name = "Smart Card (CCID)"; break;
+				case 1: name = "Smart Card (ICCD Version A)"; break;
+				case 2: name = "Smart Card (ICCD Version B)"; break;
+				default: name = "Smart Card"; break;
+			}
 			break;
 		}
 

@@ -9,6 +9,7 @@
 // --
 
 #include "inc/SmartCard.h"
+#include <dos/dos.h>
 
 // --
 
@@ -186,10 +187,40 @@ ExtendedResponseLimit( const U8 *data, ULONG size )
 
 // --
 
+static S32
+ControlInput( U32 operation, const U8 *data, U32 size )
+{
+	switch ( operation )
+	{
+		case USB2SCC_SetRateClock:
+			return ( ( data ) && ( size == sizeof( struct USB2SmartCardRateClock ) ) );
+
+		case USB2SCC_Escape:
+			return ( ( size <= USB2SMARTCARD_RAW_MAX ) && ( ( ! size ) || ( data ) ) );
+
+		case USB2SCC_Clock:
+			return ( ( data ) && ( size == 1 ) && ( data[0] <= 1 ) );
+
+		case USB2SCC_T0Classes:
+			return ( ( data ) && ( size == 3 ) && ( data[0] <= 3 ) );
+
+		case USB2SCC_Mechanical:
+			return ( ( data ) && ( size == 1 ) && ( ( data[0] == 4 ) || ( data[0] == 5 ) ) );
+
+		case USB2SCC_ClockStatus:
+			return ( ! size );
+
+		default:
+			return ( FALSE );
+	}
+}
+
+// --
+
 static LONG
 Command( struct SmartCardDriver *base, ULONG unit, ULONG instance, ULONG slot,
 	U32 operation, CONST_APTR input, ULONG inputSize,
-	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply, BOOL checkInstance )
+	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply, BOOL checkInstance, ULONG session, ULONG timeoutMs )
 {
 	struct SmartCardReader *reader;
 	struct SmartCardCommand *command;
@@ -198,6 +229,10 @@ Command( struct SmartCardDriver *base, ULONG unit, ULONG instance, ULONG slot,
 
 	ULONG required;
 	ULONG extra;
+	ULONG signals;
+	U8 bwi;
+	BOOL t1;
+	BOOL control;
 	BOOL voltage_input;
 	BOOL raw;
 	BOOL secure;
@@ -214,16 +249,38 @@ Command( struct SmartCardDriver *base, ULONG unit, ULONG instance, ULONG slot,
 	reply->State = USB2SC_Unknown;
 	reply->ReaderError = 0;
 
+	bwi = 0;
+	t1 = ( operation == USB2SCC_ExchangeT1TPDU ) || ( operation == USB2SCC_ExchangeT1Character );
+	control = ( operation >= USB2SCC_SetRateClock ) && ( operation <= USB2SCC_ClockStatus );
+
+	if ( t1 )
+	{
+		if ( ( ! input ) || ( ! inputSize ) )
+		{
+			return ( USB2SC_BadArgument );
+		}
+
+		bwi = *(const U8 *) input;
+		input = (const U8 *) input + 1;
+		inputSize--;
+		operation = operation == USB2SCC_ExchangeT1TPDU ? USB2SCC_ExchangeTPDU : USB2SCC_ExchangeCharacter;
+	}
+
+	if ( ( control ) && ( ! ControlInput( operation, input, inputSize ) ) )
+	{
+		return ( USB2SC_BadArgument );
+	}
+
 	raw = ( operation == USB2SCC_ExchangeTPDU ) || ( operation == USB2SCC_ExchangeCharacter );
 	secure = operation == USB2SCC_Secure;
 	set_parameters = operation == USB2SCC_SetParameters;
 	parameters = input;
 	voltage_input = ( operation == USB2SCC_PowerOn ) && ( checkInstance ) && ( inputSize == 1 );
 
-	if ( ( unit >= USB2SMARTCARD_UNITS ) || ( operation > CCID_OP_PARAMETERS ) ||
+	if ( ( timeoutMs > CCID_COMMAND_US / 1000U ) || ( unit >= USB2SMARTCARD_UNITS ) || ( operation > CCID_OP_CLOSE_SESSION ) ||
 		( ( checkInstance ) && ( ! instance ) ) ||
 		( ( outputSize ) && ( ! output ) ) || ( ( operation != USB2SCC_Exchange ) && ( operation != USB2SCC_ExchangeExtended ) &&
-		  ( inputSize ) && ( ! voltage_input ) && ( ! raw ) && ( ! set_parameters ) && ( ! secure ) ) ||
+		  ( inputSize ) && ( ! voltage_input ) && ( ! raw ) && ( ! set_parameters ) && ( ! secure ) && ( ! control ) ) ||
 		( ( secure ) && ( ! SecureTemplate( input, inputSize ) ) ) ||
 		( ( raw ) && ( ( inputSize > USB2SMARTCARD_RAW_MAX ) || ( outputSize > USB2SMARTCARD_RAW_MAX ) ||
 		  ( ( inputSize ) && ( ! input ) ) || ( ( ! inputSize ) && ( ! outputSize ) ) ) ) ||
@@ -266,9 +323,32 @@ Command( struct SmartCardDriver *base, ULONG unit, ULONG instance, ULONG slot,
 	{
 		required = outputSize;
 	}
+	else if ( operation == USB2SCC_SetRateClock )
+	{
+		required = sizeof( struct USB2SmartCardRateClock );
+	}
+	else if ( ( operation == USB2SCC_Clock ) || ( operation == USB2SCC_ClockStatus ) )
+	{
+		required = 1;
+	}
+	else if ( operation == USB2SCC_Escape )
+	{
+		if ( outputSize > USB2SMARTCARD_RAW_MAX )
+		{
+			return ( USB2SC_BadArgument );
+		}
+
+		required = outputSize;
+	}
+
 	else if ( ( operation == CCID_OP_PARAMETERS ) || ( set_parameters ) || ( operation == USB2SCC_ResetParameters ) )
 	{
 		required = sizeof( struct USB2SmartCardParameters );
+	}
+
+	else if ( operation == CCID_OP_OPEN_SESSION )
+	{
+		required = sizeof( ULONG );
 	}
 
 	if ( outputSize < required )
@@ -298,7 +378,27 @@ Command( struct SmartCardDriver *base, ULONG unit, ULONG instance, ULONG slot,
 	command->Message.mn_Length = sizeof( *command );
 	command->Reply.State = USB2SC_Unknown;
 	command->InputSize = voltage_input ? 0 : inputSize;
-	if ( set_parameters )
+	command->T1 = t1;
+	command->BWI = bwi;
+
+	if ( ( operation == USB2SCC_Clock ) || ( operation == USB2SCC_T0Classes ) || ( operation == USB2SCC_Mechanical ) )
+	{
+		IExec->CopyMem( input, command->Control, inputSize );
+
+		command->InputSize = 0;
+	}
+	else if ( operation == USB2SCC_SetRateClock )
+	{
+		struct USB2SmartCardRateClock timing;
+
+		IExec->CopyMem( input, &timing, sizeof( timing ) );
+
+		CCID_Write32( command->Input, timing.ClockKHz );
+		CCID_Write32( command->Input + 4, timing.RateBps );
+
+		input = NULL;
+	}
+	else if ( set_parameters )
 	{
 		command->InputSize = parameters->Length;
 		command->Protocol = parameters->Protocol;
@@ -308,11 +408,13 @@ Command( struct SmartCardDriver *base, ULONG unit, ULONG instance, ULONG slot,
 	command->Voltage = voltage_input ? *(const U8 *) input : USB2SC_VoltageAutomatic;
 	command->OutputLimit = operation == USB2SCC_Exchange ? ShortResponseLimit( input, inputSize ) : required;
 	command->Slot = slot;
+	command->Session = session;
+	command->BudgetUS = timeoutMs ? timeoutMs * 1000U : CCID_COMMAND_US;
 	command->Operation = operation;
 	command->Result = USB2SC_NoReader;
 	queued = FALSE;
 
-	if ( command->InputSize )
+	if ( ( command->InputSize ) && ( input ) )
 	{
 		IExec->CopyMem( input, extra ? (PTR) ( command + 1 ) : command->Input, command->InputSize );
 	}
@@ -339,9 +441,34 @@ Command( struct SmartCardDriver *base, ULONG unit, ULONG instance, ULONG slot,
 
 	if ( queued )
 	{
-		IExec->WaitPort( port );
+		if ( ( session ) && ( operation != CCID_OP_CLOSE_SESSION ) )
+		{
+			signals = ( 1UL << port->mp_SigBit ) | SIGBREAKF_CTRL_C;
 
-		IExec->GetMsg( port );
+			while ( ! IExec->GetMsg( port ) )
+			{
+				if ( IExec->Wait( signals ) & SIGBREAKF_CTRL_C )
+				{
+					IExec->ObtainSemaphore( &base->Lock );
+
+					command->Cancelled = TRUE;
+					reader = base->Readers[unit];
+
+					if ( ( reader ) && ( reader->Instance == instance ) )
+					{
+						IExec->Signal( reader->Owner, 1UL << reader->Commands->mp_SigBit );
+					}
+
+					IExec->ReleaseSemaphore( &base->Lock );
+				}
+			}
+		}
+		else
+		{
+			IExec->WaitPort( port );
+
+			IExec->GetMsg( port );
+		}
 
 		*reply = command->Reply;
 
@@ -368,7 +495,7 @@ SmartCard_Command( struct USB2SmartCardIFace *Self, ULONG unit, ULONG slot,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply )
 {
 	return ( Command( (PTR) Self->Data.LibBase, unit, 0, slot, (U32) operation <= USB2SCC_Exchange ? (U32) operation : ~0U,
-		input, inputSize, output, outputSize, reply, FALSE ) );
+		input, inputSize, output, outputSize, reply, FALSE, 0, 0 ) );
 }
 
 // --
@@ -378,8 +505,8 @@ SmartCard_CommandInstance( struct USB2SmartCardIFace *Self, ULONG unit, ULONG in
 	enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply )
 {
-	return ( Command( (PTR) Self->Data.LibBase, unit, instance, slot, (U32) operation <= USB2SCC_Secure ? (U32) operation : ~0U,
-		input, inputSize, output, outputSize, reply, TRUE ) );
+	return ( Command( (PTR) Self->Data.LibBase, unit, instance, slot, (U32) operation <= USB2SCC_GetParameters ? (U32) operation : ~0U,
+		input, inputSize, output, outputSize, reply, TRUE, 0, 0 ) );
 }
 
 // --
@@ -388,7 +515,58 @@ SmartCard_GetParameters( struct USB2SmartCardParametersIFace *Self, ULONG unit, 
 	ULONG slot, struct USB2SmartCardParameters *parameters, struct USB2SmartCardReply *reply )
 {
 	return ( Command( (PTR) Self->Data.LibBase, unit, instance, slot, CCID_OP_PARAMETERS,
-		NULL, 0, parameters, sizeof( *parameters ), reply, TRUE ) );
+		NULL, 0, parameters, sizeof( *parameters ), reply, TRUE, 0, 0 ) );
+}
+
+// --
+
+LONG
+SmartCard_OpenSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG *session )
+{
+	struct USB2SmartCardReply reply;
+
+	if ( ! session )
+	{
+		return ( USB2SC_BadArgument );
+	}
+
+	*session = 0;
+
+	return ( Command( (PTR) Self->Data.LibBase, unit, instance, slot, CCID_OP_OPEN_SESSION,
+		NULL, 0, session, sizeof( *session ), &reply, TRUE, 0, 0 ) );
+}
+
+// --
+
+LONG
+SmartCard_CloseSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG session )
+{
+	struct USB2SmartCardReply reply;
+
+	if ( ! session )
+	{
+		return ( USB2SC_BadArgument );
+	}
+
+	return ( Command( (PTR) Self->Data.LibBase, unit, instance, slot, CCID_OP_CLOSE_SESSION,
+		NULL, 0, NULL, 0, &reply, TRUE, session, 0 ) );
+}
+
+// --
+
+LONG
+SmartCard_CommandSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance, ULONG slot,
+	ULONG session, enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
+	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply, ULONG timeoutMs )
+{
+	if ( ! session )
+	{
+		return ( USB2SC_BadArgument );
+	}
+
+	return ( Command( (PTR) Self->Data.LibBase, unit, instance, slot,
+		(U32) operation <= USB2SCC_GetParameters ? (U32) operation : ~0U,
+		input, inputSize, output, outputSize, reply, TRUE, session, timeoutMs ) );
 }
 
 // --

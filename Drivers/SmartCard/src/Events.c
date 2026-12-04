@@ -76,9 +76,13 @@ SmartCard_OpenEvents( struct SmartCardReader *reader )
 
 // --
 
-static struct USB2SmartCardEvent *
+static struct USB2SmartCardEventRecord *
 NextEvent( struct SmartCardReader *reader )
 {
+	static const struct USB2SmartCardEventRecord empty;
+
+	struct USB2SmartCardEventRecord *event;
+
 	U32 index;
 
 	index = reader->EventNext++ % CCID_EVENT_HISTORY;
@@ -88,7 +92,35 @@ NextEvent( struct SmartCardReader *reader )
 		reader->EventCount++;
 	}
 
-	return ( &reader->EventHistory[index] );
+	event = &reader->EventHistory[index];
+
+	IExec->CopyMem( &empty, event, sizeof( *event ) );
+
+	return ( event );
+}
+
+// --
+
+static void
+PublishGap( struct SmartCardReader *reader )
+{
+	struct USB2SmartCardEventRecord *event;
+
+	U32 slot;
+
+	for ( slot = 0; slot < reader->Info.Slots; slot++ )
+	{
+		SmartCard_ClearTiming( reader, slot );
+		reader->SlotSession[slot] = 0;
+		reader->Activated[slot] = FALSE;
+	}
+
+	IExec->ObtainSemaphore( &reader->Base->Lock );
+
+	event = NextEvent( reader );
+	event->Type = USB2SC_EventGap;
+
+	IExec->ReleaseSemaphore( &reader->Base->Lock );
 }
 
 // --
@@ -96,7 +128,7 @@ NextEvent( struct SmartCardReader *reader )
 static void
 PublishEvent( struct SmartCardReader *reader, U32 length )
 {
-	struct USB2SmartCardEvent *event;
+	struct USB2SmartCardEventRecord *event;
 
 	const U8 *data;
 	U32 bytes;
@@ -107,9 +139,35 @@ PublishEvent( struct SmartCardReader *reader, U32 length )
 	used = ( reader->Info.Slots % 4 ) * 2;
 	data = reader->Events->Buffers[0];
 
-	if ( ( length == 4 ) && ( data[0] == 0x51 ) && ( data[1] < reader->Info.Slots ) )
+	if ( ! length )
 	{
-		reader->WaitUS[data[1]] = 0;
+		PublishGap( reader );
+
+		return;
+	}
+
+	if ( data[0] == 0x51 )
+	{
+		if ( ( length != 4 ) || ( data[1] >= reader->Info.Slots ) )
+		{
+			PublishGap( reader );
+
+			return;
+		}
+
+		SmartCard_ClearTiming( reader, data[1] );
+
+		IExec->ObtainSemaphore( &reader->Base->Lock );
+
+		event = NextEvent( reader );
+		event->Type = USB2SC_HardwareError;
+		event->Slot = data[1];
+		event->Sequence = data[2];
+		event->Error = data[3];
+		event->SequenceValid = ( reader->Active ) && ( reader->WirePending ) &&
+			( reader->WireSlot == data[1] ) && ( reader->ActiveSequence == data[2] );
+
+		IExec->ReleaseSemaphore( &reader->Base->Lock );
 
 		IExec->DebugPrintF( "USB2 CCID: hardware error %02lx on slot %lu sequence %lu\n",
 			(U32) data[3], (U32) data[1], (U32) data[2] );
@@ -117,8 +175,15 @@ PublishEvent( struct SmartCardReader *reader, U32 length )
 		return;
 	}
 
-	if ( ( length != 1 + bytes ) || ( data[0] != 0x50 ) || ( ( used ) && ( data[bytes] >> used ) ) )
+	if ( data[0] != 0x50 )
 	{
+		return;
+	}
+
+	if ( ( length != 1 + bytes ) || ( ( used ) && ( data[bytes] >> used ) ) )
+	{
+		PublishGap( reader );
+
 		return;
 	}
 
@@ -126,16 +191,19 @@ PublishEvent( struct SmartCardReader *reader, U32 length )
 	{
 		if ( data[1 + slot / 4] & ( 2U << ( 2 * ( slot % 4 ) ) ) )
 		{
-			reader->WaitUS[slot] = 0;
+			SmartCard_ClearTiming( reader, slot );
+			reader->SlotSession[slot] = 0;
+			reader->Activated[slot] = FALSE;
 		}
 	}
 
 	IExec->ObtainSemaphore( &reader->Base->Lock );
 
 	event = NextEvent( reader );
-	event->Slots = reader->Info.Slots;
+	event->Type = USB2SC_SlotChanged;
+	event->Change.Slots = reader->Info.Slots;
 
-	IExec->CopyMem( data + 1, event->SlotBits, bytes );
+	IExec->CopyMem( data + 1, event->Change.SlotBits, bytes );
 
 	IExec->ReleaseSemaphore( &reader->Base->Lock );
 }
@@ -146,9 +214,6 @@ void
 SmartCard_PollEvents( struct SmartCardReader *reader )
 {
 	struct USB2_IORequest *request;
-	struct USB2SmartCardEvent *event;
-
-	U32 slot;
 
 	if ( ! reader->EventActive )
 	{
@@ -170,17 +235,7 @@ SmartCard_PollEvents( struct SmartCardReader *reader )
 	{
 		if ( ( request->io_Error != USB2Err_Device_Detached ) && ( ! reader->EventErrors ) )
 		{
-			for ( slot = 0; slot < reader->Info.Slots; slot++ )
-			{
-				reader->WaitUS[slot] = 0;
-			}
-
-			IExec->ObtainSemaphore( &reader->Base->Lock );
-
-			event = NextEvent( reader );
-			event->Slots = 0;
-
-			IExec->ReleaseSemaphore( &reader->Base->Lock );
+			PublishGap( reader );
 		}
 
 		if ( ( request->io_Error != USB2Err_Device_Detached ) && ( ++reader->EventErrors <= 3 ) &&

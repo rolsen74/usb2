@@ -53,8 +53,18 @@ SmartCard_Now( struct SmartCardReader *reader )
 
 // --
 
+void
+SmartCard_ClearTiming( struct SmartCardReader *reader, U8 slot )
+{
+	reader->WaitUS[slot] = 0;
+	reader->ActiveClock[slot] = 0;
+	reader->TimingType[slot] = 0;
+}
+
+// --
+
 U32
-SmartCard_WaitTime( struct SmartCardReader *reader, U8 protocol, const U8 *parameters )
+SmartCard_WaitTime( struct SmartCardReader *reader, U8 slot, U8 protocol, const U8 *parameters )
 {
 	static const U16 f_values[16] = { 372, 372, 558, 744, 1116, 1488, 1860, 0,
 		0, 512, 768, 1024, 1536, 2048, 0, 0 };
@@ -66,7 +76,7 @@ SmartCard_WaitTime( struct SmartCardReader *reader, U8 protocol, const U8 *param
 	U32 d;
 	U32 bwi;
 
-	khz = reader->Capabilities.DefaultClockKHz;
+	khz = reader->ActiveClock[slot] ? reader->ActiveClock[slot] : reader->Capabilities.DefaultClockKHz;
 	f = f_values[parameters[0] >> 4];
 	d = d_values[parameters[0] & 15];
 
@@ -97,6 +107,24 @@ SmartCard_WaitTime( struct SmartCardReader *reader, U8 protocol, const U8 *param
 
 // --
 
+BOOL
+SmartCard_SessionLost( struct SmartCardReader *reader )
+{
+	return ( ( reader->Active ) && ( reader->Active->Session ) &&
+		( reader->Active->Session != reader->SlotSession[reader->Active->Slot] ) );
+}
+
+// --
+
+static BOOL
+Interrupted( struct SmartCardReader *reader )
+{
+	return ( ( ! reader->Recovering ) && ( reader->Active ) &&
+		( ( reader->Active->Cancelled ) || ( SmartCard_SessionLost( reader ) ) ) );
+}
+
+// --
+
 S32
 SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endpoint,
 	U16 operation, U8 *buffer, U32 length, U32 start, U32 budget, U32 timeout, U32 *actual )
@@ -117,6 +145,11 @@ SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endp
 		return ( USB2Err_Device_Detached );
 	}
 
+	if ( Interrupted( reader ) )
+	{
+		return ( IOERR_ABORTED );
+	}
+
 	elapsed = SmartCard_Now( reader ) - start;
 
 	if ( elapsed >= budget )
@@ -132,9 +165,22 @@ SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endp
 	request->io_TimeOut = ( timeout < budget - elapsed ) ? timeout : budget - elapsed;
 	mask = endpoint->MsgPortBit | reader->Registration->Stack_MsgPortBit | SIGBREAKF_CTRL_C;
 
+	if ( ( reader->Active ) && ( reader->Active->Session ) )
+	{
+		mask |= 1UL << reader->Commands->mp_SigBit;
+	}
+
 	if ( reader->Events )
 	{
 		mask |= reader->Events->MsgPortBit;
+	}
+
+	if ( ( ! reader->Recovering ) && ( endpoint == reader->Out ) && ( operation == CMD_WRITE ) )
+	{
+		reader->CommandSent = TRUE;
+		reader->WirePending = TRUE;
+		reader->WireSlot = buffer[5];
+		reader->ActiveSequence = buffer[6];
 	}
 
 	IExec->SendIO( (PTR) request );
@@ -145,7 +191,9 @@ SmartCard_Transfer( struct SmartCardReader *reader, struct USB2_EPResource *endp
 
 		SmartCard_Notice( reader, signals );
 
-		if ( reader->Stopped )
+		// Let submitted bulk commands finish writing so recovery can drain a reply.
+		if ( ( reader->Stopped ) ||
+			( ( endpoint != reader->Out ) && ( Interrupted( reader ) ) ) )
 		{
 			if ( ! IExec->CheckIO( (PTR) request ) )
 			{
