@@ -9,11 +9,13 @@
 // --
 
 #include "BulkDisplay.h"
+#include "../../../inc_Private/USB2BulkDisplay.h"
 #include <proto/dos.h>
+
+#include <time.h>
 
 // --
 
-#define BDP_INTERFACE_DESC 0x21
 #define BDP_MAP_HEADER 8U
 #define BDP_MAX_SINKS 14U
 #define BDP_HEADER 4U
@@ -23,7 +25,7 @@
 // --
 
 static S32
-ReadMap( const U8 *interface, const U8 *end, struct BDPMap *routes )
+ReadMap( const U8 *interface, const U8 *end, struct BDPMap *routes, U32 speed )
 {
 	const U8 *desc;
 	const U8 *map;
@@ -54,9 +56,10 @@ ReadMap( const U8 *interface, const U8 *end, struct BDPMap *routes )
 			break;
 		}
 
-		if ( desc[1] == BDP_INTERFACE_DESC )
+		if ( desc[1] == USB2_BDP_DESC )
 		{
-			if ( ( map ) || ( desc[0] < BDP_MAP_HEADER ) || ( ! desc[4] ) || ( desc[4] > BDP_MAX_SINKS ) ||
+			if ( ( map ) || ( desc != interface + interface[0] ) || ( desc[0] < BDP_MAP_HEADER ) ||
+				( ! USB2_BDPVersion( desc ) ) || ( ! desc[4] ) || ( desc[4] > BDP_MAX_SINKS ) ||
 				( desc[0] != BDP_MAP_HEADER + 2 * ( desc[4] + 1U ) ) )
 			{
 				return ( FALSE );
@@ -66,7 +69,7 @@ ReadMap( const U8 *interface, const U8 *end, struct BDPMap *routes )
 		}
 		else if ( desc[1] == DSCTYPE_EndPoint )
 		{
-			if ( ( desc[0] < 7 ) || ( ! ( desc[2] & 15 ) ) || ( desc[2] & 0x70 ) )
+			if ( ! USB2_BDPEndpoint( desc, end - desc, speed ) )
 			{
 				return ( FALSE );
 			}
@@ -76,8 +79,7 @@ ReadMap( const U8 *interface, const U8 *end, struct BDPMap *routes )
 
 			if ( desc[2] & EPADR_Dir_In )
 			{
-				if ( ( routes->Notification ) || ( desc[0] != 7 ) || ( ( desc[3] & EPATT_Type_Mask ) != EPATT_Type_Interrupt ) ||
-					( desc[4] != BDP_PACKET_SIZE ) || ( desc[5] ) || ( desc[6] != 1 ) )
+				if ( routes->Notification )
 				{
 					return ( FALSE );
 				}
@@ -86,7 +88,7 @@ ReadMap( const U8 *interface, const U8 *end, struct BDPMap *routes )
 			}
 			else
 			{
-				if ( ( bulk & bit ) || ( ( desc[3] & EPATT_Type_Mask ) != EPATT_Type_Bulk ) )
+				if ( bulk & bit )
 				{
 					return ( FALSE );
 				}
@@ -144,6 +146,34 @@ ReadMap( const U8 *interface, const U8 *end, struct BDPMap *routes )
 
 // --
 
+static U32
+ControlLimit( USB2_ID function )
+{
+	U32 controller;
+
+	if ( USB2_Attr_Get( function, USB2Tag_Attr_HCDType, &controller, sizeof( controller ) ) != sizeof( controller ) )
+	{
+		return ( 4096 );
+	}
+
+	switch ( controller )
+	{
+		case HCDTYPE_XHCI:
+			return ( BDP_CONTROL_LIMIT );
+
+		case HCDTYPE_EHCI:
+		case HCDTYPE_P5020:
+		case HCDTYPE_P5040:
+		case HCDTYPE_TABOR:
+			return ( 5 * 4096 );
+
+		default:
+			return ( 4096 );
+	}
+}
+
+// --
+
 static S32
 FindMap( const struct LegacyTarget *target, U8 alternate, struct BDPMap *routes )
 {
@@ -154,7 +184,14 @@ FindMap( const struct LegacyTarget *target, U8 alternate, struct BDPMap *routes 
 
 	U32 size;
 	U32 total;
+	U32 speed;
 	S32 valid;
+
+	if ( ( USB2_Attr_Get( target->Interface.FKT_ID, USB2Tag_Attr_Speed, &speed, sizeof( speed ) ) != sizeof( speed ) ) ||
+		( speed < USBSPEED_High ) )
+	{
+		return ( FALSE );
+	}
 
 	config = Legacy_Config( &target->Interface.FKT_ID, &size );
 
@@ -196,7 +233,12 @@ FindMap( const struct LegacyTarget *target, U8 alternate, struct BDPMap *routes 
 
 		if ( setting )
 		{
-			valid = ReadMap( setting, end, routes );
+			valid = ReadMap( setting, end, routes, speed );
+
+			if ( valid )
+			{
+				routes->ControlLimit = ControlLimit( target->Interface.FKT_ID );
+			}
 		}
 	}
 
@@ -207,34 +249,119 @@ FindMap( const struct LegacyTarget *target, U8 alternate, struct BDPMap *routes 
 
 // --
 
+U64
+BDP_Now( void )
+{
+	struct timespec time;
+
+	if ( clock_gettime( CLOCK_MONOTONIC, &time ) )
+	{
+		return ( 0 );
+	}
+
+	return ( (U64) time.tv_sec * 1000000 + time.tv_nsec / 1000 );
+}
+
+// --
+
+static S32
+ReadInterrupt( struct USB2_EPResource *endpoint, U8 *data, U32 size, U64 deadline )
+{
+	struct USB2_IORequest *io;
+
+	U64 now;
+	S32 error;
+
+	now = BDP_Now();
+
+	if ( ! now )
+	{
+		return ( FALSE );
+	}
+
+	if ( CheckSignal( SIGBREAKF_CTRL_C ) )
+	{
+		return ( BDP_CANCELLED );
+	}
+
+	if ( now >= deadline )
+	{
+		return ( BDP_IDLE );
+	}
+
+	io = endpoint->IORequests[0];
+	io->io_Command = CMD_READ;
+	io->io_Data = data;
+	io->io_Length = size;
+	io->io_AllowShortPackets = TRUE;
+	io->io_TimeOut = deadline - now;
+
+	error = DoIO( (PTR) io );
+
+	io->io_Data = NULL;
+
+	if ( error == USB2Err_Device_Detached )
+	{
+		return ( BDP_DETACHED );
+	}
+
+	if ( ( error == USB2Err_Host_Timeout ) && ( ! io->io_Actual ) )
+	{
+		return ( BDP_IDLE );
+	}
+
+	if ( error == USB2Err_Host_Stall )
+	{
+		USB2_EPRes_Destall( endpoint );
+	}
+
+	return ( ( ( ! error ) && ( io->io_Actual <= size ) ) ? (S32) io->io_Actual : 0 );
+}
+
+// --
+
 S32
-BDP_ReadNotice( struct USB2_EPResource *endpoint, const struct BDPMap *map, struct BDPNotice *notice )
+BDP_ReadNotice( struct USB2_EPResource *endpoint, const struct BDPMap *map, struct BDPNotice *notice, U64 deadline, U32 idle )
 {
 	U8 data[BDP_NOTIFICATION_MAX];
+	U64 first;
 	S32 actual;
 	S32 tail;
 
-	actual = Legacy_InterruptRead( endpoint, data, BDP_PACKET_SIZE );
+	first = deadline;
 
-	if ( ( actual == BDP_PACKET_SIZE ) && ( data[0] == BDP_EVENT ) && ( data[1] > BDP_PACKET_SIZE ) )
+	if ( idle )
 	{
-		tail = Legacy_InterruptRead( endpoint, data + BDP_PACKET_SIZE, data[1] - BDP_PACKET_SIZE );
+		first = BDP_Now() + idle;
 
-		actual = tail < 0 ? tail : actual + tail;
+		if ( first > deadline )
+		{
+			first = deadline;
+		}
 	}
+
+	actual = ReadInterrupt( endpoint, data, BDP_PACKET_SIZE, first );
 
 	if ( actual < 0 )
 	{
-		if ( endpoint->IORequests[0]->io_Error == USB2Err_Device_Detached )
-		{
-			fputs( "Bulk Display device disconnected.\n", stderr );
+		return ( actual );
+	}
 
-			return ( BDP_DETACHED );
+	if ( ( actual == BDP_PACKET_SIZE ) && ( data[0] == BDP_EVENT ) && ( data[1] > BDP_PACKET_SIZE ) )
+	{
+		tail = ReadInterrupt( endpoint, data + BDP_PACKET_SIZE, data[1] - BDP_PACKET_SIZE, deadline );
+
+		if ( ( tail == BDP_DETACHED ) || ( tail == BDP_CANCELLED ) )
+		{
+			return ( tail );
 		}
 
-		fputs( "Bulk Display notification read failed or timed out.\n", stderr );
+		if ( tail <= 0 )
+		{
+			goto malformed;
+		}
 
-		return ( FALSE );
+		actual += tail;
 	}
 
 	if ( ( actual <= (S32) BDP_HEADER ) || ( actual != data[1] ) )
@@ -323,11 +450,12 @@ BDP_ShowNotice( const struct BDPNotice *notice )
 // --
 
 static S32
-Watch( struct USB2_Register *reg, const struct LegacyTarget *target, const struct BDPMap *map, U32 count )
+Watch( struct USB2_Register *reg, const struct LegacyTarget *target, const struct BDPMap *map, U32 count, S32 fetch )
 {
 	struct USB2_EPResource *endpoint;
 	struct BDPNotice notice;
 
+	U64 deadline;
 	U32 seen;
 	S32 status;
 
@@ -347,14 +475,28 @@ Watch( struct USB2_Register *reg, const struct LegacyTarget *target, const struc
 	{
 		while ( ( seen < count ) && ( ! CheckSignal( SIGBREAKF_CTRL_C ) ) )
 		{
-			status = BDP_ReadNotice( endpoint, map, &notice );
+			deadline = BDP_Now() + LEGACY_TIMEOUT;
+
+			status = BDP_ReadNotice( endpoint, map, &notice, deadline, 0 );
 
 			if ( status <= 0 )
 			{
 				break;
 			}
 
-			BDP_ShowNotice( &notice );
+			if ( fetch )
+			{
+				status = BDP_DispatchNotice( reg, target->Interface.IFC_Num, map, &notice, deadline );
+
+				if ( status <= 0 )
+				{
+					break;
+				}
+			}
+			else
+			{
+				BDP_ShowNotice( &notice );
+			}
 
 			seen++;
 		}
@@ -365,6 +507,11 @@ Watch( struct USB2_Register *reg, const struct LegacyTarget *target, const struc
 	}
 
 	USB2_EPRes_Release( endpoint );
+
+	if ( status == BDP_IDLE )
+	{
+		fputs( "No Bulk Display notification arrived before the deadline.\n", stderr );
+	}
 
 	return ( status == BDP_DETACHED ? status : seen == count );
 }
@@ -383,6 +530,7 @@ Legacy_BulkDisplay( struct USB2_Register *reg, struct LegacyTarget *target, int 
 	S32 watch;
 	S32 response;
 	S32 needs_sink;
+	U32 active;
 	U8 previous;
 	S32 result;
 
@@ -417,7 +565,7 @@ Legacy_BulkDisplay( struct USB2_Register *reg, struct LegacyTarget *target, int 
 
 	if ( ( response ) && ( ( ! Legacy_Number( argv[3], BDP_CONTROL_LIMIT, &length ) ) || ( length <= BDP_IMMEDIATE_MAX ) ) )
 	{
-		fputs( "Choose the announced deferred response size from 61 to 4096 bytes.\n", stderr );
+		fputs( "Choose the announced deferred response size from 61 to 65535 bytes.\n", stderr );
 
 		return ( FALSE );
 	}
@@ -429,6 +577,14 @@ Legacy_BulkDisplay( struct USB2_Register *reg, struct LegacyTarget *target, int 
 		return ( FALSE );
 	}
 
+	if ( length > map.ControlLimit )
+	{
+		fprintf( stderr, "This host controller supports at most %lu bytes per Bulk Display control transfer.\n",
+			(unsigned long) map.ControlLimit );
+
+		return ( FALSE );
+	}
+
 	if ( ( needs_sink ) && ( ! map.Primary[sink] ) )
 	{
 		fputs( "Choose a Bulk Display sink present in this alternate setting.\n", stderr );
@@ -436,7 +592,12 @@ Legacy_BulkDisplay( struct USB2_Register *reg, struct LegacyTarget *target, int 
 		return ( FALSE );
 	}
 
-	if ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface,
+	if ( USB2_Attr_Get( target->Interface.IFC_ID, USB2Tag_Attr_ActiveAlternate, &active,
+		sizeof( active ) ) == sizeof( active ) )
+	{
+		previous = active;
+	}
+	else if ( Legacy_Control( reg, REQTYPE_Read | REQTYPE_Standard | REQTYPE_Interface,
 		REQCODE_Get_Interface, 0, target->Interface.IFC_Num, &previous, 1 ) != 1 )
 	{
 		fputs( "Could not read the previous Bulk Display alternate setting.\n", stderr );
@@ -462,15 +623,19 @@ Legacy_BulkDisplay( struct USB2_Register *reg, struct LegacyTarget *target, int 
 
 	if ( watch )
 	{
-		result = Watch( reg, target, &map, count );
+		result = Watch( reg, target, &map, count, previous != alternate );
 	}
 	else if ( response )
 	{
 		result = BDP_GetResponse( reg, ( sink << 8 ) | target->Interface.IFC_Num, length );
 	}
+	else if ( ! strcmp( argv[0], "session" ) )
+	{
+		result = BDP_Session( reg, target, &map, argv[2] );
+	}
 	else
 	{
-		result = BDP_Transfer( reg, target, &map, sink, argc, argv );
+		result = BDP_Transfer( reg, target, &map, NULL, sink, argc, argv );
 	}
 
 	if ( ( result != BDP_DETACHED ) && ( previous != alternate ) && ( ! USB2_Ifc_SetAlt( reg, &target->Interface, previous ) ) )
@@ -478,6 +643,11 @@ Legacy_BulkDisplay( struct USB2_Register *reg, struct LegacyTarget *target, int 
 		fputs( "Could not restore the previous Bulk Display alternate setting.\n", stderr );
 
 		result = FALSE;
+	}
+
+	if ( result == BDP_DETACHED )
+	{
+		fputs( "Bulk Display device disconnected.\n", stderr );
 	}
 
 	return ( result > 0 );

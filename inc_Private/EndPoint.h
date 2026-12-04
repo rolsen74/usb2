@@ -48,6 +48,7 @@ struct USB2_EndPointNode
 	U32 ep_SS_IsoCapacity;
 	U8 ep_SS_IsoBurst;
 	U8 ep_SS_IsoMult;
+	U8 ep_SS_BulkBurst;
 	U32 ep_MaxPacketSize;
 	U32 ep_Transactions;
 	U32 ep_Stalled; // EndPoint is stalled, need Destall (TRUE/FALSE)

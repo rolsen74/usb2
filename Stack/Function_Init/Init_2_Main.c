@@ -25,6 +25,7 @@
 
 // 6 : Get BOS capabilities
 #include "Init__Get_BOS.c"
+#include "../../inc_Private/USB2BulkDisplay.h"
 #include "Init__Audio_HRL.c"
 #include "Init__Set_Isoch_Delay.c"
 
@@ -247,7 +248,9 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 	//	usbbase->usb_IExec->DebugPrintF( "\n##\n## YAY9 -- Get Strings\n##\n\n" );
 
 	if ( ( ( fn->fkt_Class == USBCLASS_Billboard_Device ) ||
-		  ( ( fn->fkt_Class == USBCLASS_HUB ) && ( fn->fkt_Speed >= USBSPEED_Super ) ) ) &&
+		  ( ( fn->fkt_Class == USBCLASS_HUB ) && ( fn->fkt_Speed >= USBSPEED_Super ) ) ||
+			( ( LE_SWAP16( fn->fkt_DeviceDescriptor->USBVers ) >= 0x0201 ) &&
+				( USB2_BDPHasInterface( (const U8 *) fn->fkt_Config_Desc_Buf, fn->fkt_Config_Desc_Size ) ) ) ) &&
 		( ! fn->fkt_BOSDescriptor ) )
 	{
 		__Get_BOS( fn, ioreq, sd, usbbase );

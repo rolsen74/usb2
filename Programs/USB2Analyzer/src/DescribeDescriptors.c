@@ -9,6 +9,7 @@
 // --
 
 #include "inc/All.h"
+#include "../../../inc_Private/USB2BulkDisplay.h"
 #include "inc/DescriptorFields.h"
 
 // --
@@ -1070,11 +1071,32 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 		{
 			Interface_Fields ( out, descriptor );
 
+			if ( USB2_BDPInterface( descriptor, length ) )
+			{
+				if ( speed < USBSPEED_High )
+				{
+					Note ( out, "BDP interface", "Bulk Display requires High Speed or higher" );
+				}
+
+				if ( ( offset + length > scope_end ) || ( scope_end - offset - length < 2 ) ||
+					( descriptor[length] < 8 ) || ( descriptor[length] > scope_end - offset - length ) ||
+					( descriptor[length + 1] != USB2_BDP_DESC ) )
+				{
+					Note ( out, "BDP interface", "Missing adjacent Bulk Display class descriptor" );
+				}
+			}
+
 			decoded = 9;
 		}
 		else if ( ( type == DSCTYPE_EndPoint ) && ( length >= 7 ) )
 		{
 			Endpoint_Fields ( out, descriptor );
+
+			if ( ( interface ) && ( USB2_BDPInterface( interface, interface[0] ) ) &&
+				( ! USB2_BDPEndpoint( descriptor, offset < scope_end ? scope_end - offset : 0, speed ) ) )
+			{
+				Note ( out, "BDP endpoint", "Invalid packet size, interval, attributes or SuperSpeed bulk companion" );
+			}
 
 			decoded = 7;
 
@@ -1107,6 +1129,16 @@ Describe_Stream ( struct DescriptorOutput * out, const U8 * data, U32 size, U32 
 
 			if ( ( type == 0x21 ) && ( interface ) && ( interface[5] == USBCLASS_Bulk_Display ) )
 			{
+				if ( ( length < 4 ) || ( ! USB2_BDPVersion( descriptor ) ) )
+				{
+					Note ( out, "BDP version", "Invalid BCD version" );
+				}
+
+				if ( descriptor != interface + interface[0] )
+				{
+					Note ( out, "BDP descriptor", "Duplicate or misplaced class descriptor" );
+				}
+
 				total = interface - data;
 
 				decoded = Bulk_Display_Map ( out, descriptor, length, decoded, interface,
@@ -1327,6 +1359,22 @@ Read_Cached_Descriptor( USB2_ID id, U32 tag, U32 *size )
 
 // --
 
+static const char *
+BOSCapabilityName( U32 capability )
+{
+	switch ( capability )
+	{
+		case 2: return ( "USB 2.0 Extension" );
+		case 3: return ( "SuperSpeed USB" );
+		case 4: return ( "Container ID" );
+		case 10: return ( "SuperSpeedPlus USB" );
+		case 11: return ( "Precision Time Measurement" );
+		default: return ( "" );
+	}
+}
+
+// --
+
 static void
 Describe_BOS( struct DescriptorOutput *out, USB2_ID id )
 {
@@ -1346,7 +1394,7 @@ Describe_BOS( struct DescriptorOutput *out, USB2_ID id )
 	{
 		out->Level = 0;
 
-		Note( out, "Billboard capabilities", "Unavailable" );
+		Note( out, "BOS capabilities", "Unavailable" );
 
 		return;
 	}
@@ -1355,7 +1403,7 @@ Describe_BOS( struct DescriptorOutput *out, USB2_ID id )
 	{
 		out->Level = 0;
 
-		Note( out, "Billboard capabilities", "Invalid BOS header" );
+		Note( out, "BOS capabilities", "Invalid BOS header" );
 
 		FreeVec( bos );
 
@@ -1406,7 +1454,7 @@ Describe_BOS( struct DescriptorOutput *out, USB2_ID id )
 		{
 			Section( out, 1, "Device capability" );
 
-			Field( out, "bDevCapabilityType", 1, capability, capability == 4 ? "Container ID" : "" );
+			Field( out, "bDevCapabilityType", 1, capability, BOSCapabilityName( capability ) );
 
 			Raw_Bytes( out, desc, 3, length );
 		}
@@ -1445,7 +1493,8 @@ Describe_Descriptors ( const struct USB2_FktNode * node, DescriptorRow emit, PTR
 		case TYPE_FUNCTION:
 			Describe_Device ( &out, node );
 
-			if ( node->DevDsc.DeviceClass == USBCLASS_Billboard_Device )
+			if ( ( node->DevDsc.DeviceClass == USBCLASS_Billboard_Device ) ||
+				( ( node->CfgDesc ) && ( USB2_BDPHasInterface( (const U8 *) node->CfgDesc, node->CfgSize ) ) ) )
 			{
 				Describe_BOS( &out, node->ID );
 			}

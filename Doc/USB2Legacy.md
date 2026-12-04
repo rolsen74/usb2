@@ -804,44 +804,67 @@ USB2Legacy bdp INDEX response ALTERNATE SINK LENGTH
 USB2Legacy bdp INDEX time-sync ALTERNATE REPORT
 USB2Legacy bdp INDEX primary ALTERNATE SINK HEADER PAYLOAD
 USB2Legacy bdp INDEX secondary ALTERNATE HEADER PAYLOAD
+USB2Legacy bdp INDEX session ALTERNATE SCRIPT
 ```
 
-List unclaimed Bulk Display interfaces with `bdp`. Choose an alternate
-setting with a stream map and a shared interrupt IN endpoint in
-USB2Analyzer. The monitor waits up to two seconds per USB read and
-defaults to one notification. COUNT can be 1 through 256.
+List unclaimed Bulk Display interfaces with `bdp`. Choose a High-Speed
+or SuperSpeed alternate with an endpoint map and shared notification
+endpoint. USB2Analyzer shows the mapped endpoints, speed-specific
+descriptor checks and cached BOS capabilities. Commands restore the
+previous alternate when the device is still connected.
 
-Response-ready messages show the mapped stream sink and either the
-inline response bytes or the size of the pending response. Event
-messages show the inline event bytes. The event wrapper reserves its
-sink-index byte.
+The standalone `watch` prints notices and waits up to two seconds per
+notification. COUNT defaults to 1 and can be 1 through 256. When watching
+the active alternate, use `response` with the sink and announced byte
+count to retrieve a deferred result before running another command.
+When watching a temporary alternate, the tool retrieves deferred
+results before restoring the previous setting.
 
-`command` sends one encoded BDP command file to the selected stream
-sink and prints the first response-ready message for that sink. The
-command file must encode the same sink index as the Shell argument. It
-prints intervening notifications and retrieves a deferred reply with
-`GET_BDP_RSP`. Use an idle sink with an empty response queue. The tool
-matches the USB wrapper's sink index and handles up to 16 notifications
-per command. Control commands and deferred responses have a 4096-byte
-tool limit. Use `response` with the sink and exact byte count from a
-deferred notification received on the current alternate setting.
+Start `command` on an idle sink with a clean response queue. The command
+file must encode the same sink index as the Shell argument. The tool
+drains notices it can already read, sends one encoded command, and waits
+up to two seconds for a response after submission. It prints intervening
+events and fetches deferred results in notification order, including for
+other sinks. Control transfers allow up to 65,535 bytes on xHCI,
+20 KiB on EHCI, and 4096 bytes on other controllers.
+A quiet interrupt endpoint cannot confirm that a response announced
+earlier has been retrieved. If command completion is uncertain,
+reinitialize the sink according to its BDP procedure before replaying.
 
-`time-sync` submits a ten-byte binary Time Correlation Report. The
-calling application handles the Set Time Synchronization Reference
-request and supplies the corresponding captured USB timestamp and
-correlated BDP global time. `primary` sends an encoded header and payload on the
-selected sink's bulk OUT endpoint. `secondary` uses the shared bulk OUT
-endpoint for secondary or cursor data. The header and payload are sent
-as separate USB transfers, each terminated by a short packet when
-needed. The maximum file size is 1,000,000 bytes
-per transfer, subject to the USB controller's limit.
+A session holds the interface and notification endpoint for a sequence
+of operations. Put one operation on each line and use double quotes
+for paths with spaces. Blank lines and lines beginning with `#` are
+ignored. For example, a script can contain
 
-The commands restore the previous alternate setting on an attached
-device. Encoding BDP commands and stream headers, negotiating display
-modes, and generating clock correlations require the separate VESA Bulk
-Display Protocol specification. Appendix A lists `SET_STREAM_MAPPING`
-without a corresponding transfer definition in §3.4.
-[VESA USB BDP Device Specification §3.3](https://manuals.plus/m/5455708ed0a5f0129752e9b8f6aa4b6da458431f02ac7039748d00335db37bbb)
+```text
+command 0 "Work:BDP/command.bin"
+time-sync "Work:BDP/time report.bin"
+primary 0 "Work:BDP/header.bin" "Work:BDP/payload.bin"
+watch 2
+```
+
+Session `watch` fetches deferred responses as well as printing notices.
+The session stops on a failed operation, cancellation or detach. Use
+only commands, reports and data already encoded for the selected sink
+and mode.
+
+`time-sync` submits a ten-byte correlation report. The caller handles
+the time-reference exchange and supplies the correlated USB and BDP
+timestamps. `primary` sends a header and payload on the sink's bulk OUT
+endpoint. `secondary` uses the shared endpoint for secondary or cursor
+data. Each header or payload has its own USB transfer boundary, including
+a final zero-length packet when required. Intermediate writes use
+packet-aligned chunks. The file limits are 1,000,000 bytes for a header
+and 16 MiB for a payload. A failed transfer reports the phase and
+confirmed progress. Reinitialize the stream before resending.
+
+Mode negotiation, clock correlation, frame generation and AmigaOS
+monitor integration are pending. The separate core VESA Bulk Display
+Protocol specification defines the required message and stream formats.
+The USB transport's Appendix A lists `SET_STREAM_MAPPING` without a
+transfer definition in §3.4.
+
+[VESA USB BDP Device Specification](https://manuals.plus/m/5455708ed0a5f0129752e9b8f6aa4b6da458431f02ac7039748d00335db37bbb)
 
 <a id="uvc-brightness"></a>
 

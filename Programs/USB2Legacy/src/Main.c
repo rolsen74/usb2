@@ -563,7 +563,7 @@ Mode( int argc, char **argv )
 
 	if ( ( ! strcmp( argv[1], "bdp" ) ) && ( ( argc == 2 ) ||
 		( ( ( argc == 5 ) || ( argc == 6 ) ) && ( ! strcmp( argv[3], "watch" ) ) ) ||
-		( ( argc == 6 ) && ( ! strcmp( argv[3], "time-sync" ) ) ) ||
+		( ( argc == 6 ) && ( ( ! strcmp( argv[3], "time-sync" ) ) || ( ! strcmp( argv[3], "session" ) ) ) ) ||
 		( ( argc == 7 ) && ( ( ! strcmp( argv[3], "command" ) ) || ( ! strcmp( argv[3], "secondary" ) ) ||
 			( ! strcmp( argv[3], "response" ) ) ) ) ||
 		( ( argc == 8 ) && ( ! strcmp( argv[3], "primary" ) ) ) ) )
@@ -821,6 +821,7 @@ main( int argc, char **argv )
 			"\nUSB2Legacy bdp INDEX command ALTERNATE SINK FILE"
 			"\nUSB2Legacy bdp INDEX response ALTERNATE SINK LENGTH"
 			"\nUSB2Legacy bdp INDEX time-sync ALTERNATE REPORT"
+			"\nUSB2Legacy bdp INDEX session ALTERNATE SCRIPT"
 			"\nUSB2Legacy bdp INDEX primary ALTERNATE SINK HEADER PAYLOAD"
 			"\nUSB2Legacy bdp INDEX secondary ALTERNATE HEADER PAYLOAD"
 			"\nUSB2Legacy uvc [INDEX CONTROL UNIT]"

@@ -88,7 +88,12 @@ XHCI_Endpoint_Ensure ( struct USB2_HCDNode * hn, struct XHCI_Slot * slot, struct
 	average = packet * ( burst + 1 );
 	esit = ( ep->ep_Type == EPATT_Type_Bulk ) ? 0 : average;
 
-	if ( ( slot->Speed == USBSPEED_Super ) && ( ep->ep_Type == EPATT_Type_Isochronous ) )
+	if ( ( slot->Speed == USBSPEED_Super ) && ( ep->ep_Type == EPATT_Type_Bulk ) )
+	{
+		burst = ep->ep_SS_BulkBurst;
+	}
+
+	else if ( ( slot->Speed == USBSPEED_Super ) && ( ep->ep_Type == EPATT_Type_Isochronous ) )
 	{
 		esit = ep->ep_SS_IsoCapacity;
 		burst = ep->ep_SS_IsoBurst;

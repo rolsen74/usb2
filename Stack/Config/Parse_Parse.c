@@ -347,6 +347,17 @@ U32 owners[32];
 					}
 				}
 
+				if ( ( fn->fkt_Speed == USBSPEED_Super ) && ( ep->ep_Type == EPATT_Type_Bulk ) &&
+					( len - dsc->Length >= 6 ) )
+				{
+					companion = (const U8 *) dsc + dsc->Length;
+
+					if ( ( companion[0] == 6 ) && ( companion[1] == 0x30 ) && ( companion[2] <= 15 ) )
+					{
+						ep->ep_SS_BulkBurst = companion[2];
+					}
+				}
+
 				NODE_ADDTAIL( & in->in_EndPoints, ep );
 				break;
 			}

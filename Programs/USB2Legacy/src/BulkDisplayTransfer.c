@@ -17,8 +17,10 @@
 #define BDP_SEND_COMMAND 0x03
 #define BDP_GET_RESPONSE 0x81
 #define BDP_TIME_REPORT_SIZE 10U
-#define BDP_BULK_LIMIT 1000000U
-#define BDP_COMMAND_NOTICES 16U
+#define BDP_HEADER_LIMIT 1000000U
+#define BDP_PAYLOAD_LIMIT ( 16U * 1024U * 1024U )
+#define BDP_BULK_CHUNK 65536U
+#define BDP_QUEUE_IDLE 50000U
 #define BDP_CONTROL_OUT ( REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface )
 #define BDP_CONTROL_IN ( REQTYPE_Read | REQTYPE_Class | REQTYPE_Interface )
 
@@ -30,6 +32,9 @@ Load( const char *path, U32 limit, U32 *size )
 	FILE *file;
 
 	U8 *data;
+	U8 *grown;
+	U32 capacity;
+	U32 wanted;
 	S32 failed;
 
 	file = fopen( path, "rb" );
@@ -41,20 +46,45 @@ Load( const char *path, U32 limit, U32 *size )
 		return ( NULL );
 	}
 
-	data = malloc( limit + 1 );
+	data = NULL;
+	capacity = 0;
+	*size = 0;
+	failed = FALSE;
 
-	if ( data )
+	while ( *size <= limit )
 	{
-		*size = fread( data, 1, limit + 1, file );
+		wanted = capacity ? capacity * 2 : 4096;
 
-		failed = ferror( file );
-
-		if ( ( failed ) || ( ! *size ) || ( *size > limit ) )
+		if ( wanted > limit + 1 )
 		{
-			free( data );
-
-			data = NULL;
+			wanted = limit + 1;
 		}
+
+		grown = realloc( data, wanted );
+
+		if ( ! grown )
+		{
+			failed = TRUE;
+			break;
+		}
+
+		data = grown;
+
+		*size += fread( data + capacity, 1, wanted - capacity, file );
+
+		capacity = wanted;
+
+		if ( *size < capacity )
+		{
+			break;
+		}
+	}
+
+	if ( ( failed ) || ( ferror( file ) ) || ( ! *size ) || ( *size > limit ) )
+	{
+		free( data );
+
+		data = NULL;
 	}
 
 	if ( fclose( file ) )
@@ -106,6 +136,13 @@ TimeSync( struct USB2_Register *reg, U16 number, const char *path )
 		return ( FALSE );
 	}
 
+	if ( CheckSignal( SIGBREAKF_CTRL_C ) )
+	{
+		free( data );
+
+		return ( BDP_CANCELLED );
+	}
+
 	result = FALSE;
 
 	if ( size == BDP_TIME_REPORT_SIZE )
@@ -130,12 +167,20 @@ TimeSync( struct USB2_Register *reg, U16 number, const char *path )
 
 // --
 
-S32
-BDP_GetResponse( struct USB2_Register *reg, U16 index, U32 pending )
+static S32
+GetResponse( struct USB2_Register *reg, U16 index, U32 pending, U64 deadline )
 {
 	U8 *reply;
+	U64 now;
 	U32 idx;
 	S32 actual;
+
+	now = BDP_Now();
+
+	if ( ( ! now ) || ( now >= deadline ) )
+	{
+		return ( FALSE );
+	}
 
 	reply = malloc( pending );
 
@@ -144,7 +189,7 @@ BDP_GetResponse( struct USB2_Register *reg, U16 index, U32 pending )
 		return ( FALSE );
 	}
 
-	actual = Legacy_Control( reg, BDP_CONTROL_IN, BDP_GET_RESPONSE, 0, index, reply, pending );
+	actual = Legacy_ControlTimeout( reg, BDP_CONTROL_IN, BDP_GET_RESPONSE, 0, index, reply, pending, deadline - now );
 
 	if ( actual == (S32) pending )
 	{
@@ -169,46 +214,81 @@ BDP_GetResponse( struct USB2_Register *reg, U16 index, U32 pending )
 
 // --
 
+S32
+BDP_GetResponse( struct USB2_Register *reg, U16 index, U32 pending )
+{
+	return ( GetResponse( reg, index, pending, BDP_Now() + LEGACY_TIMEOUT ) );
+}
+
+// --
+
+S32
+BDP_DispatchNotice( struct USB2_Register *reg, U16 number, const struct BDPMap *map, const struct BDPNotice *notice, U64 deadline )
+{
+	BDP_ShowNotice( notice );
+
+	if ( ! notice->PendingLength )
+	{
+		return ( TRUE );
+	}
+
+	if ( notice->PendingLength > map->ControlLimit )
+	{
+		fputs( "Bulk Display response exceeds the host controller's control-transfer limit.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	return ( GetResponse( reg, ( notice->Sink << 8 ) | number, notice->PendingLength, deadline ) );
+}
+
+// --
+
 static S32
-ReceiveResponse( struct USB2_Register *reg, struct USB2_EPResource *endpoint, const struct BDPMap *map, U16 index, U32 sink )
+ReceiveResponse( struct USB2_Register *reg, struct USB2_EPResource *endpoint, const struct BDPMap *map,
+	U16 number, U32 sink, S32 drain )
 {
 	struct BDPNotice notice;
 
-	U32 count;
-	S32 actual;
+	U64 deadline;
+	S32 status;
 
-	for ( count = 0; ( count < BDP_COMMAND_NOTICES ) && ( ! CheckSignal( SIGBREAKF_CTRL_C ) ); count++ )
+	deadline = BDP_Now() + LEGACY_TIMEOUT;
+
+	while ( ! CheckSignal( SIGBREAKF_CTRL_C ) )
 	{
-		actual = BDP_ReadNotice( endpoint, map, &notice );
+		status = BDP_ReadNotice( endpoint, map, &notice, deadline, drain ? BDP_QUEUE_IDLE : 0 );
 
-		if ( actual <= 0 )
+		if ( status == BDP_IDLE )
 		{
-			return ( actual );
+			if ( ( drain ) && ( BDP_Now() < deadline ) && ( ! CheckSignal( SIGBREAKF_CTRL_C ) ) )
+			{
+				return ( TRUE );
+			}
+
+			break;
 		}
 
-		BDP_ShowNotice( &notice );
-
-		if ( ( notice.Type != BDP_RESPONSE_READY ) || ( notice.Sink != sink ) )
+		if ( status <= 0 )
 		{
-			continue;
+			return ( status );
 		}
 
-		if ( ! notice.PendingLength )
+		status = BDP_DispatchNotice( reg, number, map, &notice, deadline );
+
+		if ( status <= 0 )
+		{
+			return ( status );
+		}
+
+		if ( ( ! drain ) && ( notice.Type == BDP_RESPONSE_READY ) && ( notice.Sink == sink ) )
 		{
 			return ( TRUE );
 		}
-
-		if ( notice.PendingLength > BDP_CONTROL_LIMIT )
-		{
-			fputs( "Bulk Display response exceeds this tool's control-transfer limit.\n", stderr );
-
-			return ( FALSE );
-		}
-
-		return ( BDP_GetResponse( reg, index, notice.PendingLength ) );
 	}
 
-	fputs( "No matching Bulk Display response was received.\n", stderr );
+	fputs( drain ? "Bulk Display response queue did not become idle.\n" :
+		"No matching Bulk Display response arrived before the deadline.\n", stderr );
 
 	return ( FALSE );
 }
@@ -216,7 +296,7 @@ ReceiveResponse( struct USB2_Register *reg, struct USB2_EPResource *endpoint, co
 // --
 
 static S32
-Command( struct USB2_Register *reg, const struct LegacyTarget *target, const struct BDPMap *map, U32 sink, const char *path )
+Command( struct USB2_Register *reg, const struct LegacyTarget *target, const struct BDPMap *map, struct USB2_EPResource *notification, U32 sink, const char *path )
 {
 	struct USB2_EPResource *endpoint;
 
@@ -225,7 +305,7 @@ Command( struct USB2_Register *reg, const struct LegacyTarget *target, const str
 	U16 index;
 	S32 result;
 
-	data = Load( path, BDP_CONTROL_LIMIT, &size );
+	data = Load( path, map->ControlLimit, &size );
 
 	if ( ! data )
 	{
@@ -235,19 +315,39 @@ Command( struct USB2_Register *reg, const struct LegacyTarget *target, const str
 	result = FALSE;
 	index = ( sink << 8 ) | target->Interface.IFC_Num;
 
-	endpoint = Legacy_InterruptInput( reg, target );
+	endpoint = notification ? notification : Legacy_InterruptInput( reg, target );
 
 	if ( ( endpoint ) && ( endpoint->EndPointMax == BDP_PACKET_SIZE ) )
 	{
-		if ( Legacy_Control( reg, BDP_CONTROL_OUT, BDP_SEND_COMMAND, 0, index, data, size ) == (S32) size )
-		{
-			result = ReceiveResponse( reg, endpoint, map, index, sink );
-		}
-		else
-		{
-			fputs( "Bulk Display SEND_BDP_CMD failed.\n", stderr );
+		result = ReceiveResponse( reg, endpoint, map, target->Interface.IFC_Num, sink, TRUE );
 
-			result = ControlFailed( reg );
+		if ( ( result > 0 ) && ( CheckSignal( SIGBREAKF_CTRL_C ) ) )
+		{
+			result = BDP_CANCELLED;
+		}
+
+		if ( result > 0 )
+		{
+			if ( Legacy_Control( reg, BDP_CONTROL_OUT, BDP_SEND_COMMAND, 0, index, data, size ) == (S32) size )
+			{
+				result = ReceiveResponse( reg, endpoint, map, target->Interface.IFC_Num, sink, FALSE );
+
+				if ( ( result <= 0 ) && ( result != BDP_DETACHED ) )
+				{
+					fputs( "Command completion is uncertain. Reinitialize the sink before resending.\n", stderr );
+				}
+			}
+			else
+			{
+				fputs( "Bulk Display SEND_BDP_CMD failed.\n", stderr );
+
+				result = ControlFailed( reg );
+
+				if ( ! result )
+				{
+					fputs( "Command completion is uncertain. Reinitialize the sink before resending.\n", stderr );
+				}
+			}
 		}
 	}
 	else
@@ -255,7 +355,7 @@ Command( struct USB2_Register *reg, const struct LegacyTarget *target, const str
 		fputs( "Could not open the Bulk Display notification endpoint.\n", stderr );
 	}
 
-	if ( endpoint )
+	if ( ( endpoint ) && ( ! notification ) )
 	{
 		USB2_EPRes_Release( endpoint );
 	}
@@ -263,6 +363,59 @@ Command( struct USB2_Register *reg, const struct LegacyTarget *target, const str
 	free( data );
 
 	return ( result );
+}
+
+// --
+
+static S32
+WritePart( struct USB2_EPResource *endpoint, U8 *data, U32 size, const char *phase )
+{
+	struct USB2_IORequest *io;
+
+	U32 offset;
+	U32 chunk;
+	U32 capacity;
+	S32 actual;
+
+	io = endpoint->IORequests[0];
+	capacity = BDP_BULK_CHUNK - BDP_BULK_CHUNK % endpoint->EndPointMax;
+	offset = 0;
+
+	while ( offset < size )
+	{
+		if ( CheckSignal( SIGBREAKF_CTRL_C ) )
+		{
+			fprintf( stderr, "Bulk Display %s cancelled after %lu confirmed bytes of %lu.\n",
+				phase, (unsigned long) offset, (unsigned long) size );
+
+			return ( BDP_CANCELLED );
+		}
+
+		chunk = size - offset;
+
+		if ( chunk > capacity )
+		{
+			chunk = capacity;
+		}
+
+		// Packet-aligned intermediate writes leave the logical USB transfer open.
+		io->io_AddZeroPackets = offset + chunk == size;
+
+		actual = Legacy_BulkTransfer( endpoint, data + offset, chunk, FALSE );
+
+		if ( actual != (S32) chunk )
+		{
+			fprintf( stderr, "Bulk Display %s failed after %lu confirmed bytes of %lu (USB error %ld).\n",
+				phase, (unsigned long) offset,
+				(unsigned long) size, (long) io->io_Error );
+
+			return ( io->io_Error == USB2Err_Device_Detached ? BDP_DETACHED : FALSE );
+		}
+
+		offset += chunk;
+	}
+
+	return ( TRUE );
 }
 
 // --
@@ -278,14 +431,14 @@ SendData( struct USB2_Register *reg, U32 number, U8 address, const char *header_
 	U32 payload_size;
 	S32 result;
 
-	header = Load( header_path, BDP_BULK_LIMIT, &header_size );
+	header = Load( header_path, BDP_HEADER_LIMIT, &header_size );
 
 	if ( ! header )
 	{
 		return ( FALSE );
 	}
 
-	payload = Load( payload_path, BDP_BULK_LIMIT, &payload_size );
+	payload = Load( payload_path, BDP_PAYLOAD_LIMIT, &payload_size );
 
 	if ( ! payload )
 	{
@@ -300,16 +453,14 @@ SendData( struct USB2_Register *reg, U32 number, U8 address, const char *header_
 
 	if ( endpoint )
 	{
-		endpoint->IORequests[0]->io_AddZeroPackets = TRUE;
+		if ( ( endpoint->EndPointMax == 512 ) || ( endpoint->EndPointMax == 1024 ) )
+		{
+			result = WritePart( endpoint, header, header_size, "header" );
 
-		if ( ( Legacy_BulkTransfer( endpoint, header, header_size, FALSE ) == (S32) header_size ) &&
-			( Legacy_BulkTransfer( endpoint, payload, payload_size, FALSE ) == (S32) payload_size ) )
-		{
-			result = TRUE;
-		}
-		else if ( endpoint->IORequests[0]->io_Error == USB2Err_Device_Detached )
-		{
-			result = BDP_DETACHED;
+			if ( result > 0 )
+			{
+				result = WritePart( endpoint, payload, payload_size, "payload" );
+			}
 		}
 
 		USB2_EPRes_Release( endpoint );
@@ -321,7 +472,7 @@ SendData( struct USB2_Register *reg, U32 number, U8 address, const char *header_
 
 	if ( result <= 0 )
 	{
-		fputs( "Bulk Display data transfer failed. Check the sink state before resending.\n", stderr );
+		fputs( "Bulk Display data transfer failed. Reinitialize the stream before resending.\n", stderr );
 	}
 
 	return ( result );
@@ -330,7 +481,8 @@ SendData( struct USB2_Register *reg, U32 number, U8 address, const char *header_
 // --
 
 S32
-BDP_Transfer( struct USB2_Register *reg, const struct LegacyTarget *target, const struct BDPMap *map, U32 sink, int argc, char **argv )
+BDP_Transfer( struct USB2_Register *reg, const struct LegacyTarget *target, const struct BDPMap *map,
+	struct USB2_EPResource *notification, U32 sink, int argc, char **argv )
 {
 	if ( ( argc == 3 ) && ( ! strcmp( argv[0], "time-sync" ) ) )
 	{
@@ -344,10 +496,15 @@ BDP_Transfer( struct USB2_Register *reg, const struct LegacyTarget *target, cons
 
 	if ( ( argc == 4 ) && ( ! strcmp( argv[0], "command" ) ) )
 	{
-		return ( Command( reg, target, map, sink, argv[3] ) );
+		return ( Command( reg, target, map, notification, sink, argv[3] ) );
 	}
 
-	return ( SendData( reg, target->Interface.IFC_Num, map->Primary[sink], argv[3], argv[4] ) );
+	if ( ( argc == 5 ) && ( ! strcmp( argv[0], "primary" ) ) )
+	{
+		return ( SendData( reg, target->Interface.IFC_Num, map->Primary[sink], argv[3], argv[4] ) );
+	}
+
+	return ( FALSE );
 }
 
 // --
