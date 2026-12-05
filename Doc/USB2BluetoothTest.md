@@ -357,6 +357,12 @@ LE advertising on the primary channels. Ctrl-C stops either command.
 If a USB transport failure prevents the controller reset after
 cancellation, or the reset fails, the tool reports the error.
 
+The USB transport waits for an unresolved HCI command's acknowledgment
+before sending another command. If the reply or credits cannot be
+recovered, the operation fails. Reconnect the adapter if subsequent
+operations cannot recover. Cancelling an SCO test also reports a failed
+controller cleanup reset.
+
 ## Test legacy PIN pairing
 
 Put a Classic Bluetooth device that supports legacy PIN pairing into pairing

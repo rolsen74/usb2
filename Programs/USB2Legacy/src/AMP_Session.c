@@ -56,6 +56,7 @@ struct AMPSession
 	U16 Interface;
 	U16 MaxAssoc;
 	U16 LogicalHandle;
+	U16 PendingOpcode;
 	U8 Credits;
 	U8 PhysicalHandle;
 	U8 LogicalFlow;
@@ -65,6 +66,7 @@ struct AMPSession
 	S32 CommandSent;
 	S32 PhysicalCompleteSeen;
 	S32 PhysicalReady;
+	S32 PhysicalProvisional;
 	S32 LogicalPending;
 	S32 LogicalActive;
 	S32 LogicalDisconnected;
@@ -73,6 +75,10 @@ struct AMPSession
 	S32 RawLogical;
 	S32 RawACLSent;
 	S32 PhysicalDisconnected;
+	S32 PhysicalStopAccepted;
+	S32 PendingPhysicalStop;
+	S32 EventInterrupted;
+	S32 EventDesynced;
 	S32 Detached;
 	S32 Closing;
 };
@@ -165,7 +171,8 @@ ReadEvent( struct AMPSession *session, struct AMPEvent *event, U64 deadline )
 {
 	S32 actual;
 
-	actual = Legacy_AMPReadEvent( session->Registration, session->Events, event->Bytes, deadline, &session->Detached );
+	actual = Legacy_AMPReadEvent( session->Registration, session->Events, event->Bytes, deadline,
+		&session->Detached, &session->EventInterrupted, &session->EventDesynced );
 
 	if ( actual < 0 )
 	{
@@ -356,7 +363,7 @@ NextEvent( struct AMPSession *session, U8 wanted, U16 selector, struct AMPEvent 
 			return ( FALSE );
 		}
 
-		if ( ( logicalWait ) && ( session->PhysicalDisconnected ) )
+		if ( ( session->EventInterrupted ) || ( ( logicalWait ) && ( session->PhysicalDisconnected ) ) )
 		{
 			KeepEvent( session, event );
 
@@ -379,61 +386,25 @@ NextEvent( struct AMPSession *session, U8 wanted, U16 selector, struct AMPEvent 
 // --
 
 static S32
-Command( struct AMPSession *session, U8 *command, U32 length, struct AMPEvent *event )
+FinishCommand( struct AMPSession *session, struct AMPEvent *event )
 {
 	const U8 *bytes;
 
 	U64 deadline;
 	U32 tries;
 	U16 opcode;
-	U8 status;
 
-	session->CommandSent = FALSE;
-	session->CommandStatus = 0;
-
-	if ( ( length < 3 ) || ( length != 3U + command[2] ) )
+	if ( session->EventDesynced )
 	{
-		fputs( "Invalid AMP HCI command length.\n", stderr );
-
 		return ( FALSE );
 	}
 
-	opcode = Word( command );
+	opcode = session->PendingOpcode;
 
 	if ( ! opcode )
 	{
-		return ( FALSE );
+		return ( TRUE );
 	}
-
-	deadline = Legacy_AMPNow() + LEGACY_TIMEOUT;
-
-	for ( tries = 0; ( ! session->Credits ) && ( tries < AMP_READS ); tries++ )
-	{
-		if ( ( ! ReadEvent( session, event, deadline ) ) || ( ! KeepEvent( session, event ) ) )
-		{
-			return ( FALSE );
-		}
-	}
-
-	if ( ! session->Credits )
-	{
-		fputs( "The AMP controller has no HCI command credits.\n", stderr );
-
-		return ( FALSE );
-	}
-
-	// The controller may receive the command even if the transfer reports an error.
-	session->CommandSent = TRUE;
-
-	if ( Legacy_Control( session->Registration, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
-		0x2b, 0, session->Interface, command, length ) != (S32) length )
-	{
-		fputs( "AMP HCI command transfer failed.\n", stderr );
-
-		return ( FALSE );
-	}
-
-	session->Credits--;
 
 	deadline = Legacy_AMPNow() + LEGACY_TIMEOUT;
 
@@ -448,13 +419,13 @@ Command( struct AMPSession *session, U8 *command, U32 length, struct AMPEvent *e
 
 		if ( ( bytes[0] == 0x0e ) && ( Word( bytes + 3 ) == opcode ) && ( event->Length >= 6 ) )
 		{
-			status = bytes[5];
+			session->CommandStatus = bytes[5];
 		}
 		else if ( ( bytes[0] == 0x0f ) && ( Word( bytes + 4 ) == opcode ) )
 		{
-			status = bytes[2];
+			session->CommandStatus = bytes[2];
 		}
-		else if ( KeepEvent( session, event ) )
+		else if ( ( KeepEvent( session, event ) ) && ( ! session->EventInterrupted ) )
 		{
 			continue;
 		}
@@ -463,20 +434,120 @@ Command( struct AMPSession *session, U8 *command, U32 length, struct AMPEvent *e
 			return ( FALSE );
 		}
 
-		session->CommandStatus = status;
+		session->PendingOpcode = 0;
 
-		if ( status )
+		if ( session->PendingPhysicalStop )
 		{
-			fprintf( stderr, "AMP HCI command $%04X failed (status $%02X).\n",
-				(unsigned) opcode, (unsigned) status );
+			session->PhysicalStopAccepted = ( bytes[0] == 0x0f ) && ( ! session->CommandStatus );
+			session->PhysicalDisconnected |= session->CommandStatus == 0x02;
 		}
 
-		return ( ! status );
+		return ( ! session->EventInterrupted );
 	}
 
 	fputs( "No matching AMP HCI command response.\n", stderr );
 
 	return ( FALSE );
+}
+
+// --
+
+static S32
+Command( struct AMPSession *session, U8 *command, U32 length, struct AMPEvent *event )
+{
+	struct USB2_IORequest *io;
+
+	U64 deadline;
+	U32 tries;
+	U16 opcode;
+	S32 error;
+
+	session->CommandSent = FALSE;
+	session->CommandStatus = 0;
+
+	if ( ( length < 3 ) || ( length != 3U + command[2] ) )
+	{
+		fputs( "Invalid AMP HCI command length.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	opcode = Word( command );
+
+	if ( ( ! opcode ) || ( ! FinishCommand( session, event ) ) )
+	{
+		return ( FALSE );
+	}
+
+	session->CommandStatus = 0;
+	deadline = Legacy_AMPNow() + LEGACY_TIMEOUT;
+
+	for ( tries = 0; ( ! session->Credits ) && ( tries < AMP_READS ); tries++ )
+	{
+		if ( ( ! ReadEvent( session, event, deadline ) ) || ( ! KeepEvent( session, event ) ) ||
+			( session->EventInterrupted ) )
+		{
+			return ( FALSE );
+		}
+	}
+
+	if ( ! session->Credits )
+	{
+		fputs( "The AMP controller has no HCI command credits.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( ( CheckSignal( SIGBREAKF_CTRL_C ) ) || ( ! Attached( session ) ) )
+	{
+		return ( FALSE );
+	}
+
+	io = Legacy_PrepareControl( session->Registration, REQTYPE_Write | REQTYPE_Class | REQTYPE_Interface,
+		0x2b, 0, session->Interface, command, length, LEGACY_TIMEOUT );
+
+	if ( ! io )
+	{
+		return ( FALSE );
+	}
+
+	// Once submitted, a failed transfer may still have reached the controller.
+	session->CommandSent = TRUE;
+	session->PendingOpcode = opcode;
+	session->PendingPhysicalStop = ( opcode == 0x0437 ) && ( length == 5 ) &&
+		( session->PhysicalHandle ) && ( command[3] == session->PhysicalHandle );
+	session->Credits--;
+
+	error = DoIO( (PTR) io );
+
+	io->io_Data = NULL;
+
+	if ( error == USB2Err_Host_Stall )
+	{
+		USB2_EPRes_Destall( session->Registration->Res_Control );
+	}
+
+	if ( ( error ) || ( io->io_Actual != length ) )
+	{
+		fputs( "AMP HCI command transfer failed.\n", stderr );
+
+		return ( FALSE );
+	}
+
+	if ( ! FinishCommand( session, event ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( session->CommandStatus )
+	{
+		fprintf( stderr, "AMP HCI command $%04X failed (status $%02X).\n",
+			(unsigned) opcode, (unsigned) session->CommandStatus );
+
+		return ( FALSE );
+	}
+
+	return ( TRUE );
 }
 
 // --
@@ -899,7 +970,7 @@ SendLogical( struct AMPSession *session, U8 *data, U32 length )
 	// One managed frame may be outstanding. Refresh the block pool size before the next send.
 	for ( ;; )
 	{
-		if ( ! ReadEvent( session, &event, deadline ) )
+		if ( ( ! ReadEvent( session, &event, deadline ) ) || ( session->EventInterrupted ) )
 		{
 			return ( FALSE );
 		}
@@ -922,6 +993,76 @@ SendLogical( struct AMPSession *session, U8 *data, U32 length )
 		if ( ( ! KeepEvent( session, &event ) ) || ( session->LogicalDisconnected ) || ( session->PhysicalDisconnected ) )
 		{
 			return ( FALSE );
+		}
+	}
+}
+
+// --
+
+static S32
+ReceiveACL( struct AMPSession *session, U8 *data, U32 capacity )
+{
+	U64 now;
+	U64 deadline;
+	U32 packet;
+	U32 used;
+	U32 expected;
+	U32 length;
+	S32 actual;
+
+	packet = session->Input->EndPointMax;
+	used = 0;
+	expected = 0;
+	deadline = Legacy_AMPNow() + LEGACY_TIMEOUT;
+
+	if ( ! packet )
+	{
+		return ( -1 );
+	}
+
+	for ( ;; )
+	{
+		now = Legacy_AMPNow();
+
+		if ( ( ! now ) || ( now >= deadline ) || ( CheckSignal( SIGBREAKF_CTRL_C ) ) || ( ! Attached( session ) ) )
+		{
+			return ( -1 );
+		}
+
+		length = MIN( packet, capacity - used );
+
+		actual = Legacy_BulkTransferTimeout( session->Input, data + used, length, TRUE, deadline - now );
+
+		// A ZLP after the preceding frame may be waiting on the endpoint.
+		if ( ( ! actual ) && ( ! used ) )
+		{
+			continue;
+		}
+
+		if ( ( actual <= 0 ) || ( (U32) actual > length ) )
+		{
+			return ( -1 );
+		}
+
+		used += actual;
+
+		if ( ( ! expected ) && ( used >= 4 ) )
+		{
+			expected = 4U + Word( data + 2 );
+
+			if ( expected > capacity )
+			{
+				return ( -1 );
+			}
+		}
+
+		if ( ( expected ) && ( used >= expected ) )
+		{
+			return ( ( used == expected ) ? (S32) used : -1 );
+		}
+		if ( ( (U32) actual != packet ) || ( used == capacity ) )
+		{
+			return ( -1 );
 		}
 	}
 }
@@ -971,9 +1112,11 @@ ReleasePhysical( struct AMPSession *session )
 	session->PhysicalHandle = 0;
 	session->PhysicalCompleteSeen = FALSE;
 	session->PhysicalReady = FALSE;
+	session->PhysicalProvisional = FALSE;
 	session->ManagedLogical = FALSE;
 	session->RawLogical = FALSE;
 	session->PhysicalDisconnected = FALSE;
+	session->PhysicalStopAccepted = FALSE;
 }
 
 // --
@@ -986,44 +1129,67 @@ StopPhysical( struct AMPSession *session )
 	U8 command[5];
 	U8 handle;
 
-	if ( session->LogicalActive )
+	if ( ! FinishCommand( session, &event ) )
+	{
+		return ( FALSE );
+	}
+
+	if ( session->PhysicalProvisional )
+	{
+		if ( session->CommandStatus )
+		{
+			ReleasePhysical( session );
+
+			return ( TRUE );
+		}
+
+		session->PhysicalProvisional = FALSE;
+	}
+
+	if ( ( session->LogicalActive ) && ( ! session->PhysicalStopAccepted ) )
 	{
 		// Physical teardown also removes any remaining logical links.
 		StopLogical( session );
+
+		if ( ! FinishCommand( session, &event ) )
+		{
+			return ( FALSE );
+		}
 	}
 
 	handle = session->PhysicalHandle;
-	command[0] = 0x37;
-	command[1] = 0x04;
-	command[2] = 2;
-	command[3] = handle;
-	command[4] = 0x13;
+
+	if ( ( ! session->PhysicalDisconnected ) && ( ! session->PhysicalStopAccepted ) )
+	{
+		command[0] = 0x37;
+		command[1] = 0x04;
+		command[2] = 2;
+		command[3] = handle;
+		command[4] = 0x13;
+
+		if ( ( ! Command( session, command, sizeof( command ), &event ) ) && ( ! session->PhysicalDisconnected ) )
+		{
+			if ( ( ! session->Closing ) || ( ! session->PendingOpcode ) || ( ! FinishCommand( session, &event ) ) )
+			{
+				return ( FALSE );
+			}
+		}
+	}
 
 	if ( ! session->PhysicalDisconnected )
 	{
-		if ( ! Command( session, command, sizeof( command ), &event ) )
+		if ( ( ! session->PhysicalStopAccepted ) ||
+			( ! NextEvent( session, AMP_PHYSICAL_DISCONNECTED, handle, &event ) ) || ( event.Bytes[2] ) )
 		{
-			// Unknown Connection Identifier means the controller has no link to tear down.
-			if ( session->CommandStatus != 0x02 )
-			{
-				return ( FALSE );
-			}
+			return ( FALSE );
 		}
-		else
-		{
-			if ( ( event.Bytes[0] != 0x0f ) ||
-				( ! NextEvent( session, AMP_PHYSICAL_DISCONNECTED, handle, &event ) ) || ( event.Bytes[2] ) )
-			{
-				return ( FALSE );
-			}
+	}
 
-			// Cancelling an unfinished setup yields a completion after disconnection.
-			if ( ( ! session->PhysicalCompleteSeen ) &&
-				( ( ! NextEvent( session, AMP_PHYSICAL_COMPLETE, handle, &event ) ) || ( event.Bytes[2] != 0x02 ) ) )
-			{
-				return ( FALSE );
-			}
-		}
+	// Cancelling an unfinished setup yields a completion after disconnection.
+	if ( ( session->PhysicalStopAccepted ) && ( ! session->PhysicalCompleteSeen ) &&
+		( ( ! NextEvent( session, AMP_PHYSICAL_COMPLETE, handle, &event ) ) || ( event.Bytes[2] != 0x02 ) ) )
+	{
+		return ( FALSE );
 	}
 
 	ReleasePhysical( session );
@@ -1085,6 +1251,7 @@ StartPhysical( struct AMPSession *session, U8 handle, S32 accept, const char *ke
 		if ( ( session->CommandSent ) && ( ! session->CommandStatus ) )
 		{
 			session->PhysicalHandle = handle;
+			session->PhysicalProvisional = session->PendingOpcode != 0;
 			session->UsedHandles[handle >> 3] |= handleBit;
 		}
 	}
@@ -1300,7 +1467,7 @@ Operation( struct AMPSession *session, char *line, U8 *data )
 			return ( FALSE );
 		}
 
-		actual = Legacy_BulkTransfer( session->Input, data, count, TRUE );
+		actual = ReceiveACL( session, data, count );
 
 		if ( ( actual < 4 ) || ( actual != 4 + Word( data + 2 ) ) )
 		{
@@ -1392,6 +1559,7 @@ S32
 Legacy_AMPSession( struct USB2_Register *reg, const struct LegacyTarget *target, const char *scriptPath )
 {
 	struct AMPSession session;
+	struct AMPEvent event;
 	FILE *script;
 
 	U8 *data;
@@ -1492,7 +1660,7 @@ Legacy_AMPSession( struct USB2_Register *reg, const struct LegacyTarget *target,
 	success = ! ferror( script );
 
 done:
-	if ( ( session.PhysicalHandle ) && ( Attached( &session ) ) )
+	if ( ( ( session.PhysicalHandle ) || ( session.PendingOpcode ) || ( session.EventDesynced ) ) && ( Attached( &session ) ) )
 	{
 		// Give teardown its own bounded wait after a cancelled script.
 		SetSignal( 0, SIGBREAKF_CTRL_C );
@@ -1502,9 +1670,9 @@ done:
 
 		DropScriptEvents( &session );
 
-		if ( ! StopPhysical( &session ) )
+		if ( session.PhysicalHandle ? ! StopPhysical( &session ) : ! FinishCommand( &session, &event ) )
 		{
-			fputs( "Could not confirm AMP physical link teardown. Reset the controller before retrying.\n", stderr );
+			fputs( "Could not confirm AMP command retirement or link teardown. Reset the controller before retrying.\n", stderr );
 
 			success = FALSE;
 		}

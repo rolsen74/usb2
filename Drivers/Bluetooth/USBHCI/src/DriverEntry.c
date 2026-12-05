@@ -323,7 +323,7 @@ RunController( struct Bluetooth2IFace *bt2, struct Bluetooth2AudioIFace *audio, 
 
 				if ( cleanupResult != BT_HCI_OK )
 				{
-					if ( probe->Result == BT_LE_CANCELLED )
+					if ( ( probe->Result == BT_LE_CANCELLED ) || ( probe->Result == BT_SCO_CANCELLED ) )
 					{
 						probe->Result = cleanupResult;
 						*probe->Error = cleanupError;
@@ -333,7 +333,7 @@ RunController( struct Bluetooth2IFace *bt2, struct Bluetooth2AudioIFace *audio, 
 						unit, (U32) cleanupError.Opcode, (U32) cleanupError.Status, (S32) cleanupError.TransportError );
 				}
 			}
-			else if ( probe->Result == BT_LE_CANCELLED )
+			else if ( ( probe->Result == BT_LE_CANCELLED ) || ( probe->Result == BT_SCO_CANCELLED ) )
 			{
 				probe->Result = BT_HCI_READ_ERROR;
 				probe->Error->Opcode = 0;

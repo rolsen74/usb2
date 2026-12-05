@@ -21,7 +21,7 @@ BTUSB_QueueEvent( struct BTUSB *usb, enum BTUSBEventRead kind )
 	U64 deadline;
 	U32 timeout;
 
-	if ( usb->EventPending != BTUSB_EVENT_IDLE )
+	if ( ( usb->EventPending != BTUSB_EVENT_IDLE ) || ( usb->EventHalted ) )
 	{
 		return;
 	}
@@ -54,6 +54,7 @@ BTUSB_QueueEvent( struct BTUSB *usb, enum BTUSBEventRead kind )
 	request->io_Command = CMD_READ;
 	request->io_Data = usb->Events->Buffers[0];
 	request->io_Length = usb->Events->BufferSize;
+	request->io_Actual = 0;
 	request->io_TimeOut = timeout;
 	usb->EventPending = kind;
 
@@ -72,6 +73,21 @@ BTUSB_EventPacket( struct BTUSB *usb )
 	U32 retry;
 	U32 attempts;
 	S32 retriedHostError;
+
+	if ( usb->EventHalted )
+	{
+		if ( usb->EventPollOnly )
+		{
+			return ( USB2Err_Host_Stall );
+		}
+
+		if ( ! usb->USB2->USB2_EPRes_Destall( usb->Events ) )
+		{
+			return ( USB2Err_Host_Stall );
+		}
+
+		usb->EventHalted = FALSE;
+	}
 
 	request = usb->Events->IORequests[0];
 	attempts = usb->CheckingReadiness ? 4 : 3;
@@ -127,9 +143,17 @@ BTUSB_EventPacket( struct BTUSB *usb )
 
 		if ( error )
 		{
-			if ( ! usb->EventPollOnly )
+			// Cancellation can win after USB has already delivered the packet.
+			if ( ( error == IOERR_ABORTED ) && ( ! request->io_Error ) &&
+				( request->io_Actual <= usb->Events->BufferSize ) )
 			{
-				BTUSB_RecoverStall( usb, usb->Events, error );
+				usb->EventOffset = 0;
+				usb->EventBytes = request->io_Actual;
+			}
+
+			if ( ( error == USB2Err_Host_Stall ) || ( request->io_Error == USB2Err_Host_Stall ) )
+			{
+				usb->EventHalted = TRUE;
 			}
 
 			return ( error );
@@ -238,13 +262,8 @@ BTUSB_ReadWireEvent( struct BTUSB *usb, const U8 **data, U32 *length )
 	{
 		if ( usb->ResponsePending )
 		{
-			if ( ( error == BT_HCI_TRANSPORT_TIMEOUT ) ||
-				( ( error == IOERR_ABORTED ) && ( usb->CommandOpcode == HCI_RESET_OPCODE ) ) )
-			{
-				usb->UncertainOpcode = usb->CommandOpcode;
-				usb->UncertainResponse = TRUE;
-			}
-
+			usb->UncertainOpcode = usb->CommandOpcode;
+			usb->UncertainResponse = TRUE;
 			usb->ResponsePending = FALSE;
 		}
 
@@ -261,13 +280,16 @@ BTUSB_ReadWireEvent( struct BTUSB *usb, const U8 **data, U32 *length )
 
 	*data = usb->EventFrame;
 	*length = usb->FrameLength;
-	opcode = 0xffff;
+	opcode = 0;
 
 	if ( ( usb->EventFrame[0] == 0x0e ) && ( usb->FrameLength >= 5 ) )
 	{
 		usb->CommandCredits = usb->EventFrame[2];
 		usb->CommandCreditUnknown = FALSE;
-		opcode = usb->EventFrame[3] | ( (U16) usb->EventFrame[4] << 8 );
+		if ( usb->FrameLength >= 6 )
+		{
+			opcode = usb->EventFrame[3] | ( (U16) usb->EventFrame[4] << 8 );
+		}
 	}
 	else if ( ( usb->EventFrame[0] == 0x0f ) && ( usb->FrameLength == 6 ) )
 	{
@@ -285,12 +307,12 @@ BTUSB_ReadWireEvent( struct BTUSB *usb, const U8 **data, U32 *length )
 		usb->DeferredCount = 0;
 	}
 
-	if ( ( usb->ResponsePending ) && ( opcode == usb->CommandOpcode ) )
+	if ( ( usb->ResponsePending ) && ( opcode ) && ( opcode == usb->CommandOpcode ) )
 	{
 		usb->ResponsePending = FALSE;
 	}
 
-	if ( ( usb->UncertainResponse ) && ( opcode == usb->UncertainOpcode ) )
+	if ( ( usb->UncertainResponse ) && ( opcode ) && ( opcode == usb->UncertainOpcode ) )
 	{
 		usb->UncertainResponse = FALSE;
 	}
@@ -363,7 +385,13 @@ BTUSB_CancelEvent( struct BTUSB *usb )
 	usb->EventOffset = 0;
 	usb->FrameUsed = 0;
 	usb->FrameLength = 2;
-	usb->ResponsePending = FALSE;
+
+	if ( usb->ResponsePending )
+	{
+		usb->UncertainOpcode = usb->CommandOpcode;
+		usb->UncertainResponse = TRUE;
+		usb->ResponsePending = FALSE;
+	}
 
 	if ( ! usb->EventPending )
 	{

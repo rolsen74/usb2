@@ -37,8 +37,9 @@ leaves the queued event available. Timed-out commands keep their context
 until the reply arrives. If every context has an uncertain reply,
 `Command` returns `USB2_UWB_CONTEXT_EXHAUSTED`. Reconnecting clears the
 contexts. The queue holds eight indications,
-drops the oldest on overflow, and reports capture loss once. An
-unrecognized record format can only be delivered as the final record in
+drops the oldest on overflow, and reports capture loss once. General
+events and the known extended type 1 DAA energy and filter events can be
+split from following records in the same transfer. An unrecognized record format can only be delivered as the final record in
 a transfer because its length is controller-specific.
 
 Wireless USB host connections, UWB networking, and ranging still require

@@ -23,6 +23,8 @@ ReadInfo( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number 
 	U8 command[3];
 	U8 event[AMP_EVENT_SIZE];
 	S32 detached;
+	S32 interrupted;
+	S32 desynced;
 	U32 idx;
 	S32 actual;
 
@@ -30,6 +32,7 @@ ReadInfo( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number 
 	command[1] = AMP_INFO_OPCODE >> 8;
 	command[2] = 0;
 	detached = FALSE;
+	desynced = FALSE;
 
 	if ( Legacy_Control( reg, REQTYPE_Class | REQTYPE_Interface, 0x2b, 0, number,
 		command, sizeof( command ) ) != sizeof( command ) )
@@ -41,9 +44,9 @@ ReadInfo( struct USB2_Register *reg, struct USB2_EPResource *events, U16 number 
 
 	for ( idx = 0; idx < 4; idx++ )
 	{
-		actual = Legacy_AMPReadEvent( reg, events, event, Legacy_AMPNow() + LEGACY_TIMEOUT, &detached );
+		actual = Legacy_AMPReadEvent( reg, events, event, Legacy_AMPNow() + LEGACY_TIMEOUT, &detached, &interrupted, &desynced );
 
-		if ( actual < 0 )
+		if ( ( actual < 0 ) || ( interrupted ) )
 		{
 			return ( FALSE );
 		}

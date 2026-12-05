@@ -22,6 +22,7 @@ BTUSB_Open( struct BTUSB *usb, struct USB2_DriverMessage *message, U8 endpoint, 
 	usb->CommandRecipient = recipient;
 	usb->EventPending = BTUSB_EVENT_IDLE;
 	usb->EventPollOnly = FALSE;
+	usb->EventHalted = FALSE;
 	usb->ACLTrace = (struct BTUSBACLTrace) { .Handle = 0xffff };
 	usb->CommandCredits = 1;
 	usb->CommandCreditUnknown = FALSE;

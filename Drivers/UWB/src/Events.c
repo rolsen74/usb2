@@ -26,6 +26,9 @@ EventSize( const U8 *data, U32 remaining )
 		[28] = 5, [29] = 5, [30] = 5, [31] = 5
 	};
 
+	// WHCI 0.96 extended type 1, DAA energy and filter confirmations.
+	static const U8 extended[] = { [0] = 24, [32] = 7, [33] = 7 };
+
 	S32 entry;
 	U32 length;
 
@@ -39,13 +42,20 @@ EventSize( const U8 *data, U32 remaining )
 		return ( 4 );
 	}
 
-	if ( ( data[0] ) || ( data[2] ) || ( data[1] >= sizeof( sizes ) ) || ( ! sizes[data[1]] ) )
+	if ( ( data[0] == 1 ) && ( ! data[2] ) && ( data[1] < sizeof( extended ) ) && ( extended[data[1]] ) )
+	{
+		entry = extended[data[1]];
+	}
+	else if ( ( ! data[0] ) && ( ! data[2] ) && ( data[1] < sizeof( sizes ) ) && ( sizes[data[1]] ) )
+	{
+		entry = sizes[data[1]];
+	}
+	else
 	{
 		// Vendor and newer unframed records can be passed as a terminal record.
 		return ( remaining );
 	}
 
-	entry = sizes[data[1]];
 	length = entry < 0 ? -entry : entry;
 
 	if ( length > remaining )

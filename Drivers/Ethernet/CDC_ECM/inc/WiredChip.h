@@ -247,8 +247,8 @@ struct NCMRxOffloads
 #define WIRED_PREPARE_RECONFIGURE CDC_ResumePower
 #define WIRED_FIXED_ADDRESS(unit) ( (unit)->unit_CDCSubclass == CDC_SUBCLASS_RNDIS )
 #define WIRED_POWER_PAUSED CDC_PowerPaused
-#define WIRED_LINK_UNCONFIGURED( u ) ( (u)->unit_NCMExternal || \
-	( ( (u)->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) && RNDIS_FilterNeedsService( u ) ) )
+#define WIRED_LINK_UNCONFIGURED( u ) ( (u)->unit_NCMExternal )
+#define WIRED_CONTROL_UNCONFIGURED( u ) ( ( (u)->unit_CDCSubclass == CDC_SUBCLASS_RNDIS ) && ( (u)->unit_RNDISInitialized ) )
 #define WIRED_UNIT_UNREGISTERING MBIM_Unpublish
 #define WIRED_ABORT_EXTRA_READ(unit, request) MBIM_AbortStreamRead( unit, request )
 #define WIRED_FLUSH_EXTRA_READS(unit, owner, wire) MBIM_FlushStreamReads( unit, owner, wire )
@@ -350,7 +350,6 @@ S32 ECM_ClassCommand( struct devUnit *unit, struct IOSana2Req *request );
 S32 RNDIS_ResponseAvailable( const U8 *data, U32 length );
 S32 RNDIS_Setup( struct devUnit *unit );
 S32 RNDIS_EnablePromiscuous( struct devUnit *unit );
-S32 RNDIS_FilterNeedsService( struct devUnit *unit );
 S32 RNDIS_DecodeRX( struct devUnit *unit, U8 *buffer, U32 size );
 U32 RNDIS_FrameTX( struct devUnit *unit, U8 *buffer, U32 length );
 void RNDIS_CancelControl( struct devUnit *unit );

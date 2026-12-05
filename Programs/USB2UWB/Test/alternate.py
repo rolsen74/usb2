@@ -9,6 +9,7 @@ import tempfile
 root = Path(__file__).resolve().parents[3]
 parser = (root / "Stack/Config/Parse_Parse.c").read_text()
 driver = (root / "Drivers/UWB/src/Entry.c").read_text()
+events = (root / "Drivers/UWB/src/Events.c").read_text()
 
 
 def section(source, signature):
@@ -27,6 +28,7 @@ typedef uint8_t U8;
 typedef uint16_t U16;
 typedef uint32_t U32;
 typedef int32_t S32;
+typedef int8_t S8;
 #define SEC_CODE
 #define FALSE 0
 #define TRUE 1
@@ -133,6 +135,18 @@ int main(void)
     __typeof__(*controller.USB) usb = { Size, SetAlt, Obtain, Release };
     controller.USB = &usb;
 
+    U8 bundled[36] = {1, 0, 0, 0, 18, 0, [24] = 1, [25] = 32, [27] = 5,
+                      [28] = 1, [31] = 0, [32] = 20, [34] = 6};
+    assert(EventSize(bundled, sizeof(bundled)) == 24);
+    assert(EventSize(bundled + 24, sizeof(bundled) - 24) == 7);
+    assert(EventSize(bundled + 31, 5) == 5);
+    assert(!EventSize(bundled, 23) && !EventSize(bundled + 24, 6));
+    bundled[25] = 33;
+    assert(EventSize(bundled + 24, 12) == 7);
+    bundled[25] = 34;
+    assert(EventSize(bundled + 24, 12) == 12);
+
+
     assert(IsIdleRCIEndPoint(USBSPEED_High, &interface, &endpoint));
     assert(!IsIdleRCIEndPoint(2, &interface, &endpoint));
     interface.InterfaceProtocol = 1;
@@ -185,6 +199,7 @@ with tempfile.TemporaryDirectory() as temporary:
         host,
         section(parser, "SEC_CODE static S32\nIsIdleRCIEndPoint("),
         section(driver, "static S32\nOpenEvents("),
+        section(events, "static U32\nEventSize("),
         checks,
     ]))
     subprocess.run(

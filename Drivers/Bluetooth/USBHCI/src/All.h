@@ -61,6 +61,7 @@ struct BTUSB
 	U8 DeferredEvents[BTUSB_DEFERRED_EVENTS][257];
 	U8 DeferredHead;
 	U8 DeferredCount;
+	U8 EventHalted;
 	U8 CommandCredits;
 	U8 CommandCreditUnknown;
 	U8 EventFrame[257];

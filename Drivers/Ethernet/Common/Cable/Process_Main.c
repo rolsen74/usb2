@@ -12,6 +12,27 @@
 
 // --
 
+static void
+ServiceLink( struct devUnit *unit )
+{
+	if ( ( unit->unit_Configured )
+#ifdef WIRED_LINK_UNCONFIGURED
+		|| WIRED_LINK_UNCONFIGURED( unit )
+#endif
+	)
+	{
+		Wired_UpdateLink( unit );
+	}
+#ifdef WIRED_CONTROL_UNCONFIGURED
+	else if ( ( ! unit->unit_ControlNeedsSetup ) && ( WIRED_CONTROL_UNCONFIGURED( unit ) ) )
+	{
+		Wired_PHYLink( unit );
+	}
+#endif
+}
+
+// --
+
 void
 unit_Process_MainLoop( struct devUnit *unit )
 {
@@ -88,26 +109,15 @@ U32 notify_signal;
 				WIRED_REFRESH_FILTER( unit );
 #endif
 
-				if ( ( unit->unit_Configured )
-#ifdef WIRED_LINK_UNCONFIGURED
-					|| WIRED_LINK_UNCONFIGURED( unit )
-#endif
-				)
-				{
-					Wired_UpdateLink( unit );
-				}
+				ServiceLink( unit );
 			}
 
 			Wired_ArmLinkTimer( unit );
 		}
 #ifdef WIRED_LINK_NOTIFY_SIGNAL
-		else if ( ( mask & notify_signal ) && ( ( unit->unit_Configured )
-#ifdef WIRED_LINK_UNCONFIGURED
-		|| WIRED_LINK_UNCONFIGURED( unit )
-#endif
-		) )
+		else if ( mask & notify_signal )
 		{
-			Wired_UpdateLink( unit );
+			ServiceLink( unit );
 		}
 #endif
 

@@ -51,7 +51,7 @@ Legacy_AMPNow( void )
 
 S32
 Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource,
-	U8 *event, U64 deadline, S32 *detached )
+	U8 *event, U64 deadline, S32 *detached, S32 *interrupted, S32 *desynced )
 {
 	struct USB2_IORequest *io;
 
@@ -64,7 +64,9 @@ Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource
 	S32 error;
 	S32 cancelled;
 
-	if ( ! resource->EndPointMax )
+	*interrupted = FALSE;
+
+	if ( ( *desynced ) || ( ! resource->EndPointMax ) )
 	{
 		return ( -1 );
 	}
@@ -78,6 +80,8 @@ Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource
 	{
 		if ( ( CheckSignal( SIGBREAKF_CTRL_C ) ) || ( ! Legacy_AMPAttached( reg, detached ) ) )
 		{
+			*desynced = used != 0;
+
 			return ( -1 );
 		}
 
@@ -85,6 +89,8 @@ Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource
 
 		if ( ( ! now ) || ( now >= deadline ) )
 		{
+			*desynced = used != 0;
+
 			fputs( "Timed out waiting for an AMP HCI event.\n", stderr );
 
 			return ( -1 );
@@ -134,7 +140,9 @@ Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource
 			USB2_EPRes_Destall( resource );
 		}
 
-		if ( ( cancelled ) || ( CheckSignal( SIGBREAKF_CTRL_C ) ) || ( *detached ) )
+		cancelled |= CheckSignal( SIGBREAKF_CTRL_C ) != 0;
+
+		if ( *detached )
 		{
 			return ( -1 );
 		}
@@ -142,16 +150,12 @@ Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource
 		if ( ! error )
 		{
 			now = Legacy_AMPNow();
-
-			if ( ( ! now ) || ( now >= deadline ) )
-			{
-				fputs( "Timed out waiting for an AMP HCI event.\n", stderr );
-
-				return ( -1 );
-			}
+			*interrupted = ( cancelled ) || ( ! now ) || ( now >= deadline );
 
 			if ( actual > io->io_Length )
 			{
+				*desynced = TRUE;
+
 				return ( -1 );
 			}
 
@@ -167,6 +171,13 @@ Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource
 				break;
 			}
 
+			if ( *interrupted )
+			{
+				*desynced = used != 0;
+
+				return ( -1 );
+			}
+
 			// An idle ZLP can follow a previously completed event.
 			if ( ( used ) && ( actual < resource->EndPointMax ) )
 			{
@@ -175,8 +186,10 @@ Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource
 				return ( -1 );
 			}
 		}
-		else if ( ( error != USB2Err_Host_Timeout ) || ( actual ) || ( used ) )
+		else if ( ( cancelled ) || ( error != USB2Err_Host_Timeout ) || ( actual ) || ( used ) )
 		{
+			*desynced = ( used ) || ( actual );
+
 			fprintf( stderr, "AMP event read failed (USB error %ld).\n", (long) error );
 
 			return ( -1 );
@@ -187,6 +200,8 @@ Legacy_AMPReadEvent( struct USB2_Register *reg, struct USB2_EPResource *resource
 		( ( event[0] == 0x0e ) && ( used < 5 ) ) ||
 		( ( event[0] == 0x0f ) && ( used != 6 ) ) )
 	{
+		*desynced = used != expected;
+
 		fputs( "Malformed AMP HCI event.\n", stderr );
 
 		return ( -1 );

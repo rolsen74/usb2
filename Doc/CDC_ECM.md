@@ -90,7 +90,8 @@ Each class registers an Ethernet unit on `usb2ethernet.device`.
   progress on USB completion signals so the Ethernet worker can continue
   handling packets and detach while an exchange is pending. The driver checks media
   state periodically and polls control replies when notifications are
-  unavailable. It reports the permanent and active MAC addresses separately
+  unavailable. Idle keepalives and control replies are serviced once the
+  adapter initializes, including before SANA-II configuration. It reports the permanent and active MAC addresses separately
   when the device supplies both. An exclusive SANA-II promiscuous open
   succeeds when the adapter accepts the packet filter. The worker waits up
   to two seconds for the preceding control exchange and the filter SET.

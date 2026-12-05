@@ -531,15 +531,6 @@ RNDIS_CancelControl( struct devUnit *unit )
 
 // --
 
-S32
-RNDIS_FilterNeedsService( struct devUnit *unit )
-{
-	return ( ( unit->unit_RNDISInitialized ) && ( ( unit->unit_RNDISOperation == RNDIS_SET ) ||
-		( unit->unit_RNDISAppliedFilter != DesiredFilter( unit ) ) ) );
-}
-
-// --
-
 static void
 StartRuntime( struct devUnit *unit, U32 operation, U32 filter, U64 now, U64 deadline )
 {

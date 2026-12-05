@@ -9,11 +9,13 @@ import tempfile
 
 root = Path(__file__).resolve().parents[3]
 driver = (root / "Drivers/Ethernet/CDC_ECM/src/RNDIS_Setup.c").read_text()
+worker = (root / "Drivers/Ethernet/Common/Cable/Process_Main.c").read_text()
+chip = (root / "Drivers/Ethernet/CDC_ECM/inc/WiredChip.h").read_text()
 
 
-def section(signature):
-    start = driver.index(signature)
-    return driver[start:driver.index("\n// --", start)]
+def section(signature, source=driver):
+    start = source.index(signature)
+    return source[start:source.index("\n// --", start)]
 
 
 host = r"""
@@ -52,8 +54,15 @@ struct USB2_IORequest {
     S32 io_Error;
 };
 struct devUnit {
+    S32 unit_Configured, unit_ControlNeedsSetup, unit_NCMExternal;
+    S32 unit_Running, unit_Online, unit_LinkTimerPending;
+    U32 unit_BeginIOMsgPortBit;
+    struct { U8 mp_SigBit; } *unit_LinkPort;
+    struct { struct USB2_IORequest Request; } *unit_LinkTimer;
+    struct { U32 MsgPortBit; } *unit_USBBulkIn, *unit_USBBulkOut;
+    U8 unit_CDCSubclass;
     struct USB2_IORequest *unit_USBControlIOReq;
-    struct { struct { struct USB2_SetupData *SetupData; U32 MsgPortBit; } *Res_Control; } *unit_USBRegister;
+    struct { struct { struct USB2_SetupData *SetupData; U32 MsgPortBit; } *Res_Control; U32 Stack_MsgPortBit; } *unit_USBRegister;
     struct { U32 MsgPortBit; } *unit_ECMNotify;
     struct { U8 IFC_Num; } *unit_USBInterface;
     U64 unit_RNDISActivity, unit_RNDISRetry, unit_RNDISFilterRetry, unit_RNDISDeadline, unit_RNDISMediaPoll, unit_RNDISResponsePoll, unit_RNDISNotifyRetry;
@@ -67,6 +76,19 @@ struct devUnit {
 
 static U64 now;
 static S32 pending, completed, aborted, deferAbort;
+static PTR workerTimer;
+static U32 workerWakes;
+#define SIGBREAKF_CTRL_C (1U << 12)
+#define S2EVENT_OFFLINE 1
+
+static U32 Wait(U32 mask)
+{
+    static const U32 wakes[] = {1, 16, 8, SIGBREAKF_CTRL_C};
+    assert(workerWakes < sizeof(wakes) / sizeof(wakes[0]));
+    U32 wake = wakes[workerWakes++];
+    assert(mask & wake);
+    return wake;
+}
 
 static U64 Now(void) { return now; }
 static void SendIO(PTR io)
@@ -75,11 +97,18 @@ static void SendIO(PTR io)
     pending = TRUE;
     completed = FALSE;
 }
-static S32 CheckIO(PTR io) { assert(io && pending); return completed; }
+static S32 CheckIO(PTR io)
+{
+    if (io == workerTimer)
+        return TRUE;
+    assert(io && pending);
+    return completed;
+}
 static void WaitIO(PTR io)
 {
     assert(CheckIO(io));
-    pending = FALSE;
+    if (io != workerTimer)
+        pending = FALSE;
 }
 static void AbortIO(PTR io)
 {
@@ -93,7 +122,8 @@ static struct {
     S32 (*CheckIO)(PTR);
     void (*WaitIO)(PTR);
     void (*AbortIO)(PTR);
-} exec = { SendIO, CheckIO, WaitIO, AbortIO }, *IExec = &exec;
+    U32 (*Wait)(U32);
+} exec = { SendIO, CheckIO, WaitIO, AbortIO, Wait }, *IExec = &exec;
 
 static U32 CDC_Get32(const U8 *p)
 {
@@ -145,6 +175,23 @@ void RNDIS_Service(struct devUnit *unit, S32 notified);
 
 """
 
+worker_test = "\n".join(line for line in chip.splitlines() if line.startswith((
+    "#define WIRED_LINK_UNCONFIGURED", "#define WIRED_CONTROL_UNCONFIGURED",
+    "#define CDC_SUBCLASS_RNDIS", "#define CDC_SUBCLASS_NCM"
+))) + r"""
+#define WIRED_LINK_NOTIFY_SIGNAL(unit) RNDIS_Signals(unit)
+static U32 controlRuns, linkRuns, arms;
+static void Wired_ArmLinkTimer(struct devUnit *unit) { assert(unit); arms++; }
+static void Handle_USBFunction(struct devUnit *unit) { (void)unit; assert(0); }
+static void Handle_BeginIOMessages(struct devUnit *unit) { (void)unit; assert(0); }
+static void Handle_AbortIOMessages(struct devUnit *unit) { (void)unit; assert(0); }
+static void Handle_BulkInMessages(struct devUnit *unit) { (void)unit; assert(0); }
+static void Handle_BulkOutMessages(struct devUnit *unit) { (void)unit; assert(0); }
+static void SignalSanaEvent(struct devUnit *unit, U32 event) { (void)unit; (void)event; assert(0); }
+static S32 Wired_PHYLink(struct devUnit *unit) { assert(unit); controlRuns++; return TRUE; }
+static void Wired_UpdateLink(struct devUnit *unit) { assert(unit); linkRuns++; }
+""" + section("static void\nServiceLink(", worker) + "\n" + section("void\nunit_Process_MainLoop(", worker)
+
 checks = r"""
 static void complete(struct USB2_IORequest *io, U32 actual, S32 error)
 {
@@ -170,6 +217,44 @@ int main(void)
     unit.unit_ECMNotify = &notify;
     unit.unit_ECMPending = TRUE;
     assert(RNDIS_Signals(&unit) == 16);
+    unit.unit_CDCSubclass = CDC_SUBCLASS_RNDIS;
+    unit.unit_ControlNeedsSetup = TRUE;
+    ServiceLink(&unit);
+    assert(!controlRuns && !linkRuns);
+    unit.unit_ControlNeedsSetup = FALSE;
+    ServiceLink(&unit);
+    assert(controlRuns == 1 && !linkRuns);
+    unit.unit_Configured = TRUE;
+    ServiceLink(&unit);
+    assert(controlRuns == 1 && linkRuns == 1);
+    unit.unit_Configured = FALSE;
+    unit.unit_RNDISInitialized = FALSE;
+    ServiceLink(&unit);
+    assert(controlRuns == 1 && linkRuns == 1);
+    unit.unit_NCMExternal = TRUE;
+    unit.unit_CDCSubclass = CDC_SUBCLASS_NCM;
+    ServiceLink(&unit);
+    assert(controlRuns == 1 && linkRuns == 2);
+    unit.unit_NCMExternal = FALSE;
+    unit.unit_RNDISInitialized = TRUE;
+    unit.unit_CDCSubclass = CDC_SUBCLASS_RNDIS;
+
+    __typeof__(*unit.unit_LinkPort) port = {0};
+    __typeof__(*unit.unit_LinkTimer) timer = {0};
+    __typeof__(*unit.unit_USBBulkIn) bulkIn = {32}, bulkOut = {64};
+    unit.unit_LinkPort = &port;
+    unit.unit_LinkTimer = &timer;
+    unit.unit_USBBulkIn = &bulkIn;
+    unit.unit_USBBulkOut = &bulkOut;
+    unit.unit_BeginIOMsgPortBit = 128;
+    unit.unit_Running = TRUE;
+    reg.Stack_MsgPortBit = 256;
+    workerTimer = &timer.Request;
+    unit.unit_RNDISPhase = RNDIS_READ;
+    unit_Process_MainLoop(&unit);
+    assert(workerWakes == 4 && arms == 2 && controlRuns == 4 && linkRuns == 2);
+    assert(!unit.unit_Running && !unit.unit_Configured && !unit.unit_Online);
+    unit.unit_RNDISPhase = RNDIS_IDLE;
 
     unit.unit_ECMLink = TRUE;
     unit.unit_RNDISMediaPoll = 1;
@@ -276,7 +361,7 @@ int main(void)
     CDC_Put32(io.io_Data + 8, unit.unit_RNDISRequest);
     complete(&io, 16, 0);
     RNDIS_Service(&unit, FALSE);
-    assert(!pending && unit.unit_RNDISAppliedFilter == 0x2d && RNDIS_FilterNeedsService(&unit));
+    assert(!pending && unit.unit_RNDISAppliedFilter == 0x2d);
     RNDIS_Service(&unit, FALSE);
     assert(pending && CDC_Get32(io.io_Data) == RNDIS_SET && CDC_Get32(io.io_Data + 28) == 0x0d);
     complete(&io, io.io_Length, 0);
@@ -287,7 +372,7 @@ int main(void)
     CDC_Put32(io.io_Data + 8, unit.unit_RNDISRequest);
     complete(&io, 16, 0);
     RNDIS_Service(&unit, FALSE);
-    assert(!pending && unit.unit_RNDISAppliedFilter == 0x0d && !RNDIS_FilterNeedsService(&unit));
+    assert(!pending && unit.unit_RNDISAppliedFilter == 0x0d);
 
     unit.unit_RNDISOperation = RNDIS_SET;
     FinishRuntime(&unit, NULL, 0, now);
@@ -299,7 +384,7 @@ int main(void)
     assert(!RNDIS_EnablePromiscuous(&unit) && !unit.unit_Promiscuous);
     draining = NULL;
     expectedDeadline = 0;
-    assert(!unit.unit_RNDISAppliedFilter && RNDIS_FilterNeedsService(&unit));
+    assert(!unit.unit_RNDISAppliedFilter);
 
     /* An outstanding query may outlive the open budget. Do not steal its request. */
     StartRuntime(&unit, RNDIS_QUERY, 0, now, now + RNDIS_CONTROL_TIMEOUT);
@@ -316,7 +401,7 @@ int main(void)
     expectedDeadline = started + RNDIS_FILTER_OPEN_TIMEOUT;
     assert(!RNDIS_EnablePromiscuous(&unit) && !unit.unit_Promiscuous);
     assert(now - started == RNDIS_FILTER_OPEN_TIMEOUT && pending && !completed);
-    assert(!unit.unit_RNDISAppliedFilter && RNDIS_FilterNeedsService(&unit));
+    assert(!unit.unit_RNDISAppliedFilter);
     deferAbort = FALSE;
     delayReply = 0;
     draining = NULL;
@@ -356,7 +441,7 @@ with tempfile.TemporaryDirectory() as temporary:
         host, *macros, section("static void\nIndication("),
         section("static const U8 *\nQueryValue("),
         section("static void\nPrepareFilter("), section("static U32\nDesiredFilter("),
-        runtime, checks,
+        runtime, worker_test, checks,
     ]))
     subprocess.run([
         os.environ.get("CC", "cc"), "-std=gnu99", "-Wall", "-Wextra", "-Werror",

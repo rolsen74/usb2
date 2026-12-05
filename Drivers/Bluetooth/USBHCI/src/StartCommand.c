@@ -86,7 +86,7 @@ CanRetryReset( const struct BTUSB *usb, U16 opcode, S32 error )
 {
 	// Preserve the one-shot adapter readiness workaround only when no explicit zero was received.
 	return ( ( error == BT_HCI_TRANSPORT_TIMEOUT ) && ( opcode == HCI_RESET_OPCODE ) &&
-		( ! usb->ResetRetried ) && ( ( usb->CommandCredits ) || ( usb->CommandCreditUnknown ) ) );
+		( usb->CheckingReadiness ) && ( ! usb->ResetRetried ) && ( ( usb->CommandCredits ) || ( usb->CommandCreditUnknown ) ) );
 }
 
 // --
@@ -111,13 +111,26 @@ BTUSB_StartCommand( PTR context, const U8 *command, U32 length )
 	}
 
 	opcode = command[0] | ( (U16) command[1] << 8 );
+
+	if ( ! opcode )
+	{
+		return ( USB2Err_Stack_InvalidStructure );
+	}
+
 	retryReset = FALSE;
 
-	if ( ( usb->UncertainResponse ) && ( opcode == usb->UncertainOpcode ) )
+	if ( usb->ResponsePending )
+	{
+		usb->UncertainResponse = TRUE;
+		usb->UncertainOpcode = usb->CommandOpcode;
+		usb->ResponsePending = FALSE;
+	}
+
+	if ( usb->UncertainResponse )
 	{
 		error = WaitForCommandState( usb, TRUE );
 
-		if ( CanRetryReset( usb, opcode, error ) )
+		if ( ( usb->UncertainOpcode == HCI_RESET_OPCODE ) && ( CanRetryReset( usb, opcode, error ) ) )
 		{
 			// Reset can be repeated after a bounded drain of the event endpoint.
 			BTUSB_CancelEvent( usb );
@@ -158,7 +171,32 @@ BTUSB_StartCommand( PTR context, const U8 *command, U32 length )
 	request->io_TimeOut = HCI_USB_TIMEOUT;
 	request->io_Actual = 0;
 
-	error = BTUSB_Do( usb, request );
+	error = BTUSB_StopError( usb );
+
+	if ( error )
+	{
+		request->io_Data = NULL;
+
+		return ( error );
+	}
+
+	SendIO( (PTR) request );
+
+	if ( usb->CommandCredits )
+	{
+		usb->CommandCredits--;
+	}
+
+	usb->CommandCreditUnknown = usb->CommandCredits == 0;
+
+	if ( retryReset )
+	{
+		usb->ResetRetried = TRUE;
+		usb->UncertainResponse = FALSE;
+	}
+
+	error = BTUSB_Wait( usb, request );
+
 	request->io_Data = NULL;
 
 	if ( ( ! error ) && ( request->io_Actual != length ) )
@@ -166,37 +204,22 @@ BTUSB_StartCommand( PTR context, const U8 *command, U32 length )
 		error = USB2Err_Host_RuntPacket;
 	}
 
-	if ( ( ! error ) || ( request->io_Actual == length ) )
+	if ( error )
 	{
-		if ( usb->CommandCredits )
-		{
-			usb->CommandCredits--;
-		}
+		// Failed host requests may report zero bytes after the controller accepted the command.
+		usb->UncertainResponse = TRUE;
+		usb->UncertainOpcode = opcode;
 
-		usb->CommandCreditUnknown = usb->CommandCredits == 0;
-
-		if ( retryReset )
-		{
-			usb->ResetRetried = TRUE;
-			usb->UncertainResponse = FALSE;
-		}
-
-		if ( error )
-		{
-			usb->UncertainResponse = TRUE;
-			usb->UncertainOpcode = opcode;
-
-			return ( error );
-		}
-
-		usb->CommandOpcode = opcode;
-		usb->ResponsePending = TRUE;
-
-		usb->ResponseDeadline = BTUSB_Now( usb ) +
-			( usb->CheckingReadiness ? HCI_READY_TIMEOUT : HCI_USB_TIMEOUT );
+		return ( error );
 	}
 
-	return ( error );
+	usb->CommandOpcode = opcode;
+	usb->ResponsePending = TRUE;
+
+	usb->ResponseDeadline = BTUSB_Now( usb ) +
+		( usb->CheckingReadiness ? HCI_READY_TIMEOUT : HCI_USB_TIMEOUT );
+
+	return ( 0 );
 }
 
 // --

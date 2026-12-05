@@ -1164,7 +1164,7 @@ beginning with `#` are ignored.
 | `logical-stop` | Disconnect the managed logical link. |
 | `logical-send FILE` | Send one ACL frame after filling in the managed logical handle. Wait for the controller to complete or flush that frame. |
 | `send FILE` | Send a complete ACL frame with its four-byte HCI header before managed logical mode starts. |
-| `receive CAPACITY FILE` | Receive one AMP ACL frame. Give the expected frame size when a controller ends a full-size USB packet without a short packet or zero-length terminator. |
+| `receive CAPACITY FILE` | Receive one AMP ACL frame up to the supplied capacity. The command uses the HCI header length to finish at a full USB-packet boundary. |
 
 Scripts stop on the first failure. Ctrl+C and USB detach end a pending
 event read. A successful Command Status means the
@@ -1206,8 +1206,9 @@ physical links. One managed logical link can be active at a time.
 `physical-stop` and script exit try to disconnect a known managed logical
 link before tearing down its physical link. If logical setup could have
 reached the controller but cannot be confirmed, script exit attempts
-physical teardown while the controller is attached. Reset the controller
-before retrying if the tool cannot confirm teardown. Raw scripts manage
+physical teardown while the controller is attached. It resolves any
+outstanding HCI command before issuing teardown. Reset the controller
+before retrying if the tool cannot confirm command retirement or teardown. Raw scripts manage
 their own controller transmit credits and link cleanup. A2MP and
 automatic L2CAP channel migration are pending. Physical testing is
 pending.

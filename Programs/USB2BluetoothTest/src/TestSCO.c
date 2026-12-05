@@ -339,13 +339,13 @@ Connect( struct IORequest *io, ULONG unit, struct BTSCOSession *session, struct 
 	{
 		Printf( "Could not return the SCO interface to idle. Reconnect the adapter.\n" );
 	}
-	else if ( test->Disconnected )
+	else if ( ( test->Disconnected ) && ( result == BT_SCO_TRANSFER_ERROR ) )
 	{
 		Printf( "The peer disconnected the SCO link.\n" );
 	}
 	else if ( result == BT_SCO_TRANSFER_ERROR )
 	{
-		Printf( "SCO isochronous transfer failed (USB error %ld).\n", (LONG) error.TransportError );
+		Printf( "SCO transport failed (USB error %ld).\n", (LONG) error.TransportError );
 	}
 	else
 	{

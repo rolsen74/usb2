@@ -55,11 +55,11 @@ struct USB2_IORequest {
     U8 io_AllowShortPackets;
 };
 struct USB2_EPResource { struct USB2_IORequest *IORequests[1]; U32 MsgPortBit, EndPointMax; };
-struct USB2_Register { U32 Stack_MsgPort, Stack_MsgPortBit; };
+struct USB2_Register { U32 Stack_MsgPort, Stack_MsgPortBit; struct USB2_EPResource *Res_Control; };
 struct USB2_NotifyMessage { U32 nm_Command; };
 
 static U32 kind, count, malformed, eventPending, firstFragment = 248;
-static U32 pendingDisconnect, pendingComplete;
+static U32 pendingDisconnect, pendingComplete, controlFailed, failPhysicalSetup;
 static U32 logicalSequence, logicalCase, bulkWrites, blockCase;
 static U32 readCount, waitTimeouts, partialTimeout, cancelOnWait, abortCount;
 static U32 readHandle, readLimit = 65535;
@@ -82,11 +82,22 @@ static void *GetMsg(U32 port) { (void)port; return NULL; }
 static void ReplyMsg(PTR message) { (void)message; }
 static U32 CheckSignal(U32 mask) { (void)mask; return 0; }
 
-static S32 Legacy_Control(struct USB2_Register *reg, U8 type, U8 code, U16 value,
-    U16 index, U8 *data, U16 length)
+static struct USB2_IORequest controlIO;
+static struct USB2_IORequest *Legacy_PrepareControl(struct USB2_Register *reg, U8 type, U8 code, U16 value,
+    U16 index, U8 *data, U16 length, U32 timeout)
 {
-    assert(reg && type == 0x21 && code == 0x2b && !value && index == 3);
-    assert(length == data[2] + 3 && length <= sizeof(request));
+    assert(reg && type == 0x21 && code == 0x2b && !value && index == 3 && timeout == LEGACY_TIMEOUT);
+    controlIO.io_Data = data;
+    controlIO.io_Length = length;
+    return &controlIO;
+}
+
+static S32 DoIO(struct USB2_IORequest *io)
+{
+    U8 *data = io->io_Data;
+    U32 length = io->io_Length;
+    assert(io == &controlIO);
+    assert(length == data[2] + 3U && length <= sizeof(request));
     memcpy(request, data, length);
     count++;
     if (kind == 5) {
@@ -119,7 +130,17 @@ static S32 Legacy_Control(struct USB2_Register *reg, U8 type, U8 code, U16 value
                    data[6] == 2 && data[7] == 0 && data[8] == 0x44);
         }
     }
-    return length;
+    io->io_Actual = length;
+    if (failPhysicalSetup && data[0] == 0x35) {
+        io->io_Actual = 0;
+        return -9;
+    }
+    if (controlFailed) {
+        controlFailed = 0;
+        io->io_Actual = 0;
+        return -9;
+    }
+    return 0;
 }
 
 static S32 GenerateEvent(U8 *data, U32 capacity)
@@ -250,6 +271,8 @@ static S32 GenerateEvent(U8 *data, U32 capacity)
         if (request[1] == 4) {
             memcpy(data, (const U8[]){0x0f, 4, 0, 1, request[0], 4}, 6);
             pendingDisconnect = request[0] == 0x37;
+            if (request[0] == 0x35 && failPhysicalSetup)
+                data[2] = 0x0c;
             return 6;
         }
         if (request[0] == 0x63) {
@@ -274,7 +297,7 @@ static void SendIO(struct USB2_IORequest *io)
         now += io->io_TimeOut;
         return;
     }
-    if (cancelOnWait)
+    if (cancelOnWait == 1)
         return;
     if (stall) {
         io->io_Error = USB2Err_Host_Stall;
@@ -319,7 +342,30 @@ static S32 Legacy_BulkTransfer(struct USB2_EPResource *resource, U8 *data, U32 s
 static S32 CheckIO(PTR io) { assert(io); return ioComplete; }
 static S32 WaitIO(struct USB2_IORequest *io) { assert(ioComplete); return io->io_Error; }
 static void AbortIO(PTR io) { assert(io); ioComplete = TRUE; abortCount++; }
-static U32 Wait(U32 mask) { assert(mask & SIGBREAKF_CTRL_C); return SIGBREAKF_CTRL_C; }
+static U32 Wait(U32 mask)
+{
+    assert(mask & SIGBREAKF_CTRL_C);
+    if (cancelOnWait == 2)
+        ioComplete = TRUE;
+    return SIGBREAKF_CTRL_C;
+}
+
+static U8 bulkFrame[16] = {0, 0, 12, 0};
+static U32 bulkOffset, bulkReadCalls, bulkSize = sizeof(bulkFrame), idleZLP;
+static S32 Legacy_BulkTransferTimeout(struct USB2_EPResource *resource, U8 *data, U32 size, S32 read, U32 timeout)
+{
+    assert(resource && read && timeout && timeout <= LEGACY_TIMEOUT);
+    bulkReadCalls++;
+    now++;
+    if (idleZLP) {
+        idleZLP = 0;
+        return 0;
+    }
+    U32 actual = MIN(size, bulkSize - bulkOffset);
+    memcpy(data, bulkFrame + bulkOffset, actual);
+    bulkOffset += actual;
+    return actual;
+}
 """
 
 tests = r"""
@@ -375,6 +421,14 @@ int main(void)
     assert(state.PhysicalHandle == 7 && count == 3);
     assert(StopPhysical(&state) && !state.PhysicalHandle && count == 4);
     assert(!StartPhysical(&state, 7, FALSE, "key.bin", (const U8[]){0x22, 0x33}, 2) && count == 4);
+    state.UsedHandles[0] = 0;
+    count = 0;
+    failPhysicalSetup = 1;
+    assert(!StartPhysical(&state, 7, FALSE, "key.bin", (const U8[]){0x22, 0x33}, 2));
+    assert(state.PhysicalProvisional && state.PendingOpcode == 0x0435 && count == 2);
+    assert(StopPhysical(&state) && count == 2 && !state.PhysicalHandle && !state.PhysicalProvisional);
+    failPhysicalSetup = 0;
+
 
     kind = 5;
     count = 0;
@@ -481,6 +535,40 @@ int main(void)
         assert(StopPhysical(&state) && !state.PhysicalHandle);
     }
 
+    kind = 5;
+    logicalCase = 3;
+    count = 0;
+    state.PhysicalHandle = 7;
+    state.PhysicalCompleteSeen = TRUE;
+    state.Credits = 1;
+    controlFailed = 1;
+    assert(!StopPhysical(&state) && count == 1 && state.PendingOpcode == 0x0437 && !state.Credits);
+    assert(StopPhysical(&state) && count == 1 && !state.PhysicalHandle && !state.PendingOpcode);
+    state.PhysicalHandle = 7;
+    state.PhysicalCompleteSeen = TRUE;
+    cancelOnWait = 2;
+    assert(!StopPhysical(&state) && count == 2 && state.PhysicalStopAccepted &&
+           !state.PendingOpcode && state.EventInterrupted);
+    cancelOnWait = 0;
+    assert(StopPhysical(&state) && count == 2 && !state.PhysicalHandle);
+    state.PhysicalHandle = 7;
+    state.PhysicalCompleteSeen = TRUE;
+    state.Closing = TRUE;
+    controlFailed = 1;
+    assert(StopPhysical(&state) && count == 3 && !state.PhysicalHandle && !state.PendingOpcode);
+    state.Closing = FALSE;
+
+    state.Input = &events;
+    events.EndPointMax = 8;
+    idleZLP = 1;
+    assert(ReceiveACL(&state, data, 32) == 16 && bulkReadCalls == 3 && bulkOffset == 16);
+    bulkOffset = 0;
+    assert(ReceiveACL(&state, data, 15) < 0 && bulkOffset == 8);
+    bulkOffset = 0;
+    bulkSize = 12;
+    assert(ReceiveACL(&state, data, 32) < 0 && bulkOffset == 12);
+    events.EndPointMax = AMP_EVENT_SIZE;
+
     state.PhysicalHandle = 7;
     state.Count = AMP_EVENT_QUEUE;
     state.Closing = TRUE;
@@ -506,7 +594,9 @@ int main(void)
     waitTimeouts = 1;
     partialTimeout = 1;
     readCount = 0;
-    assert(!NextEvent(&state, 0x40, 0, &event) && readCount == 1);
+    assert(!NextEvent(&state, 0x40, 0, &event) && readCount == 1 && state.EventDesynced);
+    assert(!FinishCommand(&state, &event));
+    state.EventDesynced = FALSE;
 
     readCount = 0;
     cancelOnWait = 1;
@@ -517,14 +607,14 @@ int main(void)
     readCount = 0;
     events.EndPointMax = 16;
     kind = 4;
-    assert(Legacy_AMPReadEvent(&registration, &events, data, now + 100, &state.Detached) == 256);
+    assert(Legacy_AMPReadEvent(&registration, &events, data, now + 100, &state.Detached, &state.EventInterrupted, &state.EventDesynced) == 256);
     assert(readCount == 16 && data[1] == 254);
     prematureZLP = 1;
     readCount = 0;
-    assert(Legacy_AMPReadEvent(&registration, &events, data, now + 100, &state.Detached) < 0);
+    assert(Legacy_AMPReadEvent(&registration, &events, data, now + 100, &state.Detached, &state.EventInterrupted, &state.EventDesynced) < 0);
     assert(readCount == 2 && !prematureZLP);
     stall = 1;
-    assert(Legacy_AMPReadEvent(&registration, &events, data, now + 100, &state.Detached) < 0);
+    assert(Legacy_AMPReadEvent(&registration, &events, data, now + 100, &state.Detached, &state.EventInterrupted, &state.EventDesynced) < 0);
     assert(!stall && destalls == 1);
     return 0;
 }
