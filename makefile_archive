@@ -14,7 +14,7 @@ endif
 all: build_all
 
 .PHONY: all build_all build_dir_tree build_stack build_printer build_video build_sdr_test build_dvb_test build_bluetooth_test build_midi build_gamepads build_cdc_control build_legacy build_mbim build_tmc build_dfu build_ecm \
-	build_ptp build_serial build_smartcard build_audio build_prefs build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_analyzer \
+	build_ptp build_serial build_smartcard build_audio build_pci_ethernet build_prefs build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_analyzer \
 	build_rtl8811au build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager build_serial_monitor build_busy_wait build_typec build_wacom build_braille build_u2f build_uwb build_av build_weather build_x5000_audio_probe build_notify build_archive
 
 ###########################################################################
@@ -280,6 +280,12 @@ build_ecm: | build_dir_tree
 	$(MAKE) -C Drivers/Ethernet/CDC_ECM strip
 	cp Drivers/Ethernet/CDC_ECM/bin/eth_CDC_ECM.Driver Drivers/Ethernet/CDC_ECM/*.Class $(BINDIR)/usb2/Libs/USB2
 
+build_pci_ethernet: | build_dir_tree
+	$(MAKE) -C Drivers/Ethernet/E1000
+	cp Drivers/Ethernet/E1000/bin/pci_E1000.Driver $(BINDIR)/usb2/Libs/USB2
+
+###########################################################################
+
 build_ax88772: | build_dir_tree
 	$(MAKE) -C Drivers/Ethernet/AX88772
 	$(MAKE) -C Drivers/Ethernet/AX88772 strip
@@ -420,7 +426,7 @@ build_notify: | build_dir_tree
 	$(MAKE) -C Programs/USB2Notify
 	cp Programs/USB2Notify/bin/USB2Notify $(BINDIR)/usb2/Libs/USB2
 
-build_archive: build_notify build_stack build_printer build_video build_sdr_test build_dvb_test build_midi build_gamepads build_cdc_control build_legacy build_mbim build_typec build_tmc build_dfu build_busy_wait build_bluetooth_test build_ptp build_serial build_serial_monitor build_smartcard build_wacom build_braille build_u2f build_uwb build_av build_weather build_audio build_prefs build_x5000_audio_probe \
+build_archive: build_notify build_stack build_printer build_video build_sdr_test build_dvb_test build_midi build_gamepads build_cdc_control build_legacy build_mbim build_typec build_tmc build_dfu build_busy_wait build_bluetooth_test build_ptp build_serial build_serial_monitor build_smartcard build_wacom build_braille build_u2f build_uwb build_av build_weather build_audio build_pci_ethernet build_prefs build_x5000_audio_probe \
 	build_ecm build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_rtl8811au build_analyzer build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager
 	$(ARCHIVE_STRIP) "$(BINDIR)/usb2/Kickstart/"*.kmod "$(BINDIR)/usb2/Devs/AHI/"*.audio \
 		"$(BINDIR)/usb2/Libs/"*.library "$(BINDIR)/usb2/Libs/USB2/"*.Driver "$(BINDIR)/usb2/Libs/USB2/USB2Notify" \

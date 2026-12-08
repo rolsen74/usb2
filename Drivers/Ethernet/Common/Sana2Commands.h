@@ -57,8 +57,11 @@ typedef int (*Sana2ReceiveFilter)( struct IOSana2Req *request, const uint8 *data
 #define SANA2_RX_COPIED 2U
 #define SANA2_RX_COPY_FAILED 4U
 
+#define SANA2_RX_LENGTH_TYPES 1U
+#define SANA2_RX_TRIM_PADDING 2U // Use the 802.3 length for cooked reads.
+
 uint32 Sana2_DeliverReads( struct List *list, const uint8 *frame, uint32 bytes, uint32 type,
-	uint8 flags, int allow_orphan, int length_types, Sana2ReceiveFilter filter,
+	uint8 flags, int allow_orphan, int options, Sana2ReceiveFilter filter,
 	Sana2ReceiveCopy copy, Sana2Reply reply, APTR context );
 int32 Sana2_AbortPendingWithReply( struct List *list, struct IORequest *request, APTR opener,
 	int32 error, uint32 wire, Sana2Reply reply, APTR context );

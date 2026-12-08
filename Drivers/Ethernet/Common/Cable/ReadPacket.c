@@ -79,7 +79,7 @@ ReadPacket( struct devUnit *unit, U8 *data, U32 length )
 #endif
 
 	result = Sana2_DeliverReads( & unit->unit_RxList, data, length, packet_type, flags,
-		TRUE, TRUE, FilterRead, CopyRead, ReplySanaRequest, unit );
+		TRUE, SANA2_RX_LENGTH_TYPES, FilterRead, CopyRead, ReplySanaRequest, unit );
 
 #ifdef WIRED_TRACE_RX_DELIVERY
 	WIRED_TRACE_RX_DELIVERY( unit, packet_type, result );

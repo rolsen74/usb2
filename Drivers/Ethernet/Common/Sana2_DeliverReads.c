@@ -36,7 +36,7 @@ OpenerMatched( struct List *list, const struct IOSana2Req *request )
 // --
 
 static const uint8 *
-PrepareRead( struct IOSana2Req *request, const uint8 *frame, uint32 bytes, uint8 flags )
+PrepareRead( struct IOSana2Req *request, const uint8 *frame, uint32 bytes, uint32 type, uint8 flags, int options )
 {
 	uint32 offset;
 
@@ -45,6 +45,11 @@ PrepareRead( struct IOSana2Req *request, const uint8 *frame, uint32 bytes, uint8
 	if ( ! ( request->ios2_Req.io_Flags & SANA2IOF_RAW ) )
 	{
 		offset = ( request->ios2_Req.io_Command == S2_READORPHAN ) ? 12 : 14;
+
+		if ( ( options & SANA2_RX_TRIM_PADDING ) && ( type <= 1500 ) && ( type <= bytes - 14 ) )
+		{
+			bytes = type + 14;
+		}
 	}
 
 	request->ios2_Req.io_Flags = ( request->ios2_Req.io_Flags & ~( SANA2IOF_MCAST | SANA2IOF_BCAST ) ) | flags;
@@ -61,7 +66,7 @@ PrepareRead( struct IOSana2Req *request, const uint8 *frame, uint32 bytes, uint8
 
 uint32
 Sana2_DeliverReads( struct List *list, const uint8 *frame, uint32 bytes, uint32 type,
-	uint8 flags, int allow_orphan, int length_types, Sana2ReceiveFilter filter,
+	uint8 flags, int allow_orphan, int options, Sana2ReceiveFilter filter,
 	Sana2ReceiveCopy copy, Sana2Reply reply, APTR context )
 {
 	struct List matches;
@@ -95,7 +100,7 @@ Sana2_DeliverReads( struct List *list, const uint8 *frame, uint32 bytes, uint32 
 
 		if ( ( request->ios2_Req.io_Command != CMD_READ ) ||
 			( ( request->ios2_PacketType != type ) &&
-			  ( ( ! length_types ) || ( type > 1500 ) || ( request->ios2_PacketType > 1500 ) ) ) ||
+			  ( ( ! ( options & SANA2_RX_LENGTH_TYPES ) ) || ( type > 1500 ) || ( request->ios2_PacketType > 1500 ) ) ) ||
 			( OpenerMatched( & matches, request ) ) )
 		{
 			continue;
@@ -106,7 +111,7 @@ Sana2_DeliverReads( struct List *list, const uint8 *frame, uint32 bytes, uint32 
 			old_length = request->ios2_DataLength;
 			old_flags = request->ios2_Req.io_Flags;
 
-			payload = PrepareRead( request, frame, bytes, flags );
+			payload = PrepareRead( request, frame, bytes, type, flags, options );
 
 			if ( ! filter( request, payload ) )
 			{
@@ -133,7 +138,8 @@ Sana2_DeliverReads( struct List *list, const uint8 *frame, uint32 bytes, uint32 
 
 	while(( request = (APTR) IExec->RemHead( & matches ) ))
 	{
-		payload = PrepareRead( request, frame, bytes, flags );
+		payload = PrepareRead( request, frame, bytes, type, flags, options );
+
 		request->ios2_PacketType = type;
 		request->ios2_WireError = 0;
 

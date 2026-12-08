@@ -107,3 +107,21 @@ MODULE Kickstart/it8212ide.device.kmod
 MODULE Kickstart/usb2.kmod
 MODULE Kickstart/xena.resource.kmod
 ```
+
+## QEMU PCI Ethernet
+
+Install the matching `usb2.kmod` and copy the PCI Ethernet drivers from
+`usb2/Libs/USB2` in the archive to `LIBS:USB2` in the guest. The drivers
+load during USB2 startup.
+
+| QEMU device | Driver | PCI ID |
+| --- | --- | --- |
+| `e1000` | `pci_E1000.Driver` | `8086:100e` |
+
+For example, use `-netdev user,id=guestnet -device e1000,netdev=guestnet`
+to attach an e1000 to the Sam460ex guest. In an existing launcher, replace
+the device model on the existing `-device` argument. In AmigaOS TCP/IP
+preferences, select `DEVS:Networks/usb2ethernet.device` from the archive and
+the unit assigned at boot. The USB2 debug log gives the unit number.
+With a single registered Ethernet adapter, use unit 0. Enable DHCP when
+using QEMU's default user networking.
