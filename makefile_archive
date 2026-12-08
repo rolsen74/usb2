@@ -189,8 +189,8 @@ build_bluetooth_test: | build_dir_tree
 	$(MAKE) -C Drivers/Bluetooth/USBHCI BINDIR=bin
 	cp Drivers/Bluetooth/USBHCI/bin/cls_Bluetooth.Driver Drivers/Bluetooth/USBHCI/cls_Bluetooth.Class $(BINDIR)/usb2/Libs/USB2
 	@echo "Building USB2Bluetooth"
-	$(MAKE) -C Programs/USB2BluetoothTest
-	cp Programs/USB2BluetoothTest/bin/USB2Bluetooth $(BINDIR)/usb2/Tools
+	$(MAKE) -C Programs/USB2Bluetooth
+	cp Programs/USB2Bluetooth/bin/USB2Bluetooth $(BINDIR)/usb2/Tools
 	mkdir -p $(BINDIR)/usb2/SDK/include/interfaces
 	cp inc_Public/Bluetooth.h $(BINDIR)/usb2/SDK/include
 	cp inc_Public/interfaces/bluetooth2sco.h $(BINDIR)/usb2/SDK/include/interfaces
@@ -230,9 +230,9 @@ build_serial_monitor: | build_dir_tree
 build_smartcard: | build_dir_tree
 	@echo "Building USB CCID smart-card driver and test"
 	$(MAKE) -C Drivers/SmartCard
-	$(MAKE) -C Programs/USB2SmartCardTest
+	$(MAKE) -C Programs/USB2SmartCard
 	cp Drivers/SmartCard/bin/cls_SmartCard.Driver Drivers/SmartCard/cls_SmartCard.Class $(BINDIR)/usb2/Libs/USB2
-	cp Programs/USB2SmartCardTest/bin/USB2SmartCardTest $(BINDIR)/usb2/Tools
+	cp Programs/USB2SmartCard/bin/USB2SmartCardTest $(BINDIR)/usb2/Tools
 	mkdir -p $(BINDIR)/usb2/SDK/include/interfaces
 	cp inc_Public/interfaces/usb2smartcard.h $(BINDIR)/usb2/SDK/include/interfaces
 
