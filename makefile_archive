@@ -76,7 +76,7 @@ build_video: | build_dir_tree
 	cd $(ROOTDIR)/Drivers/Video/Test && \
 	$(MAKE) -f makefile clean && \
 	$(MAKE) -f makefile && \
-	cp USB2VideoTest $(BINDIR)/usb2/Tools
+	cp USB2Video $(BINDIR)/usb2/Tools
 	mkdir -p $(BINDIR)/usb2/SDK/include/devices
 	cp inc_Public/devices/usb2video.h $(BINDIR)/usb2/SDK/include/devices
 	@echo "Video done"
@@ -103,8 +103,8 @@ build_sdr_test: | build_dir_tree
 	cp inc_Public/proto/usb2.h $(BINDIR)/usb2/SDK/include/proto
 
 build_dvb_test: | build_dir_tree
-	$(MAKE) -C Programs/USB2DVBTest
-	cp Programs/USB2DVBTest/bin/USB2DVBTest $(BINDIR)/usb2/Tools
+	$(MAKE) -C Programs/USB2DVB
+	cp Programs/USB2DVB/bin/USB2DVB $(BINDIR)/usb2/Tools
 
 build_midi: | build_dir_tree
 	$(MAKE) -C Programs/USB2MIDI
@@ -232,7 +232,7 @@ build_smartcard: | build_dir_tree
 	$(MAKE) -C Drivers/SmartCard
 	$(MAKE) -C Programs/USB2SmartCard
 	cp Drivers/SmartCard/bin/cls_SmartCard.Driver Drivers/SmartCard/cls_SmartCard.Class $(BINDIR)/usb2/Libs/USB2
-	cp Programs/USB2SmartCard/bin/USB2SmartCardTest $(BINDIR)/usb2/Tools
+	cp Programs/USB2SmartCard/bin/USB2SmartCard $(BINDIR)/usb2/Tools
 	mkdir -p $(BINDIR)/usb2/SDK/include/interfaces
 	cp inc_Public/interfaces/usb2smartcard.h $(BINDIR)/usb2/SDK/include/interfaces
 
@@ -255,7 +255,7 @@ build_audio: | build_dir_tree
 	cd $(ROOTDIR)/Drivers/Audio/Test && \
 	$(MAKE) -f makefile clean && \
 	$(MAKE) -f makefile && \
-	cp USB2AudioTest $(BINDIR)/usb2/Tools
+	cp USB2Audio $(BINDIR)/usb2/Tools
 	$(MAKE) -C Drivers/Audio/AC97
 	$(MAKE) -C Drivers/Audio/ES1370
 	$(MAKE) -C Drivers/Audio/VirtIOSound

@@ -1,6 +1,6 @@
 .PHONY: all clean
 
-TARGET := USB2VideoTest
+TARGET := USB2Video
 HOSTOS := $(shell uname)
 CFLAGS := -O2 -I../../../inc_Public -W -Wall -D__USE_INLINE__ -mcrt=newlib
 

@@ -85,7 +85,7 @@ WritePackets( BPTR file, const U8 *data )
 	{
 		if ( Write( file, data, AF9015_TS_BLOCK ) != AF9015_TS_BLOCK )
 		{
-			PrintFault( IoErr(), "USB2DVBTest output" );
+			PrintFault( IoErr(), "USB2DVB output" );
 
 			return ( FALSE );
 		}
@@ -243,7 +243,7 @@ AF9015_Capture( struct Receiver *receiver, const char *path, U32 blocks )
 
 		if ( ! file )
 		{
-			PrintFault( IoErr(), "USB2DVBTest output" );
+			PrintFault( IoErr(), "USB2DVB output" );
 
 			return ( FALSE );
 		}
@@ -278,7 +278,7 @@ AF9015_Capture( struct Receiver *receiver, const char *path, U32 blocks )
 
 		if ( ! closed )
 		{
-			PrintFault( IoErr(), "USB2DVBTest output" );
+			PrintFault( IoErr(), "USB2DVB output" );
 		}
 	}
 

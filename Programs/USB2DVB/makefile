@@ -1,4 +1,4 @@
-TARGET := USB2DVBTest
+TARGET := USB2DVB
 OBJDIR := obj
 TOOL_BINDIR := bin
 

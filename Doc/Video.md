@@ -79,20 +79,20 @@ make -C Drivers/Video/Test
 Install the matching USB2 stack, then copy `Drivers/Video/bin/cls_Video.Driver`
 and `Drivers/Video/cls_Video.Class` to `Libs:USB2` on AmigaOS 4. Install
 `Drivers/Video/misc_PlayStationEye.Class` there for the PlayStation Eye.
-Reboot to load the class rules. Run `USB2VideoTest` to open the settings window
+Reboot to load the class rules. Run `USB2Video` to open the settings window
 with **Video Capture**, **Audio Capture**, and **Audio Output** groups.
 Video Capture is checked when a camera is available. If multiple video units
 are available, use the **Camera** selector to update the modes and default
 audio input in the same window. A camera with one format still shows that
 format as an active cycle choice.
-From a Shell, use `USB2VideoTest CAMERAS` to list available video units and
-`USB2VideoTest UNIT 1` to select unit 1 at launch.
+From a Shell, use `USB2Video CAMERAS` to list available video units and
+`USB2Video UNIT 1` to select unit 1 at launch.
 An open video unit stays reserved while its camera is disconnected. The driver
 matches a returning camera by vendor, product, streaming interface, and USB
 serial number. Cameras without a serial number must return to the same
 controller and port path. Pending reads fail with a detach error. After
 reconnection the same open handle can query the mode and start a new capture.
-USB2VideoTest keeps the preview window open and checks for the camera once
+USB2Video keeps the preview window open and checks for the camera once
 a second. It matches the previous format, dimensions, and interval
 against the returning camera's modes and shows the negotiated result. A disconnect ends and finalizes the current AVI recording.
 The tool publishes the recording when the preview window closes.
@@ -137,7 +137,7 @@ timings in milliseconds. **Capture** measures read submission to completion as
 observed by the preview. **Decode** includes conversion and pixel preparation,
 and **Show** measures the draw call. Capture overlaps work on other frames.
 
-Run `USB2VideoTest TRACE` for additional timing and shutdown details on the
+Run `USB2Video TRACE` for additional timing and shutdown details on the
 serial debug output.
 
 For video recording, check **Save AVI** in the **Video Capture** group and
@@ -170,35 +170,35 @@ can trigger a monitor restart. The monitor drains submitted writes and refills
 from recent audio while capture and WAV recording continue.
 Recording continues if the monitoring output stops.
 
-Run `USB2VideoTest UNIT 1 BRIGHTNESS` from a Shell to read the current
+Run `USB2Video UNIT 1 BRIGHTNESS` from a Shell to read the current
 signed brightness from an idle UVC camera. This command uses
 `usb2video.device` and keeps the selected video mode. The driver requires
 a single brightness-capable Processing Unit on the bound stream's control
 path. Applications can use `VIDEO_CMD_GET_BRIGHTNESS` with an open unit,
 an `IOStdReq`, and an `S32` output buffer. A full result sets `io_Actual`
-to four bytes. Use `USB2VideoTest UNIT 1 CONTRAST` to read unsigned
+to four bytes. Use `USB2Video UNIT 1 CONTRAST` to read unsigned
 contrast from a single contrast-capable Processing Unit on the same
 control path. `VIDEO_CMD_GET_CONTRAST` returns the value in a `U32`
 buffer with the same request and idle-unit requirements.
-`USB2VideoTest UNIT 1 GAIN` reads unsigned gain through
+`USB2Video UNIT 1 GAIN` reads unsigned gain through
 `VIDEO_CMD_GET_GAIN`, with the same `U32` output and idle-unit requirements.
-`USB2VideoTest UNIT 1 SATURATION` reads unsigned saturation through
+`USB2Video UNIT 1 SATURATION` reads unsigned saturation through
 `VIDEO_CMD_GET_SATURATION` with the same requirements.
-`USB2VideoTest UNIT 1 SHARPNESS` reads unsigned sharpness through
+`USB2Video UNIT 1 SHARPNESS` reads unsigned sharpness through
 `VIDEO_CMD_GET_SHARPNESS` with the same requirements.
 
-Run `USB2VideoTest MODES` in a Shell to list resolutions and frame rates
+Run `USB2Video MODES` in a Shell to list resolutions and frame rates
 for the camera selected by [USB2Prefs](USB2Prefs.md), or unit 0 when the
 preference is **Automatic**. Launch at a listed setting with, for example,
-`USB2VideoTest MODE 4`. Use `UNIT` with either command to choose a specific
+`USB2Video MODE 4`. Use `UNIT` with either command to choose a specific
 camera.
 The preview title shows the measured display rate and
 the negotiated camera frame rate while capture is running.
 For a continuous range, the list includes the default and valid endpoints.
-Use `MODE 0` to restore the default. USB2VideoTest attempts to reapply the
+Use `MODE 0` to restore the default. USB2Video attempts to reapply the
 preview's requested setting after reconnecting.
 
-Run `USB2VideoTest SAVE` from a Shell to capture 30 frames and save the last
+Run `USB2Video SAVE` from a Shell to capture 30 frames and save the last
 one as `RAM:usbvideo.jpg`, `RAM:usbvideo.yuy2`, `RAM:usbvideo.nv12`,
 or `RAM:usbvideo.h264`, depending on the selected format. The H.264
 file contains a single encoded frame, which can require other frames

@@ -189,7 +189,7 @@ PreviewRecording_Finish( struct PreviewRecording *recording, struct Window *wind
 
 	request = (struct EasyStruct) {
 		.es_StructSize = sizeof( request ),
-		.es_Title = "USB2VideoTest",
+		.es_Title = "USB2Video",
 		.es_TextFormat = (STR) message,
 		.es_GadgetFormat = "OK"
 	};

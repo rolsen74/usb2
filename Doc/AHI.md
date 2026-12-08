@@ -77,7 +77,7 @@ the fallback.
    period. **Clear output** in Bluetooth2 Prefs removes the route for new
    application sessions.
 
-`USB2AudioTest LIST` shows the configured speaker as output unit 64 when
+`USB2Audio LIST` shows the configured speaker as output unit 64 when
 its Bluetooth adapter is ready. The endpoint accepts stereo signed 16-bit
 little-endian PCM at 44.1 or 48 kHz. If the speaker rejects the selected
 rate, choose the other rate in AHI Preferences and reopen the application's
@@ -122,12 +122,12 @@ mode file from the same build and restart if you replaced either file.
 
 If changing the slider has no audible effect, compare a low setting and
 mute using the same AHI Preferences test sound and USB output.
-To check the saved setting, save it and rerun `USB2AudioTest AHI`
+To check the saved setting, save it and rerun `USB2Audio AHI`
 with the USB2 mode selected for **Unit 0**. Direct USB playback with
-`USB2AudioTest PLAY` uses its own audio path and bypasses the AHI setting.
+`USB2Audio PLAY` uses its own audio path and bypasses the AHI setting.
 
 To test the driver directly, close other AHI clients and run
-`USB2AudioTest AHI VOLUME`. To test a specific mode without changing
+`USB2Audio AHI VOLUME`. To test a specific mode without changing
 AHI Preferences, add `8`, `16`, `24`, or `32` after `VOLUME`.
 It opens the USB2 mode by name, prints the
 advertised gain range, and checks gain readback at 25% amplitude and mute.
@@ -140,8 +140,8 @@ a full USB write containing nonzero PCM.
 
 Play the AHI Preferences test sound on the selected USB output. From
 `Drivers/Audio/Test/` or the archive's `Tools/` directory, run
-`USB2AudioTest AHI` for a one-second mono tone, or
-`USB2AudioTest AHI STEREO` for a tone that moves from left to right.
+`USB2Audio AHI` for a one-second mono tone, or
+`USB2Audio AHI STEREO` for a tone that moves from left to right.
 The utility prints the AHI write error and byte count. Listen to the USB
 output to verify playback and channel routing.
 
@@ -161,7 +161,7 @@ audible delay after live volume changes depend on the controller path.
 ## Record or use duplex
 
 Select **USB2 : 16-bit stereo recording** for **Unit 0** and run
-`USB2AudioTest AHI RECORD`. Speak into the USB microphone. The test
+`USB2Audio AHI RECORD`. Speak into the USB microphone. The test
 prints the byte count and peak signal level for a one-second read.
 The driver converts native USB input to stereo PCM16 for AHI and duplicates
 the channel of a mono microphone. Use the native USB API to keep more than
@@ -176,7 +176,7 @@ after the input returns.
 
 For duplex, select the USB2 playback mode and choose an AHI mixing rate
 supported by the selected input. The USB output can run at a different
-rate. Run `USB2AudioTest AHI DUPLEX` to play a quiet
+rate. Run `USB2Audio AHI DUPLEX` to play a quiet
 tone while recording. The test reports completion for both directions.
 Check microphone gain, independent stop and restart, and detach while a
 read is pending on physical hardware. Two independent USB devices can

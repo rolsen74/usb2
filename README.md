@@ -234,13 +234,13 @@ usb2/
 │   └── lib/libusb2sdr.a
 └── Tools/
     ├── USB2Analyzer
-    ├── USB2AudioTest
+    ├── USB2Audio
     ├── USB2AV
     ├── Bluetooth
     ├── USB2Braille
     ├── USB2CAMD
     ├── USB2DFU
-    ├── USB2DVBTest
+    ├── USB2DVB
     ├── USB2Gamepads
     ├── USB2MBIM
     ├── USB2MIDI
@@ -248,11 +248,11 @@ usb2/
     ├── USB2SDR
     ├── USB2SDRTest
     ├── USB2SerialMonitor
-    ├── USB2SmartCardTest
+    ├── USB2SmartCard
     ├── USB2TMC
     ├── USB2TypeC
     ├── USB2U2F
-    ├── USB2VideoTest
+    ├── USB2Video
     ├── USB2Weather
     └── USB2WirelessManager
 ```

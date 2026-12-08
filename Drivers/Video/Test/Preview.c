@@ -581,13 +581,13 @@ ShowPreviewRate ( struct Preview * preview, const struct VideoFormat * format, U
 
 	if ( rate )
 	{
-		snprintf ( title, sizeof ( preview->CaptureTitle[0] ), "USB2VideoTest - %lux%lu - preview %lu.%lu / camera %lu.%lu fps",
+		snprintf ( title, sizeof ( preview->CaptureTitle[0] ), "USB2Video - %lux%lu - preview %lu.%lu / camera %lu.%lu fps",
 				   (unsigned long)format->Width, (unsigned long)format->Height, (unsigned long)( rate / 10 ),
 				   (unsigned long)( rate % 10 ), (unsigned long)( fps / 10 ), (unsigned long)( fps % 10 ) );
 	}
 	else
 	{
-		snprintf ( title, sizeof ( preview->CaptureTitle[0] ), "USB2VideoTest - %lux%lu - camera %lu.%lu fps",
+		snprintf ( title, sizeof ( preview->CaptureTitle[0] ), "USB2Video - %lux%lu - camera %lu.%lu fps",
 				   (unsigned long)format->Width, (unsigned long)format->Height, (unsigned long)( fps / 10 ),
 				   (unsigned long)( fps % 10 ) );
 	}
@@ -1165,7 +1165,7 @@ ChangePreviewMode ( struct Preview * preview, struct IOStdReq * ioreq, struct Vi
 		Printf ( "Camera %04lx:%04lx is unavailable. Reconnect it and select a camera or mode again.\n", format->VendorID,
 				 format->DeviceID );
 
-		SetWindowTitles ( preview->Window, "USB2VideoTest - Camera unavailable", (CONST_STRPTR)-1 );
+		SetWindowTitles ( preview->Window, "USB2Video - Camera unavailable", (CONST_STRPTR)-1 );
 
 		return ( FALSE );
 	}
@@ -1196,7 +1196,7 @@ ChangePreviewMode ( struct Preview * preview, struct IOStdReq * ioreq, struct Vi
 		Printf ( "Could not set %lu x %lu, camera mode %lu (set error %ld, query error %ld).\n", mode->Width, mode->Height,
 				 mode->Number, error, query );
 
-		SetWindowTitles ( preview->Window, "USB2VideoTest - Could not set camera mode", (CONST_STRPTR)-1 );
+		SetWindowTitles ( preview->Window, "USB2Video - Could not set camera mode", (CONST_STRPTR)-1 );
 
 		return ( FALSE );
 	}
@@ -1365,11 +1365,11 @@ ChooseRecordingFile ( struct Window * window, struct Gadget * gadget, char * pat
 		 && ( GetAttr ( GETFILE_File, (Object *)gadget, &file ) ) && ( file )
 		 && ( UseRecordingPath ( path, (const char *)drawer, (const char *)file ) ) )
 	{
-		SetWindowTitles ( window, "USB2VideoTest - Settings", (CONST_STRPTR)-1 );
+		SetWindowTitles ( window, "USB2Video - Settings", (CONST_STRPTR)-1 );
 	}
 	else
 	{
-		SetWindowTitles ( window, "USB2VideoTest - Could not use the selected file", (CONST_STRPTR)-1 );
+		SetWindowTitles ( window, "USB2Video - Could not use the selected file", (CONST_STRPTR)-1 );
 	}
 
 	RefreshSetGadgetAttrs ( gadget, window, NULL, GETFILE_FullFile, path, TAG_END );
@@ -1394,7 +1394,7 @@ ConfirmRecordingFile ( struct Window * window, const char * path )
 	UnLock ( lock );
 
 	confirm = (struct EasyStruct){ .es_StructSize	= sizeof ( confirm ),
-								   .es_Title		= "USB2VideoTest",
+								   .es_Title		= "USB2Video",
 								   .es_TextFormat	= "%s already exists. Keep it and save the new recording separately?",
 								   .es_GadgetFormat = "Keep both|Cancel" };
 
@@ -1460,7 +1460,7 @@ ConfirmRecordingFiles ( const struct Preview * preview )
 
 	if ( ( video ) && ( audio ) && ( SameRecordingFile ( preview->VideoPath, preview->AudioPath ) ) )
 	{
-		SetWindowTitles ( preview->Window, "USB2VideoTest - Choose different AVI and WAV files", (CONST_STRPTR)-1 );
+		SetWindowTitles ( preview->Window, "USB2Video - Choose different AVI and WAV files", (CONST_STRPTR)-1 );
 
 		return ( FALSE );
 	}
@@ -1582,7 +1582,7 @@ ChangeCamera ( struct Preview * preview, struct IOStdReq ** ioreq, struct VideoF
 
 		if ( ( ! preview->CameraLost ) && ( format->MaxFrameSize ) )
 		{
-			SetWindowTitles ( preview->Window, "USB2VideoTest - Settings", (CONST_STRPTR)-1 );
+			SetWindowTitles ( preview->Window, "USB2Video - Settings", (CONST_STRPTR)-1 );
 		}
 
 		return;
@@ -1602,8 +1602,8 @@ ChangeCamera ( struct Preview * preview, struct IOStdReq ** ioreq, struct VideoF
 
 	RefreshSetGadgetAttrs ( preview->CameraGadget, preview->Window, NULL, CHOOSER_Selected, cameras->Selected, TAG_END );
 
-	SetWindowTitles ( preview->Window, reconnect ? "USB2VideoTest - Camera unavailable" :
-		"USB2VideoTest - Could not switch camera", (CONST_STRPTR)-1 );
+	SetWindowTitles ( preview->Window, reconnect ? "USB2Video - Camera unavailable" :
+		"USB2Video - Could not switch camera", (CONST_STRPTR)-1 );
 }
 
 // --
@@ -1769,7 +1769,7 @@ RunSettings ( struct Preview * preview, Object * settings, struct IOStdReq ** io
 
 				if ( ChangePreviewMode ( preview, *ioreq, format, mode ) )
 				{
-					SetWindowTitles ( window, "USB2VideoTest - Settings", (CONST_STRPTR)-1 );
+					SetWindowTitles ( window, "USB2Video - Settings", (CONST_STRPTR)-1 );
 				}
 
 				RefreshModeChoices ( preview );
@@ -1985,7 +1985,7 @@ RestorePreviewCamera ( struct IOStdReq * ioreq, const struct VideoFormat * wante
 static void
 WaitForPreviewCamera ( struct Preview * preview, struct TimeRequest * timer, struct PreviewTimeField * fields )
 {
-	SetWindowTitles ( preview->Window, "USB2VideoTest - Waiting for camera", (CONST_STRPTR)-1 );
+	SetWindowTitles ( preview->Window, "USB2Video - Waiting for camera", (CONST_STRPTR)-1 );
 
 	ShowPreviewTimings ( preview->Window, fields, 0, 0, 0, 0 );
 
@@ -2183,7 +2183,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 	if ( ( ! preview->Video ) && ( ! audio.Port ) )
 	{
-		SetWindowTitles ( window, "USB2VideoTest - Audio unavailable", (CONST_STRPTR)-1 );
+		SetWindowTitles ( window, "USB2Video - Audio unavailable", (CONST_STRPTR)-1 );
 	}
 
 	while ( ! quit )
@@ -2216,7 +2216,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 			if ( ( ! preview->Video ) && ( ! audio.Port ) )
 			{
-				SetWindowTitles ( window, "USB2VideoTest - Audio stopped", (CONST_STRPTR)-1 );
+				SetWindowTitles ( window, "USB2Video - Audio stopped", (CONST_STRPTR)-1 );
 			}
 		}
 
@@ -2261,7 +2261,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 					recordVideo = FALSE;
 				}
 
-				SetWindowTitles ( window, "USB2VideoTest - Could not resume capture", (CONST_STRPTR)-1 );
+				SetWindowTitles ( window, "USB2Video - Could not resume capture", (CONST_STRPTR)-1 );
 
 				Printf ( "Could not resume video capture (error %ld).\n", bufferError );
 			}
@@ -2340,7 +2340,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 				if ( ( timedout ) || ( ioreq->io_Error == VIDEO_ERR_FRAME_TIMEOUT ) )
 				{
-					SetWindowTitles ( window, "USB2VideoTest - Capture timed out", (CONST_STRPTR)-1 );
+					SetWindowTitles ( window, "USB2Video - Capture timed out", (CONST_STRPTR)-1 );
 
 					Printf ( "Preview capture timed out.\n" );
 				}
@@ -2348,7 +2348,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 				{
 					preview->CameraLost = TRUE;
 
-					SetWindowTitles ( window, "USB2VideoTest - Camera disconnected", (CONST_STRPTR)-1 );
+					SetWindowTitles ( window, "USB2Video - Camera disconnected", (CONST_STRPTR)-1 );
 
 					Printf ( "The USB camera disconnected during capture.\n" );
 				}
@@ -2360,7 +2360,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 				{
 					title = preview->CaptureTitle[preview->TitleSlot];
 
-					snprintf ( title, sizeof ( preview->CaptureTitle[0] ), "USB2VideoTest - Capture failed (%ld)",
+					snprintf ( title, sizeof ( preview->CaptureTitle[0] ), "USB2Video - Capture failed (%ld)",
 							   (long)ioreq->io_Error );
 
 					SetWindowTitles ( window, title, (CONST_STRPTR)-1 );
@@ -2438,7 +2438,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 							{
 								if ( format->Format == VIDEO_FORMAT_MJPEG )
 								{
-									DebugPrintF ( "USB2VideoTest: MJPEG preview %lu.%lu fps, us/frame: "
+									DebugPrintF ( "USB2Video: MJPEG preview %lu.%lu fps, us/frame: "
 												  "datatype creation %lu, pixel prep %lu, draw call %lu, wait and dispose %lu"
 												  " (%lu/%lu direct)\n",
 												  rate / 10, rate % 10, (U32)( pictureTime / shown ),
@@ -2447,7 +2447,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 								}
 								else
 								{
-									DebugPrintF ( "USB2VideoTest: YUY2 preview us/frame: conversion %lu, draw call %lu\n",
+									DebugPrintF ( "USB2Video: YUY2 preview us/frame: conversion %lu, draw call %lu\n",
 												  (U32)( pictureTime / shown ), (U32)( drawTime / shown ) );
 								}
 							}
@@ -2466,8 +2466,8 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 				else if ( ( failures < 3 ) && ( ++failures == 3 ) )
 				{
 					SetWindowTitles ( window,
-									  recordVideo ? "USB2VideoTest - Preview unavailable, recording AVI"
-												  : "USB2VideoTest - Preview unavailable",
+									  recordVideo ? "USB2Video - Preview unavailable, recording AVI"
+												  : "USB2Video - Preview unavailable",
 									  (CONST_STRPTR)-1 );
 
 					if ( format->Format == VIDEO_FORMAT_MJPEG )
@@ -2488,7 +2488,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 					pending = FALSE;
 
-					SetWindowTitles ( window, "USB2VideoTest - Video stopped", (CONST_STRPTR)-1 );
+					SetWindowTitles ( window, "USB2Video - Video stopped", (CONST_STRPTR)-1 );
 				}
 			}
 		}
@@ -2512,7 +2512,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 		{
 			if ( preview->Trace )
 			{
-				DebugPrintF ( "USB2VideoTest: stopping video stream\n" );
+				DebugPrintF ( "USB2Video: stopping video stream\n" );
 			}
 
 			stopError = VideoTest_StopCapture ( ioreq, &usbBuffers );
@@ -2542,7 +2542,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 			if ( ( bandwidthError ) && ( ! retryBandwidth ) && ( ! preview->CameraLost ) )
 			{
-				SetWindowTitles ( window, "USB2VideoTest - Insufficient USB bandwidth", (CONST_STRPTR)-1 );
+				SetWindowTitles ( window, "USB2Video - Insufficient USB bandwidth", (CONST_STRPTR)-1 );
 
 				Printf ( "Could not schedule video alongside the active USB streams. "
 					"Try a lower camera mode or use another USB controller for audio output.\n" );
@@ -2573,7 +2573,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 				ReleasePreviewPicture ( preview );
 
-				SetWindowTitles ( window, "USB2VideoTest - Retrying USB video bandwidth", (CONST_STRPTR)-1 );
+				SetWindowTitles ( window, "USB2Video - Retrying USB video bandwidth", (CONST_STRPTR)-1 );
 
 				ShowPreviewTimings ( window, fields, 0, 0, 0, 0 );
 
@@ -2596,7 +2596,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 	if ( preview->Trace )
 	{
-		DebugPrintF ( "USB2VideoTest: closing preview audio\n" );
+		DebugPrintF ( "USB2Video: closing preview audio\n" );
 	}
 
 	PreviewAudio_Stop ( &audio );
@@ -2975,13 +2975,13 @@ ShowCaptureWindow ( struct Preview * preview, struct Screen * screen, struct IOS
 	{
 		width  = MIN ( width, PREVIEW_WIDTH );
 		height = MIN ( height, PREVIEW_HEIGHT );
-		title  = "USB2VideoTest - Video";
+		title  = "USB2Video - Video";
 	}
 	else
 	{
 		width  = MIN ( width, 384 );
 		height = MIN ( height, screen->Font->ta_YSize + 4 );
-		title  = preview->RecordAudio ? "USB2VideoTest - Recording audio" : "USB2VideoTest - Monitoring audio";
+		title  = preview->RecordAudio ? "USB2Video - Recording audio" : "USB2Video - Monitoring audio";
 	}
 
 	layout = NewObject ( classes[SETTINGS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_SpaceInner, TRUE,
@@ -3086,7 +3086,7 @@ bailout:
 	{
 		if ( preview->Trace )
 		{
-			DebugPrintF ( "USB2VideoTest: releasing capture window and frame buffers\n" );
+			DebugPrintF ( "USB2Video: releasing capture window and frame buffers\n" );
 		}
 
 		ReleasePreviewPicture ( preview );
@@ -3164,7 +3164,7 @@ ShowSettingsWindow ( struct Preview * preview, struct Screen * screen, struct IO
 		}
 	}
 
-	window = NewObject ( classes[SETTINGS_WINDOW], NULL, WA_PubScreen, screen, WA_Title, "USB2VideoTest - Settings",
+	window = NewObject ( classes[SETTINGS_WINDOW], NULL, WA_PubScreen, screen, WA_Title, "USB2Video - Settings",
 						 WA_InnerWidth, MIN ( 520, MAX ( 1, screen->Width - screen->WBorLeft - screen->WBorRight - 4 ) ),
 						 WA_AutoAdjust, TRUE, WA_DragBar, TRUE, WA_DepthGadget, TRUE, WA_CloseGadget, TRUE, WA_SizeGadget, TRUE,
 						 WA_Activate, TRUE, WINDOW_LockHeight, TRUE, WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP, TAG_END );
@@ -3212,7 +3212,7 @@ ShowSettingsWindow ( struct Preview * preview, struct Screen * screen, struct IO
 
 		if ( ! HideWindow ( settings ) )
 		{
-			SetWindowTitles ( settings, "USB2VideoTest - Could not hide settings", (CONST_STRPTR)-1 );
+			SetWindowTitles ( settings, "USB2Video - Could not hide settings", (CONST_STRPTR)-1 );
 
 			continue;
 		}
@@ -3240,12 +3240,12 @@ ShowSettingsWindow ( struct Preview * preview, struct Screen * screen, struct IO
 
 		if ( preview->CameraLost )
 		{
-			SetWindowTitles ( settings, "USB2VideoTest - Camera unavailable", (CONST_STRPTR)-1 );
+			SetWindowTitles ( settings, "USB2Video - Camera unavailable", (CONST_STRPTR)-1 );
 		}
 		else
 		{
 			SetWindowTitles ( settings,
-							  ( result == RETURN_OK ) ? "USB2VideoTest - Settings" : "USB2VideoTest - Could not start capture",
+							  ( result == RETURN_OK ) ? "USB2Video - Settings" : "USB2Video - Could not start capture",
 							  (CONST_STRPTR)-1 );
 		}
 
@@ -3269,7 +3269,7 @@ bailout:
 	{
 		if ( preview->Trace )
 		{
-			DebugPrintF ( "USB2VideoTest: disposing settings window\n" );
+			DebugPrintF ( "USB2Video: disposing settings window\n" );
 		}
 
 		DisposeObject ( window );
@@ -3281,7 +3281,7 @@ bailout:
 
 		if ( preview->Trace )
 		{
-			DebugPrintF ( "USB2VideoTest: closing %s\n", names[index] );
+			DebugPrintF ( "USB2Video: closing %s\n", names[index] );
 		}
 
 		CloseClass ( bases[index] );
@@ -3371,7 +3371,7 @@ VideoTest_Preview ( struct IOStdReq ** ioreq, struct TimeRequest * timer, const 
 close_libraries:
 	if ( trace )
 	{
-		DebugPrintF ( "USB2VideoTest: closing preview library interfaces\n" );
+		DebugPrintF ( "USB2Video: closing preview library interfaces\n" );
 	}
 
 	ClosePreviewLibrary ( (PTR)IDataTypes );

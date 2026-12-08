@@ -61,5 +61,5 @@ usb2.lha
 _Data/
 bin/
 obj/
-Drivers/Video/Test/USB2VideoTest
-Drivers/Audio/Test/USB2AudioTest
+Drivers/Video/Test/USB2Video
+Drivers/Audio/Test/USB2Audio

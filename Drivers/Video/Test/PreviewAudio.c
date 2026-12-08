@@ -585,17 +585,17 @@ PreviewAudio_Stop( struct PreviewAudio *audio )
 	{
 		elapsed = audio->Started ? VideoTest_UptimeUS( audio->Clock ) - audio->Started : 0;
 
-		DebugPrintF( "USB2VideoTest: audio input %lu Hz, output %lu Hz, %lu input buffers with USB packet loss, "
+		DebugPrintF( "USB2Video: audio input %lu Hz, output %lu Hz, %lu input buffers with USB packet loss, "
 			"%lu bytes of silence added, "
 			"%lu short output writes, %lu monitor underruns, %lu dropped monitor blocks\n",
 			audio->Input.Format.SampleRate, audio->Output.Format.SampleRate, audio->ShortReads, audio->PaddedBytes,
 			audio->ShortWriteTotal, audio->MonitorUnderruns, audio->MonitorDrops );
 
-		DebugPrintF( "USB2VideoTest: audio in %lu ms captured %lu frames, completed %lu output frames, "
+		DebugPrintF( "USB2Video: audio in %lu ms captured %lu frames, completed %lu output frames, "
 			"longest observed refill %lu us\n",
 			(U32) ( elapsed / 1000 ), (U32) audio->CapturedFrames, (U32) audio->PlayedFrames, (U32) audio->MonitorRefillUS );
 
-		DebugPrintF( "USB2VideoTest: audio USB output gaps in %lu writes, %lu monitor recoveries\n",
+		DebugPrintF( "USB2Video: audio USB output gaps in %lu writes, %lu monitor recoveries\n",
 			audio->MonitorGapWrites, audio->MonitorRecoveries );
 	}
 

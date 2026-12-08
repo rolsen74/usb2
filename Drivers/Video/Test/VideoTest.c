@@ -217,18 +217,18 @@ VideoTest_ReportCaptureStats( struct IOStdReq *ioreq )
 
 	if ( ( ! DoIO( (PTR) ioreq ) ) && ( ioreq->io_Actual >= offsetof( struct VideoCaptureStats, PayloadFrameStarts ) ) )
 	{
-		DebugPrintF( "USB2VideoTest: %lu frames, %lu ISO batches, %lu batch gaps, %lu packet errors, %lu frame length errors\n",
+		DebugPrintF( "USB2Video: %lu frames, %lu ISO batches, %lu batch gaps, %lu packet errors, %lu frame length errors\n",
 			stats.DeliveredFrames, stats.IsoBatches, stats.IsoBatchGaps, stats.IsoPacketErrors, stats.FrameLengthErrors );
 
 		if ( ( ioreq->io_Actual == sizeof( stats ) ) && ( stats.FrameInterval ) )
 		{
 			speed = stats.LinkSpeed < sizeof( speeds ) / sizeof( speeds[0] ) ? speeds[stats.LinkSpeed] : "unknown speed";
 
-			DebugPrintF( "USB2VideoTest: camera interval %lu (100 ns units), USB %s, "
+			DebugPrintF( "USB2Video: camera interval %lu (100 ns units), USB %s, "
 				"ISO service %lu us, %lu packets per batch\n",
 				stats.FrameInterval, speed, stats.IsoServiceUS, stats.IsoBatchPackets );
 
-			DebugPrintF( "USB2VideoTest: %lu payload frame starts, %lu invalid headers, %lu packets with the camera error flag\n",
+			DebugPrintF( "USB2Video: %lu payload frame starts, %lu invalid headers, %lu packets with the camera error flag\n",
 				stats.PayloadFrameStarts, stats.InvalidPayloadHeaders, stats.PayloadErrorFlags );
 		}
 	}
@@ -307,7 +307,7 @@ U32 camera;
 
 		if ( ! args )
 		{
-			PrintFault( IoErr(), "USB2VideoTest" );
+			PrintFault( IoErr(), "USB2Video" );
 
 			return ( result );
 		}
@@ -348,9 +348,9 @@ U32 camera;
 		( query_control > 1 ) ||
 		( ( query_control ) && ( ( options[0] ) || ( options[1] ) || ( setmode ) || ( options[4] ) ) ) )
 	{
-		Printf( "Use USB2VideoTest CAMERAS, USB2VideoTest [UNIT number] MODES,\n"
-			"USB2VideoTest [UNIT number] BRIGHTNESS, CONTRAST, GAIN, SATURATION or SHARPNESS,\n"
-			"or USB2VideoTest [UNIT number] [MODE number] [SAVE].\n" );
+		Printf( "Use USB2Video CAMERAS, USB2Video [UNIT number] MODES,\n"
+			"USB2Video [UNIT number] BRIGHTNESS, CONTRAST, GAIN, SATURATION or SHARPNESS,\n"
+			"or USB2Video [UNIT number] [MODE number] [SAVE].\n" );
 
 		return ( result );
 	}
@@ -520,7 +520,7 @@ U32 camera;
 
 		if ( error )
 		{
-			Printf( "Could not set camera mode %ld (error %ld). Run USB2VideoTest UNIT %ld MODES to list modes.\n",
+			Printf( "Could not set camera mode %ld (error %ld). Run USB2Video UNIT %ld MODES to list modes.\n",
 				mode, error, unit );
 			goto close_device;
 		}
@@ -767,7 +767,7 @@ close_timer:
 
 	if ( options[5] )
 	{
-		DebugPrintF( "USB2VideoTest: closing timer.device\n" );
+		DebugPrintF( "USB2Video: closing timer.device\n" );
 	}
 
 	CloseDevice( & timer->Request );
@@ -786,7 +786,7 @@ close_device:
 	{
 		if ( options[5] )
 		{
-			DebugPrintF( "USB2VideoTest: closing usb2video.device\n" );
+			DebugPrintF( "USB2Video: closing usb2video.device\n" );
 		}
 
 		CloseDevice( (PTR) ioreq );
@@ -798,7 +798,7 @@ cleanup:
 
 	if ( options[5] )
 	{
-		DebugPrintF( "USB2VideoTest: cleanup complete\n" );
+		DebugPrintF( "USB2Video: cleanup complete\n" );
 	}
 
 	return ( result );

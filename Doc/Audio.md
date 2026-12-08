@@ -35,7 +35,7 @@ The command supports master volume or a mono channel control on a simple
 UAC1, UAC2 or non-BADD UAC3 signal path. AHI keeps its software playback and capture gain
 controls available on every compatible stream.
 
-Run `USB2AudioTest GAINRANGES INPUT ID` or `USB2AudioTest GAINRANGES OUTPUT ID` for
+Run `USB2Audio GAINRANGES INPUT ID` or `USB2Audio GAINRANGES OUTPUT ID` for
 a UAC2 or non-BADD UAC3 endpoint with a hardware volume feature selected by the driver.
 The diagnostic reports the current value and up to 32 ordered subranges
 in 1/256 dB. A zero step denotes a fixed value, and the USB silence code
@@ -60,11 +60,11 @@ Set `io_Data` to a buffer of at least `sizeof(U32)` bytes and
 `sizeof(U32)`.
 It returns `IOERR_NOCMD` when the source has no read-only Clock Validity
 control, and `AUDIO_ERR_CLOCK_QUERY` for a failed or malformed reply.
-Use `USB2AudioTest LIST` to find an endpoint ID and run
-`USB2AudioTest CLOCK INPUT ID` or `USB2AudioTest CLOCK OUTPUT ID`.
+Use `USB2Audio LIST` to find an endpoint ID and run
+`USB2Audio CLOCK INPUT ID` or `USB2Audio CLOCK OUTPUT ID`.
 The diagnostic reads the clock without starting PCM transfers.
 
-`USB2AudioTest CLOCKRATE INPUT ID` and `USB2AudioTest CLOCKRATE OUTPUT ID`
+`USB2Audio CLOCKRATE INPUT ID` and `USB2Audio CLOCKRATE OUTPUT ID`
 read the live sampling frequency at the USB stream terminal when a Clock Source is available. This is the
 selected Clock Source frequency adjusted by any Clock Multipliers on the path.
 `AUDIO_CMD_GET_CLOCK_RATE` takes an `IOStdReq` and a buffer of at least
@@ -98,9 +98,9 @@ a master mute control.
 Capture samples already buffered by the driver keep their original values
 when the hardware mute changes.
 
-Use `USB2AudioTest LIST` to find the endpoint ID. Run
-`USB2AudioTest MUTE INPUT ID [ON|OFF]` for capture or
-`USB2AudioTest MUTE OUTPUT ID [ON|OFF]` for playback.
+Use `USB2Audio LIST` to find the endpoint ID. Run
+`USB2Audio MUTE INPUT ID [ON|OFF]` for capture or
+`USB2Audio MUTE OUTPUT ID [ON|OFF]` for playback.
 The tool confirms writes by reading back the value. The hardware control
 is independent of AHI software gain. It may affect every stream sharing
 that physical control.
@@ -118,19 +118,19 @@ make -C Drivers/Audio/Test
 
 Install the matching USB2 stack and copy `cls_Audio.Driver` and `cls_Audio.Class` to
 `LIBS:USB2/`. Reboot after installing `cls_Audio.Class` so the USB2 stack
-loads the class rule at startup. The archive places `USB2AudioTest` in
+loads the class rule at startup. The archive places `USB2Audio` in
 `Tools/`. Stop the webcam preview before testing the microphone on the same
 EHCI controller.
-Run `USB2AudioTest` on AmigaOS and speak while it records. It saves one
+Run `USB2Audio` on AmigaOS and speak while it records. It saves one
 second to `RAM:usb2audio.wav` and prints the peak sample level. Capture
 times out after ten seconds and can be interrupted with Ctrl+C. Run
-`USB2AudioTest PLAY` to play a short test tone on a supported USB output
-or `USB2AudioTest PLAY RAM:usb2audio.wav` to play back the recording.
+`USB2Audio PLAY` to play a short test tone on a supported USB output
+or `USB2Audio PLAY RAM:usb2audio.wav` to play back the recording.
 
 File playback accepts mono, stereo, or four-channel PCM16 WAV and converts it
 to the output unit's sample rate and channel count. Both the file and converted samples
 must fit in their respective 32 MiB buffers.
-If capture unit 0 will not open, `USB2AudioTest CHECK` reports the driver
+If capture unit 0 will not open, `USB2Audio CHECK` reports the driver
 paths, the loaded driver version, and whether the audio device is registered.
 
 See the [AHI guide](AHI.md) for the playback and recording modes.
@@ -286,8 +286,8 @@ audio packet synchronization header. The HDCP 2.3 Interface Independent
 Adaptation specification assigns its core functions to hardware.
 
 ```text
-USB2AudioTest HDCP
-USB2AudioTest HDCP subheader.bin
+USB2Audio HDCP
+USB2Audio HDCP subheader.bin
 ```
 
 The first command opens AmiSSL 5.16 or 6.1 (or a compatible later release)
@@ -311,9 +311,9 @@ endpoint remains outside this path.
 
 ## Select an input or output
 
-`USB2AudioTest LIST` shows the attached streams, their IDs, channels, rates,
+`USB2Audio LIST` shows the attached streams, their IDs, channels, rates,
 and whether each is busy. To test a specific stream, run
-`USB2AudioTest INPUT <ID>` or `USB2AudioTest OUTPUT <ID> [WAV file]`.
+`USB2Audio INPUT <ID>` or `USB2Audio OUTPUT <ID> [WAV file]`.
 See [AHI playback](AHI.md) to set a default output.
 
 ### Native PCM formats
@@ -334,11 +334,11 @@ back the selected format and rate. `BitsPerSample` counts valid bits and
 `AudioPCM_SampleBytes` in `<devices/usb2pcm.h>` returns the storage width.
 Alternates on the same interface share one stream slot.
 
-`USB2AudioTest NATIVE OUTPUT ID S24` plays a test tone in packed PCM24.
-`USB2AudioTest NATIVE INPUT ID S24_32` records to `RAM:usb2audio.wav`
+`USB2Audio NATIVE OUTPUT ID S24` plays a test tone in packed PCM24.
+`USB2Audio NATIVE INPUT ID S24_32` records to `RAM:usb2audio.wav`
 with a 32-bit container and 24 valid bits. Additional selectors are
 `S8`, `U8`, `S16`, and `S32`. Omit the encoding to use the default
-format shown by `USB2AudioTest LIST`. The existing WAV playback command
+format shown by `USB2Audio LIST`. The existing WAV playback command
 uses PCM16. Native capture preserves valid sample bits, including conversion
 from signed USB PCM8 to unsigned WAV storage.
 
@@ -384,25 +384,25 @@ native formats described above also apply to compatible UAC2 devices.
 [USB-IF UAC2 Clock Multipliers, §§3.13.11.3 and 5.2.5.3](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=99)
 
 Install both the updated `cls_Audio.Class` and `cls_Audio.Driver` and reboot.
-Use `USB2AudioTest PLAY` for playback or `USB2AudioTest` for capture.
+Use `USB2Audio PLAY` for playback or `USB2Audio` for capture.
 UAC2 has passed descriptor tests and awaits hardware testing.
 
 ## Hardware validation
 
 Microphone capture was verified on an AmigaOne X5000/20 with a Logitech
 `046D:0826` webcam. After programming the endpoint's fixed rate at the
-start of recording, `USB2AudioTest` saved a one-second, 16 kHz mono PCM16
+start of recording, `USB2Audio` saved a one-second, 16 kHz mono PCM16
 WAV with a peak sample level of 4,170 out of 32,768. WAV playback was
 verified on the same machine with a C-Media `0D8C:0014` adapter through EHCI.
 During live monitoring, 44.1 kHz stereo PCM16 used one split per 1 ms USB
 frame and had far fewer short writes than 48 kHz. The remaining logged
 misses each dropped one packet. Use the rate chooser in
-[USB2VideoTest](Video.md) to compare both rates.
+[USB2Video](Video.md) to compare both rates.
 
 ## UAC2 channel mute and volume
 
-`USB2AudioTest CHANNELMUTE INPUT|OUTPUT ID CHANNEL` reads hardware mute
-on one PCM channel of an idle UAC2 endpoint. Use `USB2AudioTest LIST`
+`USB2Audio CHANNELMUTE INPUT|OUTPUT ID CHANNEL` reads hardware mute
+on one PCM channel of an idle UAC2 endpoint. Use `USB2Audio LIST`
 to find endpoint IDs. Channel numbering starts at 1. The endpoint must
 have an unambiguous Feature Unit on the signal path for that channel.
 The diagnostic supports single-source paths and checks that playback
@@ -415,7 +415,7 @@ continues to use the master control.
 [USB-IF UAC2 Feature Unit](https://usb.org/sites/default/files/Audio2_with_Errata_and_ECN_through_Sep_14_2026.pdf#page=59)
 
 
-`USB2AudioTest CHANNELGAIN INPUT|OUTPUT ID CHANNEL` reads hardware volume
+`USB2Audio CHANNELGAIN INPUT|OUTPUT ID CHANNEL` reads hardware volume
 through the same idle UAC2 unit and signal-path checks. A readable
 Volume control is sufficient. Set `io_Offset` to the PCM channel and
 issue `AUDIO_CMD_GET_CHANNEL_GAIN` with space for one native `S32`.
@@ -423,7 +423,7 @@ A successful reply returns volume in 1/256 dB, with `AUDIO_GAIN_SILENCE`
 representing silence.
 
 
-Use `USB2AudioTest CHANNELGAINRANGES INPUT|OUTPUT ID CHANNEL` to read
+Use `USB2Audio CHANNELGAINRANGES INPUT|OUTPUT ID CHANNEL` to read
 the channel's volume subranges and current value. The device command
 `AUDIO_CMD_GET_CHANNEL_GAIN_RANGES` uses the same buffer as
 `AUDIO_CMD_GET_GAIN_RANGES`, with the channel in `io_Offset`.
@@ -443,9 +443,9 @@ The matching device commands are `AUDIO_CMD_SET_CHANNEL_MUTE` and
 
 ## Hardware automatic gain
 
-`USB2AudioTest AGC INPUT ID CHANNEL [ON|OFF]` reads or changes hardware
+`USB2Audio AGC INPUT ID CHANNEL [ON|OFF]` reads or changes hardware
 automatic gain on a compatible idle UAC2 or UAC4 PCM capture endpoint. Choose channel 0 for
-the master control or a 1-based PCM channel. Use `USB2AudioTest LIST` to
+the master control or a 1-based PCM channel. Use `USB2Audio LIST` to
 find the endpoint ID. Reads require a readable Feature Unit control.
 Writes also require write permission and an unambiguous path owned by
 that capture stream. The driver confirms a write with a readback. Query
@@ -458,13 +458,13 @@ Applications use `AUDIO_CMD_GET_AUTOMATIC_GAIN` or
 
 ## UAC2 capture input gain
 
-Use `USB2AudioTest INPUTGAIN INPUT ID CHANNEL [VALUE]` to read or change the
+Use `USB2Audio INPUTGAIN INPUT ID CHANNEL [VALUE]` to read or change the
 hardware Input Gain of an idle UAC2 PCM capture endpoint. Channel 0 selects
 the master and channels 1 and 2 select logical PCM channels, if present.
 Input Gain controls the capture input independently of Volume and automatic
 gain. Values are signed integers in units of 1/256 dB, from -32767 to 32767.
 
-`USB2AudioTest INPUTGAINRANGES INPUT ID CHANNEL` reports the current gain and
+`USB2Audio INPUTGAINRANGES INPUT ID CHANNEL` reports the current gain and
 the device's supported subranges and steps. Reading requires an unambiguous
 single-source capture path. Writing also requires a writable control on an
 unshared path. The driver checks the value against the reported subranges and

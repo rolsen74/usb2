@@ -14,7 +14,7 @@
 
 struct USB2IFace *IUSB2;
 
-static const char Version[] __attribute__((used)) = "$VER: USB2DVBTest 1.0 (25.11.2026)";
+static const char Version[] __attribute__((used)) = "$VER: USB2DVB 1.0 (25.11.2026)";
 
 enum
 {
@@ -105,7 +105,7 @@ main( void )
 
 	if ( ! args )
 	{
-		PrintFault( IoErr(), "USB2DVBTest" );
+		PrintFault( IoErr(), "USB2DVB" );
 
 		return ( RETURN_FAIL );
 	}

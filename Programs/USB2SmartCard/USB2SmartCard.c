@@ -488,7 +488,7 @@ main( void )
 
 	if ( ! args )
 	{
-		IDOS->PrintFault( IDOS->IoErr(), "USB2SmartCardTest" );
+		IDOS->PrintFault( IDOS->IoErr(), "USB2SmartCard" );
 
 		return ( RETURN_ERROR );
 	}

@@ -4,7 +4,7 @@
 
 .PHONY: all clean
 
-TARGET := USB2SmartCardTest
+TARGET := USB2SmartCard
 OBJDIR := obj
 BINDIR := bin
 HOSTOS := $(shell uname)

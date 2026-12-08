@@ -1483,18 +1483,18 @@ S32 error;
 	}
 	else if ( argc > 1 )
 	{
-		Printf( "Usage: USB2AudioTest [LIST|PLAY [WAV file]|AHI [STEREO|VOLUME [8|16|24|32]|RECORD|DUPLEX]|CHECK|INPUT ID|OUTPUT ID [WAV file]]\n" );
-		Printf( "       USB2AudioTest NATIVE INPUT|OUTPUT ID [S8|U8|S16|S24|S24_32|S32]\n" );
-		Printf( "       USB2AudioTest CLOCK|CLOCKRATE INPUT|OUTPUT ID\n" );
-		Printf( "       USB2AudioTest MUTE INPUT|OUTPUT ID [ON|OFF]\n" );
-		Printf( "       USB2AudioTest CHANNELMUTE INPUT|OUTPUT ID CHANNEL [ON|OFF]\n" );
-		Printf( "       USB2AudioTest CHANNELGAIN INPUT|OUTPUT ID CHANNEL [VALUE|SILENCE]\n" );
-		Printf( "       USB2AudioTest GAINRANGES INPUT|OUTPUT ID\n" );
-		Printf( "       USB2AudioTest HDCP [18-byte subheader file]\n" );
-		Printf( "       USB2AudioTest CHANNELGAINRANGES INPUT|OUTPUT ID CHANNEL\n" );
-		Printf( "       USB2AudioTest AGC INPUT ID CHANNEL [ON|OFF]\n" );
-		Printf( "       USB2AudioTest INPUTGAIN INPUT ID CHANNEL [VALUE]\n" );
-		Printf( "       USB2AudioTest INPUTGAINRANGES INPUT ID CHANNEL\n" );
+		Printf( "Usage: USB2Audio [LIST|PLAY [WAV file]|AHI [STEREO|VOLUME [8|16|24|32]|RECORD|DUPLEX]|CHECK|INPUT ID|OUTPUT ID [WAV file]]\n" );
+		Printf( "       USB2Audio NATIVE INPUT|OUTPUT ID [S8|U8|S16|S24|S24_32|S32]\n" );
+		Printf( "       USB2Audio CLOCK|CLOCKRATE INPUT|OUTPUT ID\n" );
+		Printf( "       USB2Audio MUTE INPUT|OUTPUT ID [ON|OFF]\n" );
+		Printf( "       USB2Audio CHANNELMUTE INPUT|OUTPUT ID CHANNEL [ON|OFF]\n" );
+		Printf( "       USB2Audio CHANNELGAIN INPUT|OUTPUT ID CHANNEL [VALUE|SILENCE]\n" );
+		Printf( "       USB2Audio GAINRANGES INPUT|OUTPUT ID\n" );
+		Printf( "       USB2Audio HDCP [18-byte subheader file]\n" );
+		Printf( "       USB2Audio CHANNELGAINRANGES INPUT|OUTPUT ID CHANNEL\n" );
+		Printf( "       USB2Audio AGC INPUT ID CHANNEL [ON|OFF]\n" );
+		Printf( "       USB2Audio INPUTGAIN INPUT ID CHANNEL [VALUE]\n" );
+		Printf( "       USB2Audio INPUTGAINRANGES INPUT ID CHANNEL\n" );
 
 		return ( result );
 	}

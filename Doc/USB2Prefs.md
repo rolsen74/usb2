@@ -171,7 +171,7 @@ handle, USB2 applies the policy before the first full-boot announcement.
 ## Using the defaults
 
 - AHI uses the Audio preference for each new allocation.
-- `USB2VideoTest` and `USB2Bluetooth` use the preference when you omit
+- `USB2Video` and `USB2Bluetooth` use the preference when you omit
   `UNIT`. An explicit unit overrides the preference. Use the matching
   Bluetooth2 module and USB Bluetooth class driver with `USB2Bluetooth`.
 - Applications can open `usb2ethernet.device`, `usb2serial.device`,

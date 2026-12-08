@@ -15,16 +15,16 @@ then connect the reader. Run these commands from a Shell in the archive's
 `usb2/Tools/` directory.
 
 ```text
-USB2SmartCardTest
-USB2SmartCardTest UNIT=0 SLOT=0
-USB2SmartCardTest UNIT=0 SLOT=0 ATR
-USB2SmartCardTest UNIT=0 WATCH
-USB2SmartCardTest UNIT=0 CAPABILITIES
-USB2SmartCardTest UNIT=0 SLOT=0 PARAMETERS
-USB2SmartCardTest UNIT=0 SLOT=0 APDUFILE=Work:command.bin
-USB2SmartCardTest UNIT=0 SLOT=0 SHORTFILE=Work:short.bin
-USB2SmartCardTest UNIT=0 SLOT=0 POWEROFF
-USB2SmartCardTest UNIT=0 SLOT=0 ATR VOLTAGE=2
+USB2SmartCard
+USB2SmartCard UNIT=0 SLOT=0
+USB2SmartCard UNIT=0 SLOT=0 ATR
+USB2SmartCard UNIT=0 WATCH
+USB2SmartCard UNIT=0 CAPABILITIES
+USB2SmartCard UNIT=0 SLOT=0 PARAMETERS
+USB2SmartCard UNIT=0 SLOT=0 APDUFILE=Work:command.bin
+USB2SmartCard UNIT=0 SLOT=0 SHORTFILE=Work:short.bin
+USB2SmartCard UNIT=0 SLOT=0 POWEROFF
+USB2SmartCard UNIT=0 SLOT=0 ATR VOLTAGE=2
 ```
 
 The first command lists readers. The second checks whether a card is
