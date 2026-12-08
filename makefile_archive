@@ -282,7 +282,9 @@ build_ecm: | build_dir_tree
 
 build_pci_ethernet: | build_dir_tree
 	$(MAKE) -C Drivers/Ethernet/E1000
+	$(MAKE) -C Drivers/Ethernet/E1000E
 	cp Drivers/Ethernet/E1000/bin/pci_E1000.Driver $(BINDIR)/usb2/Libs/USB2
+	cp Drivers/Ethernet/E1000E/bin/pci_E1000E.Driver $(BINDIR)/usb2/Libs/USB2
 
 ###########################################################################
 

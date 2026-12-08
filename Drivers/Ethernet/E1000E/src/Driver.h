@@ -1,0 +1,11 @@
+#ifndef PCI_ETHERNET_DRIVER_H
+#define PCI_ETHERNET_DRIVER_H
+
+#define PCI_ETH_DRIVER "pci_E1000E.Driver"
+#define PCI_ETH_TITLE "Intel 82574L Gigabit Ethernet"
+#define PCI_ETH_VENDOR 0x8086
+#define PCI_ETH_PRODUCT 0x10d3
+#define INTEL_ENABLE_DESCRIPTOR_QUEUES
+#define PCI_ETH_BPS 1000000000U
+
+#endif

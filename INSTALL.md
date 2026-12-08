@@ -117,6 +117,7 @@ load during USB2 startup.
 | QEMU device | Driver | PCI ID |
 | --- | --- | --- |
 | `e1000` | `pci_E1000.Driver` | `8086:100e` |
+| `e1000e` | `pci_E1000E.Driver` | `8086:10d3` |
 
 For example, use `-netdev user,id=guestnet -device e1000,netdev=guestnet`
 to attach an e1000 to the Sam460ex guest. In an existing launcher, replace
