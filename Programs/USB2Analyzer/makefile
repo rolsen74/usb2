@@ -34,9 +34,6 @@ CFLAGS		+= -mcrt=newlib
 # We do not want a clib
 LDFLAGS		:= -mcrt=newlib
 
-# Use Linker script
-#LDFLAGS		+= -T usb2.ld
-
 # Put link data into this file
 #LDFLAGS		+= -Wl,--cref,-M,-Map=usb2.map
 

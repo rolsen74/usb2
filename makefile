@@ -46,9 +46,6 @@ CFLAGS		+= -fno-builtin
 # We do not want a clib
 LDFLAGS		:= -nostartfiles
 
-# Use Linker script
-#LDFLAGS		+= -T usb2.ld
-
 # Remove unused data .. super strip
 #LDFLAGS		+= -Wl,--gc-sections
 
