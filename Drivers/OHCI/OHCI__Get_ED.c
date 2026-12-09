@@ -129,7 +129,7 @@ OHCI_Get_EDBuffer ( struct USB2_HCDNode * hn, struct RealRequest * ioreq )
 	ed	= (struct OHCI_ED *)mem;
 
 	/* Fill the ED */
-	ed->ed_flags  = OHCI_Desc32( hn, val );
+	ed->ed_flags  = OHCI_DESC32( val );
 	ed->ed_tailp  = 0;
 	ed->ed_headp  = 0;
 	ed->ed_nexted = 0;

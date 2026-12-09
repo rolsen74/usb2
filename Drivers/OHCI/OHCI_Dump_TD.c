@@ -68,7 +68,7 @@ U32 be;
 
 	IExec->DebugPrintF( "TD(%p) at 0x%08lx:\n", td, td->ptd_self_phy );
 
-	flags = OHCI_Desc32( hn, td->td_flags );
+	flags = OHCI_DESC32( td->td_flags );
 	IExec->DebugPrintF( "  flags....: 0x%08lx\n", flags );
 
 	IExec->DebugPrintF( "             CC=%lx EC=%lx T=%lx DI=%lx DP=%lx R=%lx\n",
@@ -79,13 +79,13 @@ U32 be;
 		(( flags & OHCI_TD_DP_MASK ) >> 19),
 		(( flags & OHCI_TD_R ) >> 18) );
 
-	cbp = OHCI_Desc32( hn, td->td_cbp );
+	cbp = OHCI_DESC32( td->td_cbp );
 	IExec->DebugPrintF( "  cbp......: 0x%08lx\n", cbp );
 
-	nexttd = OHCI_Desc32( hn, td->td_nexttd );
+	nexttd = OHCI_DESC32( td->td_nexttd );
 	IExec->DebugPrintF( "  nexttd...: 0x%08lx\n", nexttd );
 
-	be = OHCI_Desc32( hn, td->td_be );
+	be = OHCI_DESC32( td->td_be );
 	IExec->DebugPrintF( "  be.......: 0x%08lx\n", be );
 
 	IExec->DebugPrintF( "     /* Private */\n" );

@@ -339,6 +339,8 @@ struct _OHCI
 {
 //	U32							InitConnect;
 
+	U32 ( *ConvertDesc32 ) ( U32 value );
+
 	struct USB2_Signal			Signal_WDH;
 
 	U32				    		Frame_Interval;

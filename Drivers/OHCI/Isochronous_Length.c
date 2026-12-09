@@ -36,7 +36,7 @@ OHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 
 	for ( itd = req->req_HCD.OHCI.IsoHead; ( itd ) && ( itd->Next ); itd = itd->Next )
 	{
-		status = OHCI_Desc32( hn, itd->itd_psw[0] ) & 0xffff;
+		status = OHCI_DESC32( itd->itd_psw[0] ) & 0xffff;
 		code = status >> 12;
 		okay = ( code == OHCI_CC_NO_ERROR ) ||
 			( in && req->req_Public.io_AllowShortPackets && ( code == OHCI_CC_DATA_UNDERRUN ) );

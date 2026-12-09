@@ -79,7 +79,7 @@ OHCI_Control_Length( struct USB2_HCDNode *hn, struct RealRequest *ioreq )
 		// The dummy tail is never executed.
 		for ( td = ed->ped_first_td ; ( td ) && ( td->ptd_virt_next ) ; td = td->ptd_virt_next )
 		{
-			status = OHCI_TD_GET_CC( OHCI_Desc32( hn, td->td_flags ) );
+			status = OHCI_TD_GET_CC( OHCI_DESC32( td->td_flags ) );
 
 			switch ( status )
 			{
@@ -136,8 +136,8 @@ OHCI_Control_Length( struct USB2_HCDNode *hn, struct RealRequest *ioreq )
 				continue;
 			}
 
-			cbp = OHCI_Desc32( hn, td->td_cbp );
-			end = OHCI_Desc32( hn, td->td_be );
+			cbp = OHCI_DESC32( td->td_cbp );
+			end = OHCI_DESC32( td->td_be );
 			remaining = ( cbp && ( end >= cbp ) ) ? end - cbp + 1 : 0;
 
 			if ( remaining > td->ptd_buffer_size )

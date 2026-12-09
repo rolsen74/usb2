@@ -84,14 +84,14 @@ S32 retval;
 		U32 head;
 		U16 elapsed;
 
-		head = OHCI_Desc32( hn, *(volatile U32 *) &ed->ed_headp );
+		head = OHCI_DESC32( *(volatile U32 *) &ed->ed_headp );
 
 		if ( ( head & OHCI_HALTED ) && ( ioreq->req_EndPoint->ep_Type == EPATT_Type_Isochronous ) )
 		{
 			ioreq->req_Public.io_Error = USB2Err_Host_HostError;
 		}
 
-		retval = ( ( head & OHCI_HALTED ) || ( ( head & OHCI_HEADMASK ) == OHCI_Desc32( hn, ed->ed_tailp ) ) );
+		retval = ( ( head & OHCI_HALTED ) || ( ( head & OHCI_HEADMASK ) == OHCI_DESC32( ed->ed_tailp ) ) );
 
 		if ( ( ! retval ) && ( ioreq->req_EndPoint->ep_Type == EPATT_Type_Isochronous ) )
 		{

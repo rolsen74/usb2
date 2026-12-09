@@ -16,7 +16,7 @@
 SEC_CODE S32
 OHCI_UnlinkPeriodic( struct USB2_HCDNode *hn, struct OHCI_ED *previous, struct OHCI_ED *ed )
 {
-	ed->ed_flags = OHCI_Desc32( hn, OHCI_Desc32( hn, ed->ed_flags ) | OHCI_ED_SKIP );
+	ed->ed_flags = OHCI_DESC32( OHCI_DESC32( ed->ed_flags ) | OHCI_ED_SKIP );
 
 	__asm__ volatile ( "sync" ::: "memory" );
 

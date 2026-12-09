@@ -95,13 +95,13 @@ S32 err;
 
 	// Count every queued data TD up to the dummy tail.
 	td = ed->ped_first_td;
-	tail = OHCI_Desc32( hn, ed->ed_tailp );
+	tail = OHCI_DESC32( ed->ed_tailp );
 
 	while( ( td ) && ( td->ptd_self_phy != tail ) )
 	{
-		BE  	= OHCI_Desc32( hn, td->td_be );
-		CBP		= OHCI_Desc32( hn, td->td_cbp );
-		status	= OHCI_TD_GET_CC( OHCI_Desc32( hn, td->td_flags ) );
+		BE  	= OHCI_DESC32( td->td_be );
+		CBP		= OHCI_DESC32( td->td_cbp );
+		status	= OHCI_TD_GET_CC( OHCI_DESC32( td->td_flags ) );
 		size	= td->ptd_buffer_size;
 
 		/**/ if ( CBP == 0 )

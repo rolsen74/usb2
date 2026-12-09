@@ -109,8 +109,8 @@ OHCI_Get_8kBuffer ( struct USB2_HCDNode * hn, struct OHCI_TD * td, PTR data, U32
 
 	if ( td )
 	{
-		td->td_cbp			= OHCI_Desc32( hn, phy );
-		td->td_be			= OHCI_Desc32( hn, phy + len - 1 );
+		td->td_cbp			= OHCI_DESC32( phy );
+		td->td_be			= OHCI_DESC32( phy + len - 1 );
 		td->ptd_buffer_virt = mem;
 		td->ptd_buffer_phy	= phy;
 		td->ptd_buffer_size = len;

@@ -49,6 +49,22 @@
 
 // --
 
+static SEC_CODE U32
+OHCI_Desc32BE ( U32 value )
+{
+	return ( BE_SWAP32 ( value ) );
+}
+
+// --
+
+static SEC_CODE U32
+OHCI_Desc32LE ( U32 value )
+{
+	return ( LE_SWAP32 ( value ) );
+}
+
+// --
+
 SEC_CODE S32
 OHCI_Chip_Preinit ( struct USB2_HCDNode * hn )
 {
@@ -96,6 +112,9 @@ OHCI_Chip_Preinit ( struct USB2_HCDNode * hn )
 	}
 
 	hn->hn_HUB_NumPorts = ports;
+
+	// The Sam440ep onboard controller uses big-endian DMA descriptors.
+	hn->hn_HCD.OHCI.ConvertDesc32 = hn->hn_HCDType == HCDTYPE_SAM440 ? OHCI_Desc32BE : OHCI_Desc32LE;
 
 	// --
 

@@ -17,12 +17,7 @@
 
 /***************************************************************************/
 
-// The Sam440ep onboard controller uses big-endian DMA descriptors.
-static inline U32
-OHCI_Desc32( const struct USB2_HCDNode *hn, U32 value )
-{
-	return ( hn->hn_HCDType == HCDTYPE_SAM440 ? value : LE_SWAP32( value ) );
-}
+#define OHCI_DESC32( x ) hn->hn_HCD.OHCI.ConvertDesc32 ( ( x ) )
 
 SEC_CODE S32 OHCI_Isochronous_Build( struct USB2_HCDNode *hn, struct RealRequest *req );
 SEC_CODE void OHCI_Isochronous_Add( struct USB2_HCDNode *hn, struct RealRequest *req );

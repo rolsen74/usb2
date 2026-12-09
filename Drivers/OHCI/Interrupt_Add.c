@@ -73,7 +73,7 @@ U32 slot;
 
 	__asm__ volatile ( "sync" ::: "memory" );
 
-	ed->ed_nexted		= OHCI_Desc32( hn, new->ped_self_phy );
+	ed->ed_nexted		= OHCI_DESC32( new->ped_self_phy );
 	ed->ped_virt_next	= new;
 
 	// --

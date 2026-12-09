@@ -153,13 +153,13 @@ U32 l;
 
 		if ( last )
 		{
-			last->td_nexttd		= OHCI_Desc32( hn, data->ptd_self_phy );
+			last->td_nexttd		= OHCI_DESC32( data->ptd_self_phy );
 			last->ptd_virt_next	= data;
 		}
 		else
 		{
 			val = data->ptd_self_phy | ( ep->ep_DataToggle ? OHCI_TOGGLECARRY : 0 );
-			ed->ed_headp		= OHCI_Desc32( hn, val );
+			ed->ed_headp		= OHCI_DESC32( val );
 			ed->ped_first_td	= data;
 		}
 
@@ -181,7 +181,7 @@ U32 l;
 			val |= OHCI_TD_R;
 		}
 
-		data->td_flags = OHCI_Desc32( hn, val );
+		data->td_flags = OHCI_DESC32( val );
 
 		// -=-
 
@@ -209,9 +209,9 @@ U32 l;
 		}
 
 		val = OHCI_TD_OUT | OHCI_TD_NOCC | OHCI_TD_TOGGLE_CARRY | OHCI_TD_SET_DI( 1 );
-		data->td_flags = OHCI_Desc32( hn, val );
+		data->td_flags = OHCI_DESC32( val );
 
-		last->td_nexttd		= OHCI_Desc32( hn, data->ptd_self_phy );
+		last->td_nexttd		= OHCI_DESC32( data->ptd_self_phy );
 		last->ptd_virt_next	= data;
 		last = data;
 	}
@@ -226,11 +226,11 @@ U32 l;
 		goto bailout;
 	}
 
-	last->td_nexttd		= OHCI_Desc32( hn, dummy->ptd_self_phy );
+	last->td_nexttd		= OHCI_DESC32( dummy->ptd_self_phy );
 	last->ptd_virt_next	= dummy;
 
 	/* Link TD into ED */
-	ed->ed_tailp		= OHCI_Desc32( hn, dummy->ptd_self_phy );
+	ed->ed_tailp		= OHCI_DESC32( dummy->ptd_self_phy );
 
 	/* -- Done -- */
 

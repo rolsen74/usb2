@@ -83,7 +83,7 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 		return ( TRUE );
 	}
 
-	ed->ed_flags = OHCI_Desc32( hn, OHCI_Desc32( hn, ed->ed_flags ) | OHCI_ED_FORMAT_ISO |
+	ed->ed_flags = OHCI_DESC32( OHCI_DESC32( ed->ed_flags ) | OHCI_ED_FORMAT_ISO |
 		( in ? OHCI_ED_DIR_IN : OHCI_ED_DIR_OUT ) );
 	link = &req->req_HCD.OHCI.IsoHead;
 	offset = 0;
@@ -110,7 +110,7 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 		if ( index == count )
 		{
 			// OHCI requires a dummy tail which is never processed.
-			ed->ed_tailp = OHCI_Desc32( hn, physical );
+			ed->ed_tailp = OHCI_DESC32( physical );
 			break;
 		}
 
@@ -129,11 +129,11 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 		}
 
 		itd->Length = size;
-		itd->itd_flags = OHCI_Desc32( hn, OHCI_TD_NOCC | ( index + 1 == count ? 0 : OHCI_TD_NOINTR ) );
-		itd->itd_bp0 = OHCI_Desc32( hn, physical );
+		itd->itd_flags = OHCI_DESC32( OHCI_TD_NOCC | ( index + 1 == count ? 0 : OHCI_TD_NOINTR ) );
+		itd->itd_bp0 = OHCI_DESC32( physical );
 		// Buffer End is inclusive. Equal effective offsets encode an empty packet.
-		itd->itd_be = OHCI_Desc32( hn, physical + OHCI_ITD_DATA + size - 1 );
-		itd->itd_psw[0] = OHCI_Desc32( hn, 0xe000U | OHCI_ITD_DATA );
+		itd->itd_be = OHCI_DESC32( physical + OHCI_ITD_DATA + size - 1 );
+		itd->itd_psw[0] = OHCI_DESC32( 0xe000U | OHCI_ITD_DATA );
 
 		if ( ! in )
 		{
@@ -143,7 +143,7 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 		offset += packet;
 	}
 
-	ed->ed_headp = OHCI_Desc32( hn, req->req_HCD.OHCI.IsoHead->Physical );
+	ed->ed_headp = OHCI_DESC32( req->req_HCD.OHCI.IsoHead->Physical );
 
 	frame = PCI_READLONG( OHCI_FM_NUMBER ) & 0xffff;
 	distance = OHCI_ISO_LEAD;
