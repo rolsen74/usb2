@@ -87,8 +87,9 @@ static struct _FindStruct _FindList[] =
 {	FT1_Onboard,	FT2_EHCI, FE_Little,	HCDTYPE_P5040,	MACHINETYPE_X5000_40,	0xfe210100, 16 + 16 + 28 },
 {	FT1_Onboard,	FT2_EHCI, FE_Little,	HCDTYPE_P5020,	MACHINETYPE_X5000_20,	0xfe211100, 16 + 16 + 29 },
 {	FT1_Onboard,	FT2_EHCI, FE_Little,	HCDTYPE_P5040,	MACHINETYPE_X5000_40,	0xfe211100, 16 + 16 + 29 },
-{	FT1_Onboard,	FT2_EHCI, FE_Little,	HCDTYPE_TABOR,	MACHINETYPE_A1222,		0xffe22100, 16 + 16 + 29 },
-{	FT1_Onboard,	FT2_EHCI, FE_Little,	HCDTYPE_TABOR,	MACHINETYPE_A1222,		0xffe23100, 16 + 16 + 30 },
+// A1222 uses P1022 MPIC sources 28 and 46, plus the 16 Exec interrupt slots.
+{	FT1_Onboard,	FT2_EHCI, FE_Little,	HCDTYPE_TABOR,	MACHINETYPE_A1222,		0xffe22100, 16 + 28 },
+{	FT1_Onboard,	FT2_EHCI, FE_Little,	HCDTYPE_TABOR,	MACHINETYPE_A1222,		0xffe23100, 16 + 46 },
 {	FT1_Onboard,	FT2_EHCI, FE_Little,	HCDTYPE_SAM460,	MACHINETYPE_SAM460,		0xe20d0400, 16 + 93 },
 {	FT1_PCI,		FT2_EHCI, 0,			HCDTYPE_EHCI,	0,						0x000c0320,	0 },
 
@@ -145,8 +146,6 @@ struct USB2_HCDNode *node;
 		goto bailout;
 	}
 
-	NODE_ADDTAIL( & usbbase->usb_HCDHeader, node );
-
 	// --
 
 	node->hn_PCIDevIOBase 	= fs->fs_IOBase;
@@ -183,6 +182,21 @@ struct USB2_HCDNode *node;
 	#ifdef DRV_EHCI
 	else if ( fs->fs_Type2 == FT2_EHCI )
 	{
+		if ( fs->fs_HCDType == HCDTYPE_TABOR )
+		{
+			U32 params;
+
+			params = node->HCD_ReadLong( node, EHCI_HCSPARAMS );
+
+			// Firmware can leave an A1222 controller with no usable ports.
+			if ( ! EHCI_HCS_N_PORTS( params ) )
+			{
+				HCD_FREE( node );
+
+				goto bailout;
+			}
+		}
+
 		in->ehci++;
 		node->hn_IsEHCI = TRUE;
 
@@ -229,6 +243,8 @@ struct USB2_HCDNode *node;
 		MEM_COPY( (PTR) & XHCIFunctions, & node->HCD_Functions, sizeof( struct HCDFunctions ));
 	}
 	#endif
+
+	NODE_ADDTAIL( & usbbase->usb_HCDHeader, node );
 
 bailout:
 
