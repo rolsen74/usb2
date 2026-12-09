@@ -86,7 +86,7 @@ HID_TouchPad_Frame( struct USBBase *usbbase, struct HID_ReportNode *rn )
 		rn->TouchPadCarryY = 0;
 	}
 
-	for ( index = 0; index < count; index++ )
+	for ( index = 0; ( index < count ) && ( index < sizeof( ids ) / sizeof( ids[0] ) ); index++ )
 	{
 		rn->TouchPadID[index] = ids[index];
 	}

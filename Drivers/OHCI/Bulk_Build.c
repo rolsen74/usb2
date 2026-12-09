@@ -72,6 +72,15 @@ U32 l;
 
 	TASK_NAME_ENTER( "OHCI : OHCI_Bulk_Build" );
 
+	if ( ! hn->hn_HCD.OHCI.Bulk_Head )
+	{
+		ioreq->req_Public.io_Error = USB2Err_Host_HostError;
+
+		TASK_NAME_LEAVE();
+
+		return ( TRUE );
+	}
+
 //	fn			= ioreq->req_Function;
 	ep			= ioreq->req_EndPoint;
 

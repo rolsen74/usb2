@@ -59,9 +59,11 @@ struct OHCI_ED *new;
 
 	// -- Find Last Entry
 
+	// The HCD worker serializes build and insertion with dummy-head teardown.
+
 	last = hn->hn_HCD.OHCI.Bulk_Head;
 
-	while(( last ) && ( last->ped_virt_next ))
+	while( last->ped_virt_next )
 	{
 		last = last->ped_virt_next;
 	}

@@ -258,7 +258,7 @@ U32 owners[32];
 
 				ih = Find_InterfaceHeader( usbbase, cn, ifcdsc );
 
-				if ( INTERFACE_VALIDHEADER(ih) != VSTAT_Okay )
+				if ( ( ! ih ) || ( INTERFACE_VALIDHEADER(ih) != VSTAT_Okay ) )
 				{
 					USBERROR( "__Parse: Error allocating memory" );
 					goto bailout;
@@ -309,7 +309,7 @@ U32 owners[32];
 					goto bailout;
 				}
 
-				if ( INTERFACE_VALIDNODE(in) != VSTAT_Okay )
+				if ( ( ! in ) || ( INTERFACE_VALIDNODE(in) != VSTAT_Okay ) )
 				{
 					USBERROR( "__Parse: Error Unexpected EndPoint" );
 					goto bailout;

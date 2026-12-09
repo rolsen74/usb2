@@ -33,7 +33,7 @@ CFLAGS		+= -Wall
 CFLAGS		+= -MMD
 CFLAGS		+= -MP
 CFLAGS		+= -DAMY_SHORT_NAMES
-# CFLAGS		+= -fanalyzer
+CFLAGS		+= -fanalyzer
 
 # Dont optimize code into memcpy functions
 CFLAGS		+= -fno-builtin
