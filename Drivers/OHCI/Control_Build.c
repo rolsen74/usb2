@@ -143,7 +143,7 @@ OHCI_Control_Build ( struct USB2_HCDNode * hn, struct RealRequest * ioreq )
 		goto bailout;
 	}
 
-	ed->ed_headp	 = LE_SWAP32 ( setup->ptd_self_phy );
+	ed->ed_headp	 = OHCI_Desc32( hn, setup->ptd_self_phy );
 	ed->ped_first_td = setup;
 
 	// Control always start with DataToggle off
@@ -156,7 +156,7 @@ OHCI_Control_Build ( struct USB2_HCDNode * hn, struct RealRequest * ioreq )
 	val |= OHCI_TD_SETUP;
 	val |= OHCI_TD_NOCC;
 
-	setup->td_flags = LE_SWAP32 ( val );
+	setup->td_flags = OHCI_Desc32( hn, val );
 
 	if ( ( len ) && ( buf ) )
 	{
@@ -183,7 +183,7 @@ OHCI_Control_Build ( struct USB2_HCDNode * hn, struct RealRequest * ioreq )
 			goto bailout;
 		}
 
-		last->td_nexttd		= LE_SWAP32 ( data->ptd_self_phy );
+		last->td_nexttd		= OHCI_Desc32( hn, data->ptd_self_phy );
 		last->ptd_virt_next = data;
 		last				= data;
 
@@ -196,7 +196,7 @@ OHCI_Control_Build ( struct USB2_HCDNode * hn, struct RealRequest * ioreq )
 		val |= OHCI_TD_NOCC;
 		val |= ( ( ioreq->req_Public.io_Command == CMD_READ ) && ( ioreq->req_Public.io_AllowShortPackets ) ) ? OHCI_TD_R : 0;
 
-		data->td_flags = LE_SWAP32 ( val );
+		data->td_flags = OHCI_Desc32( hn, val );
 
 		if ( ! OHCI_Get_8kBuffer ( hn, data, buf, len ) )
 		{
@@ -217,7 +217,7 @@ OHCI_Control_Build ( struct USB2_HCDNode * hn, struct RealRequest * ioreq )
 		goto bailout;
 	}
 
-	last->td_nexttd		= LE_SWAP32 ( status->ptd_self_phy );
+	last->td_nexttd		= OHCI_Desc32( hn, status->ptd_self_phy );
 	last->ptd_virt_next = status;
 	last				= status;
 
@@ -228,7 +228,7 @@ OHCI_Control_Build ( struct USB2_HCDNode * hn, struct RealRequest * ioreq )
 	val |= ( ( ioreq->req_Public.io_Length ) && ( ioreq->req_Public.io_Command == CMD_READ ) ) ? OHCI_TD_OUT : OHCI_TD_IN;
 	val |= OHCI_TD_SET_DI ( 1 );
 
-	status->td_flags = LE_SWAP32 ( val );
+	status->td_flags = OHCI_Desc32( hn, val );
 
 	/* -- Dummy -- */
 
@@ -241,11 +241,11 @@ OHCI_Control_Build ( struct USB2_HCDNode * hn, struct RealRequest * ioreq )
 		goto bailout;
 	}
 
-	last->td_nexttd		= LE_SWAP32 ( dummy->ptd_self_phy );
+	last->td_nexttd		= OHCI_Desc32( hn, dummy->ptd_self_phy );
 	last->ptd_virt_next = dummy;
 
 	/* Link TD into ED */
-	ed->ed_tailp = LE_SWAP32 ( dummy->ptd_self_phy );
+	ed->ed_tailp = OHCI_Desc32( hn, dummy->ptd_self_phy );
 
 	// --
 	/* -- Done -- */

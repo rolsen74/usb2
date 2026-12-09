@@ -271,7 +271,6 @@ struct OHCI_TD
 /***************************************************************************/
 // Queue Header (QH) Structure
 
-#define OHCI_ITD_NOFFSET	8
 #define OHCI_ITD_DATA	64
 
 struct OHCI_ITD
@@ -281,7 +280,7 @@ struct OHCI_ITD
 /* 04 */ U32				itd_bp0;
 /* 08 */ U32				itd_nextitd;
 /* 0C */ U32				itd_be;
-/* 10 */ volatile U16		itd_offset[OHCI_ITD_NOFFSET];
+/* 10 */ volatile U32		itd_psw[4];	// Two 16-bit packet status fields per word, low half first.
 /* 20    Private - Software */
 	struct OHCI_ITD *Next;
 	U32 Physical;

@@ -88,7 +88,7 @@ U32 control;
 
 	if ( ( PCI_READLONG( OHCI_CONTROL_CURRENT_ED ) & OHCI_HEADMASK ) == ed->ped_self_phy )
 	{
-		PCI_WRITELONG( OHCI_CONTROL_CURRENT_ED, LE_SWAP32( ed->ed_nexted ) );
+		PCI_WRITELONG( OHCI_CONTROL_CURRENT_ED, OHCI_Desc32( hn, ed->ed_nexted ) );
 	}
 
 	PCI_WRITELONG( OHCI_COMMAND_STATUS, OHCI_CLF );

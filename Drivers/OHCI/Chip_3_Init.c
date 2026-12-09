@@ -139,7 +139,7 @@ OHCI_Chip_Init( struct USB2_HCDNode *hn )
 			ped = hn->hn_HCD.OHCI.Isoc_Head;
 		}
 
-		ed->ed_nexted 		= LE_SWAP32( ped->ped_self_phy );
+		ed->ed_nexted 		= OHCI_Desc32( hn, ped->ped_self_phy );
 		ed->ped_virt_next	= ped;
 	}
 
@@ -152,7 +152,7 @@ OHCI_Chip_Init( struct USB2_HCDNode *hn )
 	{
 		ed = hn->hn_HCD.OHCI.HCCA_EDArray[ OHCI_NO_EDS - OHCI_NO_INTRS + cnt ];
 
-		hcca->hcca_Interrupt_Table[ revbits[cnt] ] = LE_SWAP32( ed->ped_self_phy );
+		hcca->hcca_Interrupt_Table[ revbits[cnt] ] = OHCI_Desc32( hn, ed->ped_self_phy );
 	}
 
 	retval = TRUE;

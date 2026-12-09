@@ -73,7 +73,7 @@ struct OHCI_ED *new;
 
 	__asm__ volatile ( "sync" ::: "memory" );
 
-	last->ed_nexted = LE_SWAP32( new->ped_self_phy );
+	last->ed_nexted = OHCI_Desc32( hn, new->ped_self_phy );
 
 	__asm__ volatile ( "sync" ::: "memory" );
 

@@ -87,7 +87,7 @@ struct OHCI_ED *ed;
 		goto bailout;
 	}
 
-	ioreq->req_EndPoint->ep_DataToggle = OHCI_GetToggle( ed );
+	ioreq->req_EndPoint->ep_DataToggle = OHCI_GetToggle( hn, ed );
 	ioreq->req_PublicStat = IORS_HCD;
 
 bailout:

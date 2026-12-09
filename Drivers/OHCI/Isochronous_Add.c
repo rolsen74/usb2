@@ -36,8 +36,8 @@ OHCI_Isochronous_Add ( struct USB2_HCDNode *hn, struct RealRequest *req )
 
 	for ( itd = req->req_HCD.OHCI.IsoHead; itd->Next; itd = itd->Next )
 	{
-		itd->itd_nextitd = LE_SWAP32( itd->Next->Physical );
-		itd->itd_flags = LE_SWAP32( LE_SWAP32( itd->itd_flags ) | ( frame & 0xffff ) );
+		itd->itd_nextitd = OHCI_Desc32( hn, itd->Next->Physical );
+		itd->itd_flags = OHCI_Desc32( hn, OHCI_Desc32( hn, itd->itd_flags ) | ( frame & 0xffff ) );
 		frame += step;
 	}
 
@@ -66,7 +66,7 @@ OHCI_Isochronous_Add ( struct USB2_HCDNode *hn, struct RealRequest *req )
 
 	__asm__ volatile ( "sync" ::: "memory" );
 
-	head->ed_nexted = LE_SWAP32( ed->ped_self_phy );
+	head->ed_nexted = OHCI_Desc32( hn, ed->ped_self_phy );
 	req->req_HCD.OHCI.IsoPublished = TRUE;
 
 	if ( continuous )

@@ -70,7 +70,7 @@ STR txt2;
 
 	IExec->DebugPrintF( "ED(%p) at 0x%08lx:\n", ed, ed->ped_self_phy );
 
-	flags = LE_SWAP32( ed->ed_flags );
+	flags = OHCI_Desc32( hn, ed->ed_flags );
 	IExec->DebugPrintF( "  flags....: 0x%08lx\n", flags );
 
 	IExec->DebugPrintF( "             MPS=%ld Type=%lx Skip=%lx Spd=%lx Dir=%lx EPNr=%lx Adr=%lx\n",
@@ -82,15 +82,15 @@ STR txt2;
 		OHCI_ED_GET_EN(flags),
 		OHCI_ED_GET_FA(flags) );
 
-	tailp = LE_SWAP32( ed->ed_tailp );
+	tailp = OHCI_Desc32( hn, ed->ed_tailp );
 	IExec->DebugPrintF( "  tailp....: 0x%08lx\n", tailp );
 
-	headp = LE_SWAP32( ed->ed_headp );
+	headp = OHCI_Desc32( hn, ed->ed_headp );
 	txt1 = ( headp & OHCI_TOGGLECARRY ) ? "<Toggle>" : "";
 	txt2 = ( headp & OHCI_HALTED ) ? "<Halt>" : "";
 	IExec->DebugPrintF( "  headp....: 0x%08lx %s %s\n", headp, txt1, txt2 );
 
-	nexted = LE_SWAP32( ed->ed_nexted );
+	nexted = OHCI_Desc32( hn, ed->ed_nexted );
 	IExec->DebugPrintF( "  nexted...: 0x%08lx\n", nexted );
 
 	IExec->DebugPrintF( " /* Private */\n" );
@@ -101,7 +101,7 @@ STR txt2;
 
 	IExec->DebugPrintF( "\n" );
 
-	// if ( LE_SWAP32( ed->ed_flags ) & OHCI_ED_FORMAT_ISO )
+	// if ( OHCI_Desc32( hn, ed->ed_flags ) & OHCI_ED_FORMAT_ISO )
 	// {
 	// 	struct ohci_soft_itd *sitd;
 

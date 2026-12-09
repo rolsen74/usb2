@@ -15,6 +15,14 @@ At boot, USB2 also opens libraries matching `LIBS:USB2/pci_#?.Driver`, such as
 its services during initialization. A successfully opened library stays
 resident for the rest of the boot session.
 
+## Hardware validation
+
+| System | USB2 hardware test result |
+| --- | --- |
+| AmigaOne X5000 | USB2 confirmed working on hardware. |
+| AmigaOne A1222 | USB2 confirmed working on hardware after the onboard EHCI interrupt routing fix. |
+| Sam440ep | Cold boot to Workbench confirmed after correcting the onboard OHCI DMA descriptor byte order. The boot log still records a reset failure on HCD 2, root port 1. |
+
 ## Guides
 
 - Host controllers and built-in drivers. [EHCI](Doc/EHCI.md), [OHCI](Doc/OHCI.md), [UHCI](Doc/UHCI.md), [xHCI](Doc/XHCI.md), [hubs](Doc/HUB.md), [HID](Doc/HID.md), [mass storage](Doc/MSD.md)
