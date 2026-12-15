@@ -1,23 +1,40 @@
 .PHONY: all clean
 
 TARGET := USB2Audio
+MIX_LIBRARY := bin/libusb2mixer.a
+MIX_EXAMPLE := bin/USB2MixTone
 HOSTOS := $(shell uname)
 CFLAGS := -O2 -I../../../inc_Public -W -Wall -D__USE_INLINE__ -mcrt=newlib
 
 ifeq ($(HOSTOS),AmigaOS)
 CC := gcc
+AR := ar
 RM := delete
 else ifeq ($(HOSTOS),Linux)
 CC := ppc-amigaos-gcc
+AR := ppc-amigaos-ar
 RM := rm -f
 else
 $(error Unknown host: $(HOSTOS))
 endif
 
-all: $(TARGET)
+SOURCES := AudioTest.c EndpointList.c HDCPTest.c MixTest.c MixServer.c MixOutput.c MixIO.c MixOpen.c MixNotify.c MixConfig.c MixPrefs.c MixProbe.c MixSamples.c MixFilter.c MixWait.c WavFile.c ../Common/Wav.c
+HEADERS := EndpointList.h MixTest.h WavFile.h ../Common/Wav.h ../Common/AudioDevice.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2pcm.h ../../../inc_Public/devices/usb2env.h ../../../inc_Public/devices/usb2mixer.h ../../../inc_Public/interfaces/usb2.h ../../../inc_Public/devices/usb2.h
 
-$(TARGET): AudioTest.c HDCPTest.c ../Common/Wav.c ../Common/Wav.h ../Common/AudioDevice.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2pcm.h
-	$(CC) $(CFLAGS) -o $@ AudioTest.c HDCPTest.c ../Common/Wav.c
+all: $(TARGET) $(MIX_EXAMPLE)
+
+$(TARGET): $(SOURCES) $(HEADERS) $(MIX_LIBRARY)
+	$(CC) $(CFLAGS) -o $@ $(SOURCES) $(MIX_LIBRARY) -lm
+
+$(MIX_EXAMPLE): MixTone.c $(MIX_LIBRARY)
+	$(CC) $(CFLAGS) -o $@ MixTone.c $(MIX_LIBRARY)
+
+$(MIX_LIBRARY): MixAPI.o
+	mkdir -p bin
+	$(AR) rcs $@ $^
+
+MixAPI.o: MixAPI.c $(HEADERS)
+	$(CC) $(CFLAGS) -c -o $@ $<
 
 clean:
-	$(RM) $(TARGET)
+	$(RM) $(TARGET) $(MIX_LIBRARY) $(MIX_EXAMPLE) MixAPI.o

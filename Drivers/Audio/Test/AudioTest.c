@@ -20,12 +20,13 @@
 #include <strings.h>
 #include "../Common/AudioDevice.h"
 #include "../Common/Wav.h"
+#include "WavFile.h"
+#include "EndpointList.h"
 
 // --
 
-#define AUDIO_TEST_WAV_LIMIT ( 32U * 1024U * 1024U )
-
 S32 Audio_TestHDCP( const char *path );
+S32 Audio_TestMix( int argc, char **argv );
 
 // --
 
@@ -501,7 +502,7 @@ Audio_TestAHIVolume( const char *modeName )
 	sound.ahisi_Type = AHIST_M16S;
 	sound.ahisi_Length = 44100;
 
-	sound.ahisi_Address = AllocVecTags( sound.ahisi_Length * sizeof( S16 ), AVT_Type, MEMF_PUBLIC, TAG_END );
+	sound.ahisi_Address = AllocVecTags( sound.ahisi_Length * sizeof( S16 ), AVT_Type, MEMF_SHARED, TAG_END );
 
 	if ( ! sound.ahisi_Address )
 	{
@@ -797,8 +798,6 @@ Audio_PlayWav( struct IOStdReq *ioreq, const struct AudioFormat *format, const c
 {
 	struct AudioWav wav;
 
-	BPTR file;
-	S64 size;
 	U64 frames;
 	U8 *data;
 	U8 *samples;
@@ -807,36 +806,11 @@ Audio_PlayWav( struct IOStdReq *ioreq, const struct AudioFormat *format, const c
 	result = RETURN_FAIL;
 	samples = NULL;
 
-	file = Open( name, MODE_OLDFILE );
-
-	if ( ! file )
-	{
-		Printf( "Could not open WAV %s.\n", name );
-
-		return ( result );
-	}
-
-	size = GetFileSize( file );
-
-	if ( ( size < 12 ) || ( size > AUDIO_TEST_WAV_LIMIT ) )
-	{
-		Printf( "The WAV must be a readable file of up to 32 MiB.\n" );
-		goto close_file;
-	}
-
-	data = AllocVecTags( (U32) size, TAG_END );
+	data = Audio_TestLoadWav( name, & wav );
 
 	if ( ! data )
 	{
-		Printf( "Could not allocate the WAV buffer.\n" );
-		goto close_file;
-	}
-
-	if ( ( Read( file, data, (S32) size ) != (S32) size ) ||
-		( ! Audio_Wav_Parse( data, (U32) size, & wav ) ) )
-	{
-		Printf( "Could not read a mono, stereo, or four-channel PCM16 WAV from %s.\n", name );
-		goto free_data;
+		return ( result );
 	}
 
 	frames = ( (U64) wav.Frames * format->SampleRate + wav.Rate / 2 ) / wav.Rate;
@@ -870,9 +844,6 @@ Audio_PlayWav( struct IOStdReq *ioreq, const struct AudioFormat *format, const c
 free_data:
 	FreeVec( data );
 
-close_file:
-	Close( file );
-
 	return ( result );
 }
 
@@ -888,6 +859,7 @@ Audio_List( struct IOStdReq *ioreq )
 	U32 count;
 	U32 rate;
 	S32 result;
+	S32 error;
 
 	entries = AllocVecTags( AUDIO_ENDPOINT_CAPACITY * sizeof( *entries ), TAG_END );
 
@@ -897,26 +869,15 @@ Audio_List( struct IOStdReq *ioreq )
 	}
 
 	result = RETURN_FAIL;
-	ioreq->io_Command = AUDIO_CMD_ENUM_ENDPOINTS;
-	ioreq->io_Data = entries;
-	ioreq->io_Length = AUDIO_ENDPOINT_CAPACITY * sizeof( *entries );
-	ioreq->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
 
-	if ( DoIO( (PTR) ioreq ) == IOERR_NOCMD )
+	error = Audio_TestQueryEndpoints( ioreq, entries, AUDIO_ENDPOINT_CAPACITY, & count );
+
+	if ( error )
 	{
-		ioreq->io_Offset = AUDIO_ENDPOINT_VERSION;
-
-		DoIO( (PTR) ioreq );
-	}
-
-	if ( ioreq->io_Error )
-	{
-		Printf( "Audio endpoint query failed: %ld\n", (S32) ioreq->io_Error );
+		Printf( "Audio endpoint query failed: %ld\n", error );
 	}
 	else
 	{
-		count = ioreq->io_Actual / sizeof( *entries );
-
 		if ( ! count )
 		{
 			Printf( "No audio endpoints attached.\n" );
@@ -1318,6 +1279,11 @@ S32 error;
 	encoding = 0;
 	padding = 0;
 
+	if ( ( argc > 1 ) && ( ! strcasecmp( argv[1], "MIX" ) ) )
+	{
+		return ( Audio_TestMix( argc, argv ) );
+	}
+
 	if ( ( ( argc == 2 ) || ( argc == 3 ) ) && ( ! strcasecmp( argv[1], "HDCP" ) ) )
 	{
 		return ( Audio_TestHDCP( argc == 3 ? argv[2] : NULL ) );
@@ -1491,6 +1457,7 @@ S32 error;
 		Printf( "       USB2Audio CHANNELGAIN INPUT|OUTPUT ID CHANNEL [VALUE|SILENCE]\n" );
 		Printf( "       USB2Audio GAINRANGES INPUT|OUTPUT ID\n" );
 		Printf( "       USB2Audio HDCP [18-byte subheader file]\n" );
+		Printf( "       USB2Audio MIX (show mixer test commands)\n" );
 		Printf( "       USB2Audio CHANNELGAINRANGES INPUT|OUTPUT ID CHANNEL\n" );
 		Printf( "       USB2Audio AGC INPUT ID CHANNEL [ON|OFF]\n" );
 		Printf( "       USB2Audio INPUTGAIN INPUT ID CHANNEL [VALUE]\n" );
@@ -1627,7 +1594,7 @@ S32 error;
 		goto close_device;
 	}
 
-	Printf( "USB %04lx:%04lx, %ld Hz, %ld channel(s), %ld-bit PCM in %lu bytes, encoding %lu\n",
+	Printf( "Audio endpoint %04lx:%04lx, %ld Hz, %ld channel(s), %ld-bit PCM in %lu bytes, encoding %lu\n",
 		format.VendorID, format.DeviceID, format.SampleRate,
 		format.Channels, format.BitsPerSample, bytes, format.Encoding );
 

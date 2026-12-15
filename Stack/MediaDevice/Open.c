@@ -13,6 +13,25 @@
 
 // --
 
+static SEC_CODE BOOL
+MediaAudio_IsPCIEndpoint( const struct IORequest *request, U32 number )
+{
+	const struct AudioEndpointRequest *endpoint;
+
+	if ( ( number != AUDIO_UNIT_ENDPOINT ) || ( request->io_Message.mn_Length < sizeof( *endpoint ) ) )
+	{
+		return ( FALSE );
+	}
+
+	endpoint = (PTR) request;
+
+	return ( ( endpoint->Version == AUDIO_ENDPOINT_VERSION ) && ( endpoint->Direction == AUDIO_ENDPOINT_OUTPUT ) &&
+		( endpoint->ID[0] == 'p' ) && ( endpoint->ID[1] == 'c' ) &&
+		( endpoint->ID[2] == 'i' ) && ( endpoint->ID[3] == '-' ) );
+}
+
+// --
+
 SEC_CODE void
 MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request, U32 number, U32 flags )
 {
@@ -45,9 +64,15 @@ MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request
 			}
 			else
 			{
-				backend = MediaDevice_Backend( base );
+				backend = NULL;
 
-				if ( ( backend ) && ( ! pciUnit ) )
+				// Explicit PCI opens must work while the USB audio driver is blocked.
+				if ( ( ! pciUnit ) && ( ( ! base->Audio ) || ( ! MediaAudio_IsPCIEndpoint( request, number ) ) ) )
+				{
+					backend = MediaDevice_Backend( base );
+				}
+
+				if ( backend )
 				{
 					if ( ( ! base->Audio ) && ( number == USB2_DEFAULT_UNIT ) )
 					{

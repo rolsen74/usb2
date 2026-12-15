@@ -12,6 +12,37 @@
 
 // --
 
+static SEC_CODE void
+ReportEHCIOutGap( struct USBBase *usbbase, struct USB2_HCDNode *hn, struct USB2_EndPointNode *ep, U32 gap )
+{
+	struct TimeVal now;
+
+	hn->hn_HCD.EHCI.IsoOutGapCount++;
+	hn->hn_HCD.EHCI.IsoOutGapUsecs += gap;
+	hn->hn_HCD.EHCI.IsoOutGapMax = MAX ( hn->hn_HCD.EHCI.IsoOutGapMax, gap );
+
+	usbbase->usb_ITimer->GetUpTime ( &now );
+
+	// Keep missed playback time visible without logging each gap.
+	if ( ( hn->hn_HCD.EHCI.IsoOutGapReports < 4 ) ||
+		( (U32) ( now.Seconds - hn->hn_HCD.EHCI.IsoOutGapReportTime ) >= 30 ) )
+	{
+		usbbase->usb_IExec->DebugPrintF (
+			"EHCI iso OUT gap: HCD %lu addr %lu ep %lu, %lu us with a write queued"
+			" (%lu gaps, %lu us total, %lu us max since previous report)\n",
+			(U32) hn->hn_HCDIndex, ep->ep_Function->fkt_Address, (U32) ep->ep_Number, gap,
+			hn->hn_HCD.EHCI.IsoOutGapCount, hn->hn_HCD.EHCI.IsoOutGapUsecs, hn->hn_HCD.EHCI.IsoOutGapMax );
+
+		hn->hn_HCD.EHCI.IsoOutGapReports++;
+		hn->hn_HCD.EHCI.IsoOutGapReportTime = now.Seconds;
+		hn->hn_HCD.EHCI.IsoOutGapCount = 0;
+		hn->hn_HCD.EHCI.IsoOutGapUsecs = 0;
+		hn->hn_HCD.EHCI.IsoOutGapMax = 0;
+	}
+}
+
+// --
+
 /*
 ** This function checks if the IORequest is done,
 ** and returns TRUE or FALSE.
@@ -24,10 +55,11 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 {
 	struct USB2_EndPointNode * ep;
 	struct RealRequest * next;
-	struct TimeVal now;
 
 	U32 expected;
 	U32 gap;
+	U32 frame_mask;
+	U32 first;
 	S32						   remove;
 	S32 keep_active;
 
@@ -166,13 +198,21 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 		TASK_NAME_SET ( "HCD : __HCD_Transfer_Check : 6" );
 
 		// Save the scheduled boundary before replying and releasing the request.
-		expected = EHCI_FRINDEX_MASK + 1;
+		frame_mask = hn->hn_IsOHCI ? 0xffff : EHCI_FRINDEX_MASK;
+		expected = frame_mask + 1U;
 
-		if ( ( ! Force ) && ( hn->hn_IsEHCI ) && ( ep->ep_Type == EPATT_Type_Isochronous ) &&
+		if ( ( ! Force ) && ( ep->ep_Type == EPATT_Type_Isochronous ) &&
 			( ioreq->req_Public.io_Command == CMD_WRITE ) && ( ! ioreq->req_Public.io_Error ) &&
 			( ep->ep_Request_Queue.uh_Head ) && ( ! ep->ep_Request_Active ) )
 		{
-			expected = ioreq->req_HCD.EHCI.IsoNextFrame;
+			if ( hn->hn_IsEHCI )
+			{
+				expected = ioreq->req_HCD.EHCI.IsoNextFrame;
+			}
+			else if ( hn->hn_IsOHCI )
+			{
+				expected = ioreq->req_HCD.OHCI.IsoNextFrame;
+			}
 		}
 
 		HCD_REPLY ( ioreq );
@@ -187,40 +227,23 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 
 		next = ep->ep_Request_Active;
 
-		if ( ( expected <= EHCI_FRINDEX_MASK ) && ( next ) && ( next->req_Public.io_Command == CMD_WRITE ) )
+		if ( ( expected <= frame_mask ) && ( next ) && ( next->req_Public.io_Command == CMD_WRITE ) )
 		{
-			gap = ( next->req_HCD.EHCI.IsoFirstFrame - expected ) & EHCI_FRINDEX_MASK;
+			first = hn->hn_IsOHCI ? next->req_HCD.OHCI.IsoFirstFrame : next->req_HCD.EHCI.IsoFirstFrame;
+			gap = ( first - expected ) & frame_mask;
 
-			if ( ( gap ) && ( gap <= EHCI_FRINDEX_MASK / 2 ) )
+			if ( ( gap ) && ( gap <= frame_mask / 2 ) )
 			{
-				gap *= 125;
+				gap *= hn->hn_IsOHCI ? 1000U : 125U;
 
 				if ( next->req_Public.io_IsoPacketLengths )
 				{
 					next->req_Public.io_Offset = gap;
 				}
 
-				hn->hn_HCD.EHCI.IsoOutGapCount++;
-				hn->hn_HCD.EHCI.IsoOutGapUsecs += gap;
-				hn->hn_HCD.EHCI.IsoOutGapMax = MAX ( hn->hn_HCD.EHCI.IsoOutGapMax, gap );
-
-				usbbase->usb_ITimer->GetUpTime ( &now );
-
-				// Keep missed playback time visible without logging each gap.
-				if ( ( hn->hn_HCD.EHCI.IsoOutGapReports < 4 ) ||
-					( (U32) ( now.Seconds - hn->hn_HCD.EHCI.IsoOutGapReportTime ) >= 30 ) )
+				if ( hn->hn_IsEHCI )
 				{
-					usbbase->usb_IExec->DebugPrintF (
-						"EHCI iso OUT gap: HCD %lu addr %lu ep %lu, %lu us with a write queued"
-						" (%lu gaps, %lu us total, %lu us max since previous report)\n",
-						(U32) hn->hn_HCDIndex, ep->ep_Function->fkt_Address, (U32) ep->ep_Number, gap,
-						hn->hn_HCD.EHCI.IsoOutGapCount, hn->hn_HCD.EHCI.IsoOutGapUsecs, hn->hn_HCD.EHCI.IsoOutGapMax );
-
-					hn->hn_HCD.EHCI.IsoOutGapReports++;
-					hn->hn_HCD.EHCI.IsoOutGapReportTime = now.Seconds;
-					hn->hn_HCD.EHCI.IsoOutGapCount = 0;
-					hn->hn_HCD.EHCI.IsoOutGapUsecs = 0;
-					hn->hn_HCD.EHCI.IsoOutGapMax = 0;
+					ReportEHCIOutGap( usbbase, hn, ep, gap );
 				}
 			}
 		}

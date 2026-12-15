@@ -163,57 +163,67 @@ IsPCM16( const U8 *format, U32 size )
 // --
 
 S32
-Audio_Wav_Parse( U8 *data, U32 length, struct AudioWav *wav )
+Audio_Wav_ReadLayout( AudioWavRead read, PTR context, U64 length, struct AudioWavLayout *wav )
 {
-	U32 end;
-	U32 offset;
+	U8 header[12];
+	U8 chunk[8];
+	U8 format[WAV_EXTENSIBLE_FORMAT_SIZE];
+	U64 end;
+	U64 offset;
+	U64 pcmOffset;
 	U32 size;
 	U32 pcmLength;
 	U32 frameSize;
-	U8 *chunk;
 
-	if ( ( length < 12 ) || ( memcmp( data, "RIFF", 4 ) ) || ( memcmp( data + 8, "WAVE", 4 ) ) )
+	if ( ( length < sizeof( header ) ) || ( ! read( context, 0, header, sizeof( header ) ) ) ||
+		( memcmp( header, "RIFF", 4 ) ) || ( memcmp( header + 8, "WAVE", 4 ) ) )
 	{
 		return ( FALSE );
 	}
 
-	size = ReadLE32( data + 4 );
+	size = ReadLE32( header + 4 );
 
 	if ( ( size < 4 ) || ( size > length - 8 ) )
 	{
 		return ( FALSE );
 	}
 
-	end = size + 8;
+	end = (U64) size + 8;
+	pcmOffset = 0;
 	pcmLength = 0;
 	frameSize = 0;
-	wav->Samples = NULL;
+	offset = sizeof( header );
 
-	for ( offset = 12; end - offset >= 8; offset += size + ( size & 1 ) )
+	while( end - offset >= sizeof( chunk ) )
 	{
-		chunk = data + offset;
+		if ( ! read( context, offset, chunk, sizeof( chunk ) ) )
+		{
+			return ( FALSE );
+		}
 
 		size = ReadLE32( chunk + 4 );
 
-		offset += 8;
+		offset += sizeof( chunk );
 
-		if ( ( size > end - offset ) || ( ( size & 1 ) && ( size == end - offset ) ) )
+		if ( ( size > end - offset ) || ( ( size & 1U ) && ( size == end - offset ) ) )
 		{
 			return ( FALSE );
 		}
 
 		if ( ( ! frameSize ) && ( ! memcmp( chunk, "fmt ", 4 ) ) )
 		{
-			if ( ! IsPCM16( chunk + 8, size ) )
+			if ( ( size < WAV_PCM_FORMAT_SIZE ) ||
+				( ! read( context, offset, format, MIN( size, sizeof( format ) ) ) ) ||
+				( ! IsPCM16( format, size ) ) )
 			{
 				return ( FALSE );
 			}
 
-			wav->Channels = ReadLE16( chunk + 10 );
+			wav->Channels = ReadLE16( format + 2 );
 
-			wav->Rate = ReadLE32( chunk + 12 );
+			wav->Rate = ReadLE32( format + 4 );
 
-			frameSize = ReadLE16( chunk + 20 );
+			frameSize = ReadLE16( format + 12 );
 
 			if ( ( ( wav->Channels != 1 ) && ( wav->Channels != 2 ) && ( wav->Channels != 4 ) ) ||
 				( frameSize != wav->Channels * 2 ) || ( ! wav->Rate ) || ( wav->Rate > 0x00ffffff ) )
@@ -221,26 +231,61 @@ Audio_Wav_Parse( U8 *data, U32 length, struct AudioWav *wav )
 				return ( FALSE );
 			}
 		}
-		else if ( ( ! wav->Samples ) && ( ! memcmp( chunk, "data", 4 ) ) )
+		else if ( ( ! pcmOffset ) && ( ! memcmp( chunk, "data", 4 ) ) )
 		{
-			wav->Samples = data + offset;
+			pcmOffset = offset;
 			pcmLength = size;
 		}
 
-		if ( ( frameSize ) && ( wav->Samples ) )
+		if ( ( frameSize ) && ( pcmOffset ) )
 		{
 			if ( ( ! pcmLength ) || ( pcmLength % frameSize ) )
 			{
 				return ( FALSE );
 			}
 
+			wav->Offset = pcmOffset;
 			wav->Frames = pcmLength / frameSize;
 
 			return ( TRUE );
 		}
+
+		offset += (U64) size + ( size & 1U );
 	}
 
 	return ( FALSE );
+}
+
+// --
+
+static S32
+ReadMemory( PTR context, U64 offset, U8 *data, U32 size )
+{
+	memcpy( data, (const U8 *) context + offset, size );
+
+	return ( TRUE );
+}
+
+// --
+
+S32
+Audio_Wav_Parse( U8 *data, U32 length, struct AudioWav *wav )
+{
+	struct AudioWavLayout layout;
+
+	wav->Samples = NULL;
+
+	if ( ! Audio_Wav_ReadLayout( ReadMemory, data, length, & layout ) )
+	{
+		return ( FALSE );
+	}
+
+	wav->Samples = data + layout.Offset;
+	wav->Frames = layout.Frames;
+	wav->Rate = layout.Rate;
+	wav->Channels = layout.Channels;
+
+	return ( TRUE );
 }
 
 // --

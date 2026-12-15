@@ -135,6 +135,162 @@ paths, the loaded driver version, and whether the audio device is registered.
 
 See the [AHI guide](AHI.md) for the playback and recording modes.
 
+## Shared playback mixer test
+
+`USB2Audio MIX` runs a playback prototype alongside AHI. It accepts up to four
+USB or PCI outputs that report stereo integer PCM and timing information.
+Use `USB2Audio LIST` to find their full endpoint IDs. Start the service with
+`USB2Audio MIX SERVER` to use saved settings or discover outputs on first run.
+Use `USB2Audio MIX SERVER AUTO` to rediscover outputs with fresh settings. You can
+also name up to four outputs. The two-output example below starts a client in
+each of two other Shells.
+
+```text
+USB2Audio MIX SERVER <output A ID> [output B ID]
+USB2Audio MIX TONE 1 30
+USB2Audio MIX TONE 2 30
+```
+
+The first client sends a 440 Hz tone at 48 kHz. The second sends a 660 Hz tone
+at 44.1 kHz. Add a rate after the duration to choose another source rate, or
+use `USB2Audio MIX FILE 2 RAM:usb2audio.wav` to play a mono or stereo PCM16
+WAV. The mixer reads the file in blocks using the same queue as a live stream.
+The prototype can mix up to eight streams. It interpolates when the rate
+changes and filters high frequencies before downsampling when they could fold
+into the audible range. The mixer can submit 16-, 24-,
+or 32-bit integer PCM when a compatible backend exposes that format. It takes
+16-bit samples from applications and uses additional precision for software gain.
+The prototype buffers up to 85 ms of source audio per stream and submits up to
+three writes per output, within the backend's queue limit. Each output has its
+own device I/O task, so a blocked call leaves the mixer available and backends
+that can still service writes continue playing. The mixer takes an output out
+of service if it stops replying or repeatedly transfers zero bytes. A stream
+starts after one output batch is buffered. Use drain to play a shorter clip
+and finish its remaining samples.
+
+### Choose where each program plays
+
+```text
+USB2Audio MIX STATUS
+USB2Audio MIX ROUTE 2 B
+USB2Audio MIX DEFAULT B
+USB2Audio MIX ROUTE 2 DEFAULT
+```
+
+Streams start by following the mixer default. In this example, stream 2 moves to
+B first, then the default-following streams move there. The final command lets
+stream 2 follow future default changes. `MIX DEFAULT AUTO` follows a ready
+output in A-to-D order. With automatic discovery enabled, USB takes priority
+over PCI. The mixer can fill an empty slot, replace an unassigned automatic
+output that disappeared, or replace an idle automatic PCI output when USB
+arrives. USB device notifications trigger discovery, with a timed rescan as a
+fallback. When the default is Automatic, use `MIX LOSS PAUSE` to wait for the
+same output after a disconnect, or `MIX LOSS FALLBACK` to let the mixer switch. An explicitly
+assigned stream stays silent if its output goes away.
+On a voluntary switch, PCM already queued on the previous output can still
+play briefly. The new route fades in.
+
+Use `MIX ATTACH C <output ID>` to prepare an output in an empty slot while the
+server is running. `MIX STATUS` shows when it is ready or when the open has
+timed out. The mixer releases any handle returned after the timeout. Select an unavailable
+output again or use `MIX REOPEN A` to retry it after reconnecting it. A USB output identified
+by a unique serial number can also reopen automatically when a stream needs it.
+A port-based USB ID needs an explicit action after device loss. Moving that device to a
+different USB port can change its ID. Unused outputs are released after a short
+idle period. An open stream keeps its port-based USB reservation so the mixer
+can detect loss before sending more audio. If AHI or a direct client already
+holds an output, the mixer waits for an available route or reports that the
+requested destination is busy.
+
+`MIX STATUS` reports backend frames submitted and transferred for each output.
+Detected USB scheduling gaps are reported separately from stream underruns, which
+count times when the mixer ran short of source samples.
+
+### Adjust volume or test a speaker
+
+Run `USB2Audio MIX PREFS` for the Sound window. It shows the current system
+output and the current output for the selected program. Choose a program, its
+output, volume or mute. The pause option controls what automatic routing does when
+the active default output is disconnected. **Reconnect output** retries the
+selected program's output or the paused default. **Test sound** plays a short tone
+through the mixer default.
+**Save settings** stores the mixer defaults, full endpoint IDs, and test stream
+presets independently of AHI. It also remembers gain and mute for up to 32
+application IDs. A program's output selection applies to its open stream. The next
+`USB2Audio MIX SERVER` with no IDs uses the saved settings. Passing IDs starts
+a fresh test configuration.
+
+The equivalent Shell controls are `MIX GAIN 1 50`, `MIX MUTE 1 ON`,
+`MIX MUTE 1 OFF`, `MIX MASTER 80`, `MIX TEST [A|B|C|D]`, and `MIX SAVE`. The old
+`MIX GAIN 1 0` test still works. End the server with Ctrl-C or `MIX SHUTDOWN`
+to see each output's count of batches containing several streams and its short-write count.
+
+### Try the experimental client library
+
+The archive includes `SDK/include/devices/usb2mixer.h`, `SDK/lib/libusb2mixer.a`,
+and the independent `Tools/USB2MixTone` example. The mixer must be running.
+
+```text
+USB2MixTone LIST
+USB2MixTone org.example.player "Example Player" 440 20
+USB2MixTone org.example.game "Example Game" 660 20 44100 <output ID>
+```
+
+Applications can list configured outputs, open a named stream, queue native
+signed 16-bit stereo frames, and select an output using its full ID. The
+current SDK and service accept up to 4096 frames per queue call and
+automatically use the 2048-frame limit with older services. Streams
+that register the same application ID share gain and mute while retaining
+independent routes. Rebuild applications against the current SDK to discover
+all four outputs through `USB2Mixer_ListOutputs`. Drain returns
+`USB2_MIXER_DROPPED` if the mixer discarded PCM or a write failed or timed out
+since open or the last completed flush. A timed-out output keeps its I/O
+buffers until the driver replies. The progress query reports accepted,
+completed, discarded and failed source frames, and counts interruptions that
+occurred while the mixer waited for more samples.
+The client can wait for queue space, a route change or drain completion.
+Applications that handle window input on the same task can add the mixer wait
+signal to their Exec signal mask. The tone example uses this signal to wait for
+playback while continuing to accept Ctrl-C.
+To seek, call `USB2Mixer_Flush` and retry until it returns OK. It discards the
+stream's queued frames and waits for mixed writes that have already reached
+the backend. Then queue audio from the new position. The stream retains its
+route and volume, and its progress counters remain cumulative. A client can
+also flush after a drain to play another segment on the same stream.
+Completion can precede audible playback. Already submitted mixed audio can
+finish after a client closes. The interface is experimental. See the [client header](../inc_Public/devices/usb2mixer.h) and
+[example source](../Drivers/Audio/Test/MixTone.c).
+
+
+### Porting a playback backend
+
+Start with a working `usb2audio.device` endpoint so both the mixer and the
+existing direct playback tool can exercise the port. The PCI audio drivers
+share endpoint requests, data queues and worker code in `Drivers/Audio/Common/PCI`.
+The ES1370 driver keeps controller-specific register and DMA handling in its
+own directory. The current media interface registers PCI drivers with reserved
+endpoint slots. A new controller family needs a slot and a distinct endpoint ID.
+[Media registration interface](../inc_Public/interfaces/usb2media.h) ·
+[Shared PCI code](../Drivers/Audio/Common/PCI) · [ES1370 source](../Drivers/Audio/ES1370/src)
+
+- Implement `AUDIO_CMD_ENUM_ENDPOINTS` and `AUDIO_CMD_QUERY_ENDPOINT` with the
+  same endpoint ID, display name, supported formats and rates. Test enumeration
+  both when the device is free and when another client holds it. An open by
+  ID decides whether the endpoint can be reserved. Use a `pci-` prefix for
+  PCI IDs so explicit PCI opens can bypass the USB backend.
+- Use `AUDIO_CMD_GET_PLAYBACK_INFO` to report the negotiated PCM format,
+  interval, packets per write, and maximum queue depth. Support `CMD_WRITE`
+  and advertise multiple slots only when `AUDIO_CMD_QUEUE_WRITE` can accept
+  and complete writes in order.
+- Keep user-buffer ownership explicit. Report the transferred byte count in
+  `io_Actual` and finish or cancel each pending request once before releasing
+  the endpoint. Keep DMA addresses, byte order, and clock rates explicit.
+- Run `USB2Audio MIX CHECKOUTPUT <ID>` to check exclusive ownership, silent
+  playback completion order, and reopen. Play a tone with `USB2Audio OUTPUT <ID>`,
+  then use `MIX SERVER` with that ID and a known working USB output to test
+  independent playback and recovery. Exercise existing AHI playback as well.
+
+
 ## Playback through EHCI
 
 Playback supports synchronous and adaptive endpoints without feedback.

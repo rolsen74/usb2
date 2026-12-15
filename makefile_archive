@@ -255,14 +255,16 @@ build_audio: | build_dir_tree
 	cd $(ROOTDIR)/Drivers/Audio/Test && \
 	$(MAKE) -f makefile clean && \
 	$(MAKE) -f makefile && \
-	cp USB2Audio $(BINDIR)/usb2/Tools
+	cp USB2Audio bin/USB2MixTone $(BINDIR)/usb2/Tools
 	$(MAKE) -C Drivers/Audio/AC97
 	$(MAKE) -C Drivers/Audio/ES1370
 	$(MAKE) -C Drivers/Audio/VirtIOSound
 	cp Drivers/Audio/AC97/bin/pci_AC97.Driver Drivers/Audio/ES1370/bin/pci_ES1370.Driver \
 		Drivers/Audio/VirtIOSound/bin/pci_VirtIOSound.Driver $(BINDIR)/usb2/Libs/USB2
-	mkdir -p $(addprefix $(BINDIR)/usb2/SDK/include/,devices interfaces)
-	cp inc_Public/devices/usb2audio.h inc_Public/devices/usb2pcm.h inc_Public/devices/usb2iso.h $(BINDIR)/usb2/SDK/include/devices
+	mkdir -p $(BINDIR)/usb2/SDK/lib $(addprefix $(BINDIR)/usb2/SDK/include/,devices interfaces)
+	cp Drivers/Audio/Test/bin/libusb2mixer.a $(BINDIR)/usb2/SDK/lib
+	cp inc_Public/devices/usb2audio.h inc_Public/devices/usb2pcm.h inc_Public/devices/usb2iso.h \
+		inc_Public/devices/usb2mixer.h $(BINDIR)/usb2/SDK/include/devices
 	cp inc_Public/interfaces/usb2media.h $(BINDIR)/usb2/SDK/include/interfaces
 	@echo "Audio done"
 

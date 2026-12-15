@@ -32,8 +32,9 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	U32 index;
 	U32 step;
 	U32 frame;
-	U32 distance;
+	U32 gap;
 	U32 span;
+	S32 distance;
 	S32 in;
 	U16 *lengths;
 
@@ -147,12 +148,21 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 
 	frame = PCI_READLONG( OHCI_FM_NUMBER ) & 0xffff;
 	distance = OHCI_ISO_LEAD;
+	gap = 0;
 
 	if ( active )
 	{
-		distance = ( active->req_HCD.OHCI.IsoNextFrame - frame ) & 0xffff;
+		distance = ( active->req_HCD.OHCI.IsoLastFrame - frame ) & 0xffff;
 
-		if ( distance < OHCI_ISO_LEAD )
+		// The last packet is within half a frame-number cycle. Its successor can be farther out.
+		if ( distance >= 0x8000 )
+		{
+			distance -= 0x10000;
+		}
+
+		distance += (S32) step;
+
+		if ( distance < (S32) OHCI_ISO_LEAD )
 		{
 			if ( ( req->req_Public.io_IsoPacketLengths ) && ( req->req_Public.io_IsoFlags & USB2_ISO_CONTINUE ) )
 			{
@@ -161,7 +171,9 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 				return ( TRUE );
 			}
 
-			distance += ( ( OHCI_ISO_LEAD - distance + step - 1 ) / step ) * step;
+			gap = (S32) OHCI_ISO_LEAD - distance;
+			gap = ( gap + step - 1 ) & ~( step - 1 );
+			distance += (S32) gap;
 		}
 	}
 
@@ -170,6 +182,11 @@ OHCI_Isochronous_Build ( struct USB2_HCDNode *hn, struct RealRequest *req )
 		req->req_Public.io_Error = USB2Err_Host_NoBandWidth;
 
 		return ( TRUE );
+	}
+
+	if ( lengths )
+	{
+		req->req_Public.io_Offset = gap * 1000U;
 	}
 
 	return ( FALSE );
