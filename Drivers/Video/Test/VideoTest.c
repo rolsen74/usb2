@@ -532,9 +532,12 @@ U32 camera;
 		goto close_device;
 	}
 
-	Printf( "Unit %ld USB %04lx:%04lx, %ld x %ld, format %ld, max frame %ld bytes, interval %ld (100 ns units)\n",
-		unit, format.VendorID, format.DeviceID, format.Width, format.Height,
-		format.Format, format.MaxFrameSize, format.FrameInterval );
+	if ( options[5] )
+	{
+		Printf( "Unit %ld USB %04lx:%04lx, %ld x %ld, format %ld, max frame %ld bytes, interval %ld (100 ns units)\n",
+			unit, format.VendorID, format.DeviceID, format.Width, format.Height,
+			format.Format, format.MaxFrameSize, format.FrameInterval );
+	}
 
 open_timer:
 	frame = NULL;
@@ -592,15 +595,17 @@ open_timer:
 		goto close_timer;
 	}
 
-	clock = (PTR) GetInterface( (PTR) timer->Request.io_Device, "main", 1, NULL );
+	if ( options[5] )
+	{
+		clock = (PTR) GetInterface( (PTR) timer->Request.io_Device, "main", 1, NULL );
+	}
 
 	mask = ( 1UL << port->mp_SigBit ) | ( 1UL << timerport->mp_SigBit ) | SIGBREAKF_CTRL_C;
 	firstsize = 0;
 	minsize = 0;
 	maxsize = 0;
 
-	Printf( "Capturing %lu frames, saving the last (10 second timeout per frame)...\n",
-		(U32) VIDEO_TEST_FRAMES );
+	Printf( "Capturing %lu frames, saving the last...\n", (U32) VIDEO_TEST_FRAMES );
 
 	for( frameindex = 0; frameindex < VIDEO_TEST_FRAMES; frameindex++ )
 	{
@@ -674,34 +679,36 @@ open_timer:
 			}
 		}
 
-		if ( ! frameindex )
+		if ( options[5] )
 		{
-			firstsize = ioreq->io_Actual;
-			minsize = ioreq->io_Actual;
-			maxsize = ioreq->io_Actual;
-		}
-		else
-		{
-			if ( ioreq->io_Actual < minsize )
+			if ( ! frameindex )
+			{
+				firstsize = ioreq->io_Actual;
+				minsize = ioreq->io_Actual;
+				maxsize = ioreq->io_Actual;
+			}
+			else if ( ioreq->io_Actual < minsize )
 			{
 				minsize = ioreq->io_Actual;
 			}
-
-			if ( ioreq->io_Actual > maxsize )
+			else if ( ioreq->io_Actual > maxsize )
 			{
 				maxsize = ioreq->io_Actual;
 			}
 		}
 	}
 
-	Printf( "Frame sizes: first %lu, last %lu, range %lu-%lu bytes.\n",
-		firstsize, ioreq->io_Actual, minsize, maxsize );
-
-	if ( captureEnd > captureStart )
+	if ( options[5] )
 	{
-		rate = ( VIDEO_TEST_FRAMES - 1 ) * 10000000ULL / ( captureEnd - captureStart );
+		Printf( "Frame sizes: first %lu, last %lu, range %lu-%lu bytes.\n",
+			firstsize, ioreq->io_Actual, minsize, maxsize );
 
-		Printf( "Capture without preview: %lu.%lu fps.\n", rate / 10, rate % 10 );
+		if ( captureEnd > captureStart )
+		{
+			rate = ( VIDEO_TEST_FRAMES - 1 ) * 10000000ULL / ( captureEnd - captureStart );
+
+			Printf( "Capture without preview: %lu.%lu fps.\n", rate / 10, rate % 10 );
+		}
 	}
 
 	switch ( format.Format )

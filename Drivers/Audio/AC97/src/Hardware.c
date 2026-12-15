@@ -63,7 +63,7 @@ WriteCodec( struct PCIAudioBase *base, struct DOSIFace *dos, U32 offset, U16 val
 // --
 
 static BOOL
-CodecReady( struct PCIAudioBase *base, struct DOSIFace *dos )
+CodecReady( struct PCIAudioBase *base, struct DOSIFace *dos, U32 endian )
 {
 	struct PCIDevice *device;
 
@@ -72,7 +72,9 @@ CodecReady( struct PCIAudioBase *base, struct DOSIFace *dos )
 
 	device = base->Device;
 
-	// Deassert AC-link cold reset and leave interrupts disabled for polling.
+	device->SetEndian( endian );
+
+	// Release AC-link cold reset and leave interrupts disabled for polling.
 	device->OutLong( base->Hardware.Native + AC97_GLOB_CNT, AC97_COLD_RESET_RELEASE );
 
 	for( attempt = 0; attempt <= 30; attempt++ )
@@ -134,8 +136,6 @@ PCIAudio_OpenHardware( struct PCIAudioBase *base, struct DOSIFace *dos )
 		return ( FALSE );
 	}
 
-	device->SetEndian( PCI_MODE_LITTLE_ENDIAN );
-
 	command = ( base->OriginalCommand | PCI_COMMAND_IO ) & ~PCI_COMMAND_MASTER;
 	base->CommandChanged = TRUE;
 
@@ -146,7 +146,9 @@ PCIAudio_OpenHardware( struct PCIAudioBase *base, struct DOSIFace *dos )
 		return ( FALSE );
 	}
 
-	if ( ! CodecReady( base, dos ) )
+	// Some PCI bridges already swap port I/O.
+	if ( ( ! CodecReady( base, dos, PCI_MODE_LITTLE_ENDIAN ) ) &&
+		( ! CodecReady( base, dos, PCI_MODE_NATIVE_ENDIAN ) ) )
 	{
 		return ( FALSE );
 	}

@@ -1,0 +1,206 @@
+USB2 for AmigaOS 4
+==================
+
+The USB2 module includes UHCI, OHCI, EHCI, and xHCI host controllers, USB
+hubs, HID devices such as keyboards and mice, and USB mass storage (MSD).
+
+Source code is available at https://github.com/rolsen74/usb2 (GPLv3)
+
+Archive layout
+--------------
+
+usb2/
+|-- Install USB2             (release archive)
+|-- Install USB2.info        (release archive)
+|-- InstallerBackground.png (release archive)
+|-- Install.txt
+|-- Install.txt.info
+|-- LICENSE
+|-- C/
+|   `-- USB2Notify
+|-- Devs/
+|   |-- AHI/
+|   |   `-- usb2.audio
+|   |-- AudioModes/
+|   |   `-- USB2
+|   |-- Firmware/
+|   |   |-- rt2870.bin
+|   |   `-- rt2870.licence
+|   |-- Networks/
+|   |   `-- usb2ethernet.device
+|   |-- usb2printer.device
+|   |-- usb2serial.device
+|   `-- usb2video.device
+|-- Kickstart/
+|   `-- usb2.kmod
+|-- Libs/
+|   |-- USB2/
+|   |   |-- eth_RT2870.Class
+|   |   `-- eth_RT2870.Driver
+|   |-- usb2wifi.library
+|   |-- usb2wpa.library
+|   |-- usb2wpa2.library
+|   `-- usb2wpa3.library
+|-- Prefs/
+|   |-- USB2
+`-- Tools/
+    |-- USB2Analyzer
+    `-- USB2Video
+
+Install from Workbench
+----------------------
+
+Extract usb2-release.lha and double-click Install USB2. Click Next on the
+welcome page, choose a writable AmigaOS partition, and click Next again.
+Choose Install / Update. All six components start checked. Clear any
+components you want to skip. USB2 Stack
+installs the Kickstart module and notifier. The installer uses the first
+compatible boot entry on the selected partition if it needs to create a
+USB2 boot entry.
+
+Click Next to start installation and create any missing drawers. The
+installation log shows recent copies and skips. With Ask before
+overwrite checked, the log pauses to show the old and new file versions
+and modification dates. Update copies the incoming file. Skip keeps the
+installed file. After either choice, the log shows the result and
+installation continues. The completion message appears below the file
+log. Cancelling leaves completed copies in place.
+
+If you skip usb2.kmod, the installer keeps the current boot configuration.
+When it adds a USB2 boot entry, it saves a backup of Kicklayout. Cold reboot
+and select AmigaOS 4.1 (USB2) after installing the stack and its boot entry.
+
+Edit Kickstart backs up the selected partition's Kicklayout and
+opens it in Notepad. Reopen the installer after saving any changes.
+
+Choose Remove and check the components to remove. All six start checked.
+Review the files in the removal log, then choose Remove USB2 to confirm.
+Use More files when the list spans several pages. Use the installer from
+the matching release. Removal keeps saved settings and changed files. Removing USB2
+Stack uses the Kicklayout backup to identify the USB2 boot entry the
+installer created. Cold reboot after removing the stack.
+
+Install the stack manually
+--------------------------
+
+1. Extract usb2-release.lha or usb2.lha. Copy Kickstart/usb2.kmod from the
+   extracted usb2 drawer to SYS:Kickstart/.
+
+2. Edit SYS:Kickstart/Kicklayout. Duplicate your working boot section and
+   give the copy a new label. The following label is used in this guide.
+
+       LABEL AmigaOS 4.1 (USB2)
+
+3. In the new section, remove the old USB stack entries present in your
+   configuration. Common entries are listed below.
+
+       MODULE Kickstart/usbsys.device
+       MODULE Kickstart/usbresource.library
+       MODULE Kickstart/bootkeyboard.usbfd
+       MODULE Kickstart/massstorage.usbfd
+       MODULE Kickstart/bootmouse.usbfd
+       MODULE Kickstart/hub.usbfd
+       MODULE Kickstart/uhci.usbhcd
+       MODULE Kickstart/ohci.usbhcd
+       MODULE Kickstart/ehci.usbhcd
+
+4. Add this line where the old USB modules were listed.
+
+       MODULE Kickstart/usb2.kmod
+
+5. To install USB2 preferences, copy Prefs/USB2 and Prefs/USB2.info from
+   the extracted usb2 drawer to SYS:Prefs/. For optional hardware, complete
+   the corresponding file copies below before rebooting.
+
+6. Save Kicklayout, cold reboot, and select AmigaOS 4.1 (USB2) in the boot menu.
+   If startup or USB input fails, reboot and select your original entry.
+   Run Tools/USB2Analyzer from the extracted drawer to inspect USB devices.
+
+Optional Workbench notifications
+--------------------------------
+
+Copy C/USB2Notify from the extracted drawer to C:. Enable Workbench pop-ups
+for device addition or removal in the Notifications page of USB2 preferences.
+
+Optional USB audio
+------------------
+
+1. Copy the following files from the extracted usb2 drawer.
+
+       Devs/AHI/usb2.audio           to DEVS:AHI/
+       Devs/AudioModes/USB2          to DEVS:AudioModes/
+       Libs/USB2/cls_Audio.Class     to LIBS:USB2/
+       Libs/USB2/cls_Audio.Driver    to LIBS:USB2/
+
+2. USB audio devices need the matching cls_Audio.Class rule in LIBS:USB2/.
+
+3. After booting with USB2, open AHI Preferences and select the USB2
+   16-bit stereo playback mode for Unit 0.
+
+Optional PTP cameras
+--------------------
+
+1. Copy cls_PTP.Class and cls_PTP.Driver from Libs/USB2/ in the extracted
+   usb2 drawer to LIBS:USB2/. The PTP filesystem requires DOS 53.95 or later.
+
+2. Boot with USB2, then connect a camera in PTP mode. Open PTP: in
+   Workbench or run List PTP: in Shell.
+
+Optional USB video
+------------------
+
+1. Copy cls_Video.Driver and cls_Video.Class from Libs/USB2/ in the
+   extracted usb2 drawer to LIBS:USB2/. For a PlayStation Eye, also copy
+   misc_PlayStationEye.Class. Copy Devs/usb2video.device to DEVS: for use
+   in file pickers.
+
+2. Boot with USB2, connect the camera, and run Tools/USB2Video from the
+   extracted drawer to open the video settings and preview.
+
+Optional wired Ethernet
+-----------------------
+
+1. Copy the files for your adapter from Libs/USB2/ in the extracted usb2
+   drawer to LIBS:USB2/.
+
+       USB adapter                   Driver and class rule
+       ASIX AX88772 (0B95:7720)      eth_AX88772.Driver, eth_AX88772.Class
+       Realtek RTL8152 (0BDA:8152)   eth_RTL8152.Driver, eth_RTL8152.Class
+       Realtek RTL8153 (0BDA:8153)   eth_RTL8152.Driver, eth_RTL8152.Class
+       Pegasus II                    eth_Pegasus.Driver, eth_Pegasus.Class
+
+   For QEMU, copy the driver for the network device used by your guest.
+
+       QEMU device   Driver
+       e1000         pci_E1000.Driver
+       e1000e        pci_E1000E.Driver
+       rtl8139       pci_RTL8139.Driver
+
+2. Copy Devs/Networks/usb2ethernet.device to DEVS:Networks/ and boot with
+   USB2. Connect the USB adapter and Ethernet cable if using a USB adapter.
+   If an RTL8152 disappears after a reboot, unplug and reconnect it.
+
+3. In TCP/IP preferences, select DEVS:Networks/usb2ethernet.device and
+   enter the unit reported by the USB2 serial log. The first adapter
+   normally uses unit 0. Enable DHCP if your network provides it, including
+   when using QEMU's default user networking.
+
+Optional Wi-Fi
+--------------
+
+The included drivers match Realtek RTL8188EU (USB ID 0BDA:8179) and
+D-Link DWA-140 rev B1 (RT2870, USB ID 07D1:3C09).
+
+1. Copy the bundled Wi-Fi libraries to LIBS:, the Wi-Fi .Class and .Driver
+   files to LIBS:USB2/, and the firmware files and licenses to
+   DEVS:Firmware/. Copy Devs/Networks/usb2ethernet.device to DEVS:Networks/.
+   WPA, WPA2, and WPA3 require AmiSSL v5.16 or later in the v5 series, or
+   v6.1 or later in the v6 series.
+
+2. Boot with USB2 and connect the adapter. When the network picker opens,
+   select your network, enter its password, and choose Connect. Open the
+   Ethernet page in SYS:Prefs/USB2 to edit saved Wi-Fi profiles.
+
+3. In your TCP/IP preferences, select DEVS:Networks/usb2ethernet.device and
+   the unit assigned to the adapter. The first registered adapter normally
+   uses unit 0. Enable DHCP if your network provides it.

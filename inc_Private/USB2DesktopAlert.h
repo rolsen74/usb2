@@ -12,7 +12,7 @@
 #include <exec/types.h>
 
 #define USB2_DESKTOP_ALERT_PORT "USB2 Desktop Notifications"
-#define USB2_DESKTOP_ALERT_PROGRAM "LIBS:USB2/USB2Notify"
+#define USB2_DESKTOP_ALERT_PROGRAM "C:USB2Notify"
 #define USB2_DESKTOP_ALERT_ARGUMENT "USB2-alerts"
 #define USB2_DESKTOP_ALERT_CAPACITY 8
 #define DEVICE_ALERT_NAME_SIZE 64

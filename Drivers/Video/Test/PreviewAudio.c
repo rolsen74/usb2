@@ -1253,7 +1253,7 @@ FinishMonitorWrite( struct PreviewAudio *audio )
 			audio->MonitorPrimed = FALSE;
 		}
 
-		if ( audio->ShortWrites == 1 )
+		if ( ( audio->Trace ) && ( audio->ShortWrites == 1 ) )
 		{
 			Printf( "USB audio short write (error %ld, %lu of %lu bytes). Continuing monitoring.\n",
 				error, actual, wanted );

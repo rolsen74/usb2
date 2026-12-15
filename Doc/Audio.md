@@ -659,10 +659,10 @@ Automatic output tries USB, Bluetooth, then PCI. Direct clients can submit
 a full PCM buffer with `CMD_WRITE`. The driver divides it into DMA blocks.
 Each `AUDIO_CMD_QUEUE_WRITE` request can carry up to 4,096 bytes.
 
-The controller can be added to a compatible QEMU PCI machine with
-`-device AC97`. Playback on an AmigaOS guest and on physical hardware still
-needs testing. Capture and other AC’97 PCI controllers are outside the
-current driver’s scope.
+QEMU exposes this controller with `-device AC97`. Direct 48 kHz playback,
+ordered writes and reopening were verified in an AmigaOS 4.1 Sam460ex guest.
+Physical controller playback still needs testing. Capture and other AC’97
+PCI controllers are outside the current driver’s scope.
 
 ## Ensoniq AudioPCI ES1370 playback
 

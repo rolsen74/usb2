@@ -1,0 +1,839 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+from __future__ import with_statement
+
+import os
+import re
+import shutil
+import stat
+import sys
+import time
+
+
+GROUPS = (
+    ("Stack", (
+        "Kickstart/usb2.kmod", "C/USB2Notify",
+    )),
+    ("AHI", (
+        "Devs/AHI/usb2.audio", "Devs/AudioModes/USB2",
+        "Libs/USB2/cls_Audio.Class", "Libs/USB2/cls_Audio.Driver",
+    )),
+    ("Drivers", (
+        "Libs/USB2/cls_PTP.Class", "Libs/USB2/cls_PTP.Driver",
+        "Devs/usb2printer.device", "Devs/usb2serial.device",
+        "Libs/USB2/cls_Printer.Class", "Libs/USB2/cls_Printer.Driver",
+        "Libs/USB2/cls_CDCACM.Class", "Libs/USB2/ser_FTDI.Class",
+        "Libs/USB2/ser_FTDI.Driver", "Libs/USB2/ser_PL2303.Class",
+        "Libs/USB2/ser_PL2303.Driver",
+        "Devs/usb2video.device", "Libs/USB2/cls_Video.Class",
+        "Libs/USB2/cls_Video.Driver", "Libs/USB2/misc_PlayStationEye.Class",
+        "Devs/Networks/usb2ethernet.device", "Libs/USB2/eth_AX88772.Class",
+        "Libs/USB2/eth_AX88772.Driver", "Libs/USB2/eth_Pegasus.Class",
+        "Libs/USB2/eth_Pegasus.Driver", "Libs/USB2/eth_RTL8152.Class",
+        "Libs/USB2/eth_RTL8152.Driver", "Libs/USB2/pci_E1000.Driver",
+        "Libs/USB2/pci_E1000E.Driver", "Libs/USB2/pci_RTL8139.Driver",
+        "Libs/USB2/misc_Wacom.Class", "Libs/USB2/misc_Wacom.Driver",
+    )),
+    ("Libs", (
+        "Devs/Networks/usb2ethernet.device", "Devs/Firmware/rt2870.bin",
+        "Devs/Firmware/rt2870.licence", "Devs/Firmware/rtl8188eufw.bin",
+        "Devs/Firmware/rtl8188eufw.licence", "Libs/USB2/eth_RT2870.Class",
+        "Libs/USB2/eth_RT2870.Driver", "Libs/USB2/eth_RTL8188EU.Class",
+        "Libs/USB2/eth_RTL8188EU.Driver", "Libs/usb2wifi.library",
+        "Libs/usb2wpa.library", "Libs/usb2wpa2.library", "Libs/usb2wpa3.library",
+    )),
+    ("Prefs", ("Prefs/USB2", "Prefs/USB2.info")),
+    ("Tools", (
+        ("Prefs/USB2", "Tools/USB2"), ("Prefs/USB2.info", "Tools/USB2.info"),
+        "Tools/USB2Analyzer", "Tools/USB2Analyzer.info",
+        "Tools/USB2SDR", "Tools/USB2SDR.info", "Tools/USB2Video", "Tools/USB2Video.info",
+    )),
+)
+COMPONENTS = (
+    ("Stack", "USB2 Stack"),
+    ("Drivers", "USB2 Classes (Drivers)"),
+    ("Libs", "USB2 Wi-Fi Support"),
+    ("Prefs", "USB2 Preferences"),
+    ("Tools", "USB2 Tools"),
+    ("AHI", "Audio (AHI)"),
+)
+
+LAYOUT = "Kickstart/Kicklayout"
+STACK_MODULE = "Kickstart/usb2.kmod"
+NOTIFY = "C/USB2Notify"
+LEGACY_NOTIFY = "Libs/USB2/USB2Notify"
+BOOT_LABEL = "AmigaOS 4.1 (USB2)"
+USB2_MODULE = "usb2.kmod"
+LEGACY_MODULES = set("""
+    usbsys.device usbresource.library bootkeyboard.usbfd bootmouse.usbfd
+    massstorage.usbfd hub.usbfd uhci.usbhcd ohci.usbhcd ehci.usbhcd xhci.usbhcd
+""".split())
+LABEL = re.compile(r"^[ \t]*LABEL[ \t]+([^;\r\n]+)", re.I | re.M)
+MODULE = re.compile(r'^[ \t]*MODULE[ \t]+"?([^\s;"]+)', re.I)
+EXEC = re.compile(r"^[ \t]*EXEC[ \t]+\S+", re.I)
+SOURCE_URL = "https://www.github.com/rolsen74/usb2"
+PARTITION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. +\-]*:\Z")
+DISK_VALIDATED = 82
+INSTALL_LOG_LINES = 19
+FILE_VERSION = re.compile(r"\$VER:[ \t]+[^\0\r\n]+?[ \t]+([0-9]+\.[0-9]+)(?=[ \t(\0\r\n]|$)")
+
+
+def read(path):
+    with open(path, "rb") as stream:
+        return stream.read()
+
+
+def version(file, name):
+    marker = re.search(r"\$VER: " + name + r" [0-9]+\.[0-9]+[^\0\r\n]*",
+                       read(file).decode("latin-1"))
+    if marker is None:
+        raise ValueError("Missing version in " + file)
+    return marker.group()[6:]
+
+
+def partitions(devices):
+    try:
+        running = os.stat("SYS:" + LAYOUT).st_dev
+    except OSError:
+        running = 0
+
+    targets = []
+    # GetDeviceList reports the partition name, driver, unit, capacity,
+    # free bytes, lock state, and filesystem type.
+    for path, _, _, _, free, status, _ in devices:
+        if status != DISK_VALIDATED or not PARTITION_NAME.match(path):
+            continue
+        try:
+            info = os.stat(path + LAYOUT)
+        except OSError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        if running and info.st_dev == running:
+            targets.insert(0, (path, "SYS: (%s)" % path, free))
+        else:
+            targets.append((path, path, free))
+    return targets
+
+
+def available_space(free):
+    size = float(free)
+    for unit in ("bytes", "KiB", "MiB", "GiB", "TiB"):
+        if size < 1024 or unit == "TiB":
+            return "%.2f %s available on volume" % (size, unit)
+        size /= 1024
+
+
+def module_name(line):
+    match = MODULE.match(line)
+    return re.split(r"[/:]", match.group(1))[-1].lower() if match else None
+
+
+def boot_entries(layout):
+    labels = list(LABEL.finditer(layout))
+    entries = []
+    for index, label in enumerate(labels):
+        end = labels[index + 1].start() if index + 1 < len(labels) else len(layout)
+        name = label.group(1).strip()
+        lines = layout[label.start():end].splitlines(True)
+        modules = [module_name(line) for line in lines[1:]]
+        entries.append((name, lines, modules))
+    return entries
+
+
+def boot_choices(layout):
+    entries = boot_entries(layout)
+    if any(entry[0].lower() == BOOT_LABEL.lower() for entry in entries):
+        return [BOOT_LABEL]
+    choices = [name for name, lines, modules in entries
+               if any(module in LEGACY_MODULES for module in modules)]
+    if not choices:
+        choices = [name for name, lines, modules in entries if USB2_MODULE in modules]
+    if not choices:
+        raise ValueError("Kicklayout has no USB boot entry to copy.")
+    return choices
+
+
+def update_layout(layout, selected):
+    entries = boot_entries(layout)
+    existing = [entry for entry in entries if entry[0].lower() == BOOT_LABEL.lower()]
+    if existing:
+        if (len(existing) != 1 or existing[0][2].count(USB2_MODULE) != 1 or
+                any(module in LEGACY_MODULES for module in existing[0][2])):
+            raise ValueError("Resolve the existing USB2 boot entry in Kicklayout first.")
+        return layout
+
+    matches = [entry for entry in entries if entry[0] == selected]
+    if len(matches) != 1:
+        raise ValueError("Select an unambiguous Kicklayout boot entry.")
+
+    newline = "\r\n" if "\r\n" in layout else "\n"
+    section = ["LABEL " + BOOT_LABEL + newline]
+    added = False
+    for line in matches[0][1][1:]:
+        module = module_name(line)
+        if module == USB2_MODULE or module in LEGACY_MODULES:
+            if not added:
+                section.append("MODULE Kickstart/usb2.kmod" + newline)
+                added = True
+        else:
+            section.append(line)
+    if not added:
+        raise ValueError("The selected entry has no USB modules.")
+
+    separator = newline if layout.endswith("\n") else newline * 2
+    return layout + separator + "".join(section)
+
+
+def payload(enabled):
+    enabled = set(enabled)
+    files = {}
+    for group, paths in GROUPS:
+        if group not in enabled:
+            continue
+        for path in paths:
+            source, target = path if isinstance(path, tuple) else (path, path)
+            files[target] = source
+    return files
+
+
+def removal_layout(system, layout):
+    labels = list(LABEL.finditer(layout))
+    backup_name = "Kicklayout.USB2-backup"
+    for number, label in enumerate(labels):
+        if label.group(1).strip().lower() != BOOT_LABEL.lower():
+            continue
+        end = labels[number + 1].start() if number + 1 < len(labels) else len(layout)
+        for name in os.listdir(system + "Kickstart"):
+            if name != backup_name and not name.startswith(backup_name + "."):
+                continue
+            backup_path = system + "Kickstart/" + name
+            if not os.path.isfile(backup_path):
+                continue
+            backup = read(backup_path).decode("latin-1")
+            try:
+                choices = boot_choices(backup)
+            except ValueError:
+                continue
+            if BOOT_LABEL in choices:
+                continue
+            for choice in choices:
+                try:
+                    generated = update_layout(backup, choice)
+                except ValueError:
+                    continue
+                if generated == layout:
+                    return backup
+                entry = generated[len(backup):].lstrip("\r\n")
+                if layout[label.start():end] == entry:
+                    return layout[:label.start()] + layout[end:]
+    return layout
+
+
+def removal_plan(root, system, original, enabled):
+    if not enabled:
+        raise ValueError("Select at least one component to remove.")
+    layout = original
+    files = payload(enabled)
+    if "Stack" in enabled:
+        layout = removal_layout(system, original)
+        if any(module_name(line) == USB2_MODULE for line in layout.splitlines()):
+            raise ValueError("A custom USB2 boot entry still uses usb2.kmod.\n"
+                             "Resolve that entry in Kicklayout before removing USB2.")
+        if layout != original and not any(EXEC.match(line)
+                                          for _, lines, _ in boot_entries(layout) for line in lines[1:]):
+            raise ValueError("Keep a working boot entry in Kicklayout before removing USB2.")
+        if os.path.exists(system + STACK_MODULE) and read(system + STACK_MODULE) != read(root + STACK_MODULE):
+            raise ValueError("The installed usb2.kmod differs from this release.\n"
+                             "Use the installer from the matching release.")
+        files[LEGACY_NOTIFY] = NOTIFY
+
+    # Keep a shared file while the other component still has files installed.
+    selected_paths = set(files)
+    for group, _ in GROUPS:
+        if group in enabled:
+            continue
+        other_paths = set(payload((group,)))
+        shared = selected_paths & other_paths
+        if shared and any(os.path.exists(system + path) for path in other_paths - selected_paths):
+            for path in shared:
+                files.pop(path, None)
+
+    remove = {}
+    retained = []
+    for target, source in sorted(files.items()):
+        if not os.path.exists(system + target):
+            continue
+        if os.path.isfile(system + target) and read(system + target) == read(root + source):
+            remove[target] = source
+        else:
+            retained.append(target)
+    return layout, remove, retained
+
+
+def file_details(path, content, modified):
+    marker = FILE_VERSION.search(content.decode("latin-1"))
+    number = "v" + marker.group(1) if marker else "Unversioned"
+    date = time.strftime("%Y-%m-%d %H:%M", time.localtime(modified))
+    return (path, number, date)
+
+
+def install_plan(root, system, layout, selected_files, ask):
+    files = {}
+    existing = {}
+    conflicts = {}
+    order = sorted(selected_files, key=lambda target: (target != STACK_MODULE, target))
+    for target in order:
+        source = selected_files[target]
+        path = system + target
+        current = read(path) if os.path.exists(path) else None
+        incoming = read(root + source)
+        if current == incoming:
+            continue
+        files[target] = source
+        existing[target] = current
+        if ask and current is not None:
+            conflicts[target] = (file_details(target, current, os.stat(path).st_mtime),
+                                 file_details(target, incoming, os.stat(root + source).st_mtime), incoming)
+
+    if NOTIFY in selected_files and os.path.exists(system + LEGACY_NOTIFY):
+        order.insert(order.index(NOTIFY) + 1, LEGACY_NOTIFY)
+        files[LEGACY_NOTIFY] = None
+        existing[LEGACY_NOTIFY] = read(system + LEGACY_NOTIFY)
+
+    return {"layout": layout, "files": files, "existing": existing, "conflicts": conflicts,
+            "order": order, "index": 0, "log": [], "last_choice": None, "skipped": set()}
+
+
+def backup_layout(system, original):
+    path = system + LAYOUT
+    content = original.encode("latin-1")
+    if read(path) != content:
+        raise ValueError("Kicklayout changed. Reopen the installer and review it again.")
+    base = path + ".USB2-backup"
+    backup = base
+    index = 1
+    while os.path.exists(backup):
+        backup = base + "." + str(index)
+        index += 1
+    with open(backup, "wb") as stream:
+        stream.write(content)
+    if read(backup) != content:
+        raise OSError("Kicklayout backup verification failed.")
+    return backup
+
+
+def commit_changes(root, system, original, layout, files, removing, existing=None, approved=None):
+
+    if read(system + LAYOUT) != original.encode("latin-1"):
+        raise ValueError("Kicklayout changed. Reopen the installer and review it again.")
+
+    work = system + "USB2-Install-Work"
+    os.mkdir(work)
+    staged = []
+    applied = []
+    directories = []
+    keep_work = False
+    committed = False
+    try:
+        # Prepare the full payload before replacing any installed file.
+        order = sorted(files, key=lambda target: (removing or target != STACK_MODULE, target))
+        for index, target in enumerate(order):
+            source = files[target]
+            if removing or source is None:
+                staged.append((system + target, None))
+                continue
+            source = root + source
+            new = work + "/new-" + str(index)
+            shutil.copyfile(source, new)
+            os.chmod(new, os.stat(source).st_mode & 0x1ff)
+            expected = approved[target] if approved and target in approved else read(source)
+            if read(new) != expected:
+                raise OSError("Copy verification failed for " + source)
+            staged.append((system + target, new))
+
+        if layout != original:
+            backup_layout(system, original)
+            new = work + "/layout"
+            with open(new, "wb") as stream:
+                stream.write(layout.encode("latin-1"))
+            os.chmod(new, os.stat(system + LAYOUT).st_mode & 0x1ff)
+            if read(new) != layout.encode("latin-1"):
+                raise OSError("New Kicklayout verification failed.")
+            if removing:
+                staged.insert(0, (system + LAYOUT, new))
+            else:
+                staged.append((system + LAYOUT, new))
+
+        for index, (target, new) in enumerate(staged):
+            relative = target[len(system):]
+            if removing and new is None and read(target) != read(root + files[relative]):
+                raise ValueError("File changed during removal: " + target)
+            if existing is not None and relative in existing:
+                current = read(target) if os.path.exists(target) else None
+                if current != existing[relative]:
+                    raise ValueError("File changed before installation: " + target)
+            parent = system.rstrip("/")
+            for part in relative.split("/")[:-1]:
+                parent = (parent + part if parent.endswith(":")
+                          else parent + "/" + part)
+                if not os.path.isdir(parent):
+                    os.mkdir(parent)
+                    directories.append(parent)
+
+            saved = None
+            if os.path.exists(target):
+                if not os.path.isfile(target):
+                    raise OSError("Expected a file at " + target)
+                saved = work + "/old-" + str(index)
+                os.rename(target, saved)
+            applied.append((target, saved, False))
+            if new is not None:
+                os.rename(new, target)
+                applied[-1] = (target, saved, True)
+        committed = True
+    except Exception:
+        try:
+            for target, saved, replaced in reversed(applied):
+                if replaced:
+                    os.remove(target)
+                if saved is not None:
+                    os.rename(saved, target)
+            for directory in reversed(directories):
+                os.rmdir(directory)
+        except OSError:
+            keep_work = True
+            raise OSError("Rollback needs attention. Backups are in " + work)
+        raise
+    finally:
+        if not keep_work:
+            try:
+                shutil.rmtree(work)
+            except OSError:
+                # AmigaDOS has a separate delete protection bit on staged files.
+                if PARTITION_NAME.match(system):
+                    os.system('C:Delete "%s" ALL QUIET FORCE' % work)
+                if os.path.exists(work):
+                    if committed:
+                        raise OSError("USB2 file changes were applied. Could not clear " + work)
+                    raise
+
+
+def main(ui):
+    root = ""
+    try:
+        stack_version = version(root + "Kickstart/usb2.kmod", r"usb2\.kmod")
+        targets = partitions(ui.GetDeviceList())
+        if not targets:
+            raise ValueError("No writable AmigaOS partition with Kickstart/Kicklayout was found.")
+    except (IOError, OSError, ValueError):
+        error = sys.exc_info()[1]
+        welcome = ui.NewPage(ui.WELCOME)
+        destination = ui.NewPage(ui.DESTINATION)
+        ui.SetString(destination, "destination", "SYS:")
+        ui.SetString(welcome, "message", "USB2 setup cannot start.")
+        finish = ui.NewPage(ui.FINISH)
+        ui.SetString(finish, "message", str(error))
+        ui.RunInstaller()
+        return
+
+    welcome = ui.NewPage(ui.WELCOME)
+    partition = ui.NewPage(ui.GUI)
+    actions = ui.NewPage(ui.GUI)
+    options = ui.NewPage(ui.GUI)
+    comparison = ui.NewPage(ui.GUI)
+    install_complete = ui.NewPage(ui.GUI)
+    finish = ui.NewPage(ui.FINISH)
+    # Native Previous follows page order. Give removal its own copy of the
+    # shared start screens so it returns through the same menu.
+    remove_welcome = ui.NewPage(ui.WELCOME)
+    remove_partition = ui.NewPage(ui.GUI)
+    remove_actions = ui.NewPage(ui.GUI)
+    remove_options = ui.NewPage(ui.GUI)
+    remove_review = ui.NewPage(ui.GUI)
+    remove_finish = ui.NewPage(ui.GUI)
+    # Installation Utility requires a destination page even with a custom selector.
+    destination = ui.NewPage(ui.DESTINATION)
+    ui.SetString(destination, "destination", "SYS:")
+    number = str(stack_version.split()[1])
+    # The native welcome draws left-aligned text. Pad for its default window and font.
+    lines = ((69 - len(number), "USB2 Stack v" + number),
+             (0, ""),
+             (65, "by Ren\xe9 W. Olsen"),
+             (0, ""),
+             (54, "Source code on GitHub (GPLv3)"),
+             (48, SOURCE_URL))
+    for page in (welcome, remove_welcome):
+        ui.SetString(page, "message", "\n" * 11 + "\n".join(" " * pad + line for pad, line in lines))
+    ui.SetString(finish, "message", "Installation stopped. Files already copied are kept.")
+
+    state = {"partition": 0, "system": targets[0][0], "original": None, "choices": [],
+             "choice_error": "", "done": False, "plan": None, "install_plan": None,
+             "install_result": "", "ask": True, "remove_report": None, "remove_redraw": False}
+    enabled = set(group for group, _ in COMPONENTS)
+    remove_enabled = enabled.copy()
+
+    def show_finish(message, page=finish):
+        ui.SetString(page, "message", message)
+        ui.GotoPage(page)
+
+    def build_partition(page):
+        displayed = [0]
+
+        def update_capacity(selected):
+            displayed[0] = selected
+            ui.SetUIAttr(page, capacity, ui.GUI_LABEL, available_space(targets[selected][2]))
+
+        def select_partition(page_id, control, selected):
+            if selected != state["partition"]:
+                state["partition"] = selected
+                update_capacity(selected)
+                # Repaint the page backfill after the native label update.
+                ui.GotoPage(page)
+
+        def synchronize(*args):
+            selected = state["partition"]
+            if displayed[0] != selected:
+                ui.SetUIAttr(page, chooser, ui.GUI_SELECTED, selected)
+                update_capacity(selected)
+            return True
+
+        ui.SetObject(page, "entryhandler", synchronize)
+        ui.StartGUI(page)
+        ui.BeginGroup(orientation=ui.GROUP_VERTICAL)
+        ui.AddLabel(label="", weight=150)
+        ui.AddLabel(label="Choose the AmigaOS partition", weight=15)
+        chooser = ui.AddChooser(choices=[target[1] for target in targets],
+                                mode=ui.CHOOSER_POPUP, onclick=select_partition)
+        capacity = ui.AddLabel(label=available_space(targets[0][2]), weight=15)
+        ui.AddLabel(label="", weight=150)
+        ui.EndGroup()
+        ui.EndGUI()
+
+    build_partition(partition)
+    build_partition(remove_partition)
+
+    def prepare_actions(*args):
+        system = targets[state["partition"]][0]
+        if state["original"] is not None and state["system"] == system:
+            return True
+        try:
+            original = read(system + LAYOUT).decode("latin-1")
+        except (IOError, OSError):
+            show_finish("Could not read " + system + LAYOUT)
+            return False
+        state["system"] = system
+        state["original"] = original
+        state["choice_error"] = ""
+        try:
+            state["choices"] = boot_choices(original)
+        except ValueError:
+            state["choices"] = []
+            state["choice_error"] = str(sys.exc_info()[1])
+        return True
+
+    def edit_kicklayout(*args):
+        system = state["system"]
+        try:
+            editor = "SYS:Utilities/Notepad"
+            if not os.path.isfile(editor):
+                raise OSError("Could not find Notepad in SYS:Utilities.")
+            backup = backup_layout(system, state["original"])
+            if os.system('C:Run >NIL: "%s" "%s"' % (editor, system + LAYOUT)):
+                raise OSError("Could not start Notepad.")
+        except (IOError, OSError, ValueError):
+            show_finish("Kicklayout editor stopped.\n" + str(sys.exc_info()[1]))
+            return
+        show_finish("Kicklayout is open in Notepad.\nBackup: %s\n"
+                    "Reopen the installer after saving any changes." % backup)
+
+    def start_install(*args):
+        ui.GotoPage(options)
+
+    def start_remove(*args):
+        ui.GotoPage(remove_options)
+
+    for page in (actions, remove_actions):
+        ui.SetObject(page, "entryhandler", prepare_actions)
+        ui.SetInteger(page, "inhibit", ui.INHIBIT_FORWARD)
+        ui.StartGUI(page)
+        ui.BeginGroup(orientation=ui.GROUP_HORIZONTAL)
+        ui.AddSpace(weight=8)
+        ui.BeginGroup(orientation=ui.GROUP_VERTICAL, weight=43)
+        ui.AddLabel(label="", weight=150)
+        ui.AddButton(label="Edit Kickstart", onclick=edit_kicklayout, frame=ui.THIN_FRAME, weight=0)
+        ui.AddLabel(label="", weight=4)
+        ui.AddButton(label="Install / Update", onclick=start_install, frame=ui.THIN_FRAME, weight=0)
+        ui.AddLabel(label="", weight=4)
+        ui.AddButton(label="Remove", onclick=start_remove, frame=ui.THIN_FRAME, weight=0)
+        ui.AddLabel(label="", weight=150)
+        ui.EndGroup()
+        ui.AddSpace(weight=49)
+        ui.EndGroup()
+        ui.EndGUI()
+
+    def toggle_group(selection, group):
+        def changed(page, control, value):
+            if value:
+                selection.add(group)
+            else:
+                selection.discard(group)
+        return changed
+
+    def toggle_overwrite(page, control, value):
+        state["ask"] = bool(value)
+
+    def build_options(page, selection, removing):
+        ui.StartGUI(page)
+        ui.BeginGroup(orientation=ui.GROUP_HORIZONTAL)
+        ui.AddSpace(weight=8)
+        ui.BeginGroup(orientation=ui.GROUP_VERTICAL, weight=58)
+        ui.AddLabel(label="", weight=100)
+        for group, label in COMPONENTS:
+            ui.AddCheckBox(label=label, checked=int(group in selection), onclick=toggle_group(selection, group))
+        if not removing:
+            ui.AddLabel(label="", weight=6)
+            ui.AddCheckBox(label="Ask before overwrite", checked=1, onclick=toggle_overwrite)
+        ui.AddLabel(label="", weight=100)
+        ui.EndGroup()
+        ui.AddSpace(weight=34)
+        ui.EndGroup()
+        ui.EndGUI()
+
+    build_options(options, enabled, False)
+    build_options(remove_options, remove_enabled, True)
+
+    def apply_install_batch(targets, approved=None, layout=None):
+        system, original = state["system"], state["original"]
+        plan = state["install_plan"]
+        files = dict((target, plan["files"][target]) for target in targets if target in plan["files"])
+        if layout is None:
+            layout = original
+        if files or layout != original:
+            commit_changes(root, system, original, layout, files, False, plan["existing"], approved)
+        state["original"] = layout
+        for target in targets:
+            if target in files:
+                result = "removed" if target == LEGACY_NOTIFY else "copied"
+            else:
+                result = "unchanged"
+            plan["log"].append("%s (%s)" % (target, result))
+
+    def show_install_log(*args):
+        plan = state["install_plan"]
+        target = plan["order"][plan["index"]]
+        current, incoming, _ = plan["conflicts"][target]
+        start = max(0, len(plan["log"]) - (INSTALL_LOG_LINES - 2))
+        lines = plan["log"][start:]
+        last_choice = plan["last_choice"]
+        if last_choice is not None and last_choice < start:
+            lines = plan["log"][last_choice:last_choice + 2] + lines[2:]
+        for details, label in ((current, "old"), (incoming, "new")):
+            line = "%s - %s - %s - (%s)" % (details + (label,))
+            lines.append(line.encode("latin-1") if sys.version_info[0] == 2 else line)
+        ui.SetUIAttr(comparison, log_text, ui.GUI_LABEL, "\n".join(lines))
+        return True
+
+    def finish_install(*args):
+        ui.GotoPage(install_complete)
+        ui.SetUIAttr(install_complete, completed_log, ui.GUI_LABEL, state["install_result"])
+        ui.GotoPage(install_complete)
+        return True
+
+    def complete_install(message, entering=False):
+        plan = state["install_plan"]
+        remaining = max(0, INSTALL_LOG_LINES - len(message.splitlines()) - 1)
+        lines = plan["log"][-remaining:] if plan and remaining else []
+        if lines:
+            lines = lines + [""]
+        state["install_result"] = "\n".join(lines + [message])
+        if entering:
+            # Switch pages after the utility has drawn the page being entered.
+            ui.SetObject(comparison, "processor", finish_install)
+        else:
+            finish_install()
+
+    def continue_install(entering=False):
+        plan = state["install_plan"]
+        batch = []
+        while plan["index"] < len(plan["order"]):
+            target = plan["order"][plan["index"]]
+            if target in plan["conflicts"]:
+                break
+            batch.append(target)
+            plan["index"] += 1
+        pending = plan["index"] < len(plan["order"])
+        # Add the boot entry after copying the files, unless the module was skipped.
+        layout = plan["layout"] if not pending and STACK_MODULE not in plan["skipped"] else None
+        apply_install_batch(batch, layout=layout)
+        if pending:
+            if entering:
+                show_install_log()
+            else:
+                ui.GotoPage(comparison)
+                show_install_log()
+                ui.GotoPage(comparison)
+        else:
+            message = "Installation finished on %s." % state["system"]
+            if "Stack" in enabled and any(
+                    name.lower() == BOOT_LABEL.lower() and USB2_MODULE in modules
+                    for name, _, modules in boot_entries(state["original"])):
+                message += "\nCold reboot and select AmigaOS 4.1 (USB2)."
+            complete_install(message, entering)
+
+    def choose_update(update):
+        def clicked(*args):
+            plan = state["install_plan"]
+            target = plan["order"][plan["index"]]
+            try:
+                if update:
+                    incoming = plan["conflicts"][target][2]
+                    apply_install_batch([target], {target: incoming})
+                else:
+                    plan["skipped"].add(target)
+                    plan["log"].append("%s (skipped)" % target)
+                    if target == NOTIFY and LEGACY_NOTIFY in plan["files"]:
+                        plan["order"].remove(LEGACY_NOTIFY)
+                plan["last_choice"] = len(plan["log"]) - 1
+                plan["index"] += 1
+                continue_install()
+            except Exception:
+                complete_install("USB2 setup stopped.\n" + str(sys.exc_info()[1]))
+        return clicked
+
+    def enter_comparison(*args):
+        if state["install_plan"] is not None:
+            return True
+        system, original = state["system"], state["original"]
+        try:
+            if not enabled:
+                raise ValueError("Select at least one component to install.")
+            layout = original
+            if "Stack" in enabled:
+                if not state["choices"]:
+                    raise ValueError(state["choice_error"])
+                layout = update_layout(original, state["choices"][0])
+            state["install_plan"] = install_plan(root, system, layout, payload(enabled), state["ask"])
+            continue_install(True)
+        except Exception:
+            complete_install("USB2 setup stopped.\n" + str(sys.exc_info()[1]), True)
+        return True
+
+    def build_file_log(page, buttons, inhibit):
+        ui.SetInteger(page, "inhibit", inhibit)
+        ui.StartGUI(page)
+        ui.BeginGroup(orientation=ui.GROUP_VERTICAL)
+        ui.AddSpace(weight=12)
+        ui.BeginGroup(orientation=ui.GROUP_VERTICAL, weight=76, frame=ui.THIN_FRAME)
+        control = ui.AddLabel(label="")
+        ui.EndGroup()
+        ui.BeginGroup(orientation=ui.GROUP_HORIZONTAL, weight=0)
+        if buttons:
+            for index, (label, action) in enumerate(buttons):
+                if index:
+                    ui.AddSpace(weight=2)
+                ui.AddButton(label=label, onclick=action, frame=ui.THIN_FRAME, weight=0)
+        else:
+            ui.AddLabel(label=" ", weight=0)
+        ui.AddSpace(weight=63)
+        ui.EndGroup()
+        ui.AddSpace(weight=12)
+        ui.EndGroup()
+        ui.EndGUI()
+        return control
+
+    busy = ui.INHIBIT_FORWARD | ui.INHIBIT_BACKWARD
+    ui.SetObject(comparison, "entryhandler", enter_comparison)
+    ui.SetInteger(install_complete, "final", 1)
+    log_text = build_file_log(comparison, (("Update", choose_update(True)), ("Skip", choose_update(False))), busy)
+    completed_log = build_file_log(install_complete, (), busy)
+
+    def removal_report(heading, files, retained, action):
+        entries = ["%s (%s)" % (target, action) for target in sorted(files)]
+        entries += ["%s (kept, changed)" % target for target in retained]
+        return {"heading": heading, "entries": entries, "offset": 0, "size": INSTALL_LOG_LINES - len(heading) - 2}
+
+    def show_remove_log(page, control):
+        report = state["remove_report"]
+        heading, entries, offset = report["heading"], report["entries"], report["offset"]
+        size = report["size"]
+        lines = heading + [""]
+        lines += entries[offset:offset + size]
+        if len(entries) > size:
+            lines.append("Files %d-%d of %d" % (offset + 1, min(offset + size, len(entries)), len(entries)))
+        ui.SetUIAttr(page, control, ui.GUI_LABEL, "\n".join(lines))
+
+    def more_remove_files(page, control):
+        report = state["remove_report"]
+        size = report["size"]
+        offset = report["offset"] + size
+        if len(report["entries"]) > size:
+            report["offset"] = offset if offset < len(report["entries"]) else 0
+            show_remove_log(page, remove_log if page == remove_review else removed_log)
+            state["remove_redraw"] = True
+            try:
+                ui.GotoPage(page)
+            finally:
+                state["remove_redraw"] = False
+
+    def review_removal(*args):
+        if state["remove_redraw"]:
+            return True
+        system, original = state["system"], state["original"]
+        state["plan"] = None
+        heading = ["Remove USB2 from " + system]
+        try:
+            layout, files, retained = removal_plan(root, system, original, remove_enabled)
+            state["plan"] = (layout, files, retained)
+            heading.append("%d files to remove. %d changed files to keep." % (len(files), len(retained)))
+            if layout != original:
+                heading.append("Remove the USB2 boot entry.")
+            state["remove_report"] = removal_report(heading, files, retained, "remove")
+        except (IOError, OSError, ValueError):
+            heading.extend(str(sys.exc_info()[1]).splitlines())
+            state["remove_report"] = removal_report(heading, (), (), "remove")
+        show_remove_log(remove_review, remove_log)
+        return True
+
+    def confirm_removal(*args):
+        if not state["done"]:
+            system, original = state["system"], state["original"]
+            try:
+                plan = removal_plan(root, system, original, remove_enabled)
+                if plan != state["plan"]:
+                    raise ValueError("The removal plan changed. Reopen the installer and review it again.")
+                layout, files, retained = plan
+                if files or layout != original:
+                    commit_changes(root, system, original, layout, files, True)
+                    heading = ["Removed %d files from %s. Kept %d changed files." %
+                               (len(files), system, len(retained))]
+                    if layout != original or STACK_MODULE in files:
+                        heading.append("Cold reboot to boot without USB2.")
+                else:
+                    heading = ["No matching USB2 files or boot entry were found."]
+                state["remove_report"] = removal_report(heading, files, retained, "removed")
+            except Exception:
+                heading = ["USB2 removal stopped."] + str(sys.exc_info()[1]).splitlines()
+                state["remove_report"] = removal_report(heading, (), (), "removed")
+            state["done"] = True
+        ui.GotoPage(remove_finish)
+        show_remove_log(remove_finish, removed_log)
+        ui.GotoPage(remove_finish)
+
+    ui.SetObject(remove_review, "entryhandler", review_removal)
+    ui.SetInteger(remove_finish, "final", 1)
+    remove_log = build_file_log(remove_review, (
+        ("Remove USB2", confirm_removal), ("More files", more_remove_files)),
+        ui.INHIBIT_FORWARD)
+    removed_log = build_file_log(remove_finish, (("More files", more_remove_files),),
+                                 busy)
+    ui.RunInstaller()
+
+
+try:
+    import installer
+except ImportError:
+    installer = None
+
+if installer is not None:
+    main(installer)

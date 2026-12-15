@@ -50,8 +50,8 @@ struct AC97Descriptor
 };
 
 #define PCI_AUDIO_INDEX_MASK AC97_DESCRIPTOR_MASK
-#define PCI_AUDIO_REVISION 1
-#define PCI_AUDIO_VERSION "1.1"
+#define PCI_AUDIO_REVISION 2
+#define PCI_AUDIO_VERSION "1.2"
 
 struct PCIAudioHardware
 {

@@ -2278,8 +2278,9 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 					Printf ( "AVI recording stopped because the resumed camera mode changed.\n" );
 				}
 
-				if ( ( restored.Format != requestedFormat.Format ) || ( restored.Width != requestedFormat.Width ) ||
-					( restored.Height != requestedFormat.Height ) || ( restored.FrameInterval != requestedFormat.FrameInterval ) )
+				if ( ( preview->Trace ) &&
+					( ( restored.Format != requestedFormat.Format ) || ( restored.Width != requestedFormat.Width ) ||
+					  ( restored.Height != requestedFormat.Height ) || ( restored.FrameInterval != requestedFormat.FrameInterval ) ) )
 				{
 					Printf ( "Camera resumed in %s at %lu x %lu, interval %lu.\n",
 						restored.Format == VIDEO_FORMAT_YUY2 ? "YUY2" : "MJPEG",
@@ -2331,7 +2332,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 			if ( ( timedout ) || ( ioreq->io_Error ) )
 			{
-				if ( ( timedout ) || ( ioreq->io_Error != USB2Err_Host_NoBandWidth ) )
+				if ( ( preview->Trace ) && ( ( timedout ) || ( ioreq->io_Error != USB2Err_Host_NoBandWidth ) ) )
 				{
 					Printf ( "Video USB %04lx:%04lx %s %lu x %lu, frame interval %lu.\n", format->VendorID, format->DeviceID,
 							 format->Format == VIDEO_FORMAT_MJPEG ? "MJPEG" : "YUY2", format->Width, format->Height,

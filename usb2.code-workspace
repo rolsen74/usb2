@@ -1,0 +1,21 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../bt2"
+		}
+	],
+	"settings": {
+		"files.associations": {
+			"*.vma": "plaintext",
+			"*.vmi": "plaintext",
+			"*.asm": "plaintext",
+			"*.s": "plaintext",
+			"*.i": "plaintext",
+			"*.h": "c",
+			"*.c": "c"
+		}
+	}
+}

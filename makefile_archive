@@ -2,6 +2,8 @@
 #
 ROOTDIR				:= $(realpath .)
 BINDIR				:= $(ROOTDIR)/_Data
+STACK_BIN := bin
+PTP_CLASSES := cls_PTP.Class cls_MTP.Class
 
 ifeq ($(shell uname),AmigaOS)
 ARCHIVE_STRIP := strip
@@ -13,8 +15,8 @@ endif
 
 all: build_all
 
-.PHONY: all build_all build_dir_tree build_stack build_printer build_video build_sdr_test build_dvb_test build_bluetooth_test build_midi build_gamepads build_cdc_control build_legacy build_mbim build_tmc build_dfu build_ecm \
-	build_ptp build_serial build_smartcard build_audio build_pci_ethernet build_prefs build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_analyzer \
+.PHONY: all build_all build_dir_tree build_stack build_printer build_video build_sdr build_sdr_test build_dvb_test build_bluetooth_test build_midi build_gamepads build_cdc_control build_legacy build_mbim build_tmc build_dfu build_ecm \
+	build_ptp_driver build_ptp build_serial build_smartcard build_usb_audio build_audio build_pci_ethernet build_prefs build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_analyzer \
 	build_rtl8811au build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager build_serial_monitor build_busy_wait build_typec build_wacom build_braille build_u2f build_uwb build_av build_weather build_x5000_audio_probe build_notify build_archive
 
 ###########################################################################
@@ -48,10 +50,10 @@ build_dir_tree:
 build_stack: | build_dir_tree
 	@echo "Building Stack"
 	cd $(ROOTDIR) && \
-	$(MAKE) -f makefile clean && \
-	$(MAKE) -f makefile && \
-	$(MAKE) -f makefile strip && \
-	cp bin/usb2.kmod $(BINDIR)/usb2/Kickstart
+	$(MAKE) -f makefile BINDIR="$(STACK_BIN)" $(STACK_OPTIONS) clean && \
+	$(MAKE) -f makefile BINDIR="$(STACK_BIN)" $(STACK_OPTIONS) all && \
+	$(MAKE) -f makefile BINDIR="$(STACK_BIN)" $(STACK_OPTIONS) strip && \
+	cp "$(STACK_BIN)/usb2.kmod" $(BINDIR)/usb2/Kickstart
 	@echo "Stack done"
 
 ###########################################################################
@@ -76,21 +78,24 @@ build_video: | build_dir_tree
 	cd $(ROOTDIR)/Drivers/Video/Test && \
 	$(MAKE) -f makefile clean && \
 	$(MAKE) -f makefile && \
-	cp USB2Video $(BINDIR)/usb2/Tools
+	cp USB2Video ../USB2Video.info $(BINDIR)/usb2/Tools
 	mkdir -p $(BINDIR)/usb2/SDK/include/devices
 	cp inc_Public/devices/usb2video.h $(BINDIR)/usb2/SDK/include/devices
 	@echo "Video done"
 
 ###########################################################################
 
-build_sdr_test: | build_dir_tree
-	@echo "Building USB2SDR and USB2SDRTest"
+build_sdr: | build_dir_tree
+	@echo "Building USB2SDR"
 	$(MAKE) -C Drivers/SDR clean
-	$(MAKE) -C Programs/USB2SDRTest clean
-	$(MAKE) -C Programs/USB2SDRTest
 	$(MAKE) -C Programs/USB2SDR clean
 	$(MAKE) -C Programs/USB2SDR
-	cp Programs/USB2SDR/bin/USB2SDR $(BINDIR)/usb2/Tools
+	cp Programs/USB2SDR/bin/USB2SDR Drivers/SDR/USB2SDR.info $(BINDIR)/usb2/Tools
+
+build_sdr_test: build_sdr
+	@echo "Building USB2SDRTest"
+	$(MAKE) -C Programs/USB2SDRTest clean
+	$(MAKE) -C Programs/USB2SDRTest
 	cp Programs/USB2SDRTest/bin/USB2SDRTest $(BINDIR)/usb2/Tools
 	mkdir -p $(BINDIR)/usb2/SDK/lib $(addprefix $(BINDIR)/usb2/SDK/include/,devices interfaces inline4 proto)
 	cp Drivers/SDR/bin/libusb2sdr.a $(BINDIR)/usb2/SDK/lib
@@ -197,13 +202,15 @@ build_bluetooth_test: | build_dir_tree
 
 ###########################################################################
 
-build_ptp: | build_dir_tree
+build_ptp_driver: | build_dir_tree
 	@echo "Building PTP Driver"
 	cd $(ROOTDIR)/Drivers/PTP && \
 	$(MAKE) -f makefile clean && \
 	$(MAKE) -f makefile && \
 	$(MAKE) -f makefile strip && \
-	cp bin/cls_PTP.Driver cls_PTP.Class cls_MTP.Class $(BINDIR)/usb2/Libs/USB2
+	cp bin/cls_PTP.Driver $(PTP_CLASSES) $(BINDIR)/usb2/Libs/USB2
+
+build_ptp: build_ptp_driver
 	$(MAKE) -C Programs/USB2PTP clean
 	$(MAKE) -C Programs/USB2PTP
 	cp Programs/USB2PTP/bin/USB2PTP $(BINDIR)/usb2/Tools
@@ -242,16 +249,19 @@ build_wacom: | build_dir_tree
 
 ###########################################################################
 
-build_audio: | build_dir_tree
+build_usb_audio: | build_dir_tree
 	@echo "Building Audio Driver"
 	cd $(ROOTDIR)/Drivers/Audio && \
 	$(MAKE) -C USB BINDIR=bin clean && \
 	$(MAKE) -C USB BINDIR=bin && \
 	$(MAKE) -C AHI BINDIR=bin clean && \
 	$(MAKE) -C AHI BINDIR=bin && \
-	cp USB/bin/cls_Audio.Driver USB/cls_Audio.Class $(BINDIR)/usb2/Libs/USB2 && \
+	cp USB/bin/cls_Audio.Driver $(BINDIR)/usb2/Libs/USB2 && \
 	cp AHI/bin/usb2.audio $(BINDIR)/usb2/Devs/AHI && \
 	cp AHI/bin/USB2 $(BINDIR)/usb2/Devs/AudioModes
+
+build_audio: build_usb_audio
+	cp Drivers/Audio/USB/cls_Audio.Class $(BINDIR)/usb2/Libs/USB2
 	cd $(ROOTDIR)/Drivers/Audio/Test && \
 	$(MAKE) -f makefile clean && \
 	$(MAKE) -f makefile && \
@@ -369,7 +379,7 @@ build_analyzer: | build_dir_tree
 	$(MAKE) -f makefile clean && \
 	$(MAKE) -f makefile && \
 	$(MAKE) -f makefile strip && \
-	cp bin/USB2Analyzer $(BINDIR)/usb2/Tools
+	cp bin/USB2Analyzer USB2Analyzer.info $(BINDIR)/usb2/Tools
 	@echo "USB2Analyzer done"
 
 ###########################################################################
@@ -429,18 +439,21 @@ build_x5000_audio_probe: | build_dir_tree
 
 build_notify: | build_dir_tree
 	$(MAKE) -C Programs/USB2Notify
-	cp Programs/USB2Notify/bin/USB2Notify $(BINDIR)/usb2/Libs/USB2
+	mkdir -p $(BINDIR)/usb2/C
+	cp Programs/USB2Notify/bin/USB2Notify $(BINDIR)/usb2/C
 
 build_archive: build_notify build_stack build_printer build_video build_sdr_test build_dvb_test build_midi build_gamepads build_cdc_control build_legacy build_mbim build_typec build_tmc build_dfu build_busy_wait build_bluetooth_test build_ptp build_serial build_serial_monitor build_smartcard build_wacom build_braille build_u2f build_uwb build_av build_weather build_audio build_pci_ethernet build_prefs build_x5000_audio_probe \
 	build_ecm build_ax88772 build_pegasus build_rtl8152 build_rtl8188 build_sis163u build_rt2870 build_rtl8821cu build_rtl8811au build_analyzer build_wifi build_wpa build_wpa2 build_wpa3 build_wireless_manager
+	cp Install.txt Install.txt.info "$(BINDIR)/usb2/"
+	cp usb2.info "$(BINDIR)/"
 	$(ARCHIVE_STRIP) "$(BINDIR)/usb2/Kickstart/"*.kmod "$(BINDIR)/usb2/Devs/AHI/"*.audio \
-		"$(BINDIR)/usb2/Libs/"*.library "$(BINDIR)/usb2/Libs/USB2/"*.Driver "$(BINDIR)/usb2/Libs/USB2/USB2Notify" \
-		"$(BINDIR)/usb2/Prefs/USB2" "$(BINDIR)/usb2/Tools/"*
+		"$(BINDIR)/usb2/Libs/"*.library "$(BINDIR)/usb2/Libs/USB2/"*.Driver "$(BINDIR)/usb2/C/USB2Notify" \
+		"$(BINDIR)/usb2/Prefs/USB2" $(filter-out %.info,$(wildcard $(BINDIR)/usb2/Tools/*))
 	# Retain the SDK archives' link symbols.
 	$(ARCHIVE_STRIP) --strip-debug "$(BINDIR)/usb2/SDK/lib/"*.a
 	@echo "Building Archive"
 	@rm -f usb2.lha
-	cd "$(BINDIR)" && lha a "$(ROOTDIR)/usb2.lha" usb2
+	cd "$(BINDIR)" && lha a "$(ROOTDIR)/usb2.lha" usb2.info usb2
 	@echo "Building done"
 
 ###########################################################################

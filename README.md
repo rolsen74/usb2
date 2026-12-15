@@ -4,6 +4,14 @@ USB2 is a USB host stack for AmigaOS 4. It supports UHCI, OHCI, EHCI, and xHCI h
 
 ## Install
 
+Extract `usb2-release.lha` and open **Install USB2** in Workbench. Click
+**Next**, choose an AmigaOS partition, then select **Install / Update**. Choose
+the groups, overwrite setting, and boot entry, then confirm the installation.
+Cold reboot and select
+**AmigaOS 4.1 (USB2)** in the boot menu.
+
+For a manual installation, follow `Install.txt` in the archive or use these steps.
+
 1. Copy `usb2.kmod` to `SYS:Kickstart/`. Add `MODULE Kickstart/usb2.kmod` to your USB2 Kicklayout entry.
 2. Copy the archive's `Devs/` and `Libs/` contents to `DEVS:` and `LIBS:`, keeping their subdirectories.
 3. Reboot. Run the utilities from `Tools/`. For networking, select `usb2ethernet.device` and the unit assigned to your adapter.
@@ -170,6 +178,10 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 
 ```text
 usb2/
+├── Install.txt
+├── Install.txt.info
+├── C/
+│   └── USB2Notify
 ├── Devs/
 │   ├── AHI/
 │   │   └── usb2.audio
