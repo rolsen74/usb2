@@ -184,8 +184,10 @@ output in A-to-D order. With automatic discovery enabled, USB takes priority
 over PCI. The mixer can fill an empty slot, replace an unassigned automatic
 output that disappeared, or replace an idle automatic PCI output when USB
 arrives. USB device notifications trigger discovery, with a timed rescan as a
-fallback. When the default is Automatic, use `MIX LOSS PAUSE` to wait for the
-same output after a disconnect, or `MIX LOSS FALLBACK` to let the mixer switch. An explicitly
+fallback. If USB enumeration is busy, the mixer can discover PCI outputs
+and recheck USB on the next scan. When the default is Automatic, use
+`MIX LOSS PAUSE` to wait for the same output after a disconnect, or
+`MIX LOSS FALLBACK` to let the mixer switch. An explicitly
 assigned stream stays silent if its output goes away.
 On a voluntary switch, PCM already queued on the previous output can still
 play briefly. The new route fades in.
@@ -508,6 +510,13 @@ the stream's selected USB alternate setting. On an open stream,
 `AUDIO_CMD_QUERY_ENDPOINT` returns a single `AudioEndpoint` record and
 `AUDIO_CMD_QUERY` returns the current format.
 
+To enumerate native formats and allow results while the USB audio lock is
+busy, set `io_Offset` to `AUDIO_ENDPOINT_NATIVE_VERSION | AUDIO_ENDPOINT_ENUM_TRY_USB`
+before each query. If the returned `io_Offset` has `AUDIO_ENDPOINT_ENUM_USB_BUSY`
+set, `io_Actual` describes the snapshot with USB endpoints omitted. Retry the
+query later to get the complete list. Older stacks may return `IOERR_NOCMD`
+for the flag. Retry with `AUDIO_ENDPOINT_NATIVE_VERSION` in that case.
+
 Open `AUDIO_UNIT_ENDPOINT` with an `AudioEndpointRequest` containing the
 ID, direction, and version to reserve that stream. IDs based on a serial
 number work across port changes. If the serial is missing or duplicated,
@@ -675,6 +684,10 @@ the Audio page of USB2Prefs and use the USB2 playback mode in AHI preferences.
 The DAC2 clock provides native 44.1 kHz and 47.04 kHz. AHI resamples
 48 kHz playback to 47.04 kHz because the hardware divider cannot select
 exactly 48 kHz. Direct `usb2audio.device` clients use the advertised rates.
+
+If DMA reaches a write while the driver is copying it, the driver reports
+a short write for the affected request. After a successful DMA stop, it
+restarts later queued requests that were still waiting to enter the ring.
 
 QEMU exposes this controller with `-device ES1370`. Direct playback at both
 native rates was verified in an AmigaOS 4.1 Sam460ex guest. Physical

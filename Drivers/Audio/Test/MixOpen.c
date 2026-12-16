@@ -22,6 +22,7 @@ struct MixScanJob
 	struct AudioEndpoint *Entries;
 
 	U32 Count;
+	BOOL USBComplete;
 };
 
 // --
@@ -47,7 +48,7 @@ Mix_ScanJob( void )
 
 	job = task->tc_UserData;
 
-	job->Entries = Audio_TestGetEndpoints( & job->Count );
+	job->Entries = Audio_TestGetEndpoints( & job->Count, & job->USBComplete );
 
 	return ( RETURN_OK );
 }
@@ -257,7 +258,7 @@ Mix_FindOutput( const struct MixServer *server, const char *id )
 
 static U32
 Mix_DiscoverySlot( const struct MixServer *server, const struct AudioEndpoint *entries,
-	U32 count, const struct AudioEndpoint *entry )
+	U32 count, const struct AudioEndpoint *entry, BOOL usbComplete )
 {
 	const struct MixOutput *output;
 
@@ -280,6 +281,11 @@ Mix_DiscoverySlot( const struct MixServer *server, const struct AudioEndpoint *e
 			return ( slot );
 		}
 
+		if ( ( ! usbComplete ) && ( output->Status.Transport == AUDIO_TRANSPORT_USB ) )
+		{
+			continue;
+		}
+
 		if ( ( replacement == MIX_OUTPUTS ) &&
 			( ( ( output->Status.State == MIX_IDLE ) && ( entry->Transport == AUDIO_TRANSPORT_USB ) ) ||
 			  ( ( output->Status.State == MIX_CLOSED ) && ( ! output->WasReady ) ) ||
@@ -295,7 +301,7 @@ Mix_DiscoverySlot( const struct MixServer *server, const struct AudioEndpoint *e
 // --
 
 static void
-Mix_ApplyDiscovery( struct MixServer *server, const struct AudioEndpoint *entries, U32 count )
+Mix_ApplyDiscovery( struct MixServer *server, const struct MixScanJob *job )
 {
 	struct MixOutput *output;
 	const struct AudioEndpoint *entry;
@@ -303,16 +309,16 @@ Mix_ApplyDiscovery( struct MixServer *server, const struct AudioEndpoint *entrie
 	U32 index;
 	U32 slot;
 
-	for( index = 0; index < count; index++ )
+	for( index = 0; index < job->Count; index++ )
 	{
-		entry = & entries[index];
+		entry = & job->Entries[index];
 
 		if ( ( ! Mix_SupportsEndpoint( entry ) ) || ( Mix_FindOutput( server, entry->ID ) ) )
 		{
 			continue;
 		}
 
-		slot = Mix_DiscoverySlot( server, entries, count, entry );
+		slot = Mix_DiscoverySlot( server, job->Entries, job->Count, entry, job->USBComplete );
 
 		if ( slot < MIX_OUTPUTS )
 		{
@@ -344,7 +350,7 @@ Mix_CollectDiscovery( struct MixServer *server )
 
 		if ( ( ! server->Closing ) && ( job->Entries ) )
 		{
-			Mix_ApplyDiscovery( server, job->Entries, job->Count );
+			Mix_ApplyDiscovery( server, job );
 		}
 
 		FreeVec( job->Entries );

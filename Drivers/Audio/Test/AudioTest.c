@@ -558,6 +558,7 @@ Audio_TestAHICapture( BOOL duplex )
 	S16 *capture;
 	U8 *tone;
 	U32 rate;
+	U32 bytes;
 	U32 index;
 	U32 peak;
 	S32 sample;
@@ -570,6 +571,7 @@ Audio_TestAHICapture( BOOL duplex )
 	capture = NULL;
 	tone = NULL;
 	rate = 44100;
+	bytes = rate * sizeof( *capture );
 	result = RETURN_FAIL;
 
 	port = AllocSysObjectTags( ASOT_PORT, TAG_END );
@@ -597,7 +599,7 @@ Audio_TestAHICapture( BOOL duplex )
 		goto finished;
 	}
 
-	capture = AllocVecTags( rate * sizeof( *capture ), TAG_END );
+	capture = AllocVecTags( bytes, TAG_END );
 
 	if ( ! capture )
 	{
@@ -608,7 +610,7 @@ Audio_TestAHICapture( BOOL duplex )
 	{
 		write = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *write ), ASOIOR_ReplyPort, port, TAG_END );
 
-		tone = AllocVecTags( rate * sizeof( S16 ), TAG_END );
+		tone = AllocVecTags( bytes, TAG_END );
 
 		if ( ( ! write ) || ( ! tone ) )
 		{
@@ -622,7 +624,7 @@ Audio_TestAHICapture( BOOL duplex )
 		other->io_Unit = read->ahir_Std.io_Unit;
 		other->io_Command = CMD_WRITE;
 		other->io_Data = tone;
-		other->io_Length = rate * sizeof( S16 );
+		other->io_Length = bytes;
 		write->ahir_Version = read->ahir_Version;
 		write->ahir_Type = AHIST_M16S;
 		write->ahir_Frequency = rate;
@@ -632,7 +634,7 @@ Audio_TestAHICapture( BOOL duplex )
 
 	read->ahir_Std.io_Command = CMD_READ;
 	read->ahir_Std.io_Data = capture;
-	read->ahir_Std.io_Length = rate * sizeof( *capture );
+	read->ahir_Std.io_Length = bytes;
 	read->ahir_Type = AHIST_M16S;
 	read->ahir_Frequency = rate;
 
@@ -641,15 +643,15 @@ Audio_TestAHICapture( BOOL duplex )
 	if ( Audio_TransferRequests( & read->ahir_Std, other, 10 ) )
 	{
 		Printf( "AHI read: error %ld, %lu of %lu bytes.\n",
-			(S32) read->ahir_Std.io_Error, read->ahir_Std.io_Actual, read->ahir_Std.io_Length );
+			(S32) read->ahir_Std.io_Error, read->ahir_Std.io_Actual, bytes );
 
 		if ( other )
 		{
-			Printf( "AHI write: error %ld, %lu of %lu bytes.\n", (S32) other->io_Error, other->io_Actual, other->io_Length );
+			Printf( "AHI write: error %ld, %lu of %lu bytes.\n", (S32) other->io_Error, other->io_Actual, bytes );
 		}
 
-		if ( ( ! read->ahir_Std.io_Error ) && ( read->ahir_Std.io_Actual == read->ahir_Std.io_Length ) &&
-			( ( ! other ) || ( ( ! other->io_Error ) && ( other->io_Actual == other->io_Length ) ) ) )
+		if ( ( ! read->ahir_Std.io_Error ) && ( read->ahir_Std.io_Actual == bytes ) &&
+			( ( ! other ) || ( ( ! other->io_Error ) && ( other->io_Actual == bytes ) ) ) )
 		{
 			peak = 0;
 
@@ -768,10 +770,11 @@ Audio_TestAHI( S32 stereo )
 
 	if ( Audio_Transfer( &ahi->ahir_Std, 10 ) )
 	{
+		// AHI can rewrite io_Length in sample frames during playback.
 		Printf( "AHI write finished (error %ld, %lu of %lu bytes).\n",
-			(S32) ahi->ahir_Std.io_Error, ahi->ahir_Std.io_Actual, ahi->ahir_Std.io_Length );
+			(S32) ahi->ahir_Std.io_Error, ahi->ahir_Std.io_Actual, bytes );
 
-		if ( ( ! ahi->ahir_Std.io_Error ) && ( ahi->ahir_Std.io_Actual == ahi->ahir_Std.io_Length ) )
+		if ( ( ! ahi->ahir_Std.io_Error ) && ( ahi->ahir_Std.io_Actual == bytes ) )
 		{
 			result = RETURN_OK;
 		}
@@ -870,7 +873,7 @@ Audio_List( struct IOStdReq *ioreq )
 
 	result = RETURN_FAIL;
 
-	error = Audio_TestQueryEndpoints( ioreq, entries, AUDIO_ENDPOINT_CAPACITY, & count );
+	error = Audio_TestQueryEndpoints( ioreq, entries, AUDIO_ENDPOINT_CAPACITY, & count, NULL );
 
 	if ( error )
 	{

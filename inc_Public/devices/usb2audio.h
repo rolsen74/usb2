@@ -34,7 +34,7 @@
 #define AUDIO_THREE_WRITES_REVISION 7
 #define AUDIO_OUTPUT_RECOVERY_REVISION 10
 #define AUDIO_MAX_QUEUED_WRITES 3
-// Query-unit command. io_Offset is AUDIO_ENDPOINT_VERSION, and io_Data points
+// Query-unit command. io_Offset selects the enumeration version. io_Data points
 // to a caller-owned array of AudioEndpoint records. io_Actual is the required
 // byte count. A short buffer returns IOERR_BADLENGTH without copying records.
 #define AUDIO_CMD_ENUM_ENDPOINTS 0x8006
@@ -167,6 +167,10 @@ struct AudioUAC4FeatureChange
 #define AUDIO_ENDPOINT_VERSION 1
 // Enumeration version 2 includes native-only interfaces. Record size is unchanged.
 #define AUDIO_ENDPOINT_NATIVE_VERSION 2
+// Add TRY_USB to the native version to skip USB when its audio lock is busy.
+// The query device sets USB_BUSY in io_Offset when its USB results were omitted.
+#define AUDIO_ENDPOINT_ENUM_TRY_USB ( 1UL << 16 )
+#define AUDIO_ENDPOINT_ENUM_USB_BUSY ( 1UL << 17 )
 #define AUDIO_UNIT_ENDPOINT 0xfffffffeUL
 #define AUDIO_UNIT_FIRST_OUTPUT 0xfffffffdUL
 #define AUDIO_ENDPOINT_INPUT 1

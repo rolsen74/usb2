@@ -78,13 +78,21 @@ MediaAudio_Enum( struct USB2MediaDevice *base, struct IOStdReq *request )
 	U32 bluetoothBytes;
 	U32 pciCount;
 	U32 index;
+	U32 version;
 	S32 length;
 	BOOL busy;
+	BOOL tryUSB;
 
 	request->io_Actual = 0;
 	request->io_Error = IOERR_NOCMD;
+	version = request->io_Offset;
+	tryUSB = version == ( AUDIO_ENDPOINT_NATIVE_VERSION | AUDIO_ENDPOINT_ENUM_TRY_USB );
 
-	if ( ( request->io_Offset != AUDIO_ENDPOINT_VERSION ) && ( request->io_Offset != AUDIO_ENDPOINT_NATIVE_VERSION ) )
+	if ( tryUSB )
+	{
+		version = AUDIO_ENDPOINT_NATIVE_VERSION;
+	}
+	else if ( ( version != AUDIO_ENDPOINT_VERSION ) && ( version != AUDIO_ENDPOINT_NATIVE_VERSION ) )
 	{
 		return;
 	}
@@ -100,7 +108,7 @@ MediaAudio_Enum( struct USB2MediaDevice *base, struct IOStdReq *request )
 			continue;
 		}
 
-		length = MediaAudio_ReadPCIEndpoint( base, pci, request->io_Offset, &pciEndpoints[pciCount] );
+		length = MediaAudio_ReadPCIEndpoint( base, pci, version, &pciEndpoints[pciCount] );
 
 		if ( length < 0 )
 		{
@@ -132,6 +140,22 @@ MediaAudio_Enum( struct USB2MediaDevice *base, struct IOStdReq *request )
 			( ( library->lib_Version == AUDIO_DEVICE_VERSION ) && ( library->lib_Revision >= AUDIO_ENDPOINT_BACKEND_REVISION ) ) )
 		{
 			backend->BeginIO( (PTR) &usb );
+
+			if ( ( tryUSB ) && ( usb.io_Error == IOERR_UNITBUSY ) )
+			{
+				request->io_Offset |= AUDIO_ENDPOINT_ENUM_USB_BUSY;
+				usb.io_Actual = 0;
+				usb.io_Error = 0;
+			}
+			else if ( ( tryUSB ) && ( usb.io_Error == IOERR_NOCMD ) )
+			{
+				// An older audio class can still provide the regular native list.
+				usb.io_Offset = version;
+				usb.io_Actual = 0;
+				usb.io_Error = 0;
+
+				backend->BeginIO( (PTR) &usb );
+			}
 		}
 		else
 		{
@@ -151,7 +175,7 @@ MediaAudio_Enum( struct USB2MediaDevice *base, struct IOStdReq *request )
 			return;
 		}
 	}
-	else if ( ( ! extra ) && ( request->io_Offset == AUDIO_ENDPOINT_NATIVE_VERSION ) )
+	else if ( ( ! extra ) && ( version == AUDIO_ENDPOINT_NATIVE_VERSION ) )
 	{
 		return;
 	}
@@ -176,7 +200,7 @@ MediaAudio_Enum( struct USB2MediaDevice *base, struct IOStdReq *request )
 
 		MediaBluetooth_Endpoint( base, &route, &endpoint, busy );
 
-		if ( request->io_Offset == AUDIO_ENDPOINT_VERSION )
+		if ( version == AUDIO_ENDPOINT_VERSION )
 		{
 			endpoint.Flags &= AUDIO_ENDPOINT_BUSY;
 		}

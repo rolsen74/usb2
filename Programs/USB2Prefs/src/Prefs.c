@@ -279,7 +279,7 @@ struct Manager
 
 struct IntuitionIFace *IIntuition;
 
-static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.36 (02.12.2026)";
+static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.37 (16.12.2026)";
 static const char *const ClassNames[] =
 {
 	"window.class",
@@ -3685,7 +3685,7 @@ ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count, BOOL
 	else if ( type == PAGE_AUDIO )
 	{
 		io->io_Command = AUDIO_CMD_ENUM_ENDPOINTS;
-		io->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
+		io->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION | AUDIO_ENDPOINT_ENUM_TRY_USB;
 		stride = sizeof( struct AudioEndpoint );
 	}
 	else if ( type == PAGE_ETHERNET )
@@ -3703,14 +3703,26 @@ ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count, BOOL
 
 	if ( ( type == PAGE_AUDIO ) && ( error == IOERR_NOCMD ) )
 	{
-		io->io_Offset = AUDIO_ENDPOINT_VERSION;
+		io->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
 
 		error = DoIO( (PTR) io );
+
+		if ( error == IOERR_NOCMD )
+		{
+			io->io_Offset = AUDIO_ENDPOINT_VERSION;
+
+			error = DoIO( (PTR) io );
+		}
 	}
 
 	// The number of endpoints can change between the size query and the read.
 	for( attempt = 0; ( attempt < 3 ) && ( error == IOERR_BADLENGTH ); attempt++ )
 	{
+		if ( ( type == PAGE_AUDIO ) && ( io->io_Offset & AUDIO_ENDPOINT_ENUM_USB_BUSY ) )
+		{
+			break;
+		}
+
 		size = io->io_Actual;
 
 		if ( ( ! size ) || ( size <= io->io_Length ) || ( size % stride ) ||
@@ -3734,7 +3746,8 @@ ReadChoices( struct Manager *manager, U32 type, S32 identities, U32 *count, BOOL
 		error = DoIO( (PTR) io );
 	}
 
-	if ( ( ! error ) && ( io->io_Actual <= io->io_Length ) && ( io->io_Actual % stride == 0 ) )
+	if ( ( ! error ) && ( io->io_Actual <= io->io_Length ) && ( io->io_Actual % stride == 0 ) &&
+		( ( type != PAGE_AUDIO ) || ( ! ( io->io_Offset & AUDIO_ENDPOINT_ENUM_USB_BUSY ) ) ) )
 	{
 		*count = io->io_Actual / stride;
 

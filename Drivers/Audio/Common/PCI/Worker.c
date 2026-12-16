@@ -59,6 +59,62 @@ Publish( struct PCIAudioBase *base )
 
 // --
 
+static void
+ServiceWrites( struct PCIAudioBase *base, struct TimeRequest *timer, struct MsgPort *port )
+{
+	struct ExecIFace *exec;
+
+	U32 signals;
+	BOOL active;
+	BOOL armed;
+	BOOL failed;
+
+	exec = base->Exec;
+	signals = ( 1UL << port->mp_SigBit ) | PCI_AUDIO_WAKE;
+	armed = FALSE;
+
+	for( ;; )
+	{
+		failed = FALSE;
+
+		if ( ( armed ) && ( exec->GetMsg( port ) ) )
+		{
+			armed = FALSE;
+			failed = timer->Request.io_Error != 0;
+		}
+
+		exec->ObtainSemaphore( &base->Lock );
+
+		if ( failed )
+		{
+			PCIAudio_Stop( base, AUDIO_ERR_SHORT_WRITE );
+		}
+		else if ( base->Count )
+		{
+			PCIAudio_Poll( base );
+		}
+
+		active = base->Count != 0;
+
+		exec->ReleaseSemaphore( &base->Lock );
+
+		if ( ( active ) && ( ! armed ) )
+		{
+			timer->Request.io_Command = TR_ADDREQUEST;
+			timer->Time.Seconds = 0;
+			timer->Time.Microseconds = PCI_AUDIO_POLL_US;
+			armed = TRUE;
+
+			exec->SendIO( (PTR) timer );
+		}
+
+		// A queued write can wake the worker before the next DMA poll.
+		exec->Wait( signals );
+	}
+}
+
+// --
+
 static S32
 Worker( void )
 {
@@ -68,7 +124,6 @@ Worker( void )
 	struct MsgPort *port;
 	struct TimeRequest *timer;
 
-	BOOL active;
 	BOOL opened;
 
 	exec = IExec;
@@ -95,7 +150,7 @@ Worker( void )
 		base->Timer = (PTR) exec->GetInterface( (PTR) timer->Request.io_Device, "main", 1, NULL );
 	}
 
-	if ( base->Timer )
+	if ( ( opened ) && ( base->Timer ) )
 	{
 		base->Worker = exec->FindTask( NULL );
 
@@ -105,39 +160,7 @@ Worker( void )
 		{
 			exec->ReplyMsg( &startup->Message );
 
-			for( ;; )
-			{
-				exec->ObtainSemaphore( &base->Lock );
-
-				if ( base->Count )
-				{
-					PCIAudio_Poll( base );
-				}
-
-				active = base->Count != 0;
-
-				exec->ReleaseSemaphore( &base->Lock );
-
-				if ( active )
-				{
-					timer->Request.io_Command = TR_ADDREQUEST;
-					timer->Time.Seconds = 0;
-					timer->Time.Microseconds = PCI_AUDIO_POLL_US;
-
-					if ( exec->DoIO( (PTR) timer ) )
-					{
-						exec->ObtainSemaphore( &base->Lock );
-
-						PCIAudio_Stop( base, AUDIO_ERR_SHORT_WRITE );
-
-						exec->ReleaseSemaphore( &base->Lock );
-					}
-				}
-				else
-				{
-					exec->Wait( PCI_AUDIO_WAKE );
-				}
-			}
+			ServiceWrites( base, timer, port );
 		}
 
 		exec->DropInterface( (PTR) base->Timer );

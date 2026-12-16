@@ -38,10 +38,12 @@ Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq )
 	U32 index;
 	U8 *output;
 	S32 native;
+	BOOL tryUSB;
 
 	ioreq->io_Actual = 0;
+	tryUSB = ioreq->io_Offset == ( AUDIO_ENDPOINT_NATIVE_VERSION | AUDIO_ENDPOINT_ENUM_TRY_USB );
 
-	native = ioreq->io_Offset == AUDIO_ENDPOINT_NATIVE_VERSION;
+	native = ( tryUSB ) || ( ioreq->io_Offset == AUDIO_ENDPOINT_NATIVE_VERSION );
 
 	if ( ( ! native ) && ( ioreq->io_Offset != AUDIO_ENDPOINT_VERSION ) )
 	{
@@ -50,7 +52,19 @@ Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq )
 		return;
 	}
 
-	ObtainSemaphore( & base->Semaphore );
+	if ( tryUSB )
+	{
+		if ( ! AttemptSemaphore( & base->Semaphore ) )
+		{
+			ioreq->io_Error = IOERR_UNITBUSY;
+
+			return;
+		}
+	}
+	else
+	{
+		ObtainSemaphore( & base->Semaphore );
+	}
 
 	needed = 0;
 

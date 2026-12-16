@@ -16,7 +16,7 @@
 // --
 
 S32
-Audio_TestQueryEndpoints( struct IOStdReq *io, struct AudioEndpoint *entries, U32 capacity, U32 *count )
+Audio_TestQueryEndpoints( struct IOStdReq *io, struct AudioEndpoint *entries, U32 capacity, U32 *count, BOOL *usbComplete )
 {
 	S32 error;
 
@@ -26,7 +26,19 @@ Audio_TestQueryEndpoints( struct IOStdReq *io, struct AudioEndpoint *entries, U3
 	io->io_Length = capacity * sizeof( *entries );
 	io->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
 
+	if ( usbComplete )
+	{
+		io->io_Offset |= AUDIO_ENDPOINT_ENUM_TRY_USB;
+	}
+
 	error = DoIO( (PTR) io );
+
+	if ( ( usbComplete ) && ( error == IOERR_NOCMD ) )
+	{
+		io->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
+
+		error = DoIO( (PTR) io );
+	}
 
 	if ( error == IOERR_NOCMD )
 	{
@@ -47,13 +59,18 @@ Audio_TestQueryEndpoints( struct IOStdReq *io, struct AudioEndpoint *entries, U3
 
 	*count = io->io_Actual / sizeof( *entries );
 
+	if ( usbComplete )
+	{
+		*usbComplete = ! ( io->io_Offset & AUDIO_ENDPOINT_ENUM_USB_BUSY );
+	}
+
 	return ( 0 );
 }
 
 // --
 
 struct AudioEndpoint *
-Audio_TestGetEndpoints( U32 *count )
+Audio_TestGetEndpoints( U32 *count, BOOL *usbComplete )
 {
 	struct AudioEndpoint *entries;
 	struct MsgPort *port;
@@ -87,7 +104,7 @@ Audio_TestGetEndpoints( U32 *count )
 
 	if ( ! error )
 	{
-		error = Audio_TestQueryEndpoints( & io, entries, AUDIO_ENDPOINT_CAPACITY, count );
+		error = Audio_TestQueryEndpoints( & io, entries, AUDIO_ENDPOINT_CAPACITY, count, usbComplete );
 
 		CloseDevice( (PTR) & io );
 	}

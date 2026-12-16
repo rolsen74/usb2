@@ -158,31 +158,70 @@ ResetRing( struct PCIAudioBase *base )
 
 // --
 
-void
-PCIAudio_Stop( struct PCIAudioBase *base, S8 error )
+static void
+AccountStopped( struct PCIAudioBase *base, S8 error )
 {
 	U32 cursor;
 
-	if ( ( ! base->Fault ) && ( Halt( base ) ) && ( base->Started ) )
+	if ( ( ReadPlayCursor( base, &cursor ) ) &&
+		( PCIAudio_Now( base ) - base->Hardware.LastPoll < PCI_AUDIO_TIMEOUT_US ) )
 	{
-		if ( ( ReadPlayCursor( base, &cursor ) ) &&
-			( PCIAudio_Now( base ) - base->Hardware.LastPoll < PCI_AUDIO_TIMEOUT_US ) )
-		{
-			Account( base, cursor, error );
-		}
+		Account( base, cursor, error );
 	}
+}
 
-	while( base->Count )
+// --
+
+static void
+RetireWrites( struct PCIAudioBase *base, U32 count, S8 error )
+{
+	while( count )
 	{
 		PCIAudio_Retire( base, base->Hardware.HeadBytes, error );
 
 		base->Hardware.HeadBytes = 0;
+		count--;
 	}
+}
+
+// --
+
+void
+PCIAudio_Stop( struct PCIAudioBase *base, S8 error )
+{
+	if ( ( ! base->Fault ) && ( Halt( base ) ) && ( base->Started ) )
+	{
+		AccountStopped( base, error );
+	}
+
+	RetireWrites( base, base->Count, error );
 
 	if ( base->Ordinary )
 	{
 		PCIAudio_FinishOrdinary( base, error );
 	}
+
+	ResetRing( base );
+}
+
+// --
+
+static void
+RecoverCopy( struct PCIAudioBase *base )
+{
+	if ( ( base->Ordinary ) || ( ! Halt( base ) ) )
+	{
+		PCIAudio_Stop( base, AUDIO_ERR_SHORT_WRITE );
+
+		return;
+	}
+
+	// Published data precedes the uncertain copy and occupies a different part of the ring.
+	AccountStopped( base, 0 );
+
+	// Fail the unfinished published writes and the write involved in the copy.
+	// Later queued writes still have their original PCM and can use a fresh ring.
+	RetireWrites( base, base->Hardware.Published + 1, AUDIO_ERR_SHORT_WRITE );
 
 	ResetRing( base );
 }
@@ -342,7 +381,7 @@ PublishWrites( struct PCIAudioBase *base )
 		if ( ( base->Started ) && ( ( ! ReadFetchLead( base, &lead ) ) ||
 			( lead + ES_DMA_BURST_BYTES > hardware->Pending ) ) )
 		{
-			PCIAudio_Stop( base, AUDIO_ERR_SHORT_WRITE );
+			RecoverCopy( base );
 
 			return;
 		}
