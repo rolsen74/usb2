@@ -180,8 +180,6 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 usb2/
 ├── Install.txt
 ├── Install.txt.info
-├── C/
-│   └── USB2Notify
 ├── Devs/
 │   ├── AHI/
 │   │   └── usb2.audio

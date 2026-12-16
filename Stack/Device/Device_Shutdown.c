@@ -40,6 +40,12 @@ ROMExit ( struct USBBase * usbbase, STR file UNUSED )
 
 	MASTER_SHUTDOWN ();
 
+	// A DOS-loaded module must keep its code until the detached process exits.
+	if ( ( usbbase->usb_SegList ) && ( usbbase->usb_IDOS ) )
+	{
+		USB2_Wait_Desktop_Alerts ( usbbase->usb_IDOS );
+	}
+
 	if ( usbbase->usb_DevicePrefs )
 	{
 		MEM_FREEVEC( usbbase->usb_DevicePrefs );

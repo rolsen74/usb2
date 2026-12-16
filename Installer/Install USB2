@@ -12,7 +12,7 @@ import time
 
 GROUPS = (
     ("Stack", (
-        "Kickstart/usb2.kmod", "C/USB2Notify",
+        "Kickstart/usb2.kmod",
     )),
     ("AHI", (
         "Devs/AHI/usb2.audio", "Devs/AudioModes/USB2",
@@ -60,8 +60,6 @@ COMPONENTS = (
 
 LAYOUT = "Kickstart/Kicklayout"
 STACK_MODULE = "Kickstart/usb2.kmod"
-NOTIFY = "C/USB2Notify"
-LEGACY_NOTIFY = "Libs/USB2/USB2Notify"
 BOOT_LABEL = "AmigaOS 4.1 (USB2)"
 USB2_MODULE = "usb2.kmod"
 LEGACY_MODULES = set("""
@@ -246,7 +244,6 @@ def removal_plan(root, system, original, enabled):
         if os.path.exists(system + STACK_MODULE) and read(system + STACK_MODULE) != read(root + STACK_MODULE):
             raise ValueError("The installed usb2.kmod differs from this release.\n"
                              "Use the installer from the matching release.")
-        files[LEGACY_NOTIFY] = NOTIFY
 
     # Keep a shared file while the other component still has files installed.
     selected_paths = set(files)
@@ -296,11 +293,6 @@ def install_plan(root, system, layout, selected_files, ask):
             conflicts[target] = (file_details(target, current, os.stat(path).st_mtime),
                                  file_details(target, incoming, os.stat(root + source).st_mtime), incoming)
 
-    if NOTIFY in selected_files and os.path.exists(system + LEGACY_NOTIFY):
-        order.insert(order.index(NOTIFY) + 1, LEGACY_NOTIFY)
-        files[LEGACY_NOTIFY] = None
-        existing[LEGACY_NOTIFY] = read(system + LEGACY_NOTIFY)
-
     return {"layout": layout, "files": files, "existing": existing, "conflicts": conflicts,
             "order": order, "index": 0, "log": [], "last_choice": None, "skipped": set()}
 
@@ -340,7 +332,7 @@ def commit_changes(root, system, original, layout, files, removing, existing=Non
         order = sorted(files, key=lambda target: (removing or target != STACK_MODULE, target))
         for index, target in enumerate(order):
             source = files[target]
-            if removing or source is None:
+            if removing:
                 staged.append((system + target, None))
                 continue
             source = root + source
@@ -614,7 +606,7 @@ def main(ui):
         state["original"] = layout
         for target in targets:
             if target in files:
-                result = "removed" if target == LEGACY_NOTIFY else "copied"
+                result = "copied"
             else:
                 result = "unchanged"
             plan["log"].append("%s (%s)" % (target, result))
@@ -692,8 +684,6 @@ def main(ui):
                 else:
                     plan["skipped"].add(target)
                     plan["log"].append("%s (skipped)" % target)
-                    if target == NOTIFY and LEGACY_NOTIFY in plan["files"]:
-                        plan["order"].remove(LEGACY_NOTIFY)
                 plan["last_choice"] = len(plan["log"]) - 1
                 plan["index"] += 1
                 continue_install()

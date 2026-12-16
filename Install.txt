@@ -16,8 +16,6 @@ usb2/
 |-- Install.txt
 |-- Install.txt.info
 |-- LICENSE
-|-- C/
-|   `-- USB2Notify
 |-- Devs/
 |   |-- AHI/
 |   |   `-- usb2.audio
@@ -119,8 +117,8 @@ Install the stack manually
 Optional Workbench notifications
 --------------------------------
 
-Copy C/USB2Notify from the extracted drawer to C:. Enable Workbench pop-ups
-for device addition or removal in the Notifications page of USB2 preferences.
+Enable Workbench pop-ups for device addition or removal on the Notifications
+page of USB2 preferences. The USB2 stack starts its own notification process.
 
 Optional USB audio
 ------------------

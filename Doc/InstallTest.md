@@ -10,8 +10,6 @@ Use the `usb2-release.lha` payload and test on a fresh AmigaOS 4 installation an
 | Add or update | `SYS:Prefs/USB2` and `SYS:Prefs/USB2.info` | Current archive contains `USB2Prefs 1.36 (02.12.2026)` and its Workbench icon. |
 | Create if absent | `SYS:Tools/` | The stock Sam460 guest had no `SYS:Tools/` drawer. Create it before copying USB2Prefs and any optional tools. |
 | Add or update | `SYS:Tools/USB2` | Copy the archive's `Prefs/USB2` binary to this destination. It must report `USB2Prefs 1.36 (02.12.2026)` for the current archive. Copy `Prefs/USB2.info` to `SYS:Tools/USB2.info` for Workbench launch. |
-| Add or update | `SYS:C/USB2Notify` | Copy the current helper from `C/USB2Notify` and verify it matches the archive before cleaning up the previous location. |
-| Delete if present | `SYS:Libs/USB2/USB2Notify` | File is absent after both a fresh install and an upgrade. Seed the old location before the upgrade test. |
 | Back up, then edit | `SYS:Kickstart/Kicklayout` | Save the original to a separate file. Duplicate the first compatible boot entry on the selected partition, remove the [old USB modules](../INSTALL.md#step-2-remove-old-usb-stack-modules) from the copy, and add exactly one `MODULE Kickstart/usb2.kmod` there. Keep the original boot entry selectable. A repeat install should reuse the USB2 entry. |
 | Rename in the release drawer | `Install` → `Install.txt` and `Install.info` → `Install.txt.info` | Both renamed files are already in the current archives. The manual icon opens the text in MultiView. |
 
@@ -41,9 +39,9 @@ Version SYS:Prefs/USB2 FILE FULL
 Version SYS:Tools/USB2 FILE FULL
 ```
 
-1. Check that `SYS:Libs/USB2/USB2Notify` is absent and `SYS:C/USB2Notify` exists. Enable notifications in USB2 preferences and connect a test device to verify the new helper starts.
+1. Enable Workbench pop-ups in USB2 preferences. Connect and disconnect a test device and check the Ringhio alerts. On a fresh install, verify the alerts work with both former helper paths absent. On an upgrade, verify any existing helper files are preserved.
 2. Compare the saved `Kicklayout` with the original. Check the original boot entry and inspect the new entry for the USB module change. Cold boot the new entry, check `Version usb2.device FULL`, verify USB input, and open the installed USB2 tool. Boot the original entry to verify fallback.
-3. Repeat the installation. Verify a single USB2 boot entry, matching file versions, and continued absence of the legacy notifier. Test that optional files are installed only when their components are selected.
+3. Repeat the installation. Verify a single USB2 boot entry, and matching file versions. Test that optional files are installed only when their components are selected.
 4. Open **Install USB2** and check text and control legibility across its pages. The Workbench icon loads the [background PNG](../Installer/Background.png) using `BACKFILL`. [Installation Utility tool types](https://wiki.amigaos.net/wiki/Installation_Utility#Tool_Types)
 5. On the partition page, verify that the prompt and free-space line sit immediately above and below the chooser. Select a second writable AmigaOS partition and verify that the free-space value updates on the image background. From the action page, choose **Edit Kickstart** and verify that Notepad opens that partition's `Kickstart/Kicklayout` and creates a backup beside it. Reopen the installer after saving any changes.
 6. On the action page, verify that **Next** is disabled and **Previous** and **Cancel** are available. With USB2 installed, choose **Remove** using the matching release and verify that the six component checkboxes start checked. Select only **USB2 Tools**, advance, and verify that the review lists the matching Tools files and keeps Kicklayout. With more than one page of matches, use **More files** to inspect the rest of the list. Click **Previous** to return to the same selection and **Previous** again to return to the action menu. Open **Remove** again, confirm removal, and verify the installed matches and installer-created boot entry are gone and that the original boot entries and saved settings are present. Check that removal preserves modified files and stops if a custom boot entry still references USB2.
@@ -51,12 +49,14 @@ Version SYS:Tools/USB2 FILE FULL
 
 ## QEMU smoke test
 
-The Sam460ex AmigaOS 4.1 guest used disposable disk overlays and a temporary test script with files extracted from `usb2-release.lha`. The test seeded and deleted `SYS:Libs/USB2/USB2Notify`, and `SYS:C/USB2Notify` was present after reboot.
+The Sam460ex AmigaOS 4.1 guest used disposable disk overlays and a temporary test script with files extracted from `usb2-release.lha`. That release used a standalone notifier. The current stack starts the notification process from the module.
 
 The test verified the saved `Kicklayout` against the original and checked that a repeat run left one USB2 test entry. The original entry booted to Workbench with the USB2 entry appended. On another overlay, the test entry was temporarily placed first for a cold boot. AmigaOS reported both the installed `usb2.kmod` and the running `usb2.device` as `1.146`. After creating the `SYS:Tools/` drawer, AmigaOS reported the installed `SYS:Tools/USB2` as `USB2Prefs 1.36`. It found the companion icon and opened the preferences window when the executable was launched from Shell.
 
 Installation Utility uses `BACKFILL` at the image's native size. The 640 × 448 background from the release archive displayed the plug above the navigation buttons on the options and review pages in QEMU.
 
-The release wizard was exercised on a fresh Sam460ex overlay with a seeded legacy notifier. The installed files were checked after reboot. AmigaOS reported `usb2.kmod 1.146` and `USB2Prefs 1.36` at the required paths. The old notifier was gone, the new notifier and Tools icon were present, Kicklayout had a backup and the USB2 boot entry, and the selected USB audio class was installed. Host-side tests exercised all optional file groups, repeat installation, and rollback after a destination error.
+The release wizard was exercised on a fresh Sam460ex overlay with a seeded legacy notifier. The installed files were checked after reboot. AmigaOS reported `usb2.kmod 1.146` and `USB2Prefs 1.36` at the required paths. The Tools icon was present, Kicklayout had a backup and the USB2 boot entry, and the selected USB audio class was installed. Host-side tests exercised all optional file groups, repeat installation, and rollback after a destination error.
 
-A live notifier popup and optional hardware operation remain to be tested.
+On a later Sam460ex boot with the internal notification process, inserting and
+removing a QEMU USB tablet displayed both Ringhio pop-ups. Both former helper
+paths were absent. Optional physical hardware operation remains to be tested.

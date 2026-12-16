@@ -22,12 +22,12 @@ STACK_OPTIONS := OBJDIR="$(BINDIR)/obj" \
 	DRV_EHCI=1 DRV_OHCI=1 DRV_UHCI=1 DRV_XHCI=1 MSD_UAS=0 MSD_DEBUG=0
 
 # RTL8188EU 0BDA:8179 and RT2870 07D1:3C09 have hardware validation.
-RELEASE_TARGETS := build_notify build_stack build_analyzer build_prefs build_usb_audio build_ptp_driver \
+RELEASE_TARGETS := build_stack build_analyzer build_prefs build_usb_audio build_ptp_driver \
 	build_serial build_printer build_video build_sdr build_wacom \
 	build_ax88772 build_rtl8152 build_pci_ethernet \
 	build_pegasus build_rtl8188 build_rt2870 build_wifi build_wpa build_wpa2 build_wpa3
 
-RELEASE_FILES := usb2.info usb2/Install.txt usb2/Install.txt.info usb2/LICENSE usb2/C usb2/Kickstart \
+RELEASE_FILES := usb2.info usb2/Install.txt usb2/Install.txt.info usb2/LICENSE usb2/Kickstart \
 	'usb2/Install USB2' 'usb2/Install USB2.info' usb2/InstallerBackground.png \
 	usb2/Devs/AHI usb2/Devs/AudioModes usb2/Devs/Firmware \
 	usb2/Devs/Networks/usb2ethernet.device usb2/Devs/usb2serial.device usb2/Devs/usb2printer.device \
@@ -59,7 +59,7 @@ release: $(RELEASE_TARGETS)
 	cp Installer/Background.png "$(BINDIR)/usb2/InstallerBackground.png"
 	cp Drivers/Audio/USB/cls_Audio.Class "$(BINDIR)/usb2/Libs/USB2/"
 	cp usb2.info "$(BINDIR)/"
-	$(ARCHIVE_STRIP) "$(BINDIR)/usb2/C/USB2Notify" "$(BINDIR)/usb2/Prefs/USB2" \
+	$(ARCHIVE_STRIP) "$(BINDIR)/usb2/Prefs/USB2" \
 		"$(BINDIR)/usb2/Devs/AHI/usb2.audio" "$(BINDIR)/usb2/Libs/USB2/cls_Audio.Driver" \
 		"$(BINDIR)/usb2/Libs/USB2/ser_FTDI.Driver" "$(BINDIR)/usb2/Libs/USB2/ser_PL2303.Driver" \
 		"$(BINDIR)/usb2/Libs/USB2/cls_Video.Driver" "$(BINDIR)/usb2/Tools/USB2Video" \

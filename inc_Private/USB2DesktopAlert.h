@@ -8,12 +8,8 @@
 #ifndef USB2_DESKTOP_ALERT_H
 #define USB2_DESKTOP_ALERT_H
 
-#include <exec/ports.h>
 #include <exec/types.h>
 
-#define USB2_DESKTOP_ALERT_PORT "USB2 Desktop Notifications"
-#define USB2_DESKTOP_ALERT_PROGRAM "C:USB2Notify"
-#define USB2_DESKTOP_ALERT_ARGUMENT "USB2-alerts"
 #define USB2_DESKTOP_ALERT_CAPACITY 8
 #define DEVICE_ALERT_NAME_SIZE 64
 
@@ -24,12 +20,6 @@ struct DeviceAlert
 	uint16 VendorID;
 	uint16 ProductID;
 	int32 Added;
-};
-
-struct USB2DesktopAlert
-{
-	struct Message Message;
-	struct DeviceAlert Alert;
 };
 
 #endif

@@ -85,8 +85,8 @@ are available.
 
 The **Notifications** page has separate **Device added** and **Device removed**
 settings. Each event has its own **Workbench pop-up** and **Sound** controls.
-For Workbench pop-ups, install `C/USB2Notify` from either archive at
-`C:USB2Notify`. USB2 starts this program when it needs to post an alert.
+USB2 starts its own notification process when it needs to post a Workbench
+pop-up. The process is included in `usb2.kmod`.
 Ringhio pop-ups show the action and USB product name, followed by the driver
 title and the USB VID:PID. If the driver title is unavailable, the second
 line shows **USB device** followed by the VID:PID.
