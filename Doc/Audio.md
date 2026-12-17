@@ -1,5 +1,9 @@
 # USB Audio (Experimental)
 
+For the device interface and sample C code, see the
+[usb2audio.device AutoDoc](../AudoDocs/usb2audio_dev.doc). The SDK archive includes it at
+`usb2/AutoDocs/usb2audio_dev.doc`.
+
 The stack registers `usb2audio.device` at startup. The Audio class driver
 adds stream units when compatible USB hardware attaches. Applications can
 open `USB2_MEDIA_QUERY_UNIT` and issue `NSCMD_DEVICEQUERY` without a stream
@@ -133,9 +137,35 @@ must fit in their respective 32 MiB buffers.
 If capture unit 0 will not open, `USB2Audio CHECK` reports the driver
 paths, the loaded driver version, and whether the audio device is registered.
 
+Run `USB2Mod RAM:song.mod` from the full archive's Tools directory to play a
+four-channel ProTracker MOD once. Press Ctrl-C to stop. The example uses
+Micromod to render PCM and opens `usb2audio.device` once for playback.
+Use `USB2Mod RAM:song.mod -30` to play at −30 dB. The optional gain takes
+an integer from −96 to 0 dB and defaults to 0 dB.
+The example source is in `Drivers/Audio/Test/ModPlay.c`.
+
 See the [AHI guide](AHI.md) for the playback and recording modes.
 
-## Shared playback mixer test
+## USB2Mixer
+
+Open `Tools/USB2Mixer` from Workbench or a Shell. The compact panel shows
+the default AHI speaker and microphone levels and their mute controls.
+Choose **Mixer…** for the full view and **Volume…** to return to the compact
+panel. `USB2Mixer PREFS` opens the full view directly. Choose **Start mixer**
+for live device and program controls, or run `USB2Mixer SERVER` in a Shell. The Devices
+section adjusts the selected mixer output or a device assigned to AHI
+Unit 2–4 in USB2Prefs. The Programs section controls
+volume, mute, and routing for applications that stream through the server.
+The speaker master also scales the mixer outputs. Each output and program
+keeps its own level. For AHI playback and capture, the master speaker or
+mic level also applies to devices assigned to Units 2–4. Save keeps
+mixer device and program levels and the AHI levels. AHI mutes apply for
+the current boot.
+
+The four faders have a percentage readout, a mute button, and a live
+peak meter beside the track. Speaker and mic meters use audio already
+playing or recording through USB2 AHI. Mixer device and program meters
+come from the server's PCM. Opening the mixer does not start recording.
 
 `USB2Audio MIX` runs a playback prototype alongside AHI. It accepts up to four
 USB or PCI outputs that report stereo integer PCM and timing information.
@@ -229,8 +259,9 @@ to see each output's count of batches containing several streams and its short-w
 
 ### Try the experimental client library
 
-The archive includes `SDK/include/devices/usb2mixer.h`, `SDK/lib/libusb2mixer.a`,
-and the independent `Tools/USB2MixTone` example. The mixer must be running.
+The SDK archive includes `usb2/C/devices/usb2mixer.h`. Build the static
+library with `make -C Drivers/Audio/Test bin/libusb2mixer.a`. The tools
+archive includes the `Tools/USB2MixTone` example. The mixer must be running.
 
 ```text
 USB2MixTone LIST

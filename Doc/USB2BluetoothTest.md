@@ -400,7 +400,8 @@ saved link key after reboot without prompting for the PIN.
 ## Build
 
 ```sh
-make -f makefile_archive build_bluetooth_test
+make -f makefile_stack build_bluetooth_driver
+make -f makefile_tools build_bluetooth_test
 ```
 
 `Drivers/Bluetooth/USBHCI` owns USB registration and HCI endpoint I/O.

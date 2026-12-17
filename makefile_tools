@@ -1,0 +1,174 @@
+
+#
+#      -+- Universal serial bus -+-
+# Copyright (c) 2012-2026 by Rene W. Olsen
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+.DEFAULT_GOAL := tools
+
+ROOTDIR := $(realpath .)
+BINDIR := $(ROOTDIR)/bin/tools-archive
+TOOLS_ARCHIVE := $(ROOTDIR)/usb2-tools.lha
+
+ifeq ($(shell uname),AmigaOS)
+ARCHIVE_STRIP := strip
+else
+ARCHIVE_STRIP := ppc-amigaos-strip
+endif
+
+TOOLS_TARGETS := build_analyzer build_mixer build_video build_sdr_test build_dvb_test build_midi \
+	build_gamepads build_cdc_control build_legacy build_mbim build_typec build_dfu build_tmc \
+	build_braille build_u2f build_uwb build_av build_weather build_busy_wait build_bluetooth_test \
+	build_ptp build_serial_monitor build_smartcard build_wireless_manager build_x5000_audio_probe
+
+.PHONY: tools build_dir_tree build_sdr $(TOOLS_TARGETS)
+
+tools: $(TOOLS_TARGETS)
+	set -e; for tool in "$(BINDIR)/usb2/Tools/"*; do \
+		case "$$tool" in \
+			*.info|*.txt|*.license) ;; \
+			*) $(ARCHIVE_STRIP) "$$tool" ;; \
+		esac; \
+	done
+	cp LICENSE "$(BINDIR)/usb2/Tools/"
+	cd "$(BINDIR)" && lha aq usb2-tools.lha usb2
+	lha tq "$(BINDIR)/usb2-tools.lha"
+	mv "$(BINDIR)/usb2-tools.lha" "$(TOOLS_ARCHIVE)"
+
+build_dir_tree:
+	rm -rf "$(BINDIR)"
+	mkdir -p "$(BINDIR)/usb2/Tools"
+
+build_analyzer: | build_dir_tree
+	@echo "Building USB2Analyzer"
+	cd $(ROOTDIR)/Programs/USB2Analyzer && \
+	$(MAKE) -f makefile clean && \
+	$(MAKE) -f makefile && \
+	$(MAKE) -f makefile strip && \
+	cp bin/USB2Analyzer USB2Analyzer.info $(BINDIR)/usb2/Tools
+	@echo "USB2Analyzer done"
+
+build_mixer: | build_dir_tree
+	cd $(ROOTDIR)/Drivers/Audio/Test && \
+	$(MAKE) -f makefile clean && \
+	$(MAKE) -f makefile && \
+	cp USB2Audio $(BINDIR)/usb2/Tools/USB2Mixer
+	cp Programs/USB2Prefs/USB2.info $(BINDIR)/usb2/Tools/USB2Mixer.info
+	cp Drivers/Audio/Test/USB2Audio Drivers/Audio/Test/bin/USB2MixTone \
+		Drivers/Audio/Test/bin/USB2Mod Drivers/Audio/Test/Micromod/USB2Mod.Micromod.license \
+		$(BINDIR)/usb2/Tools
+
+build_video: | build_dir_tree
+	cd $(ROOTDIR)/Drivers/Video/Test && \
+	$(MAKE) -f makefile clean && \
+	$(MAKE) -f makefile && \
+	cp USB2Video ../USB2Video.info $(BINDIR)/usb2/Tools
+
+build_sdr_test: build_sdr
+	@echo "Building USB2SDRTest"
+	$(MAKE) -C Programs/USB2SDRTest clean
+	$(MAKE) -C Programs/USB2SDRTest
+	cp Programs/USB2SDRTest/bin/USB2SDRTest $(BINDIR)/usb2/Tools
+
+build_dvb_test: | build_dir_tree
+	$(MAKE) -C Programs/USB2DVB
+	cp Programs/USB2DVB/bin/USB2DVB $(BINDIR)/usb2/Tools
+
+build_midi: | build_dir_tree
+	$(MAKE) -C Programs/USB2MIDI
+	cp Programs/USB2MIDI/bin/USB2MIDI $(BINDIR)/usb2/Tools
+	$(MAKE) -C Programs/USB2CAMD
+	cp Programs/USB2CAMD/bin/USB2CAMD $(BINDIR)/usb2/Tools
+
+build_gamepads: | build_dir_tree
+	$(MAKE) -C Programs/USB2Gamepads
+	cp Programs/USB2Gamepads/bin/USB2Gamepads $(BINDIR)/usb2/Tools
+
+build_cdc_control: | build_dir_tree
+	$(MAKE) -C Programs/USB2CDC
+	cp Programs/USB2CDC/bin/USB2CDC $(BINDIR)/usb2/Tools
+
+build_legacy: | build_dir_tree
+	$(MAKE) -C Programs/USB2Legacy
+	cp Programs/USB2Legacy/bin/USB2Legacy $(BINDIR)/usb2/Tools
+
+build_mbim: | build_dir_tree
+	$(MAKE) -C Programs/USB2MBIM
+	cp Programs/USB2MBIM/bin/USB2MBIM $(BINDIR)/usb2/Tools
+
+build_typec: | build_dir_tree
+	$(MAKE) -C Programs/USB2TypeC
+	cp Programs/USB2TypeC/bin/USB2TypeC $(BINDIR)/usb2/Tools
+
+build_dfu: | build_dir_tree
+	$(MAKE) -C Programs/USB2DFU
+	cp Programs/USB2DFU/bin/USB2DFU $(BINDIR)/usb2/Tools
+
+build_tmc: | build_dir_tree
+	$(MAKE) -C Programs/USB2TMC
+	cp Programs/USB2TMC/bin/USB2TMC $(BINDIR)/usb2/Tools
+
+build_braille: | build_dir_tree
+	$(MAKE) -C Programs/USB2Braille
+	cp Programs/USB2Braille/bin/USB2Braille $(BINDIR)/usb2/Tools
+
+build_u2f: | build_dir_tree
+	$(MAKE) -C Programs/USB2U2F
+	cp Programs/USB2U2F/bin/USB2U2F $(BINDIR)/usb2/Tools
+
+build_uwb: | build_dir_tree
+	$(MAKE) -C Programs/USB2UWB
+	cp Programs/USB2UWB/bin/USB2UWB $(BINDIR)/usb2/Tools
+
+build_av: | build_dir_tree
+	$(MAKE) -C Programs/USB2AV
+	cp Programs/USB2AV/bin/USB2AV $(BINDIR)/usb2/Tools
+
+build_weather: | build_dir_tree
+	$(MAKE) -C Programs/USB2Weather
+	cp Programs/USB2Weather/bin/USB2Weather $(BINDIR)/usb2/Tools
+
+build_busy_wait: | build_dir_tree
+	$(MAKE) -C Programs/USB2BusyWait
+	cp Programs/USB2BusyWait/bin/USB2BusyWait $(BINDIR)/usb2/Tools
+
+build_bluetooth_test: | build_dir_tree
+	@echo "Building USB2Bluetooth"
+	$(MAKE) -C Programs/USB2Bluetooth
+	cp Programs/USB2Bluetooth/bin/USB2Bluetooth $(BINDIR)/usb2/Tools
+
+build_ptp: | build_dir_tree
+	$(MAKE) -C Programs/USB2PTP clean
+	$(MAKE) -C Programs/USB2PTP
+	cp Programs/USB2PTP/bin/USB2PTP $(BINDIR)/usb2/Tools
+	@echo "PTP done"
+
+build_serial_monitor: | build_dir_tree
+	$(MAKE) -C Programs/USB2SerialMonitor
+	cp Programs/USB2SerialMonitor/bin/USB2SerialMonitor $(BINDIR)/usb2/Tools
+
+build_smartcard: | build_dir_tree
+	$(MAKE) -C Programs/USB2SmartCard
+	cp Programs/USB2SmartCard/bin/USB2SmartCard $(BINDIR)/usb2/Tools
+
+build_wireless_manager: | build_dir_tree
+	@echo "Building USB2WirelessManager"
+	cd $(ROOTDIR)/Programs/USB2WirelessManager && \
+	$(MAKE) -f makefile BINDIR=bin clean && \
+	$(MAKE) -f makefile BINDIR=bin && \
+	$(MAKE) -f makefile BINDIR=bin strip && \
+	cp bin/USB2WirelessManager $(BINDIR)/usb2/Tools
+	@echo "USB2WirelessManager done"
+
+build_x5000_audio_probe: | build_dir_tree
+	$(MAKE) -C Programs/USB2X5000AudioProbe
+	cp Programs/USB2X5000AudioProbe/bin/USB2X5000AudioProbe $(BINDIR)/usb2/Tools
+
+build_sdr: | build_dir_tree
+	@echo "Building USB2SDR"
+	$(MAKE) -C Drivers/SDR clean
+	$(MAKE) -C Programs/USB2SDR clean
+	$(MAKE) -C Programs/USB2SDR
+	cp Programs/USB2SDR/bin/USB2SDR Drivers/SDR/USB2SDR.info $(BINDIR)/usb2/Tools

@@ -8,7 +8,7 @@
 #ifndef BLUETOOTH2_PREFS_H
 #define BLUETOOTH2_PREFS_H
 
-#include "Bluetooth.h"
+#include <libraries/bluetooth2.h>
 
 enum BT2PrefsState
 {

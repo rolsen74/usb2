@@ -2,10 +2,12 @@
 #define INTERFACES_BLUETOOTH2AUDIO_H
 
 #include <exec/interfaces.h>
-#include "Bluetooth.h"
+#include <libraries/bluetooth2.h>
 
 #define BLUETOOTH2_AUDIO_INTERFACE "audio-route"
 #define BLUETOOTH2_AUDIO_VERSION 1
+
+struct BTControllerLocation;
 
 struct BTAudioRoute
 {

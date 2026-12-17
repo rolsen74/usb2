@@ -1,7 +1,7 @@
 #ifndef INTERFACES_BLUETOOTH2SHARE_H
 #define INTERFACES_BLUETOOTH2SHARE_H
 
-#include "Bluetooth.h"
+#include <libraries/bluetooth2.h>
 
 #define BT_SHARE_PATH_SIZE 512
 #define BT_SHARE_READ 1

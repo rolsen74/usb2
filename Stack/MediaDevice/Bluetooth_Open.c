@@ -8,7 +8,7 @@
 
 // --
 
-#include "Bluetooth.h"
+#include "MediaBluetooth.h"
 #include <dos/dostags.h>
 
 // --

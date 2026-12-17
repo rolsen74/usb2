@@ -520,7 +520,7 @@ to discovery and capability queries, and can reset its local MCTP
 message state on request. The command operates as a simple endpoint.
 
 All three modes run until Ctrl-C and expose a local Exec message port
-defined by `SDK/include/devices/usb2mctp.h`. A client claims the port
+defined by `usb2/C/devices/usb2mctp.h`. A client claims the port
 for its session, sends and receives complete messages up to 4096 bytes,
 and releases its claim when done. Use the same reply port and claim
 token for every request. The API uses the baseline 64-byte transmission

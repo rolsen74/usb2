@@ -16,7 +16,7 @@ pausing capture.
 
 ### Application interface
 
-Use `SDK/include/devices/usb2video.h` from the archive and install the
+Use `usb2/C/devices/usb2video.h` from the SDK archive and install the
 matching stack and class driver. `VIDEO_CMD_GET_MODE` lists descriptor
 candidates. Use `VIDEO_CMD_QUERY` after mode selection to get the
 negotiated buffer size and interval. A frame-based H.264 candidate has

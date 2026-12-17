@@ -22,7 +22,7 @@ indication. Both commands display raw event bytes.
 Native applications can enumerate controllers through the existing
 `uwb` version 1 interface. Use the returned function ID and interface
 number with `uwb-control` version 1, defined in
-`SDK/include/interfaces/usb2uwb.h`. `Command` accepts a raw RCCB and
+`usb2/C/interfaces/usb2uwb.h`. `Command` accepts a raw RCCB and
 returns a complete RCEB, including the controller's wire result. The driver
 assigns regular command contexts. At attachment, the driver tries
 interrupt event alternates in ascending order until it obtains a usable

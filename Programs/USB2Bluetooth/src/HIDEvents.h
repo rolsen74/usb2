@@ -1,7 +1,7 @@
 #ifndef USB2_BLUETOOTH_HID_EVENTS_H
 #define USB2_BLUETOOTH_HID_EVENTS_H
 
-#include "Bluetooth.h"
+#include <libraries/bluetooth2.h>
 
 struct BTHIDEvents
 {

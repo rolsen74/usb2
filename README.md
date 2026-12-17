@@ -4,7 +4,9 @@ USB2 is a USB host stack for AmigaOS 4. It supports UHCI, OHCI, EHCI, and xHCI h
 
 ## Install
 
-Extract `usb2-release.lha` and open **Install USB2** in Workbench. Click
+Extract `usb2-stack.lha`. To add the optional tools, extract
+`usb2-tools.lha` into the same parent drawer so both archives share a
+`usb2/` drawer. Open **Install USB2** in Workbench. Click
 **Next**, choose an AmigaOS partition, then select **Install / Update**. Choose
 the groups, overwrite setting, and boot entry, then confirm the installation.
 Cold reboot and select
@@ -33,6 +35,7 @@ resident for the rest of the boot session.
 
 ## Guides
 
+- Device AutoDocs in `usb2/AutoDocs/` in `usb2-sdk.lha`. [USB stack](AudoDocs/usb2_dev.doc), [disk](AudoDocs/usb2disk_dev.doc), [printer](AudoDocs/usb2printer_dev.doc), [serial](AudoDocs/usb2serial_dev.doc), [parallel](AudoDocs/usb2parallel_dev.doc), [Ethernet](AudoDocs/usb2ethernet_dev.doc), [audio](AudoDocs/usb2audio_dev.doc), [video](AudoDocs/usb2video_dev.doc)
 - Host controllers and built-in drivers. [EHCI](Doc/EHCI.md), [OHCI](Doc/OHCI.md), [UHCI](Doc/UHCI.md), [xHCI](Doc/XHCI.md), [hubs](Doc/HUB.md), [HID](Doc/HID.md), [mass storage](Doc/MSD.md)
 - USB classes. [Audio](Doc/Audio.md), [AHI](Doc/AHI.md), [video](Doc/Video.md), [Audio/Video class](Doc/USB2AV.md), [printers](Doc/Printer.md), [PTP and MTP](Doc/PTP.md), [serial](Doc/PL2303.md), [smart cards](Doc/SmartCard.md)
 - Networking. [RTL8152](Doc/RTL8152.md), [RTL8188EU](Doc/RTL8188.md), [RT2870](Doc/RT2870.md), [Wi-Fi setup](Doc/USB2WirelessManager.md)
@@ -173,115 +176,31 @@ The table covers the entries on the [USB-IF Defined Class Codes page](https://ww
 
 ---
 
-<details>
-<summary>Archive layout</summary>
-
-```text
-usb2/
-├── Install.txt
-├── Install.txt.info
-├── Devs/
-│   ├── AHI/
-│   │   └── usb2.audio
-│   ├── AudioModes/
-│   │   └── USB2
-│   ├── Firmware/
-│   │   ├── rt2870.bin
-│   │   ├── rt2870.licence
-│   │   ├── rtl8188eufw.bin
-│   │   └── rtl8188eufw.licence
-│   ├── Networks/
-│   │   └── usb2ethernet.device
-│   ├── usb2parallel.device
-│   ├── usb2printer.device
-│   └── usb2serial.device
-├── Kickstart/
-│   └── usb2.kmod
-├── Libs/
-│   ├── USB2/
-│   │   ├── cls_Audio.Class
-│   │   ├── cls_Audio.Driver
-│   │   ├── cls_AVControl.Class
-│   │   ├── cls_AVControl.Driver
-│   │   ├── cls_AVControl_Legacy.Class
-│   │   ├── pci_AC97.Driver
-│   │   ├── pci_ES1370.Driver
-│   │   ├── pci_VirtIOSound.Driver
-│   │   ├── cls_Bluetooth.Class
-│   │   ├── cls_Bluetooth.Driver
-│   │   ├── cls_CDCACM.Class
-│   │   ├── cls_MTP.Class
-│   │   ├── cls_PTP.Class
-│   │   ├── cls_PTP.Driver
-│   │   ├── cls_Printer.Class
-│   │   ├── cls_Printer.Driver
-│   │   ├── cls_SmartCard.Class
-│   │   ├── cls_SmartCard.Driver
-│   │   ├── misc_Wacom.Class
-│   │   ├── misc_Wacom.Driver
-│   │   ├── cls_Video.Class
-│   │   ├── cls_Video.Driver
-│   │   ├── misc_PlayStationEye.Class
-│   │   ├── eth_RT2870.Class
-│   │   ├── eth_RT2870.Driver
-│   │   ├── eth_AX88772.Class
-│   │   ├── eth_AX88772.Driver
-│   │   ├── eth_Pegasus.Class
-│   │   ├── eth_Pegasus.Driver
-│   │   ├── eth_RTL8152.Class
-│   │   ├── eth_RTL8152.Driver
-│   │   ├── eth_RTL8188EU.Class
-│   │   ├── eth_RTL8188EU.Driver
-│   │   ├── eth_RTL8821CU.Class
-│   │   ├── eth_RTL8821CU.Driver
-│   │   ├── eth_SiS163U.Class
-│   │   ├── eth_SiS163U.Driver
-│   │   ├── ser_FTDI.Class
-│   │   ├── ser_FTDI.Driver
-│   │   ├── ser_PL2303.Class
-│   │   └── ser_PL2303.Driver
-│   ├── usb2wifi.library
-│   ├── usb2wpa.library
-│   ├── usb2wpa2.library
-│   └── usb2wpa3.library
-├── Prefs/
-│   └── USB2
-├── SDK/
-│   ├── include/
-│   │   └── interfaces/usb2av.h
-│   └── lib/libusb2sdr.a
-└── Tools/
-    ├── USB2Analyzer
-    ├── USB2Audio
-    ├── USB2AV
-    ├── Bluetooth
-    ├── USB2Braille
-    ├── USB2CAMD
-    ├── USB2DFU
-    ├── USB2DVB
-    ├── USB2Gamepads
-    ├── USB2MBIM
-    ├── USB2MIDI
-    ├── USB2PTP
-    ├── USB2SDR
-    ├── USB2SDRTest
-    ├── USB2SerialMonitor
-    ├── USB2SmartCard
-    ├── USB2TMC
-    ├── USB2TypeC
-    ├── USB2U2F
-    ├── USB2Video
-    ├── USB2Weather
-    └── USB2WirelessManager
-```
-
-</details>
+| Archive | Contents under `usb2/` |
+| --- | --- |
+| `usb2-stack.lha` | Workbench installer, `Kickstart/`, `Devs/`, `Libs/` and `Prefs/` |
+| `usb2-tools.lha` | Utilities, examples, icons and licenses in `Tools/` |
+| `usb2-sdk.lha` | AutoDocs in `AutoDocs/` and public headers in `C/` |
 
 ---
 
 ## Build
 
-Use the AmigaOS 4 cross-compiler. Run `make` for the stack or `make -f makefile_archive` to build `usb2.lha` with `lha` installed.
+Use the AmigaOS 4 cross-compiler and install `lha` to build the runtime
+archives. Run `make` to compile the development stack.
+
+```sh
+make -f makefile_stack  # usb2-stack.lha
+make -f makefile_tools  # usb2-tools.lha
+make -f makefile_sdk    # usb2-sdk.lha
+```
+
+Run `make -f makefile_sdk` to build `usb2-sdk.lha` without compiling the
+stack. It stages the AutoDocs in `bin/sdk/usb2/AutoDocs` and the public
+headers in `bin/sdk/usb2/C`. Add the extracted `usb2/C` to your C include
+path. Bluetooth2's shared types are in `<libraries/bluetooth2.h>`.
+Include the Wi-Fi and WPA headers as `<libraries/usb2wifi.h>`,
+`<libraries/usb2wpa.h>`, `<libraries/usb2wpa2.h>` and `<libraries/usb2wpa3.h>`.
 
 See [USB2SDR and USB2SDRTest](Doc/USB2SDRTest.md) for receiver support, capture, and live FM.
 

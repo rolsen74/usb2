@@ -45,6 +45,7 @@ GROUPS = (
     ("Prefs", ("Prefs/USB2", "Prefs/USB2.info")),
     ("Tools", (
         ("Prefs/USB2", "Tools/USB2"), ("Prefs/USB2.info", "Tools/USB2.info"),
+        "Tools/USB2Mixer", "Tools/USB2Mixer.info",
         "Tools/USB2Analyzer", "Tools/USB2Analyzer.info",
         "Tools/USB2SDR", "Tools/USB2SDR.info", "Tools/USB2Video", "Tools/USB2Video.info",
     )),
@@ -261,7 +262,8 @@ def removal_plan(root, system, original, enabled):
     for target, source in sorted(files.items()):
         if not os.path.exists(system + target):
             continue
-        if os.path.isfile(system + target) and read(system + target) == read(root + source):
+        if (os.path.isfile(system + target) and os.path.isfile(root + source)
+                and read(system + target) == read(root + source)):
             remove[target] = source
         else:
             retained.append(target)
@@ -462,8 +464,11 @@ def main(ui):
     state = {"partition": 0, "system": targets[0][0], "original": None, "choices": [],
              "choice_error": "", "done": False, "plan": None, "install_plan": None,
              "install_result": "", "ask": True, "remove_report": None, "remove_redraw": False}
-    enabled = set(group for group, _ in COMPONENTS)
-    remove_enabled = enabled.copy()
+    remove_enabled = set(group for group, _ in COMPONENTS)
+    tools_available = all(os.path.isfile(root + source) for source in payload(("Tools",)).values())
+    install_components = tuple((group, label) for group, label in COMPONENTS
+                               if group != "Tools" or tools_available)
+    enabled = set(group for group, _ in install_components)
 
     def show_finish(message, page=finish):
         ui.SetString(page, "message", message)
@@ -581,7 +586,8 @@ def main(ui):
         ui.AddSpace(weight=8)
         ui.BeginGroup(orientation=ui.GROUP_VERTICAL, weight=58)
         ui.AddLabel(label="", weight=100)
-        for group, label in COMPONENTS:
+        components = COMPONENTS if removing else install_components
+        for group, label in components:
             ui.AddCheckBox(label=label, checked=int(group in selection), onclick=toggle_group(selection, group))
         if not removing:
             ui.AddLabel(label="", weight=6)

@@ -3,7 +3,7 @@
 
 #include <exec/interfaces.h>
 #include <exec/ports.h>
-#include "Bluetooth.h"
+#include <libraries/bluetooth2.h>
 #include <interfaces/bluetooth2prefs.h>
 #include <interfaces/bluetooth2control.h>
 #include <interfaces/bluetooth2share.h>

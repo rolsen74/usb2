@@ -59,6 +59,9 @@ rsync__git_to_svn.sh
 rsync__svn_to_git.sh
 usb2.lha
 usb2-release.lha
+usb2-stack.lha
+usb2-tools.lha
+usb2-sdk.lha
 _Data/
 bin/
 obj/

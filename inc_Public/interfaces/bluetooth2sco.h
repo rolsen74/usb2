@@ -2,7 +2,7 @@
 #define INTERFACES_BLUETOOTH2SCO_H
 
 #include <exec/interfaces.h>
-#include "Bluetooth.h"
+#include <libraries/bluetooth2.h>
 
 #define BLUETOOTH2_SCO_INTERFACE "sco"
 #define BLUETOOTH2_SCO_VERSION 1

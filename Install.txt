@@ -9,10 +9,13 @@ Source code is available at https://github.com/rolsen74/usb2 (GPLv3)
 Archive layout
 --------------
 
+usb2-stack.lha provides the installer and runtime. usb2-tools.lha adds
+the Tools/ drawer. usb2-sdk.lha provides AutoDocs/ and C/ headers.
+
 usb2/
-|-- Install USB2             (release archive)
-|-- Install USB2.info        (release archive)
-|-- InstallerBackground.png (release archive)
+|-- Install USB2
+|-- Install USB2.info
+|-- InstallerBackground.png
 |-- Install.txt
 |-- Install.txt.info
 |-- LICENSE
@@ -48,11 +51,13 @@ usb2/
 Install from Workbench
 ----------------------
 
-Extract usb2-release.lha and double-click Install USB2. Click Next on the
-welcome page, choose a writable AmigaOS partition, and click Next again.
-Choose Install / Update. All six components start checked. Clear any
-components you want to skip. USB2 Stack
-installs the Kickstart module and notifier. The installer uses the first
+Extract usb2-stack.lha. To add the tools, extract usb2-tools.lha into the
+same parent drawer so both archives share a usb2/ drawer. Double-click
+Install USB2. Click Next on the welcome page, choose a writable AmigaOS
+partition, and click Next again. Choose Install / Update. Available
+components start checked. Clear any components you want to skip. USB2
+Stack installs the Kickstart module. Run additional utilities directly
+from the extracted Tools/ drawer. The installer uses the first
 compatible boot entry on the selected partition if it needs to create a
 USB2 boot entry.
 
@@ -81,7 +86,7 @@ installer created. Cold reboot after removing the stack.
 Install the stack manually
 --------------------------
 
-1. Extract usb2-release.lha or usb2.lha. Copy Kickstart/usb2.kmod from the
+1. Extract usb2-stack.lha. Copy Kickstart/usb2.kmod from the
    extracted usb2 drawer to SYS:Kickstart/.
 
 2. Edit SYS:Kickstart/Kicklayout. Duplicate your working boot section and

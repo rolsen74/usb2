@@ -1,6 +1,6 @@
 # USB2 installer file checklist
 
-Use the `usb2-release.lha` payload and test on a fresh AmigaOS 4 installation and an upgrade from an older USB2 installation. A file listed under **Add or update** is added on a fresh install and replaced on an upgrade when its component is selected.
+Use `usb2-stack.lha` with `usb2-tools.lha` extracted into the same parent drawer and test on a fresh AmigaOS 4 installation and an upgrade from an older USB2 installation. A file listed under **Add or update** is added on a fresh install and replaced on an upgrade when its component is selected.
 
 ## Required changes
 

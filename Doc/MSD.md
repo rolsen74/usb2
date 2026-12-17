@@ -151,9 +151,9 @@ The default `usb2.kmod` includes BOT, UFI CB and UFI CBI and registers
 `mounter.library`. If the library is unavailable, applications can still
 open and use the raw disk unit.
 
-Build the distribution with `make -f makefile_archive`
+Build the distribution with `make -f makefile_stack`
 and follow the [stack installation steps](../README.md#install). Use
-`make -f makefile_archive DRV_MSD=0` to build an archive without mass storage.
+`make -f makefile_stack DRV_MSD=0` to build an archive without mass storage.
 
 ## Validation
 
@@ -166,7 +166,8 @@ with it plugged in after boot.
 ## Experimental USB Attached SCSI
 
 The single-command USB Attached SCSI transport for high-speed devices is
-enabled by default. To disable it, use `make -f makefile_archive MSD_UAS=0`.
+enabled by default in development builds. To enable it in the stack
+archive, use `make -f makefile_stack MSD_UAS=1`.
 USB2 selects a SCSI transparent UAS alternate setting with all four
 required bulk pipes, then issues SCSI REPORT LUNS before publishing units through
 `usb2disk.device`. Sparse peripheral-addressed LUNs on bus zero are

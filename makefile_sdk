@@ -1,0 +1,27 @@
+
+#
+#      -+- Universal serial bus -+-
+# Copyright (c) 2012-2026 by Rene W. Olsen
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+
+SDK_ROOT := $(realpath $(dir $(lastword $(MAKEFILE_LIST))))
+SDK_STAGE := $(SDK_ROOT)/bin/sdk
+SDK_ARCHIVE := $(SDK_ROOT)/usb2-sdk.lha
+SDK_HEADER_DIRS := devices inline4 interfaces proto libraries
+
+.PHONY: sdk
+
+sdk:
+	rm -rf "$(SDK_STAGE)"
+	mkdir -p "$(SDK_STAGE)/usb2/AutoDocs"
+	cp "$(SDK_ROOT)/AudoDocs/"*_dev.doc "$(SDK_STAGE)/usb2/AutoDocs/"
+	set -e; for dir in $(SDK_HEADER_DIRS); do \
+		mkdir -p "$(SDK_STAGE)/usb2/C/$$dir"; \
+		cp "$(SDK_ROOT)/inc_Public/$$dir/"*.h "$(SDK_STAGE)/usb2/C/$$dir/"; \
+	done
+	cp "$(SDK_ROOT)/LICENSE" "$(SDK_STAGE)/usb2/"
+	cd "$(SDK_STAGE)" && lha aq usb2-sdk.lha usb2
+	lha tq "$(SDK_STAGE)/usb2-sdk.lha"
+	mv "$(SDK_STAGE)/usb2-sdk.lha" "$(SDK_ARCHIVE)"
