@@ -74,10 +74,6 @@ Full_Boot ( void )
 	IExec->DebugPrintF ( "USB : class binding debug active\n" );
 #endif
 
-#ifdef SIS163U_RX_TRACE
-	IExec->DebugPrintF ( "USB : SiS163U EHCI RX trace active\n" );
-#endif
-
 	IDOS = NULL;
 
 	DOSBase = IExec->OpenLibrary ( "dos.library", 50 );

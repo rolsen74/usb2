@@ -70,13 +70,6 @@ OBJDIR		:= obj
 
 BINDIR		:= bin
 
-ifeq ($(SIS163U_RX_TRACE),1)
-TARGET		:= usb2-sis163u-rxtrace.kmod
-MAPFILE		:= $(BINDIR)/usb2-sis163u-rxtrace.map
-OBJDIR		:= $(BINDIR)/sis163u-rxtrace-obj
-CFLAGS		+= -DSIS163U_RX_TRACE
-endif
-
 # Put link data into its own file
 LDFLAGS		+= -Wl,--cref,-M,-Map=$(MAPFILE)
 
