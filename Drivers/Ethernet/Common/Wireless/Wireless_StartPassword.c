@@ -9,7 +9,7 @@
 // --
 
 #include <proto/exec.h>
-#include <usb2wifi.h>
+#include <libraries/usb2wifi.h>
 #include "WiFiCommand.h"
 
 // --

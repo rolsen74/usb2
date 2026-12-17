@@ -14,7 +14,7 @@
 #include "WiFiCommand.h"
 #include <devices/timer.h>
 #include <interfaces/timer.h>
-#include <usb2wifi.h>
+#include <libraries/usb2wifi.h>
 
 // --
 

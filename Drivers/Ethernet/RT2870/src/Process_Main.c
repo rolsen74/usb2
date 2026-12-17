@@ -8,7 +8,7 @@
 
 // --
 
-#include <usb2wifi.h>
+#include <libraries/usb2wifi.h>
 #include "All.h"
 #include "WiFiCommand.h"
 

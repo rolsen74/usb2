@@ -9,8 +9,8 @@
 // --
 
 #include <string.h>
-#include <usb2wpa.h>
-#include <usb2wpa2.h>
+#include <libraries/usb2wpa.h>
+#include <libraries/usb2wpa2.h>
 #include "RSN.h"
 
 // --

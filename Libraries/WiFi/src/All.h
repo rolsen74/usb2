@@ -17,7 +17,7 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <string.h>
-#include <usb2wifi.h>
+#include <libraries/usb2wifi.h>
 
 // --
 

@@ -11,7 +11,7 @@
 #include "All.h"
 #include "Radio.h"
 #include "WiFiCommand.h"
-#include <usb2wifi.h>
+#include <libraries/usb2wifi.h>
 
 // --
 
