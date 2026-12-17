@@ -71,7 +71,9 @@ OBJDIR		:= obj
 BINDIR		:= bin
 
 # Put link data into its own file
+ifneq ($(MAPFILE),)
 LDFLAGS		+= -Wl,--cref,-M,-Map=$(MAPFILE)
+endif
 
 ###########################################################################
 # Change these as required

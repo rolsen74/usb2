@@ -134,7 +134,7 @@ $(BINDIR):
 
 ###########################################################################
 
-CLEANFILES	:= $(wildcard $(OBJDIR)/src/*.o $(OBJDIR)/src/*.d $(OBJDIR)/common/*.o $(OBJDIR)/common/*.d $(OBJDIR)/wireless/*.o $(OBJDIR)/wireless/*.d $(BINDIR)/$(TARGET) $(MAPFILE) usb2.map)
+CLEANFILES	:= $(wildcard $(OBJDIR)/src/*.o $(OBJDIR)/src/*.d $(OBJDIR)/common/*.o $(OBJDIR)/common/*.d $(OBJDIR)/wireless/*.o $(OBJDIR)/wireless/*.d $(BINDIR)/$(TARGET) $(MAPFILE))
 
 clean:
 	$(if $(CLEANFILES),$(RM) $(CLEANFILES))

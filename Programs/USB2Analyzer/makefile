@@ -34,9 +34,6 @@ CFLAGS		+= -mcrt=newlib
 # We do not want a clib
 LDFLAGS		:= -mcrt=newlib
 
-# Put link data into this file
-#LDFLAGS		+= -Wl,--cref,-M,-Map=usb2.map
-
 # Remove unused data .. super strip
 #LDFLAGS		+= -Wl,--gc-sections
 
@@ -170,7 +167,7 @@ info:
 ###########################################################################
 
 clean:
-	$(RM) $(OBJDIR) $(DEPS) $(BINDIR)/$(TARGET) usb2.map
+	$(RM) $(OBJDIR) $(DEPS) $(BINDIR)/$(TARGET)
 
 ###########################################################################
 

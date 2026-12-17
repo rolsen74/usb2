@@ -162,7 +162,7 @@ all: $(BINDIR)/$(TARGET)
 ###############################################################################
 
 $(BINDIR)/$(TARGET): $(OBJS) | $(BINDIR)
-	$(CC) $(LDFLAGS) -o $(BINDIR)/$(TARGET) $(OBJS) $(LIBS) -Wl,--cref,-M,-Map=usb2.map
+	$(CC) $(LDFLAGS) -o $(BINDIR)/$(TARGET) $(OBJS) $(LIBS)
 
 $(BINDIR):
 	$(MKDIR) $(BINDIR)
@@ -175,7 +175,7 @@ $(BINDIR):
 ###############################################################################
 
 clean:
-	$(RM) $(OBJS) $(DEPS) $(BINDIR)/$(TARGET) usb2.map
+	$(RM) $(OBJS) $(DEPS) $(BINDIR)/$(TARGET)
 
 ###############################################################################
 
