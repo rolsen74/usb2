@@ -1,0 +1,261 @@
+TABLE OF CONTENTS
+
+usb2printer.device/Overview
+usb2printer.device/Backend
+usb2printer.device/CMD_WRITE
+usb2printer.device/CloseDevice
+usb2printer.device/NSCMD_DEVICEQUERY
+usb2printer.device/OpenDevice
+usb2printer.device/PDCMD_QUERY
+usb2printer.device/USB2PRINTER_CMD_DRAIN
+usb2printer.device/USB2PRINTER_CMD_GET_DEVICE_ID
+usb2printer.device/USB2PRINTER_CMD_READ_BACK
+usb2printer.device/USB2PRINTER_CMD_SOFT_RESET
+usb2printer.device/USB2_CMD_ENUM_UNITS
+
+usb2printer.device/Overview                        usb2printer.device/Overview
+
+   NAME
+       Overview - Send print data to a USB Printer Class device.
+
+   FUNCTION
+       Install cls_Printer.Class and cls_Printer.Driver. Discover a unit and
+       try PDCMD_QUERY or GET_DEVICE_ID before starting a job. Send data
+       already rendered for the printer using CMD_WRITE. Finish the job
+       explicitly with USB2PRINTER_CMD_DRAIN and length 1 when delivery status
+       matters. Then close the device.
+
+       Use an IOStdReq for normal printer commands or IOExtPar for
+       PDCMD_QUERY. The backend supports USB unidirectional and bidirectional
+       protocols and IEEE 1284.4 DOT4 PRINT channels. IPP over USB is a
+       separate interface used by USB2Legacy.
+
+   NOTES
+       For asynchronous work use SendIO() with separate requests and wait for
+       every completion. AbortIO() requests cancellation. Keep buffers and
+       requests alive until their replies have been collected.
+
+   SEE ALSO
+       <devices/usb2printer.h>, USB2PRINTER_CMD_DRAIN
+
+usb2printer.device/Backend                          usb2printer.device/Backend
+
+   NAME
+       Backend - Register a printer class backend.
+
+   FUNCTION
+       Open USB2_PORT_BACKEND_UNIT and obtain main version 1 as
+       USB2PrinterIFace. Use the registration, job-closing and quiesce methods
+       in <interfaces/usb2port.h>. On last close, flush the job then call
+       FinishJob. On shutdown quiesce the registration and retire USB requests
+       before unregistering.
+
+   SEE ALSO
+       OpenDevice(), CloseDevice()
+
+usb2printer.device/CMD_WRITE                      usb2printer.device/CMD_WRITE
+
+   NAME
+       CMD_WRITE - Submit rendered print data.
+
+   FUNCTION
+       Use a buffer in the printer language required by the device. Buffered
+       writes can complete after the driver accepts the data. Use DRAIN to
+       observe the outcome of actual USB transfers.
+
+   INPUTS
+       io_Data and io_Length - Bytes to print and their length.
+
+   RESULT
+       io_Actual is the number of bytes accepted or transferred. Bytes
+       accepted before an abort can still print.
+
+   NOTES
+       For protocols 1 and 2, the backend can buffer data. BUFFERSIZE=0 in
+       ENV:USB2/USB2-Printer-Unit-N selects direct writes. DOT4 uses direct
+       writes.
+
+   SEE ALSO
+       USB2PRINTER_CMD_DRAIN, USB2PRINTER_CMD_SOFT_RESET
+
+usb2printer.device/CloseDevice                  usb2printer.device/CloseDevice
+
+   NAME
+       CloseDevice - Release an open device handle.
+
+   FUNCTION
+       Finish outstanding operations first. For pending I/O, abort as needed
+       and collect each reply before freeing its request or buffer. Call
+       CloseDevice() once per successful open, then free the opening request
+       and reply port.
+
+   SEE ALSO
+       OpenDevice()
+
+usb2printer.device/NSCMD_DEVICEQUERY      usb2printer.device/NSCMD_DEVICEQUERY
+
+   NAME
+       NSCMD_DEVICEQUERY - Report the New Style Device command list.
+
+   FUNCTION
+       Send the standard NSD query on USB2_PORT_BACKEND_UNIT with an IOStdReq.
+
+   INPUTS
+       io_Data and io_Length - An NSDeviceQueryResult buffer and its size.
+
+   RESULT
+       On success io_Actual is the result size and DeviceType is
+       NSDEVTYPE_PRINTER. The result contains a zero-terminated list of
+       commands.
+
+   SEE ALSO
+       <devices/newstyle.h>, OpenDevice()
+
+usb2printer.device/OpenDevice                    usb2printer.device/OpenDevice
+
+   NAME
+       OpenDevice - Open a unit.
+
+   FUNCTION
+       Pass "usb2printer.device" and the selected unit number to OpenDevice().
+       Supply an IOStdReq or an IOExtPar for PDCMD_QUERY with the complete
+       message length and a valid reply port.
+
+   RESULT
+       Zero on success. Use the same open handle for the associated commands.
+
+   NOTES
+       Open USB2_PORT_BACKEND_UNIT with an IOStdReq for discovery or for a
+       backend interface. USB2_DEFAULT_UNIT follows the saved USB2Prefs
+       selection and must be opened from a DOS process. An open of numeric
+       unit 0 can succeed for discovery with io_Unit equal to NULL. Enumerate
+       first and check the returned unit before I/O.
+
+   SEE ALSO
+       CloseDevice(), NSCMD_DEVICEQUERY
+
+usb2printer.device/PDCMD_QUERY                  usb2printer.device/PDCMD_QUERY
+
+   NAME
+       PDCMD_QUERY - Read printer port status.
+
+   FUNCTION
+       Use IOExtPar. The driver reports available printer bits such as
+       IOPTF_PAPEROUT, IOPTF_PARSEL and IOPTF_PARBUSY.
+
+   RESULT
+       io_Status contains the status bits and IOPar.io_Actual is one on
+       success.
+
+   SEE ALSO
+       <devices/parallel.h>, USB2PRINTER_CMD_GET_DEVICE_ID
+
+usb2printer.device/USB2PRINTER_CMD_DRAIN
+
+   NAME
+       USB2PRINTER_CMD_DRAIN - Wait for writes or finish a print job.
+
+   FUNCTION
+       Reports the outcome of earlier writes in submission order. Length zero
+       flushes them and keeps the job open. Length one finishes the job,
+       includes any enabled form feed, and resets the job state after
+       reporting its outcome.
+
+   INPUTS
+       io_Data - NULL. io_Length - Zero to drain or one to finish.
+
+   RESULT
+       Check io_Error for the earlier write or finish outcome.
+
+   NOTES
+       The result covers host transfer status. The printer can still be
+       processing the delivered bytes.
+
+   SEE ALSO
+       CMD_WRITE, CloseDevice()
+
+usb2printer.device/USB2PRINTER_CMD_GET_DEVICE_ID
+
+   NAME
+       USB2PRINTER_CMD_GET_DEVICE_ID - Read the IEEE 1284 device identity.
+
+   FUNCTION
+       The caller receives the raw ID with the two-byte big-endian size
+       prefix. The data is not NUL-terminated. Use the actual returned size
+       when parsing.
+
+   INPUTS
+       io_Data and io_Length - Writable buffer and capacity, up to
+       USB2PRINTER_DEVICE_ID_MAX for the full result.
+
+   RESULT
+       io_Actual includes the two-byte prefix. On failure it is zero.
+       IOERR_BADLENGTH means inadequate capacity. IOERR_NOCMD can indicate a
+       stalled identity request.
+
+   SEE ALSO
+       PDCMD_QUERY, <devices/usb2printer.h>
+
+usb2printer.device/USB2PRINTER_CMD_READ_BACK
+
+   NAME
+       USB2PRINTER_CMD_READ_BACK - Read reverse printer data.
+
+   FUNCTION
+       Waits behind earlier writes. Supported by bidirectional Bulk IN and by
+       DOT4 PRINT when that channel supports reverse data.
+
+   INPUTS
+       io_Data and io_Length - Writable buffer and capacity from 1 to
+       USB2PRINTER_READ_MAX bytes.
+
+   RESULT
+       io_Actual is the number of reverse bytes read. An idle DOT4 request can
+       return zero.
+
+   SEE ALSO
+       PDCMD_QUERY, USB2PRINTER_CMD_DRAIN
+
+usb2printer.device/USB2PRINTER_CMD_SOFT_RESET
+
+   NAME
+       USB2PRINTER_CMD_SOFT_RESET - Soft-reset a protocol 1 or 2 printer.
+
+   FUNCTION
+       Waits for earlier writes to retire, then soft-resets the printer and
+       its endpoint state. A successful reset clears job errors.
+
+   INPUTS
+       io_Data - NULL. io_Length - Zero.
+
+   SEE ALSO
+       USB2PRINTER_CMD_DRAIN
+
+usb2printer.device/USB2_CMD_ENUM_UNITS  usb2printer.device/USB2_CMD_ENUM_UNITS
+
+   NAME
+       USB2_CMD_ENUM_UNITS - List registered port units.
+
+   FUNCTION
+       Use an IOStdReq on USB2_PORT_BACKEND_UNIT. Size the output with NULL
+       and zero, or supply an array directly. Retry sizing if the unit list
+       changes between calls.
+
+   INPUTS
+       io_Data and io_Length - An array and its byte capacity.
+
+       io_Offset - USB2_UNIT_LIST_VERSION for USB2UnitInfo records, or
+       USB2_PORT_UNIT_LIST_VERSION for USB2PortUnitInfo records with identity
+       metadata.
+
+   RESULT
+       io_Actual is the byte count needed. IOERR_BADLENGTH means the buffer
+       was too small and no partial list was copied. Divide a successful byte
+       count by the chosen record size. Zero bytes means no matching units.
+
+   NOTES
+       USB2_UNIT_BUSY marks a unit in use. A later OpenDevice() determines
+       current availability.
+
+   SEE ALSO
+       <interfaces/usb2port.h>, OpenDevice()

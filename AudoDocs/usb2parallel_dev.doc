@@ -1,0 +1,134 @@
+TABLE OF CONTENTS
+
+usb2parallel.device/Overview
+usb2parallel.device/Backend
+usb2parallel.device/CloseDevice
+usb2parallel.device/NSCMD_DEVICEQUERY
+usb2parallel.device/OpenDevice
+usb2parallel.device/USB2_CMD_ENUM_UNITS
+
+usb2parallel.device/Overview                      usb2parallel.device/Overview
+
+   NAME
+       Overview - Discover and open a registered parallel backend.
+
+   FUNCTION
+       The stack supplies the parallel device and its unit routing. A
+       registered backend supplies the actual port. Use USB2_CMD_ENUM_UNITS to
+       discover available units and IOExtPar for data requests. An empty list
+       means no parallel backend is bound. The built-in command list
+       advertises NSD query and unit enumeration. Parallel data, status and
+       handshake commands depend on the registered backend.
+
+   NOTES
+       For asynchronous work use SendIO() with separate requests and wait for
+       every completion. AbortIO() requests cancellation. Keep buffers and
+       requests alive until their replies have been collected.
+
+   SEE ALSO
+       <devices/parallel.h>, <interfaces/usb2port.h>
+
+usb2parallel.device/Backend                        usb2parallel.device/Backend
+
+   NAME
+       Backend - Register a parallel port provider.
+
+   FUNCTION
+       Open USB2_PORT_BACKEND_UNIT and obtain main version 1 as
+       USB2ParallelIFace. Register uses the lowest free unit. RegisterDevice
+       identifies returning hardware when the device revision supports it.
+       Supply PA_SIGNAL begin and abort ports owned by the worker. Requests
+       are delivered to the begin port. The frontend sets IOPARF_ABORT and
+       signals the abort port on cancellation. Unregister stops routing. The
+       worker must still retire previously queued and active requests before
+       releasing its ports and interface.
+
+   SEE ALSO
+       <interfaces/usb2port.h>, OpenDevice()
+
+usb2parallel.device/CloseDevice                usb2parallel.device/CloseDevice
+
+   NAME
+       CloseDevice - Release an open device handle.
+
+   FUNCTION
+       Finish outstanding operations first. For pending I/O, abort as needed
+       and collect each reply before freeing its request or buffer. Call
+       CloseDevice() once per successful open, then free the opening request
+       and reply port.
+
+   SEE ALSO
+       OpenDevice()
+
+usb2parallel.device/NSCMD_DEVICEQUERY    usb2parallel.device/NSCMD_DEVICEQUERY
+
+   NAME
+       NSCMD_DEVICEQUERY - Report the New Style Device command list.
+
+   FUNCTION
+       Send the standard NSD query on USB2_PORT_BACKEND_UNIT with an IOStdReq.
+
+   INPUTS
+       io_Data and io_Length - An NSDeviceQueryResult buffer and its size.
+
+   RESULT
+       On success io_Actual is the result size and DeviceType is
+       NSDEVTYPE_PARALLEL. The result contains a zero-terminated list of
+       commands.
+
+   SEE ALSO
+       <devices/newstyle.h>, OpenDevice()
+
+usb2parallel.device/OpenDevice                  usb2parallel.device/OpenDevice
+
+   NAME
+       OpenDevice - Open a unit.
+
+   FUNCTION
+       Pass "usb2parallel.device" and the selected unit number to
+       OpenDevice(). Supply an IOExtPar for parallel I/O with the complete
+       message length and a valid reply port.
+
+   RESULT
+       Zero on success. Use the same open handle for the associated commands.
+
+   NOTES
+       Open USB2_PORT_BACKEND_UNIT with an IOStdReq for discovery or for a
+       backend interface. USB2_DEFAULT_UNIT follows the saved USB2Prefs
+       selection and must be opened from a DOS process. An open of numeric
+       unit 0 can succeed for discovery with io_Unit equal to NULL. Enumerate
+       first and check the returned unit before I/O. PARF_SHARED requests
+       shared access. USB2Prefs can apply saved mode and handshake preferences
+       on open.
+
+   SEE ALSO
+       CloseDevice(), NSCMD_DEVICEQUERY
+
+usb2parallel.device/USB2_CMD_ENUM_UNITS
+
+   NAME
+       USB2_CMD_ENUM_UNITS - List registered port units.
+
+   FUNCTION
+       Use an IOStdReq on USB2_PORT_BACKEND_UNIT. Size the output with NULL
+       and zero, or supply an array directly. Retry sizing if the unit list
+       changes between calls.
+
+   INPUTS
+       io_Data and io_Length - An array and its byte capacity.
+
+       io_Offset - USB2_UNIT_LIST_VERSION for USB2UnitInfo records, or
+       USB2_PORT_UNIT_LIST_VERSION for USB2PortUnitInfo records with identity
+       metadata.
+
+   RESULT
+       io_Actual is the byte count needed. IOERR_BADLENGTH means the buffer
+       was too small and no partial list was copied. Divide a successful byte
+       count by the chosen record size. Zero bytes means no matching units.
+
+   NOTES
+       USB2_UNIT_BUSY marks a unit in use. A later OpenDevice() determines
+       current availability.
+
+   SEE ALSO
+       <interfaces/usb2port.h>, OpenDevice()

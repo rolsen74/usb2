@@ -1,0 +1,1212 @@
+TABLE OF CONTENTS
+
+usb2audio.device/Overview
+usb2audio.device/GettingStarted
+usb2audio.device/AUDIO_CMD_CHECK_RATE
+usb2audio.device/AUDIO_CMD_ENUM_ENDPOINTS
+usb2audio.device/AUDIO_CMD_GET_AUTOMATIC_GAIN
+usb2audio.device/AUDIO_CMD_GET_CHANNEL_GAIN
+usb2audio.device/AUDIO_CMD_GET_CHANNEL_GAIN_RANGES
+usb2audio.device/AUDIO_CMD_GET_CHANNEL_LAYOUT
+usb2audio.device/AUDIO_CMD_GET_CHANNEL_MUTE
+usb2audio.device/AUDIO_CMD_GET_CLOCK_RATE
+usb2audio.device/AUDIO_CMD_GET_CLOCK_SELECTOR
+usb2audio.device/AUDIO_CMD_GET_CLOCK_VALIDITY
+usb2audio.device/AUDIO_CMD_GET_GAIN
+usb2audio.device/AUDIO_CMD_GET_GAIN_RANGES
+usb2audio.device/AUDIO_CMD_GET_INPUT_GAIN
+usb2audio.device/AUDIO_CMD_GET_INPUT_GAIN_RANGES
+usb2audio.device/AUDIO_CMD_GET_MUTE
+usb2audio.device/AUDIO_CMD_GET_PLAYBACK_INFO
+usb2audio.device/AUDIO_CMD_GET_USB_FORMAT
+usb2audio.device/AUDIO_CMD_QUERY
+usb2audio.device/AUDIO_CMD_QUERY_ENDPOINT
+usb2audio.device/AUDIO_CMD_QUEUE_WRITE
+usb2audio.device/AUDIO_CMD_READ_TIMED
+usb2audio.device/AUDIO_CMD_SET_AUTOMATIC_GAIN
+usb2audio.device/AUDIO_CMD_SET_CHANNEL_GAIN
+usb2audio.device/AUDIO_CMD_SET_CHANNEL_MUTE
+usb2audio.device/AUDIO_CMD_SET_CLOCK_SELECTOR
+usb2audio.device/AUDIO_CMD_SET_ENCODING
+usb2audio.device/AUDIO_CMD_SET_GAIN
+usb2audio.device/AUDIO_CMD_SET_INPUT_GAIN
+usb2audio.device/AUDIO_CMD_SET_MUTE
+usb2audio.device/AUDIO_CMD_SET_RATE
+usb2audio.device/AUDIO_CMD_SET_UAC4_COMMIT_GROUP
+usb2audio.device/AUDIO_CMD_SET_UAC4_FEATURE_BATCH
+usb2audio.device/AUDIO_CMD_SET_USB_FORMAT
+usb2audio.device/AUDIO_CMD_USB_PACKETS
+usb2audio.device/AUDIO_CMD_WAIT_CLOCK_EVENT
+usb2audio.device/CMD_READ
+usb2audio.device/CMD_RESET
+usb2audio.device/CMD_WRITE
+usb2audio.device/CloseDevice
+usb2audio.device/Errors
+usb2audio.device/NSCMD_DEVICEQUERY
+usb2audio.device/OpenDevice
+usb2audio.device/USB2_IO_AllocBuffer
+usb2audio.device/USB2_IO_FreeBuffer
+
+usb2audio.device/Overview                            usb2audio.device/Overview
+
+   NAME
+       Overview - Use USB2 audio from an AmigaOS 4 application.
+
+   FUNCTION
+       Install usb2.kmod and the appropriate audio backend. USB audio requires
+       cls_Audio.Class and cls_Audio.Driver in LIBS:USB2/. PCI playback uses
+       the matching AC97, ES1370 or VirtIO Sound driver. A configured
+       Bluetooth route can also expose a playback endpoint.
+
+       Open USB2_MEDIA_QUERY_UNIT, enumerate endpoints, and close the query
+       handle. Select an endpoint by its ID and Direction. Open that stream
+       and query its active format before allocating audio buffers. Choose
+       CMD_READ for capture, CMD_WRITE for simple playback, or
+       AUDIO_CMD_QUEUE_WRITE for continuous playback. Close the stream after
+       completing all requests.
+
+       Set io_Command and the documented inputs on each request. Clear unused
+       io_Offset fields when reusing a request. Use DoIO() for a synchronous
+       command and check its return value and io_Actual. For asynchronous I/O,
+       use SendIO() with a distinct request for each outstanding operation and
+       consume each completion with WaitIO() or by getting its reply message.
+       Keep all referenced buffers valid and unchanged as appropriate until
+       completion. After AbortIO(), collect the completion before reusing or
+       freeing its storage.
+
+       The full archive includes the USB2Audio command in Tools/. Use
+       USB2Audio LIST to find IDs, USB2Audio PLAY for a playback test, or
+       USB2Audio OUTPUT <ID> [WAV-file] to test a specific output. For
+       a ProTracker example, run USB2Mod <MOD-file> from Tools/. It
+       streams ordinary PCM buffers. For AHI applications, select a USB2
+       playback or capture mode in AHI preferences and choose the device
+       in USB2Prefs.
+
+   NOTES
+       io_Length and io_Actual are byte counts unless an entry says otherwise.
+       Command structures and scalar control values are in native byte order.
+       Multibyte PCM samples are little endian and interleaved by frame. Use
+       <devices/usb2pcm.h> for integer PCM conversions and frame sizes.
+       BitsPerSample counts valid bits, so packed 24-bit PCM and 24 valid bits
+       in a 32-bit slot differ. USB class controls depend on the stream,
+       backend and hardware.
+
+   SEE ALSO
+       OpenDevice(), NSCMD_DEVICEQUERY, AUDIO_CMD_ENUM_ENDPOINTS, Errors
+
+usb2audio.device/GettingStarted                usb2audio.device/GettingStarted
+
+   NAME
+       GettingStarted - Play a short silent block to a named output.
+
+   FUNCTION
+       This example accepts a PCM16 output ID from USB2Audio LIST and uses
+       synchronous Exec I/O. It builds with the AmigaOS 4 SDK and USB2 public
+       headers. Exit status 0 denotes a complete write.
+
+   EXAMPLE
+       #include <string.h>
+       #include <proto/exec.h>
+       #include <devices/usb2audio.h>
+
+       int main(int argc, char **argv)
+       {
+           struct AudioEndpointRequest req = {0};
+           struct AudioFormat format;
+           struct MsgPort *port;
+           U8 silence[1024] = {0};
+           U32 frameBytes;
+           U32 length;
+           int result = 20;
+
+           if (argc != 2 || !argv[1][0] ||
+               strlen(argv[1]) >= sizeof(req.ID))
+               return result;
+
+           port = IExec->AllocSysObjectTags(ASOT_PORT, TAG_END);
+           if (!port)
+               return result;
+
+           req.IO.io_Message.mn_Length = sizeof(req);
+           req.IO.io_Message.mn_ReplyPort = port;
+           req.Version = AUDIO_ENDPOINT_VERSION;
+           req.Direction = AUDIO_ENDPOINT_OUTPUT;
+           memcpy(req.ID, argv[1], strlen(argv[1]) + 1);
+
+           if (IExec->OpenDevice(AUDIO_DEVICE_NAME, AUDIO_UNIT_ENDPOINT,
+                                (struct IORequest *)&req, 0) == 0)
+           {
+               req.IO.io_Command = AUDIO_CMD_QUERY;
+               req.IO.io_Data = &format;
+               req.IO.io_Length = sizeof(format);
+
+               if (IExec->DoIO((struct IORequest *)&req) == 0 &&
+                   req.IO.io_Actual == sizeof(format) &&
+                   format.Encoding == AUDIO_ENCODING_PCM_S16LE &&
+                   format.Channels && format.Channels <= sizeof(silence) / 2)
+               {
+                   frameBytes = 2 * format.Channels;
+                   length = sizeof(silence) - sizeof(silence) % frameBytes;
+                   req.IO.io_Command = CMD_WRITE;
+                   req.IO.io_Data = silence;
+                   req.IO.io_Length = length;
+                   req.IO.io_Offset = 0;
+
+                   if (IExec->DoIO((struct IORequest *)&req) == 0 &&
+                       req.IO.io_Actual == length)
+                       result = 0;
+               }
+
+               IExec->CloseDevice((struct IORequest *)&req);
+           }
+
+           IExec->FreeSysObject(ASOT_PORT, port);
+           return result;
+       }
+
+   SEE ALSO
+       OpenDevice(), AUDIO_CMD_QUERY, CMD_WRITE, AUDIO_CMD_QUEUE_WRITE
+
+usb2audio.device/AUDIO_CMD_CHECK_RATE    usb2audio.device/AUDIO_CMD_CHECK_RATE
+
+   NAME
+       AUDIO_CMD_CHECK_RATE - Validate a rate without changing the stream.
+
+   FUNCTION
+       Check a rate for the selected format or alternate.
+
+   INPUTS
+       io_Data and io_Length - One native U32 in Hz, exactly sizeof(U32).
+
+   RESULT
+       io_Actual - sizeof(U32) on success. IOERR_NOCMD can reject an
+       unsupported rate.
+
+   SEE ALSO
+       AUDIO_CMD_SET_RATE, AUDIO_CMD_QUERY
+
+usb2audio.device/AUDIO_CMD_ENUM_ENDPOINTS
+
+   NAME
+       AUDIO_CMD_ENUM_ENDPOINTS - List registered input and output endpoints.
+
+   FUNCTION
+       Open USB2_MEDIA_QUERY_UNIT. Provide an array with space for
+       AUDIO_ENDPOINT_CAPACITY records, or size the buffer with an initial
+       request using NULL and zero. Read io_Actual, allocate that many bytes,
+       and issue the query again. Retry sizing if devices changed in between.
+       A successful result with zero bytes means the list is empty.
+
+   INPUTS
+       io_Data and io_Length - An AudioEndpoint array and its byte size.
+
+       io_Offset - AUDIO_ENDPOINT_VERSION lists legacy PCM16 endpoints.
+       AUDIO_ENDPOINT_NATIVE_VERSION includes native-only endpoints and
+       encoding flags. The record size is the same. Add
+       AUDIO_ENDPOINT_ENUM_TRY_USB to the native version for a query that can
+       return PCI and Bluetooth results while the USB audio lock is busy. Set
+       io_Offset before every query.
+
+   RESULT
+       io_Actual - Valid or required byte count. IOERR_BADLENGTH means the
+       buffer was too small and no records were copied. Divide a successful
+       byte count by sizeof(struct AudioEndpoint).
+
+       io_Offset - AUDIO_ENDPOINT_ENUM_USB_BUSY marks a snapshot with USB
+       results omitted. Requery later before treating omitted USB endpoints as
+       detached.
+
+   EXAMPLE
+       /* io is an IOStdReq opened on USB2_MEDIA_QUERY_UNIT.
+              entries has room for AUDIO_ENDPOINT_CAPACITY records. */
+           io->io_Command = AUDIO_CMD_ENUM_ENDPOINTS;
+           io->io_Data = entries;
+           io->io_Length = AUDIO_ENDPOINT_CAPACITY * sizeof(*entries);
+           io->io_Offset = AUDIO_ENDPOINT_NATIVE_VERSION;
+           error = IExec->DoIO((struct IORequest *)io);
+
+           if (error == IOERR_NOCMD)
+           {
+               io->io_Offset = AUDIO_ENDPOINT_VERSION;
+               error = IExec->DoIO((struct IORequest *)io);
+           }
+
+           if (!error && io->io_Actual <= io->io_Length &&
+               io->io_Actual % sizeof(*entries) == 0)
+               count = io->io_Actual / sizeof(*entries);
+
+   NOTES
+       Older stacks can reject the optional flag with IOERR_NOCMD. Retry
+       without it, then use the legacy version if needed. Older USB backends
+       can require a blocking query. AUDIO_ENDPOINT_BUSY is a snapshot.
+       OpenDevice() decides whether an endpoint is available. RateCount
+       selects a discrete Rates list when nonzero. A zero count uses the
+       MinimumRate and MaximumRate fields.
+
+   SEE ALSO
+       OpenDevice(), AUDIO_CMD_QUERY_ENDPOINT, AUDIO_CMD_QUERY,
+       NSCMD_DEVICEQUERY
+
+usb2audio.device/AUDIO_CMD_GET_AUTOMATIC_GAIN
+
+   NAME
+       AUDIO_CMD_GET_AUTOMATIC_GAIN - Read USB capture automatic gain.
+
+   FUNCTION
+       Read the selected control on an idle compatible USB stream.
+
+   INPUTS
+       io_Data and io_Length - Writable native U8 and its buffer size.
+
+       io_Offset - Master 0 or a one-based PCM channel.
+
+   RESULT
+       io_Actual - sizeof(U8) on success. The returned value represents 0 for
+       off or 1 for on.
+
+   NOTES
+       An older or unsupported backend can return IOERR_NOCMD.
+
+   SEE ALSO
+       AUDIO_CMD_SET_AUTOMATIC_GAIN
+
+usb2audio.device/AUDIO_CMD_GET_CHANNEL_GAIN
+
+   NAME
+       AUDIO_CMD_GET_CHANNEL_GAIN - Read USB PCM channel gain.
+
+   FUNCTION
+       Read the selected control on an idle compatible USB stream.
+
+   INPUTS
+       io_Data and io_Length - Writable native S32 and its buffer size.
+
+       io_Offset - One-based PCM channel.
+
+   RESULT
+       io_Actual - sizeof(S32) on success. The returned value represents 1/256
+       dB or AUDIO_GAIN_SILENCE when supported.
+
+   NOTES
+       An older or unsupported backend can return IOERR_NOCMD.
+
+   SEE ALSO
+       AUDIO_CMD_SET_CHANNEL_GAIN
+
+usb2audio.device/AUDIO_CMD_GET_CHANNEL_GAIN_RANGES
+
+   NAME
+       AUDIO_CMD_GET_CHANNEL_GAIN_RANGES - Read the supported USB PCM channel
+       gain ranges.
+
+   FUNCTION
+       Returns Current and Count followed by up to AUDIO_GAIN_MAX_RANGES
+       subranges in 1/256 dB. A range with a single fixed value has equal
+       endpoints and a zero step.
+
+   INPUTS
+       io_Data and io_Length - Writable AudioGainRanges storage and byte size.
+       Supply at least the fixed header.
+
+       io_Offset - One-based PCM channel.
+
+   RESULT
+       io_Actual - Bytes valid on success. If the fixed header fits and the
+       subranges do not, IOERR_BADLENGTH reports the required bytes without
+       returning a partial list.
+
+   NOTES
+       Use an idle USB stream. An unsupported control returns IOERR_NOCMD.
+
+   SEE ALSO
+       AUDIO_CMD_GET_CHANNEL_GAIN, AUDIO_CMD_SET_CHANNEL_GAIN
+
+usb2audio.device/AUDIO_CMD_GET_CHANNEL_LAYOUT
+
+   NAME
+       AUDIO_CMD_GET_CHANNEL_LAYOUT - Read the active USB channel layout.
+
+   FUNCTION
+       Returns the channel count, USB spatial position mask and channel names
+       string index. A zero mask means no positions were declared or resolved.
+       Use the negotiated channel count to size buffers.
+
+   INPUTS
+       io_Data and io_Length - Writable struct AudioChannelLayout and its
+       buffer size.
+
+   RESULT
+       io_Actual - sizeof(struct AudioChannelLayout) on success.
+
+   SEE ALSO
+       AUDIO_CMD_QUERY, AUDIO_CMD_GET_USB_FORMAT
+
+usb2audio.device/AUDIO_CMD_GET_CHANNEL_MUTE
+
+   NAME
+       AUDIO_CMD_GET_CHANNEL_MUTE - Read USB PCM channel mute.
+
+   FUNCTION
+       Read the selected control on an idle compatible USB stream.
+
+   INPUTS
+       io_Data and io_Length - Writable native U8 and its buffer size.
+
+       io_Offset - One-based PCM channel.
+
+   RESULT
+       io_Actual - sizeof(U8) on success. The returned value represents 0 to
+       unmute or 1 to mute.
+
+   NOTES
+       An older or unsupported backend can return IOERR_NOCMD.
+
+   SEE ALSO
+       AUDIO_CMD_SET_CHANNEL_MUTE
+
+usb2audio.device/AUDIO_CMD_GET_CLOCK_RATE
+
+   NAME
+       AUDIO_CMD_GET_CLOCK_RATE - Read the live USB terminal sample rate.
+
+   FUNCTION
+       Returns an integer rate in Hz with Clock Multipliers applied. Finish
+       active USB transfers first. Use CMD_RESET to drain capture transfers
+       retained between reads.
+
+   INPUTS
+       io_Data and io_Length - Writable U32 and its buffer size.
+
+   RESULT
+       io_Actual - sizeof(U32) on success.
+
+   SEE ALSO
+       AUDIO_CMD_GET_CLOCK_VALIDITY, AUDIO_CMD_SET_RATE, CMD_RESET
+
+usb2audio.device/AUDIO_CMD_GET_CLOCK_SELECTOR
+
+   NAME
+       AUDIO_CMD_GET_CLOCK_SELECTOR - Report clock selector pins.
+
+   FUNCTION
+       Returns pin count, the active one-based pin and whether selection is
+       writable.
+
+   INPUTS
+       io_Data and io_Length - Writable struct AudioClockSelector and its
+       buffer size.
+
+   RESULT
+       io_Actual - sizeof(struct AudioClockSelector) on success.
+
+   SEE ALSO
+       AUDIO_CMD_SET_CLOCK_SELECTOR, AUDIO_CMD_GET_CLOCK_RATE
+
+usb2audio.device/AUDIO_CMD_GET_CLOCK_VALIDITY
+
+   NAME
+       AUDIO_CMD_GET_CLOCK_VALIDITY - Read the selected USB clock validity.
+
+   FUNCTION
+       Returns zero for invalid or one for valid on supporting clocks.
+
+   INPUTS
+       io_Data and io_Length - Writable U32 and its buffer size.
+
+   RESULT
+       io_Actual - sizeof(U32) on success.
+
+   NOTES
+       An unsupported clock control returns IOERR_NOCMD.
+
+   SEE ALSO
+       AUDIO_CMD_GET_CLOCK_RATE, AUDIO_CMD_WAIT_CLOCK_EVENT
+
+usb2audio.device/AUDIO_CMD_GET_GAIN        usb2audio.device/AUDIO_CMD_GET_GAIN
+
+   NAME
+       AUDIO_CMD_GET_GAIN - Read the USB master gain and its range.
+
+   FUNCTION
+       Reports Minimum, Maximum, Current and Step in 1/256 dB on supporting
+       hardware.
+
+   INPUTS
+       io_Data and io_Length - Writable struct AudioGain and its buffer size.
+
+   RESULT
+       io_Actual - sizeof(struct AudioGain) on success.
+
+   NOTES
+       Use the range command for multiple discrete subranges.
+
+   SEE ALSO
+       AUDIO_CMD_SET_GAIN, AUDIO_CMD_GET_GAIN_RANGES
+
+usb2audio.device/AUDIO_CMD_GET_GAIN_RANGES
+
+   NAME
+       AUDIO_CMD_GET_GAIN_RANGES - Read the supported USB master gain ranges.
+
+   FUNCTION
+       Returns Current and Count followed by up to AUDIO_GAIN_MAX_RANGES
+       subranges in 1/256 dB. A range with a single fixed value has equal
+       endpoints and a zero step.
+
+   INPUTS
+       io_Data and io_Length - Writable AudioGainRanges storage and byte size.
+       Supply at least the fixed header.
+
+   RESULT
+       io_Actual - Bytes valid on success. If the fixed header fits and the
+       subranges do not, IOERR_BADLENGTH reports the required bytes without
+       returning a partial list.
+
+   NOTES
+       Use an idle USB stream. An unsupported control returns IOERR_NOCMD.
+
+   SEE ALSO
+       AUDIO_CMD_GET_GAIN, AUDIO_CMD_SET_GAIN
+
+usb2audio.device/AUDIO_CMD_GET_INPUT_GAIN
+
+   NAME
+       AUDIO_CMD_GET_INPUT_GAIN - Read USB capture Input Gain.
+
+   FUNCTION
+       Read the selected control on an idle compatible USB stream. Input Gain
+       is a UAC2 PCM capture control.
+
+   INPUTS
+       io_Data and io_Length - Writable native S32 and its buffer size.
+
+       io_Offset - Master 0 or a one-based PCM channel.
+
+   RESULT
+       io_Actual - sizeof(S32) on success. The returned value represents 1/256
+       dB, from -32767 to 32767.
+
+   NOTES
+       An older or unsupported backend can return IOERR_NOCMD.
+
+   SEE ALSO
+       AUDIO_CMD_SET_INPUT_GAIN
+
+usb2audio.device/AUDIO_CMD_GET_INPUT_GAIN_RANGES
+
+   NAME
+       AUDIO_CMD_GET_INPUT_GAIN_RANGES - Read the supported USB UAC2 capture
+       Input Gain ranges.
+
+   FUNCTION
+       Returns Current and Count followed by up to AUDIO_GAIN_MAX_RANGES
+       subranges in 1/256 dB. A range with a single fixed value has equal
+       endpoints and a zero step.
+
+   INPUTS
+       io_Data and io_Length - Writable AudioGainRanges storage and byte size.
+       Supply at least the fixed header.
+
+       io_Offset - Master 0 or a one-based PCM channel.
+
+   RESULT
+       io_Actual - Bytes valid on success. If the fixed header fits and the
+       subranges do not, IOERR_BADLENGTH reports the required bytes without
+       returning a partial list.
+
+   NOTES
+       Use an idle USB stream. An unsupported control returns IOERR_NOCMD.
+
+   SEE ALSO
+       AUDIO_CMD_GET_INPUT_GAIN, AUDIO_CMD_SET_INPUT_GAIN
+
+usb2audio.device/AUDIO_CMD_GET_MUTE        usb2audio.device/AUDIO_CMD_GET_MUTE
+
+   NAME
+       AUDIO_CMD_GET_MUTE - Read whether the USB master control is muted.
+
+   FUNCTION
+       Muted and Writable are byte values of zero or one.
+
+   INPUTS
+       io_Data and io_Length - Writable struct AudioMute and its buffer size.
+
+   RESULT
+       io_Actual - sizeof(struct AudioMute) on success.
+
+   SEE ALSO
+       AUDIO_CMD_SET_MUTE, AUDIO_CMD_GET_CHANNEL_MUTE
+
+usb2audio.device/AUDIO_CMD_GET_PLAYBACK_INFO
+
+   NAME
+       AUDIO_CMD_GET_PLAYBACK_INFO - Read output format and queue sizing.
+
+   FUNCTION
+       Returns Format, IntervalUS, PacketsPerWrite and MaxQueuedWrites. Use
+       the timing fields as the backend's recommended batching interval and
+       honor its queue depth. Each request still contains whole frames.
+
+   INPUTS
+       io_Data and io_Length - Writable struct AudioPlaybackInfo and its
+       buffer size.
+
+   RESULT
+       io_Actual - sizeof(struct AudioPlaybackInfo) on success.
+
+   NOTES
+       Older or unsupported backends can return IOERR_NOCMD.
+
+   SEE ALSO
+       CMD_WRITE, AUDIO_CMD_QUEUE_WRITE
+
+usb2audio.device/AUDIO_CMD_GET_USB_FORMAT
+
+   NAME
+       AUDIO_CMD_GET_USB_FORMAT - Read the negotiated native USB format.
+
+   FUNCTION
+       Returns encoding, rate, alternate, protocol and format code. Also
+       returns service interval, slot stride, maximum packets, control-word
+       size, auxiliary protocol flags, start delay and the latest feedback
+       rate when available.
+
+   INPUTS
+       io_Data and io_Length - Writable struct AudioUSBFormat and its buffer
+       size.
+
+   RESULT
+       io_Actual - sizeof(struct AudioUSBFormat) on success.
+
+   SEE ALSO
+       AUDIO_CMD_SET_USB_FORMAT, AUDIO_CMD_USB_PACKETS
+
+usb2audio.device/AUDIO_CMD_QUERY              usb2audio.device/AUDIO_CMD_QUERY
+
+   NAME
+       AUDIO_CMD_QUERY - Read an open stream's active format.
+
+   FUNCTION
+       Read the current encoding, sample rate, channels and packet capacity.
+
+   INPUTS
+       io_Data and io_Length - Writable struct AudioFormat and its buffer
+       size.
+
+   RESULT
+       io_Actual - sizeof(struct AudioFormat) on success.
+
+   NOTES
+       Use this format for I/O after each successful rate or format change.
+
+   SEE ALSO
+       AUDIO_CMD_QUERY_ENDPOINT, AUDIO_CMD_SET_RATE, AUDIO_CMD_GET_USB_FORMAT
+
+usb2audio.device/AUDIO_CMD_QUERY_ENDPOINT
+
+   NAME
+       AUDIO_CMD_QUERY_ENDPOINT - Read the endpoint record for an open stream.
+
+   FUNCTION
+       Returns identity, transport and advertised format and rate information.
+
+   INPUTS
+       io_Data and io_Length - Writable struct AudioEndpoint and its buffer
+       size.
+
+   RESULT
+       io_Actual - sizeof(struct AudioEndpoint) on success.
+
+   NOTES
+       Use AUDIO_CMD_QUERY for the active transfer format.
+
+   SEE ALSO
+       AUDIO_CMD_ENUM_ENDPOINTS, AUDIO_CMD_QUERY
+
+usb2audio.device/AUDIO_CMD_QUEUE_WRITE  usb2audio.device/AUDIO_CMD_QUEUE_WRITE
+
+   NAME
+       AUDIO_CMD_QUEUE_WRITE - Keep multiple playback buffers outstanding.
+
+   FUNCTION
+       Query AUDIO_CMD_GET_PLAYBACK_INFO for the negotiated queue depth. Use
+       SendIO() with separate requests and buffers. Replies are in submission
+       order. Finish or abort outstanding operations before resetting,
+       reconfiguring or closing the stream. Aborting an active write can also
+       stop other queued writes.
+
+   INPUTS
+       io_Data and io_Length - Playback audio and positive whole-frame byte
+       count.
+
+       io_Offset - Initialize to zero.
+
+   RESULT
+       io_Actual - Transferred bytes. Check each completion independently.
+       Supported USB backends return the detected scheduling gap in
+       microseconds in io_Offset. The gap field is separate from the byte
+       count and is backend-dependent.
+
+   SEE ALSO
+       CMD_WRITE, CMD_RESET, AUDIO_CMD_GET_PLAYBACK_INFO
+
+usb2audio.device/AUDIO_CMD_READ_TIMED    usb2audio.device/AUDIO_CMD_READ_TIMED
+
+   NAME
+       AUDIO_CMD_READ_TIMED - Read capture frames and report a lost interval.
+
+   FUNCTION
+       Use the same buffer and length as CMD_READ. Initialize io_Offset to
+       zero.
+
+   INPUTS
+       io_Data and io_Length - Writable audio buffer and its size.
+
+   RESULT
+       io_Actual - Valid prefix in bytes, possibly zero. On
+       AUDIO_ERR_SHORT_READ, io_Offset gives the known loss after that prefix
+       in microseconds. Zero means the gap duration is unknown.
+
+   SEE ALSO
+       CMD_READ, CMD_RESET
+
+usb2audio.device/AUDIO_CMD_SET_AUTOMATIC_GAIN
+
+   NAME
+       AUDIO_CMD_SET_AUTOMATIC_GAIN - Set USB capture automatic gain.
+
+   FUNCTION
+       Change the selected writable control on an idle compatible USB stream.
+
+   INPUTS
+       io_Data and io_Length - One native U8 containing 0 for off or 1 for on,
+       and the byte size.
+
+       io_Offset - Master 0 or a one-based PCM channel.
+
+   RESULT
+       io_Actual - sizeof(U8) on success.
+
+   NOTES
+       A failed verification or abort after a hardware write can leave the
+       control changed. Query its current value.
+
+   SEE ALSO
+       AUDIO_CMD_GET_AUTOMATIC_GAIN
+
+usb2audio.device/AUDIO_CMD_SET_CHANNEL_GAIN
+
+   NAME
+       AUDIO_CMD_SET_CHANNEL_GAIN - Set USB PCM channel gain.
+
+   FUNCTION
+       Change the selected writable control on an idle compatible USB stream.
+
+   INPUTS
+       io_Data and io_Length - One native S32 containing 1/256 dB or
+       AUDIO_GAIN_SILENCE when supported, and the byte size.
+
+       io_Offset - One-based PCM channel.
+
+   RESULT
+       io_Actual - sizeof(S32) on success.
+
+   NOTES
+       A failed verification or abort after a hardware write can leave the
+       control changed. Query its current value.
+
+   SEE ALSO
+       AUDIO_CMD_GET_CHANNEL_GAIN
+
+usb2audio.device/AUDIO_CMD_SET_CHANNEL_MUTE
+
+   NAME
+       AUDIO_CMD_SET_CHANNEL_MUTE - Set USB PCM channel mute.
+
+   FUNCTION
+       Change the selected writable control on an idle compatible USB stream.
+
+   INPUTS
+       io_Data and io_Length - One native U8 containing 0 to unmute or 1 to
+       mute, and the byte size.
+
+       io_Offset - One-based PCM channel.
+
+   RESULT
+       io_Actual - sizeof(U8) on success.
+
+   NOTES
+       A failed verification or abort after a hardware write can leave the
+       control changed. Query its current value.
+
+   SEE ALSO
+       AUDIO_CMD_GET_CHANNEL_MUTE
+
+usb2audio.device/AUDIO_CMD_SET_CLOCK_SELECTOR
+
+   NAME
+       AUDIO_CMD_SET_CLOCK_SELECTOR - Select a writable USB clock pin.
+
+   FUNCTION
+       Select a one-based pin. Stop streams that use the affected clock first.
+
+   INPUTS
+       io_Data and io_Length - One native U32 pin, exactly sizeof(U32).
+
+   RESULT
+       io_Actual - sizeof(U32) on success. Query the clock and stream format
+       again.
+
+   SEE ALSO
+       AUDIO_CMD_GET_CLOCK_SELECTOR, AUDIO_CMD_GET_CLOCK_RATE, AUDIO_CMD_QUERY
+
+usb2audio.device/AUDIO_CMD_SET_ENCODING
+
+   NAME
+       AUDIO_CMD_SET_ENCODING - Select a native USB audio encoding.
+
+   FUNCTION
+       Use a native handle before its first transfer. The driver tries the
+       preferred rate and can select another compatible rate. Read back the
+       active format before allocating buffers.
+
+   INPUTS
+       io_Data and io_Length - One native U32 AUDIO_ENCODING_* value, exactly
+       sizeof(U32).
+
+       io_Offset - Preferred rate in Hz or zero.
+
+   RESULT
+       io_Actual - sizeof(U32) on success.
+
+   SEE ALSO
+       OpenDevice(), AUDIO_CMD_QUERY, AUDIO_CMD_SET_USB_FORMAT
+
+usb2audio.device/AUDIO_CMD_SET_GAIN        usb2audio.device/AUDIO_CMD_SET_GAIN
+
+   NAME
+       AUDIO_CMD_SET_GAIN - Set USB master gain.
+
+   FUNCTION
+       Change the selected writable control on an idle compatible USB stream.
+
+   INPUTS
+       io_Data and io_Length - One native S32 containing 1/256 dB or
+       AUDIO_GAIN_SILENCE when supported, and the byte size.
+
+   RESULT
+       io_Actual - sizeof(S32) on success.
+
+   NOTES
+       A failed verification or abort after a hardware write can leave the
+       control changed. Query its current value.
+
+   SEE ALSO
+       AUDIO_CMD_GET_GAIN
+
+usb2audio.device/AUDIO_CMD_SET_INPUT_GAIN
+
+   NAME
+       AUDIO_CMD_SET_INPUT_GAIN - Set USB capture Input Gain.
+
+   FUNCTION
+       Change the selected writable control on an idle compatible USB stream.
+       Input Gain is a UAC2 PCM capture control.
+
+   INPUTS
+       io_Data and io_Length - One native S32 containing 1/256 dB, from -32767
+       to 32767, and the byte size.
+
+       io_Offset - Master 0 or a one-based PCM channel.
+
+   RESULT
+       io_Actual - sizeof(S32) on success.
+
+   NOTES
+       A failed verification or abort after a hardware write can leave the
+       control changed. Query its current value.
+
+   SEE ALSO
+       AUDIO_CMD_GET_INPUT_GAIN
+
+usb2audio.device/AUDIO_CMD_SET_MUTE        usb2audio.device/AUDIO_CMD_SET_MUTE
+
+   NAME
+       AUDIO_CMD_SET_MUTE - Set USB master mute.
+
+   FUNCTION
+       Change the selected writable control on an idle compatible USB stream.
+
+   INPUTS
+       io_Data and io_Length - One native U8 containing 0 to unmute or 1 to
+       mute, and the byte size.
+
+   RESULT
+       io_Actual - sizeof(U8) on success.
+
+   NOTES
+       A failed verification or abort after a hardware write can leave the
+       control changed. Query its current value.
+
+   SEE ALSO
+       AUDIO_CMD_GET_MUTE
+
+usb2audio.device/AUDIO_CMD_SET_RATE        usb2audio.device/AUDIO_CMD_SET_RATE
+
+   NAME
+       AUDIO_CMD_SET_RATE - Select a supported rate on an idle stream.
+
+   FUNCTION
+       Finish active I/O before setting the rate. Clocked USB streams may
+       share rate controls with other streams. Query the active format after
+       setting it and size buffers for the resulting format.
+
+   INPUTS
+       io_Data and io_Length - One native U32 in Hz, exactly sizeof(U32).
+
+   RESULT
+       io_Actual - sizeof(U32) on success.
+
+   SEE ALSO
+       AUDIO_CMD_CHECK_RATE, AUDIO_CMD_QUERY, AUDIO_CMD_GET_CLOCK_RATE
+
+usb2audio.device/AUDIO_CMD_SET_UAC4_COMMIT_GROUP
+
+   NAME
+       AUDIO_CMD_SET_UAC4_COMMIT_GROUP - Select a UAC4 staged-control scope.
+
+   FUNCTION
+       Select a documented CommitGroup descriptor ID on an idle UAC4 stream.
+       The group must cover later controls using NEXT. Zero restores the
+       default Audio Function scope. Closing or detaching clears the
+       selection.
+
+   INPUTS
+       io_Data and io_Length - One native U16 ID, exactly sizeof(U16).
+
+   RESULT
+       io_Actual - sizeof(U16) on success.
+
+   NOTES
+       COMMIT applies all armed controls within the selected scope.
+
+   SEE ALSO
+       AUDIO_CMD_SET_UAC4_FEATURE_BATCH
+
+usb2audio.device/AUDIO_CMD_SET_UAC4_FEATURE_BATCH
+
+   NAME
+       AUDIO_CMD_SET_UAC4_FEATURE_BATCH - Stage UAC4 Feature Unit changes.
+
+   FUNCTION
+       Stage up to AUDIO_UAC4_BATCH_MAX mute, gain or automatic gain changes
+       on one idle UAC4 stream, then issue one COMMIT. Every control must
+       support NEXT and belong to the selected group when a group is in use.
+       Channel zero addresses the primary control.
+
+   INPUTS
+       io_Data and io_Length - Native AudioUAC4FeatureChange array and byte
+       size. Use the corresponding AUDIO_UAC4_BATCH_* controls.
+
+   RESULT
+       io_Actual - Input byte count after successful verification.
+
+   NOTES
+       If COMMIT may have succeeded, query live values before retrying.
+       Reconnect before making further staged changes if recovery could not
+       confirm the stored or pending control state.
+
+   SEE ALSO
+       AUDIO_CMD_SET_UAC4_COMMIT_GROUP, AUDIO_CMD_SET_CHANNEL_GAIN
+
+usb2audio.device/AUDIO_CMD_SET_USB_FORMAT
+
+   NAME
+       AUDIO_CMD_SET_USB_FORMAT - Select an encoding and USB alternate.
+
+   FUNCTION
+       Use a native handle before its first transfer. Supply Encoding and
+       optionally an exact SampleRate in Hz, Alternate, Protocol and
+       FormatCode. Zero optional fields let the driver choose. Query the
+       selected format after completion.
+
+   INPUTS
+       io_Data and io_Length - One native AudioUSBFormat with unused fields
+       zero, exactly sizeof(struct AudioUSBFormat).
+
+   RESULT
+       io_Actual - sizeof(struct AudioUSBFormat) on success.
+
+   SEE ALSO
+       AUDIO_CMD_SET_ENCODING, AUDIO_CMD_GET_USB_FORMAT, AUDIO_CMD_USB_PACKETS
+
+usb2audio.device/AUDIO_CMD_USB_PACKETS  usb2audio.device/AUDIO_CMD_USB_PACKETS
+
+   NAME
+       AUDIO_CMD_USB_PACKETS - Transfer native USB service intervals.
+
+   FUNCTION
+       Open with AUDIO_OPEN_NATIVE_PCM and choose AUDIO_ENCODING_USB_PACKETS.
+       Get SlotBytes and MaxPackets with AUDIO_CMD_GET_USB_FORMAT. Use one
+       outstanding packet request. Data is divided into slots at the
+       negotiated stride. Count must be positive and no greater than
+       MaxPackets. Capacity must cover Count * SlotBytes. Lengths points to
+       Count native U16 entries.
+
+       For playback, supply the wire length for each slot within the endpoint
+       packet capacity. xHCI supports zero-length write intervals. For
+       capture, preserve slot boundaries when consuming the returned bytes.
+       The application supplies encoded framing and the interval payload. Raw
+       playback does not support implicit feedback.
+
+   INPUTS
+       io_Data and io_Length - An AudioUSBPackets descriptor, exactly
+       sizeof(struct AudioUSBPackets). Keep the descriptor and both referenced
+       arrays alive until completion.
+
+   RESULT
+       io_Actual - Sum of successful payload bytes. On success Lengths reports
+       the completed slot lengths, or USB2_ISO_PACKET_ERROR for intervals that
+       failed. On request failure io_Actual is zero.
+
+   SEE ALSO
+       AUDIO_CMD_SET_USB_FORMAT, AUDIO_CMD_GET_USB_FORMAT, <devices/usb2iso.h>
+
+usb2audio.device/AUDIO_CMD_WAIT_CLOCK_EVENT
+
+   NAME
+       AUDIO_CMD_WAIT_CLOCK_EVENT - Wait for USB clock readiness or loss.
+
+   FUNCTION
+       Use SendIO() with a separate request. One wait can be pending per
+       stream. If the driver has a status with a different generation it can
+       reply immediately. Otherwise the request can remain pending until clock
+       status is published. Abort and collect it before close.
+
+   INPUTS
+       io_Data and io_Length - Writable AudioClockEvent and its buffer size.
+
+       io_Offset - Last observed Generation, or zero to request the first
+       available status.
+
+   RESULT
+       io_Actual - sizeof(struct AudioClockEvent) on success. State is
+       AUDIO_CLOCK_READY or AUDIO_CLOCK_LOST. A ready event carries the sample
+       rate. Pass Generation to the next wait.
+
+   SEE ALSO
+       AUDIO_CMD_GET_CLOCK_VALIDITY, AUDIO_CMD_GET_CLOCK_RATE, Errors
+
+usb2audio.device/CMD_READ                            usb2audio.device/CMD_READ
+
+   NAME
+       CMD_READ - Capture complete audio sample frames.
+
+   FUNCTION
+       Open an input and read using its active format. Use a positive whole-
+       frame byte count. Keep one read outstanding per USB stream. The backend
+       can keep capturing into its ring between client reads.
+
+   INPUTS
+       io_Data and io_Length - Writable audio buffer and its size.
+
+   RESULT
+       io_Actual - Valid bytes. AUDIO_ERR_SHORT_READ can return the valid
+       prefix before a gap or overrun. Accept only complete frames and use
+       AUDIO_CMD_READ_TIMED when the gap duration matters.
+
+   SEE ALSO
+       AUDIO_CMD_QUERY, AUDIO_CMD_READ_TIMED, CMD_RESET
+
+usb2audio.device/CMD_RESET                          usb2audio.device/CMD_RESET
+
+   NAME
+       CMD_RESET - Reset idle capture buffering or playback timing.
+
+   FUNCTION
+       On USB capture, drain the driver's retained capture transfers. On USB
+       output, reset the write timing phase. Finish active client transfers
+       first. For an input that supplies implicit feedback, stop the paired
+       output before resetting the input.
+
+   RESULT
+       IOERR_UNITBUSY can indicate active I/O or implicit feedback.
+
+   SEE ALSO
+       CMD_READ, AUDIO_CMD_QUEUE_WRITE, AUDIO_CMD_GET_CLOCK_RATE
+
+usb2audio.device/CMD_WRITE                          usb2audio.device/CMD_WRITE
+
+   NAME
+       CMD_WRITE - Write complete audio sample frames to an output.
+
+   FUNCTION
+       Open an output and supply interleaved audio in its active format. Use a
+       positive whole-frame byte count. Submit one ordinary write at a time
+       and finish it before starting a queued series.
+
+   INPUTS
+       io_Data and io_Length - Playback audio and its size in bytes.
+
+   RESULT
+       io_Actual - Transferred bytes. An error can accompany a nonzero count.
+       Handle AUDIO_ERR_SHORT_WRITE and do not assume the entire buffer
+       played. Compare with the submitted size.
+
+   SEE ALSO
+       AUDIO_CMD_QUERY, AUDIO_CMD_QUEUE_WRITE, AUDIO_CMD_GET_PLAYBACK_INFO
+
+usb2audio.device/CloseDevice                      usb2audio.device/CloseDevice
+
+   NAME
+       CloseDevice - Release an audio stream or the query handle.
+
+   SYNOPSIS
+       IExec->CloseDevice(request)
+
+   FUNCTION
+       Stop submitting new work, abort pending operations if required, and
+       collect all completions. CloseDevice() releases the stream reservation.
+       The USB backend drains its internal transfers and releases the active
+       alternate. Call CloseDevice() once per successful open, then free the
+       request and its reply port.
+
+   SEE ALSO
+       OpenDevice(), CMD_RESET
+
+usb2audio.device/Errors                                usb2audio.device/Errors
+
+   NAME
+       Errors - Interpret audio I/O status and partial progress.
+
+   FUNCTION
+       Check io_Error as well as io_Actual. Unless a command describes a
+       partial result, treat a failed result buffer as unavailable.
+
+       IOERR_NOCMD can indicate a missing backend, unsupported format or
+       absent hardware control. IOERR_BADLENGTH can report a sizing problem or
+       a non-frame-aligned transfer. IOERR_UNITBUSY can indicate an exclusive
+       open, an active transfer or a full queue.
+
+       USB2Err_Device_Detached indicates a detached stream. Re-enumerate and
+       reopen when using a no-reconnect handle. AUDIO_ERR_SHORT_READ and
+       AUDIO_ERR_SHORT_WRITE can carry a valid transferred prefix. The timed
+       capture and queued playback commands report gap information under their
+       own io_Offset contracts.
+
+       AUDIO_ERR_CLOCK_LOST can fail outstanding I/O on clocked USB streams.
+       Wait for a compatible clock state or reconfigure the stream, then query
+       the format before resuming I/O. Consult <devices/usb2audio.h> for the
+       complete list of device-specific error symbols.
+
+   SEE ALSO
+       CMD_READ, AUDIO_CMD_READ_TIMED, CMD_WRITE, AUDIO_CMD_QUEUE_WRITE,
+       AUDIO_CMD_WAIT_CLOCK_EVENT
+
+usb2audio.device/NSCMD_DEVICEQUERY          usb2audio.device/NSCMD_DEVICEQUERY
+
+   NAME
+       NSCMD_DEVICEQUERY - Read the New Style Device command list.
+
+   FUNCTION
+       Open USB2_MEDIA_QUERY_UNIT and use the standard NSD query. The returned
+       command list describes the dispatcher. Individual endpoints can still
+       reject commands that the backend or hardware does not implement.
+
+   INPUTS
+       io_Data and io_Length - An NSDeviceQueryResult buffer and its size.
+
+   RESULT
+       io_Actual - Size of the query result on success.
+
+   SEE ALSO
+       <devices/newstyle.h>, OpenDevice(), AUDIO_CMD_ENUM_ENDPOINTS
+
+usb2audio.device/OpenDevice                        usb2audio.device/OpenDevice
+
+   NAME
+       OpenDevice - Open the query unit or reserve an audio stream.
+
+   SYNOPSIS
+       error = IExec->OpenDevice(AUDIO_DEVICE_NAME, unit, request, flags)
+
+   FUNCTION
+       Use AUDIO_DEVICE_NAME as the device name. USB2_MEDIA_QUERY_UNIT needs
+       an IOStdReq and can open before hardware is attached.
+
+       To open a specific endpoint, allocate an AudioEndpointRequest with a
+       reply port and set IO.io_Message.mn_Length to the whole request size.
+       Set Version to AUDIO_ENDPOINT_VERSION, Direction to
+       AUDIO_ENDPOINT_INPUT or AUDIO_ENDPOINT_OUTPUT, and ID to the bounded,
+       NUL-terminated ID from enumeration. Pass AUDIO_UNIT_ENDPOINT as the
+       unit. The open version is independent of the enumeration version.
+
+       AUDIO_UNIT_FIRST_OUTPUT requests a compatible playback unit. The stack
+       tries USB first and can fall back to a configured Bluetooth route or
+       PCI. For a specific route, open by ID instead.
+
+       Legacy USB PCM16 unit numbers are 0-15 for input and 16-31 for output.
+       Native-only slots start at 32 for input and 48 for output. Use the
+       reported LegacyUnit when deliberately using numeric opens. PCI unit
+       constants select AC97, ES1370 and VirtIO Sound.
+
+   INPUTS
+       flags - Zero for a normal open. AUDIO_OPEN_NO_RECONNECT keeps the
+       handle detached after unplugging. AUDIO_OPEN_NATIVE_PCM opts in to
+       native USB formats and also disables rebinding. Use a native open to
+       select an alternate encoding. PCI and Bluetooth playback retain their
+       backend format constraints.
+
+   RESULT
+       Zero on success. A stream is exclusive to its opener. An unavailable
+       endpoint can return IOERR_OPENFAIL. An already reserved stream can
+       return IOERR_UNITBUSY.
+
+   NOTES
+       A serial-based ID can follow the device across ports. Port-based IDs
+       may change if the device is moved. Some endpoints have no usable ID. A
+       normal open can reserve the slot for a returning device. A no-reconnect
+       handle must be closed and reopened to resume.
+
+   SEE ALSO
+       CloseDevice(), AUDIO_CMD_ENUM_ENDPOINTS, AUDIO_CMD_QUERY
+
+usb2audio.device/USB2_IO_AllocBuffer            usb2audio.device/USB2_IO_AllocBuffer
+
+   NAME
+       USB2_IO_AllocBuffer - Allocate contiguous memory for USB DMA.
+
+   SYNOPSIS
+       allocator = (APTR) GetInterface((APTR) ioreq->io_Device,
+                    USB2_MEDIA_IOBUFFER_INTERFACE,
+                    USB2_MEDIA_IOBUFFER_INTERFACE_VERSION, NULL);
+       buffer = (allocator->USB2_IO_AllocBuffer)(size);
+
+   FUNCTION
+       Include <interfaces/usb2media.h> for struct USB2MediaIOBufferIFace.
+       Obtain the io-buffer interface from an open stream or the query unit.
+       If GetInterface() returns NULL, this device lacks the allocator.
+       Request the nonzero capacity in bytes.
+       Ordinary audio playback and capture accept regular PCM buffers.
+
+   RESULT
+       The allocation base or NULL on allocation failure.
+
+   SEE ALSO
+       USB2_IO_FreeBuffer(), OpenDevice()
+
+usb2audio.device/USB2_IO_FreeBuffer              usb2audio.device/USB2_IO_FreeBuffer
+
+   NAME
+       USB2_IO_FreeBuffer - Release a USB DMA buffer.
+
+   SYNOPSIS
+       (allocator->USB2_IO_FreeBuffer)(buffer);
+
+   FUNCTION
+       Pass the original allocation pointer. Finish all transfers using the
+       buffer and collect their replies before freeing it. After freeing
+       the buffers, drop the interface and close the device.
+
+   SEE ALSO
+       USB2_IO_AllocBuffer(), CloseDevice()

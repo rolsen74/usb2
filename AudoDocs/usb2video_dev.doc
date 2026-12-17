@@ -1,0 +1,569 @@
+TABLE OF CONTENTS
+
+usb2video.device/Overview
+usb2video.device/CMD_READ
+usb2video.device/CloseDevice
+usb2video.device/NSCMD_DEVICEQUERY
+usb2video.device/OpenDevice
+usb2video.device/USB2_CMD_ENUM_UNITS
+usb2video.device/USB2_IO_AllocBuffer
+usb2video.device/USB2_IO_FreeBuffer
+usb2video.device/VIDEO_CMD_GET_BRIGHTNESS
+usb2video.device/VIDEO_CMD_GET_CAPTURE_STATS
+usb2video.device/VIDEO_CMD_GET_CONTRAST
+usb2video.device/VIDEO_CMD_GET_FORMAT_CHANGE
+usb2video.device/VIDEO_CMD_GET_FRAME_INFO
+usb2video.device/VIDEO_CMD_GET_GAIN
+usb2video.device/VIDEO_CMD_GET_ISO_BUFFER_SIZE
+usb2video.device/VIDEO_CMD_GET_MODE
+usb2video.device/VIDEO_CMD_GET_SATURATION
+usb2video.device/VIDEO_CMD_GET_SHARPNESS
+usb2video.device/VIDEO_CMD_GET_STREAM_ERROR
+usb2video.device/VIDEO_CMD_PREPARE_STILL
+usb2video.device/VIDEO_CMD_QUERY
+usb2video.device/VIDEO_CMD_READ_STATUS
+usb2video.device/VIDEO_CMD_SET_INTERVAL
+usb2video.device/VIDEO_CMD_SET_ISO_BUFFERS
+usb2video.device/VIDEO_CMD_SET_MODE
+usb2video.device/VIDEO_CMD_STOP
+usb2video.device/VIDEO_CMD_TRIGGER_STILL
+usb2video.device/VIDEO_CMD_VC_CONTROL
+
+usb2video.device/Overview                            usb2video.device/Overview
+
+   NAME
+       Overview - Capture frames from a USB2 video stream.
+
+   FUNCTION
+       Install cls_Video.Class and cls_Video.Driver, or the matching class
+       rule for the PlayStation Eye. Open the query unit and list cameras.
+       Open the selected unit, choose and query a mode, allocate a buffer for
+       MaxFrameSize and read one frame per CMD_READ. Stop capture before
+       changing mode. See the format field before decoding a frame. Supported
+       backends can offer MJPEG, YUY2, NV12 or H.264.
+
+       The USB2Video tool can list cameras and modes or preview and record
+       supported formats. Direct device clients receive camera frames.
+
+   NOTES
+       For asynchronous work use SendIO() with separate requests and wait for
+       every completion. AbortIO() requests cancellation. Keep buffers and
+       requests alive until their replies have been collected.
+
+   SEE ALSO
+       <devices/usb2video.h>, VIDEO_CMD_QUERY, CMD_READ
+
+usb2video.device/CMD_READ                            usb2video.device/CMD_READ
+
+   NAME
+       CMD_READ - Capture one complete frame.
+
+   FUNCTION
+       Use a buffer at least as large as MaxFrameSize from VIDEO_CMD_QUERY.
+       Keep one frame read outstanding. H.264 may depend on earlier frames and
+       parameter sets.
+
+   INPUTS
+       io_Data and io_Length - Writable frame buffer and capacity.
+
+   RESULT
+       io_Actual is valid frame bytes on success. VIDEO_ERR_FRAME_TIMEOUT
+       gives no frame bytes. On VIDEO_ERR_FORMAT_CHANGED, stop, inspect the
+       change and renegotiate.
+
+   SEE ALSO
+       VIDEO_CMD_GET_FRAME_INFO, VIDEO_CMD_STOP, VIDEO_CMD_GET_FORMAT_CHANGE
+
+usb2video.device/CloseDevice                      usb2video.device/CloseDevice
+
+   NAME
+       CloseDevice - Release an open device handle.
+
+   FUNCTION
+       Finish outstanding operations first. For pending I/O, abort as needed
+       and collect each reply before freeing its request or buffer. Call
+       CloseDevice() once per successful open, then free the opening request
+       and reply port.
+
+   SEE ALSO
+       OpenDevice()
+
+usb2video.device/NSCMD_DEVICEQUERY          usb2video.device/NSCMD_DEVICEQUERY
+
+   NAME
+       NSCMD_DEVICEQUERY - Report the New Style Device command list.
+
+   FUNCTION
+       Send the standard NSD query on USB2_MEDIA_QUERY_UNIT with an IOStdReq.
+
+   INPUTS
+       io_Data and io_Length - An NSDeviceQueryResult buffer and its size.
+
+   RESULT
+       On success io_Actual is the result size and DeviceType is
+       NSDEVTYPE_UNKNOWN. The result contains a zero-terminated list of
+       commands.
+
+   NOTES
+       The dispatcher can list operations that a particular camera or class
+       backend does not implement.
+
+   SEE ALSO
+       <devices/newstyle.h>, OpenDevice()
+
+usb2video.device/OpenDevice                        usb2video.device/OpenDevice
+
+   NAME
+       OpenDevice - Open a unit.
+
+   FUNCTION
+       Pass "usb2video.device" and the selected numeric unit to OpenDevice().
+       Supply an IOStdReq with the complete message length and a valid reply
+       port.
+
+   RESULT
+       Zero on success. Use the same open handle for the associated commands.
+
+   NOTES
+       USB2_MEDIA_QUERY_UNIT is the discovery handle. USB2_DEFAULT_UNIT
+       follows the user's selection. An opened unit can remain reserved across
+       detach and rebind to the matching camera. On detach, drain pending
+       reads, then query the new format before resuming.
+
+   SEE ALSO
+       CloseDevice(), NSCMD_DEVICEQUERY
+
+usb2video.device/USB2_CMD_ENUM_UNITS      usb2video.device/USB2_CMD_ENUM_UNITS
+
+   NAME
+       USB2_CMD_ENUM_UNITS - List registered camera units.
+
+   FUNCTION
+       Open USB2_MEDIA_QUERY_UNIT. Set io_Offset to USB2_UNIT_LIST_VERSION and
+       use a USB2UnitInfo array in io_Data with its byte capacity in
+       io_Length.
+
+   RESULT
+       io_Actual gives the required or returned bytes. IOERR_BADLENGTH
+       indicates inadequate capacity. An empty list returns zero bytes.
+
+   SEE ALSO
+       <interfaces/usb2units.h>, OpenDevice()
+
+usb2video.device/USB2_IO_AllocBuffer            usb2video.device/USB2_IO_AllocBuffer
+
+   NAME
+       USB2_IO_AllocBuffer - Allocate contiguous memory for USB DMA.
+
+   SYNOPSIS
+       allocator = (APTR) GetInterface((APTR) ioreq->io_Device,
+                    USB2_MEDIA_IOBUFFER_INTERFACE,
+                    USB2_MEDIA_IOBUFFER_INTERFACE_VERSION, NULL);
+       buffer = (allocator->USB2_IO_AllocBuffer)(size);
+
+   FUNCTION
+       Include <interfaces/usb2media.h> for struct USB2MediaIOBufferIFace.
+       Obtain the io-buffer interface from an open stream or the query unit.
+       If GetInterface() returns NULL, this device lacks the allocator.
+       Request the nonzero capacity in bytes.
+       Register the buffers with VIDEO_CMD_SET_ISO_BUFFERS.
+       Use driver-owned buffers if the interface is unavailable.
+
+   RESULT
+       The allocation base or NULL on allocation failure.
+
+   SEE ALSO
+       USB2_IO_FreeBuffer(), OpenDevice()
+
+usb2video.device/USB2_IO_FreeBuffer              usb2video.device/USB2_IO_FreeBuffer
+
+   NAME
+       USB2_IO_FreeBuffer - Release a USB DMA buffer.
+
+   SYNOPSIS
+       (allocator->USB2_IO_FreeBuffer)(buffer);
+
+   FUNCTION
+       Pass the original allocation pointer. Finish all transfers using the
+       buffer and collect their replies before freeing it. After freeing
+       the buffers, drop the interface and close the device.
+
+   SEE ALSO
+       USB2_IO_AllocBuffer(), CloseDevice()
+
+usb2video.device/VIDEO_CMD_GET_BRIGHTNESS
+
+   NAME
+       VIDEO_CMD_GET_BRIGHTNESS - Read UVC brightness from an idle unit.
+
+   FUNCTION
+       Requires one identifiable Processing Unit with the corresponding
+       control on the current video path. Unsupported hardware can return
+       IOERR_NOCMD.
+
+   INPUTS
+       io_Data and io_Length - Writable S32 and buffer size.
+
+   RESULT
+       io_Actual is sizeof(S32) on success.
+
+   SEE ALSO
+       VIDEO_CMD_VC_CONTROL, VIDEO_CMD_STOP
+
+usb2video.device/VIDEO_CMD_GET_CAPTURE_STATS
+
+   NAME
+       VIDEO_CMD_GET_CAPTURE_STATS - Read capture diagnostics.
+
+   FUNCTION
+       Reports counters from current or recent capture. Older callers can
+       request the original five counters.
+
+   INPUTS
+       io_Data and io_Length - Writable VideoCaptureStats and buffer size.
+
+   RESULT
+       io_Actual is the number of bytes copied. Check that the field being
+       read fits in the returned size.
+
+   SEE ALSO
+       CMD_READ, VIDEO_CMD_GET_FRAME_INFO
+
+usb2video.device/VIDEO_CMD_GET_CONTRAST
+
+   NAME
+       VIDEO_CMD_GET_CONTRAST - Read UVC contrast from an idle unit.
+
+   FUNCTION
+       Requires one identifiable Processing Unit with the corresponding
+       control on the current video path. Unsupported hardware can return
+       IOERR_NOCMD.
+
+   INPUTS
+       io_Data and io_Length - Writable U32 and buffer size.
+
+   RESULT
+       io_Actual is sizeof(U32) on success.
+
+   SEE ALSO
+       VIDEO_CMD_VC_CONTROL, VIDEO_CMD_STOP
+
+usb2video.device/VIDEO_CMD_GET_FORMAT_CHANGE
+
+   NAME
+       VIDEO_CMD_GET_FORMAT_CHANGE - Read a camera-proposed format change.
+
+   FUNCTION
+       After VIDEO_ERR_FORMAT_CHANGED, returns the camera proposal when its
+       Probe request succeeded. Select and query a mode again before
+       restarting.
+
+   INPUTS
+       io_Data and io_Length - Writable struct VideoFormatChange and buffer
+       size.
+
+   RESULT
+       io_Actual is sizeof(struct VideoFormatChange) on success.
+
+   SEE ALSO
+       VIDEO_CMD_SET_MODE, CMD_READ
+
+usb2video.device/VIDEO_CMD_GET_FRAME_INFO
+
+   NAME
+       VIDEO_CMD_GET_FRAME_INFO - Read metadata for the last delivered frame.
+
+   FUNCTION
+       Check VIDEO_FRAME_VALID and the flags for PTS, SCR and still frames.
+       Time fields require their matching flags. Color and interlace
+       information can also be available before capture. Stop and mode changes
+       invalidate the last frame.
+
+   INPUTS
+       io_Data and io_Length - Writable struct VideoFrameInfo and buffer size.
+
+   RESULT
+       io_Actual is sizeof(struct VideoFrameInfo) on success.
+
+   SEE ALSO
+       CMD_READ, VIDEO_CMD_TRIGGER_STILL
+
+usb2video.device/VIDEO_CMD_GET_GAIN        usb2video.device/VIDEO_CMD_GET_GAIN
+
+   NAME
+       VIDEO_CMD_GET_GAIN - Read UVC gain from an idle unit.
+
+   FUNCTION
+       Requires one identifiable Processing Unit with the corresponding
+       control on the current video path. Unsupported hardware can return
+       IOERR_NOCMD.
+
+   INPUTS
+       io_Data and io_Length - Writable U32 and buffer size.
+
+   RESULT
+       io_Actual is sizeof(U32) on success.
+
+   SEE ALSO
+       VIDEO_CMD_VC_CONTROL, VIDEO_CMD_STOP
+
+usb2video.device/VIDEO_CMD_GET_ISO_BUFFER_SIZE
+
+   NAME
+       VIDEO_CMD_GET_ISO_BUFFER_SIZE - Read the size required for each USB
+       buffer.
+
+   FUNCTION
+       Query a configured stream before capture. Bulk modes do not require
+       these buffers.
+
+   INPUTS
+       io_Data - NULL. io_Length - Zero.
+
+   RESULT
+       io_Actual is the byte capacity per buffer, or zero for bulk.
+
+   SEE ALSO
+       VIDEO_CMD_SET_ISO_BUFFERS, VIDEO_CMD_QUERY
+
+usb2video.device/VIDEO_CMD_GET_MODE        usb2video.device/VIDEO_CMD_GET_MODE
+
+   NAME
+       VIDEO_CMD_GET_MODE - Read a camera mode candidate.
+
+   FUNCTION
+       Use io_Offset zero for the default mode. Use positive consecutive mode
+       indices to examine candidates. An unavailable index reports
+       IOERR_BADADDRESS. Frame-based candidates can lack a final buffer size
+       until negotiation.
+
+   INPUTS
+       io_Data and io_Length - Writable VideoFormat and its byte capacity.
+
+   RESULT
+       io_Actual is sizeof(struct VideoFormat) on success.
+
+   SEE ALSO
+       VIDEO_CMD_SET_MODE, VIDEO_CMD_QUERY
+
+usb2video.device/VIDEO_CMD_GET_SATURATION
+
+   NAME
+       VIDEO_CMD_GET_SATURATION - Read UVC saturation from an idle unit.
+
+   FUNCTION
+       Requires one identifiable Processing Unit with the corresponding
+       control on the current video path. Unsupported hardware can return
+       IOERR_NOCMD.
+
+   INPUTS
+       io_Data and io_Length - Writable U32 and buffer size.
+
+   RESULT
+       io_Actual is sizeof(U32) on success.
+
+   SEE ALSO
+       VIDEO_CMD_VC_CONTROL, VIDEO_CMD_STOP
+
+usb2video.device/VIDEO_CMD_GET_SHARPNESS
+
+   NAME
+       VIDEO_CMD_GET_SHARPNESS - Read UVC sharpness from an idle unit.
+
+   FUNCTION
+       Requires one identifiable Processing Unit with the corresponding
+       control on the current video path. Unsupported hardware can return
+       IOERR_NOCMD.
+
+   INPUTS
+       io_Data and io_Length - Writable U32 and buffer size.
+
+   RESULT
+       io_Actual is sizeof(U32) on success.
+
+   SEE ALSO
+       VIDEO_CMD_VC_CONTROL, VIDEO_CMD_STOP
+
+usb2video.device/VIDEO_CMD_GET_STREAM_ERROR
+
+   NAME
+       VIDEO_CMD_GET_STREAM_ERROR - Read the most recent UVC stream error.
+
+   FUNCTION
+       Returns the stored camera stream error code.
+
+   INPUTS
+       io_Data and io_Length - Writable U8 and buffer size.
+
+   RESULT
+       io_Actual is sizeof(U8) on success.
+
+   SEE ALSO
+       VIDEO_CMD_READ_STATUS, VIDEO_CMD_GET_FORMAT_CHANGE
+
+usb2video.device/VIDEO_CMD_PREPARE_STILL
+
+   NAME
+       VIDEO_CMD_PREPARE_STILL - Prepare compatible UVC Method 2 still
+       capture.
+
+   FUNCTION
+       While idle, prepare a still pattern matching the selected video
+       dimensions. This path requires matching video and still payload sizes,
+       a still image that fits the video frame buffer and delivery on the
+       active pipe.
+
+   INPUTS
+       io_Data - NULL. io_Length - Zero.
+
+   SEE ALSO
+       VIDEO_CMD_TRIGGER_STILL, VIDEO_CMD_GET_FRAME_INFO
+
+usb2video.device/VIDEO_CMD_QUERY              usb2video.device/VIDEO_CMD_QUERY
+
+   NAME
+       VIDEO_CMD_QUERY - Read the active capture format.
+
+   FUNCTION
+       Reports the negotiated dimensions, maximum frame bytes and interval.
+       The interval is in 100 ns units.
+
+   INPUTS
+       io_Data and io_Length - Writable struct VideoFormat and buffer size.
+
+   RESULT
+       io_Actual is sizeof(struct VideoFormat) on success.
+
+   SEE ALSO
+       VIDEO_CMD_SET_MODE, CMD_READ
+
+usb2video.device/VIDEO_CMD_READ_STATUS  usb2video.device/VIDEO_CMD_READ_STATUS
+
+   NAME
+       VIDEO_CMD_READ_STATUS - Wait for one UVC interrupt status packet.
+
+   FUNCTION
+       Submit with SendIO(). One request can wait for a validated camera
+       button, control or stream error event. Use AbortIO() and collect the
+       reply on shutdown.
+
+   INPUTS
+       io_Data and io_Length - Writable packet buffer. Provide 255 bytes to
+       cover the full supported status size.
+
+   RESULT
+       io_Actual is the received packet length on success.
+
+   SEE ALSO
+       VIDEO_CMD_GET_STREAM_ERROR, VIDEO_CMD_VC_CONTROL
+
+usb2video.device/VIDEO_CMD_SET_INTERVAL
+
+   NAME
+       VIDEO_CMD_SET_INTERVAL - Request the frame interval while stopped.
+
+   FUNCTION
+       Select a supported interval for the current format. Query the
+       negotiated interval after the request.
+
+   INPUTS
+       io_Offset - Interval in 100 ns units. io_Data - NULL. io_Length - Zero.
+
+   SEE ALSO
+       VIDEO_CMD_QUERY, VIDEO_CMD_SET_MODE
+
+usb2video.device/VIDEO_CMD_SET_ISO_BUFFERS
+
+   NAME
+       VIDEO_CMD_SET_ISO_BUFFERS - Provide caller-owned isochronous USB
+       buffers.
+
+   FUNCTION
+       Call before capture. Use the size from VIDEO_CMD_GET_ISO_BUFFER_SIZE.
+       Supply VIDEO_ISO_BUFFERS buffers. Get the media allocator from
+       this video device to allocate them with USB2_IO_AllocBuffer().
+       Leave the buffers unregistered to use driver-owned buffers.
+       Keep registered buffers until the stream releases them at STOP.
+
+   INPUTS
+       io_Data and io_Length - A VideoIsoBuffers descriptor and its byte size.
+       The original two-buffer structure length is also supported.
+
+   SEE ALSO
+       VIDEO_CMD_GET_ISO_BUFFER_SIZE, VIDEO_CMD_STOP,
+       USB2_IO_AllocBuffer()
+
+usb2video.device/VIDEO_CMD_SET_MODE        usb2video.device/VIDEO_CMD_SET_MODE
+
+   NAME
+       VIDEO_CMD_SET_MODE - Select a capture mode while stopped.
+
+   FUNCTION
+       Use zero to select the default. Use a positive index from
+       VIDEO_CMD_GET_MODE for another mode. Query the negotiated result before
+       allocating buffers.
+
+   INPUTS
+       io_Offset - Mode index. io_Data - NULL. io_Length - Zero.
+
+   SEE ALSO
+       VIDEO_CMD_GET_MODE, VIDEO_CMD_QUERY, VIDEO_CMD_STOP
+
+usb2video.device/VIDEO_CMD_STOP                usb2video.device/VIDEO_CMD_STOP
+
+   NAME
+       VIDEO_CMD_STOP - Stop capture and discard buffered packets.
+
+   FUNCTION
+       Keeps the selected mode. On an open stream, STOP drains USB reads
+       and releases registered buffers before replying. This also applies
+       when STOP reports USB2Err_Device_Detached or a device shutdown
+       failure (IOERR_OPENFAIL on the open stream). A rejected or aborted
+       STOP can leave the buffers registered. Collect pending replies
+       before freeing buffers. Register again before restarting if needed.
+
+   INPUTS
+       io_Data - NULL. io_Length - Zero.
+
+   SEE ALSO
+       CMD_READ, VIDEO_CMD_SET_ISO_BUFFERS
+
+usb2video.device/VIDEO_CMD_TRIGGER_STILL
+
+   NAME
+       VIDEO_CMD_TRIGGER_STILL - Request a prepared still image.
+
+   FUNCTION
+       After video capture has started and delivered a frame, post a frame
+       read and trigger the still. Continue reading until metadata on a
+       delivered frame has VIDEO_FRAME_STILL. The trigger completion reports
+       the control transfer result.
+
+   INPUTS
+       io_Data - NULL. io_Length - Zero.
+
+   SEE ALSO
+       VIDEO_CMD_PREPARE_STILL, VIDEO_CMD_GET_FRAME_INFO, CMD_READ
+
+usb2video.device/VIDEO_CMD_VC_CONTROL    usb2video.device/VIDEO_CMD_VC_CONTROL
+
+   NAME
+       VIDEO_CMD_VC_CONTROL - Issue a UVC VideoControl entity request.
+
+   FUNCTION
+       Set entity, selector, request code and payload length. Entity zero
+       addresses the owning VideoControl interface. Use the control wire
+       format for Data. Synchronous UVC GET and SET are supported on eligible
+       controls. Controls requiring asynchronous device SET completion are
+       rejected.
+
+   INPUTS
+       io_Data and io_Length - VideoControlRequest and its buffer size. Data
+       fits within VIDEO_CONTROL_MAX_DATA.
+
+   RESULT
+       On success io_Actual is the control payload length. RequestError can
+       report the camera error after a stall.
+
+   SEE ALSO
+       VIDEO_CMD_READ_STATUS
