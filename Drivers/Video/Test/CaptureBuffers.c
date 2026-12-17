@@ -9,11 +9,10 @@
 // --
 
 #include <exec/errors.h>
-#include <exec/libraries.h>
 #include <proto/exec.h>
 #include <devices/usb2.h>
 #include <devices/timer.h>
-#include <interfaces/usb2.h>
+#include <interfaces/usb2media.h>
 #include "../inc/VideoDevice.h"
 #include "Preview.h"
 
@@ -28,7 +27,7 @@ ReleaseIsoBuffers( struct VideoTestBuffers *buffers )
 	{
 		for ( index = 0; index < VIDEO_ISO_BUFFERS; index++ )
 		{
-			buffers->Allocator->USB2_FreeIOBuffer( buffers->Iso.Buffer[index] );
+			buffers->Allocator->USB2_IO_FreeBuffer( buffers->Iso.Buffer[index] );
 
 			buffers->Iso.Buffer[index] = NULL;
 		}
@@ -37,22 +36,20 @@ ReleaseIsoBuffers( struct VideoTestBuffers *buffers )
 
 		buffers->Allocator = NULL;
 	}
-
-	if ( buffers->Device.io_Device )
-	{
-		CloseDevice( & buffers->Device );
-
-		buffers->Device.io_Device = NULL;
-	}
 }
 
 // --
 
 S32
-VideoTest_PrepareIsoBuffers( struct IOStdReq *ioreq, struct VideoTestBuffers *buffers )
+VideoTest_PrepareIsoBuffers( struct IOStdReq *ioreq, struct VideoTestBuffers *buffers, S32 trace )
 {
 	U32 index;
 	S32 error;
+
+	if ( buffers->Allocator )
+	{
+		return ( IOERR_UNITBUSY );
+	}
 
 	ioreq->io_Command = VIDEO_CMD_GET_ISO_BUFFER_SIZE;
 	ioreq->io_Data = NULL;
@@ -60,48 +57,48 @@ VideoTest_PrepareIsoBuffers( struct IOStdReq *ioreq, struct VideoTestBuffers *bu
 
 	error = DoIO( (PTR) ioreq );
 
-	if ( error == IOERR_NOCMD )
+	if ( ( error == IOERR_NOCMD ) || ( ( ! error ) && ( ! ioreq->io_Actual ) ) )
 	{
+		if ( trace )
+		{
+			DebugPrintF( "USB2Video: using driver capture buffers for this mode\n" );
+		}
+
 		return ( 0 );
 	}
 
-	if ( ( error ) || ( ! ioreq->io_Actual ) )
+	if ( error )
 	{
 		return ( error );
 	}
 
 	buffers->Iso.Size = ioreq->io_Actual;
-	buffers->Device.io_Message.mn_Length = sizeof( buffers->Device );
 
-	if ( OpenDevice( "usb2.device", 0, & buffers->Device, 0 ) )
-	{
-		return ( 0 );
-	}
-
-	if ( ! LIB_IS_AT_LEAST( (struct Library *) buffers->Device.io_Device,
-		USB2_IOBUFFER_DEVICE_VERSION, USB2_IOBUFFER_DEVICE_REVISION ) )
-	{
-		ReleaseIsoBuffers( buffers );
-
-		return ( 0 );
-	}
-
-	buffers->Allocator = (PTR) GetInterface( (PTR) buffers->Device.io_Device, "main", 1, NULL );
+	buffers->Allocator = (PTR) GetInterface( (PTR) ioreq->io_Device, USB2_MEDIA_IOBUFFER_INTERFACE,
+		USB2_MEDIA_IOBUFFER_INTERFACE_VERSION, NULL );
 
 	if ( ! buffers->Allocator )
 	{
-		ReleaseIsoBuffers( buffers );
+		if ( trace )
+		{
+			DebugPrintF( "USB2Video: no media allocator, using driver capture buffers\n" );
+		}
 
 		return ( 0 );
 	}
 
 	for ( index = 0; index < VIDEO_ISO_BUFFERS; index++ )
 	{
-		buffers->Iso.Buffer[index] = buffers->Allocator->USB2_AllocIOBuffer( buffers->Iso.Size );
+		buffers->Iso.Buffer[index] = buffers->Allocator->USB2_IO_AllocBuffer( buffers->Iso.Size );
 
 		if ( ! buffers->Iso.Buffer[index] )
 		{
 			ReleaseIsoBuffers( buffers );
+
+			if ( trace )
+			{
+				DebugPrintF( "USB2Video: DMA allocation failed, using driver capture buffers\n" );
+			}
 
 			return ( 0 );
 		}
@@ -120,6 +117,10 @@ VideoTest_PrepareIsoBuffers( struct IOStdReq *ioreq, struct VideoTestBuffers *bu
 	{
 		ReleaseIsoBuffers( buffers );
 	}
+	else if ( trace )
+	{
+		DebugPrintF( "USB2Video: using caller-owned DMA capture buffers\n" );
+	}
 
 	return ( error );
 }
@@ -134,10 +135,21 @@ VideoTest_StopCapture( struct IOStdReq *ioreq, struct VideoTestBuffers *buffers 
 	ioreq->io_Command = VIDEO_CMD_STOP;
 	ioreq->io_Data = NULL;
 	ioreq->io_Length = 0;
+	ioreq->io_Offset = 0;
 
 	error = DoIO( (PTR) ioreq );
 
-	ReleaseIsoBuffers( buffers );
+	if ( ( error == IOERR_ABORTED ) && ( buffers->Allocator ) )
+	{
+		error = DoIO( (PTR) ioreq );
+	}
+
+	// On the still-open stream, STOP reports OPENFAIL only after draining.
+	if ( ( ! error ) || ( error == USB2Err_Device_Detached ) ||
+		( ( error == IOERR_OPENFAIL ) && ( ioreq->io_Unit ) ) )
+	{
+		ReleaseIsoBuffers( buffers );
+	}
 
 	return ( error );
 }

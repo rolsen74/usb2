@@ -36,6 +36,8 @@ struct USB2MediaDevice
 SEC_CODE S32 MediaDevice_Create( struct USBBase *usbbase );
 SEC_CODE BOOL MediaDevice_Register( struct USB2MediaIFace *Self, struct Device *backend );
 SEC_CODE BOOL MediaDevice_RegisterPCI( struct USB2MediaIFace *Self, struct Device *backend );
+SEC_CODE PTR MediaDevice_IO_AllocBuffer( struct USB2MediaIOBufferIFace *Self, U32 size );
+SEC_CODE void MediaDevice_IO_FreeBuffer( struct USB2MediaIOBufferIFace *Self, PTR buffer );
 SEC_CODE struct DeviceManagerInterface *MediaDevice_IOBackend( struct USB2MediaDevice *base, struct IORequest *request );
 SEC_CODE struct DeviceManagerInterface *MediaDevice_PCIBackend( struct USB2MediaDevice *base, U32 index );
 SEC_CODE S32 MediaAudio_ReadPCIEndpoint( struct USB2MediaDevice *base, struct DeviceManagerInterface *backend, U32 version, struct AudioEndpoint *endpoint );

@@ -139,9 +139,17 @@ SEC_RODATA static const struct TagItem PCIMultiTags[] =
 	{ { MIT_Name, (Tag)USB2_MEDIA_PCI_AUDIO_MULTI_INTERFACE }, { MIT_VectorTable, (Tag)PCIVectors },
 		{ MIT_Version, USB2_MEDIA_INTERFACE_VERSION }, { TAG_END, 0 } };
 
-SEC_RODATA static const PTR AudioInterfaces[] = { (PTR)ManagerTags, (PTR)MainTags, (PTR)PCITags, (PTR)PCIMultiTags, NULL };
+SEC_RODATA static const PTR IOBufferVectors[] = { (PTR)Obtain, (PTR)Release, NULL, NULL,
+	(PTR)MediaDevice_IO_AllocBuffer, (PTR)MediaDevice_IO_FreeBuffer, (PTR)-1 };
 
-SEC_RODATA static const PTR Interfaces[] = { (PTR)ManagerTags, (PTR)MainTags, NULL };
+SEC_RODATA static const struct TagItem IOBufferTags[] =
+	{ { MIT_Name, (Tag)USB2_MEDIA_IOBUFFER_INTERFACE }, { MIT_VectorTable, (Tag)IOBufferVectors },
+		{ MIT_Version, USB2_MEDIA_IOBUFFER_INTERFACE_VERSION }, { TAG_END, 0 } };
+
+SEC_RODATA static const PTR AudioInterfaces[] =
+	{ (PTR)ManagerTags, (PTR)MainTags, (PTR)PCITags, (PTR)PCIMultiTags, (PTR)IOBufferTags, NULL };
+
+SEC_RODATA static const PTR Interfaces[] = { (PTR)ManagerTags, (PTR)MainTags, (PTR)IOBufferTags, NULL };
 
 // --
 

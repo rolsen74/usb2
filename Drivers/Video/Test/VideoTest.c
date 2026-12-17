@@ -586,7 +586,7 @@ open_timer:
 		goto close_timer;
 	}
 
-	error = VideoTest_PrepareIsoBuffers( ioreq, & usbBuffers );
+	error = VideoTest_PrepareIsoBuffers( ioreq, & usbBuffers, options[5] != 0 );
 
 	if ( error )
 	{

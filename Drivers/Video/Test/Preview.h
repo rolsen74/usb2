@@ -2,16 +2,15 @@
 #define USB2_VIDEO_TEST_PREVIEW_H
 
 struct TimerIFace;
-struct USB2IFace;
+struct USB2MediaIOBufferIFace;
 
 struct VideoTestBuffers
 {
-	struct IORequest Device;
-	struct USB2IFace *Allocator;
+	struct USB2MediaIOBufferIFace *Allocator;
 	struct VideoIsoBuffers Iso;
 };
 
-S32 VideoTest_PrepareIsoBuffers( struct IOStdReq *ioreq, struct VideoTestBuffers *buffers );
+S32 VideoTest_PrepareIsoBuffers( struct IOStdReq *ioreq, struct VideoTestBuffers *buffers, S32 trace );
 S32 VideoTest_StopCapture( struct IOStdReq *ioreq, struct VideoTestBuffers *buffers );
 
 struct PreviewCameras

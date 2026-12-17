@@ -19,6 +19,8 @@
 
 #define USB2_MEDIA_INTERFACE "main"
 #define USB2_MEDIA_INTERFACE_VERSION 1
+#define USB2_MEDIA_IOBUFFER_INTERFACE "io-buffer"
+#define USB2_MEDIA_IOBUFFER_INTERFACE_VERSION 1
 
 // Same interface layout. Registers one playback endpoint alongside the USB backend.
 // The PCI backend accepts its reserved unit, AUDIO_UNIT_FIRST_OUTPUT and a
@@ -41,6 +43,20 @@ struct USB2MediaIFace
 	void APICALL (*Expunge)( struct USB2MediaIFace *Self );
 	struct Interface *APICALL (*Clone)( struct USB2MediaIFace *Self );
 	BOOL APICALL (*RegisterBackend)( struct USB2MediaIFace *Self, struct Device *backend );
+};
+
+// Obtain from an open usb2audio.device or usb2video.device request.
+struct USB2MediaIOBufferIFace
+{
+	struct InterfaceData Data;
+	ULONG APICALL (*Obtain)( struct USB2MediaIOBufferIFace *Self );
+	ULONG APICALL (*Release)( struct USB2MediaIOBufferIFace *Self );
+	void APICALL (*Expunge)( struct USB2MediaIOBufferIFace *Self );
+	struct Interface *APICALL (*Clone)( struct USB2MediaIOBufferIFace *Self );
+	// Returns NULL on failure. Size is in bytes.
+	APTR APICALL (*USB2_IO_AllocBuffer)( struct USB2MediaIOBufferIFace *Self, ULONG size );
+	// Pass the original pointer after all I/O using it has finished.
+	void APICALL (*USB2_IO_FreeBuffer)( struct USB2MediaIOBufferIFace *Self, APTR buffer );
 };
 
 #endif

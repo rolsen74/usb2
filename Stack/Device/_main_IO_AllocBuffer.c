@@ -13,7 +13,7 @@
 // --
 
 SEC_CODE static PTR
-_main_AllocIOBuffer( struct USB2IFace *Self, U32 size )
+_main_IO_AllocBuffer( struct USB2IFace *Self, U32 size )
 {
 	struct USBBase *usbbase;
 

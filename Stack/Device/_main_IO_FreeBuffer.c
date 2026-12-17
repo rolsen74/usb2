@@ -13,7 +13,7 @@
 // --
 
 SEC_CODE static void
-_main_FreeIOBuffer( struct USB2IFace *Self, PTR buffer )
+_main_IO_FreeBuffer( struct USB2IFace *Self, PTR buffer )
 {
 	struct USBBase *usbbase;
 

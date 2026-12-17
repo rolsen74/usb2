@@ -2096,7 +2096,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 	if ( preview->Video )
 	{
-		bufferError = VideoTest_PrepareIsoBuffers ( ioreq, &usbBuffers );
+		bufferError = VideoTest_PrepareIsoBuffers ( ioreq, &usbBuffers, preview->Trace );
 
 		if ( bufferError == USB2Err_Device_Detached )
 		{
@@ -2235,7 +2235,7 @@ RunPreview ( struct Preview * preview, Object * capture, struct IOStdReq * ioreq
 
 			if ( ! bufferError )
 			{
-				bufferError = VideoTest_PrepareIsoBuffers ( ioreq, &usbBuffers );
+				bufferError = VideoTest_PrepareIsoBuffers ( ioreq, &usbBuffers, preview->Trace );
 			}
 
 			if ( bufferError == USB2Err_Device_Detached )

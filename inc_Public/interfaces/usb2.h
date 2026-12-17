@@ -18,11 +18,11 @@
 /****************************************************************************/
 
 // Buffer methods are available in the main interface starting with usb2.device 1.128.
-#define USB2_IOBUFFER_DEVICE_VERSION 1
+#define USB2_IOBUFFER_DEVICE_VERSION  1
 #define USB2_IOBUFFER_DEVICE_REVISION 128
 
 // OR with an alternate number to send SET_INTERFACE even if it is active.
-#define USB2_IFC_ALT_FORCE ( 1UL << 31 )
+#define USB2_IFC_ALT_FORCE			  ( 1UL << 31 )
 
 struct USB2IFace
 {
@@ -49,14 +49,14 @@ struct USB2IFace
 	struct USB2_Register * APICALL ( *USB2_Reg_RegisterList ) ( struct USB2IFace * Self, struct TagItem * taglist );
 	// Stop other tasks from using the registration before unregistering on its owner task.
 	// Other tasks must release resources with their own stack-allocated reply ports first.
-	void				   APICALL ( *USB2_Reg_Unregister ) ( struct USB2IFace * Self, struct USB2_Register * reg );
+	void APICALL ( *USB2_Reg_Unregister ) ( struct USB2IFace * Self, struct USB2_Register * reg );
 
 	struct USB2_EPResource * APICALL ( *USB2_EPRes_ObtainTags ) ( struct USB2IFace * Self, struct USB2_Register * reg, ... );
 	struct USB2_EPResource * APICALL ( *USB2_EPRes_ObtainList ) ( struct USB2IFace * Self, struct USB2_Register * reg,
 																  struct TagItem * taglist );
 	// Release a resource with a stack-allocated reply port on the task that obtained it.
-	void					 APICALL ( *USB2_EPRes_Release ) ( struct USB2IFace * Self, struct USB2_EPResource * epr );
-	U32						 APICALL ( *USB2_EPRes_Destall ) ( struct USB2IFace * Self, struct USB2_EPResource * epr );
+	void APICALL ( *USB2_EPRes_Release ) ( struct USB2IFace * Self, struct USB2_EPResource * epr );
+	U32	 APICALL ( *USB2_EPRes_Destall ) ( struct USB2IFace * Self, struct USB2_EPResource * epr );
 
 	PTR	 APICALL ( *USB2_Notify_Add ) ( struct USB2IFace * Self, U32 type, struct MsgPort * mp );
 	void APICALL ( *USB2_Notify_Remove ) ( struct USB2IFace * Self, PTR notify );
@@ -64,11 +64,15 @@ struct USB2IFace
 	S32 APICALL ( *USB2_Ifc_SetAlt ) ( struct USB2IFace * Self, struct USB2_Register * reg, struct USB2_Interface * ifc,
 									   U32 alt );
 
-	// Allocates contiguous DMA memory for USB I/O. Free it with USB2_FreeIOBuffer.
+	// Allocates contiguous DMA memory for USB I/O. Free it with USB2_IO_FreeBuffer.
 	// Wait for pending I/O before accessing or freeing the buffer.
-	PTR APICALL ( *USB2_AllocIOBuffer )( struct USB2IFace *Self, U32 size );
-	void APICALL ( *USB2_FreeIOBuffer )( struct USB2IFace *Self, PTR buffer );
+	PTR	 APICALL ( *USB2_IO_AllocBuffer ) ( struct USB2IFace * Self, U32 size );
+	void APICALL ( *USB2_IO_FreeBuffer ) ( struct USB2IFace * Self, PTR buffer );
 };
+
+// Source compatibility with callers using the original names.
+#define USB2_AllocIOBuffer USB2_IO_AllocBuffer
+#define USB2_FreeIOBuffer  USB2_IO_FreeBuffer
 
 /***************************************************************************/
 
