@@ -37,15 +37,77 @@ Mix_StartUSBWatch( struct MixServer *server )
 
 	server->USBInterface = (PTR) GetInterface( (PTR) server->USBRequest.io_Device, "main", 1, NULL );
 
-	if ( server->USBInterface )
+	if ( ( server->USBInterface ) && ( server->Discover ) )
 	{
 		server->USBSubscription = server->USBInterface->USB2_Notify_Add( USBNT_Function, server->USBEvents );
 	}
 
-	if ( ! server->USBSubscription )
+	if ( ! server->USBInterface )
 	{
 		Mix_StopUSBWatch( server );
 	}
+}
+
+// --
+
+void
+Mix_ReadSpeaker( struct MixServer *server )
+{
+	U32 level;
+
+	if ( ( server->USBInterface ) &&
+		( server->USBInterface->USB2_Attr_Get( 0, USB2Tag_Attr_AHIPlaybackControl, &level, sizeof( level ) ) == sizeof( level ) ) )
+	{
+		server->Master = level & ~USB2_AHI_PLAYBACK_MUTED;
+		server->MasterMuted = !! ( level & USB2_AHI_PLAYBACK_MUTED );
+	}
+}
+
+// --
+
+BOOL
+Mix_SetSpeaker( struct MixServer *server, U32 operation, U32 value )
+{
+	struct USB2_AHIPlaybackControl control;
+
+	U32 level;
+
+	if ( ( server->USBInterface ) &&
+		( server->USBInterface->USB2_Attr_Get( 0, USB2Tag_Attr_AHIPlaybackControl, &level, sizeof( level ) ) == sizeof( level ) ) )
+	{
+		control.Expected = level;
+		control.Save = operation == MIX_SAVE_MASTER;
+		control.Level = level;
+
+		if ( operation == MIX_MASTER )
+		{
+			control.Level = ( level & USB2_AHI_PLAYBACK_MUTED ) | value;
+		}
+		else if ( operation == MIX_MASTER_MUTE )
+		{
+			control.Level = ( level & ~USB2_AHI_PLAYBACK_MUTED ) | ( value ? USB2_AHI_PLAYBACK_MUTED : 0 );
+		}
+
+		if ( server->USBInterface->USB2_Attr_Set( 0, USB2Tag_Attr_AHIPlaybackControl, &control, sizeof( control ) ) != sizeof( control ) )
+		{
+			return ( FALSE );
+		}
+
+		Mix_ReadSpeaker( server );
+
+		return ( TRUE );
+	}
+
+	if ( operation == MIX_MASTER )
+	{
+		server->Master = value;
+	}
+	else if ( operation == MIX_MASTER_MUTE )
+	{
+		server->MasterMuted = value != 0;
+	}
+
+	return ( TRUE );
 }
 
 // --

@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <workbench/startup.h>
 #include "../Common/AudioDevice.h"
 #include "../Common/Wav.h"
 #include "WavFile.h"
@@ -27,6 +28,59 @@
 
 S32 Audio_TestHDCP( const char *path );
 S32 Audio_TestMix( int argc, char **argv );
+
+// --
+
+static const char *
+SoundProgram( int argc, char **argv )
+{
+	const struct WBStartup *startup;
+
+	const char *name;
+
+	if ( argc > 0 )
+	{
+		name = argv[0];
+	}
+	else
+	{
+		startup = ( argc == 0 ) ? (const struct WBStartup *) argv : NULL;
+		name = ( ( startup ) && ( startup->sm_NumArgs > 0 ) ) ? startup->sm_ArgList[0].wa_Name : NULL;
+	}
+
+	return ( name ? FilePart( name ) : "" );
+}
+
+// --
+
+static S32
+RunMixer( int argc, char **argv )
+{
+	char *arguments[7];
+
+	int index;
+
+	arguments[0] = "USB2Mixer";
+	arguments[1] = "MIX";
+	arguments[2] = "VOLUME";
+
+	if ( argc <= 1 )
+	{
+		return ( Audio_TestMix( 3, arguments ) );
+	}
+
+	if ( argc >= (int) ( sizeof( arguments ) / sizeof( arguments[0] ) ) )
+	{
+		return ( RETURN_ERROR );
+	}
+
+	for( index = 1; index < argc; index++ )
+	{
+		arguments[index + 1] = argv[index];
+	}
+
+	return ( Audio_TestMix( argc + 1, arguments ) );
+}
 
 // --
 
@@ -1262,6 +1316,14 @@ S32 channel_gain;
 S32 automatic_gain;
 S32 input_gain;
 S32 error;
+const char *program;
+
+	program = SoundProgram( argc, argv );
+
+	if ( ! strcasecmp( program, "USB2Mixer" ) )
+	{
+		return ( RunMixer( argc, argv ) );
+	}
 
 	result = RETURN_FAIL;
 	endpoint = NULL;

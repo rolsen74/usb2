@@ -466,6 +466,7 @@ Mix_ResetStream( struct MixServer *server, U32 slot )
 	Mix_ForgetStreamWrites( server, slot );
 
 	stream->Status.Token = 0;
+	stream->Peak = 0;
 	stream->RouteRevision = Mix_NextRevision( stream->RouteRevision );
 	stream->Status.Rate = 0;
 	stream->Status.Name[0] = 0;
@@ -971,6 +972,9 @@ Mix_Status( const struct MixServer *server, struct MixMessage *message )
 	status->ActiveDefault = Mix_VisibleRoute( Mix_DefaultRoute( server ), count );
 	status->Epoch = server->Epoch;
 	status->Master = server->Master;
+	status->MasterMuted = server->MasterMuted;
+	status->ControlsVersion = 1;
+	status->MeterVersion = 1;
 	status->PausedDefault = Mix_VisibleRoute( server->PausedDefault, count );
 	status->AutoOutputs = 0;
 	status->PauseOnLoss = server->PauseOnLoss;
@@ -985,6 +989,9 @@ Mix_Status( const struct MixServer *server, struct MixMessage *message )
 		output = index < MIX_LEGACY_OUTPUTS ? & status->Outputs[index] : & status->ExtraOutputs[index - MIX_LEGACY_OUTPUTS];
 		*output = server->Outputs[index].Status;
 		status->OutputProgress[index] = server->Outputs[index].Progress;
+		status->OutputLevel[index] = server->Outputs[index].Level;
+		status->OutputPeak[index] = ( server->Tick - server->Outputs[index].PeakTick <= 2 )
+			? server->Outputs[index].Peak : 0;
 
 		if ( server->Outputs[index].Discovered )
 		{
@@ -997,6 +1004,8 @@ Mix_Status( const struct MixServer *server, struct MixMessage *message )
 		stream = & server->Streams[index];
 		status->Slots[index].Selected = Mix_VisibleRoute( server->Slots[index].Selected, count );
 		status->Streams[index] = stream->Status;
+		status->ProgramPeak[index] = ( ( stream->Status.Rate ) && ( server->Tick - stream->PeakTick <= 2 ) )
+			? stream->Peak : 0;
 		status->Streams[index].Selected = Mix_VisibleRoute( stream->Status.Selected, count );
 		status->Streams[index].Active = Mix_VisibleRoute( Mix_ActiveRoute( server, stream ), count );
 	}
@@ -1069,15 +1078,49 @@ Mix_Request( struct MixServer *server, struct MixMessage *message )
 		}
 
 		case MIX_MASTER:
+		case MIX_MASTER_MUTE:
+		case MIX_SAVE_MASTER:
 		{
-			if ( message->Value <= 100 )
-			{
-				server->Master = message->Value;
-			}
-			else
+			if ( ( message->Operation != MIX_SAVE_MASTER ) &&
+				( message->Value > ( ( message->Operation == MIX_MASTER ) ? 100U : 1U ) ) )
 			{
 				message->Result = MIX_INVALID;
 			}
+			else if ( ! Mix_SetSpeaker( server, message->Operation, message->Value ) )
+			{
+				message->Result = MIX_UNAVAILABLE;
+			}
+
+			return;
+		}
+
+		case MIX_OUTPUT_GAIN:
+		case MIX_OUTPUT_MUTE:
+		{
+			struct MixOutput *output;
+
+			if ( ( message->Stream >= MIX_OUTPUTS ) ||
+				( message->Value > ( ( message->Operation == MIX_OUTPUT_GAIN ) ? 100U : 1U ) ) )
+			{
+				message->Result = MIX_INVALID;
+
+				return;
+			}
+
+			output = &server->Outputs[message->Stream];
+
+			if ( ( message->GuardEpoch != server->Epoch ) ||
+				( ! output->Status.ID[0] ) ||
+				( strncmp( output->Status.ID, message->Data.ID, sizeof( output->Status.ID ) ) ) )
+			{
+				message->Result = MIX_STALE;
+
+				return;
+			}
+
+			output->Level = ( message->Operation == MIX_OUTPUT_GAIN )
+				? ( output->Level & USB2_AHI_PLAYBACK_MUTED ) | ( 100U - message->Value )
+				: ( output->Level & ~USB2_AHI_PLAYBACK_MUTED ) | ( message->Value ? USB2_AHI_PLAYBACK_MUTED : 0 );
 
 			return;
 		}
@@ -1248,6 +1291,8 @@ Mix_RunServer( struct MixServer *server )
 
 			server->Tick++;
 
+			Mix_ReadSpeaker( server );
+
 			Mix_ArmTimer( server );
 		}
 
@@ -1255,7 +1300,7 @@ Mix_RunServer( struct MixServer *server )
 
 		Mix_CollectDiscovery( server );
 
-		if ( server->USBEvents )
+		if ( server->USBSubscription )
 		{
 			Mix_CollectUSBEvents( server );
 		}
@@ -1499,6 +1544,7 @@ Mix_Serve( const struct MixConfig *config )
 	{
 		output = & server->Outputs[index].Status;
 		server->Outputs[index].Discovered = !! ( config->AutoOutputs & ( 1U << index ) );
+		server->Outputs[index].Level = config->OutputLevel[index];
 
 		strcpy( output->ID, config->IDs[index] );
 
@@ -1510,10 +1556,9 @@ Mix_Serve( const struct MixConfig *config )
 
 	Printf( "Mixer running. Use MIX STATUS to check the outputs, Ctrl-C to stop.\n" );
 
-	if ( server->Discover )
-	{
-		Mix_StartUSBWatch( server );
-	}
+	Mix_StartUSBWatch( server );
+
+	Mix_ReadSpeaker( server );
 
 	result = Mix_RunServer( server );
 

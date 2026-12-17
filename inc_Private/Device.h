@@ -121,6 +121,7 @@ struct USBBase
 	struct USB2_NotificationPrefs usb_NotificationPrefs;
 	U32 usb_AHIPlaybackVolume;
 	U32 usb_AHIUnitLevels[USB2_AHI_UNIT_COUNT - 1];
+	U32 usb_AHIUnitPeaks[USB2_AHI_UNIT_COUNT * 2];
 	struct AHIPlaybackWorker *usb_AHIPlaybackWorkers;
 	struct USB2_AHIPlaybackRoute usb_AHIPlaybackRoute;
 	struct USB2_MsgPort *		 usb_Master_MsgPort;

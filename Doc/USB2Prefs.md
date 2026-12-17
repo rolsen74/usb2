@@ -21,6 +21,12 @@ them in the new folder.
 
 ## Audio
 
+Open `Tools/USB2Mixer` for the compact Speaker and Mic panel. Each is a
+horizontal volume slider with mute for the default USB2 AHI device. **Mixer…**
+switches to the full device and program controls in the same application.
+**Volume…** switches back. Run `USB2Mixer PREFS` to open the full mixer
+directly from a Shell.
+
 **Connected audio devices** lists the USB playback and capture endpoints
 registered with `usb2audio.device`, available PCI playback endpoints, and the configured Bluetooth output when its adapter is ready. Each row shows the name and type.
 The list updates automatically while the Audio page is open. **Refresh**
@@ -52,9 +58,10 @@ restores the previous levels. **Use** keeps them for this boot and
 **Save** keeps them across reboots.
 
 The default microphone is selected when the next AHI session opens.
-The Unit 1 slider controls capture from that microphone, including
-an active recording. An AHI application that explicitly selects a
-different microphone uses its assigned Unit 2–4 level if available.
+The Unit 1 slider is the capture master, including for an active
+recording. An AHI application that selects a different microphone uses
+its assigned Unit 2–4 level in addition to the capture master. Playback
+uses the Unit 0 master in the same way.
 
 These five units are USB2Prefs settings. Direct opens of
 `usb2audio.device` keep their existing device-unit numbering.

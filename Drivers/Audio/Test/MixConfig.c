@@ -15,7 +15,7 @@
 
 // --
 
-#define MIX_CONFIG_VERSION 7U
+#define MIX_CONFIG_VERSION 8U
 #define MIX_CONFIG_ADDED_IDS ( ( MIX_OUTPUTS - MIX_LEGACY_OUTPUTS ) * AUDIO_ENDPOINT_ID_SIZE )
 #define MIX_CONFIG_OLD_OFFSET( field ) ( offsetof( struct MixConfig, field ) - MIX_CONFIG_ADDED_IDS )
 #define MIX_CONFIG_V1_SIZE MIX_CONFIG_OLD_OFFSET( LegacyAppIDs )
@@ -23,7 +23,8 @@
 #define MIX_CONFIG_V3_SIZE MIX_CONFIG_OLD_OFFSET( Discover )
 #define MIX_CONFIG_V4_SIZE MIX_CONFIG_OLD_OFFSET( Apps )
 #define MIX_CONFIG_V5_SIZE MIX_CONFIG_OLD_OFFSET( AutoOutputs )
-#define MIX_CONFIG_V6_SIZE ( sizeof( struct MixConfig ) - MIX_CONFIG_ADDED_IDS )
+#define MIX_CONFIG_V6_SIZE MIX_CONFIG_OLD_OFFSET( OutputLevel )
+#define MIX_CONFIG_V7_SIZE offsetof( struct MixConfig, OutputLevel )
 #define MIX_CONFIG_NAME USB2_ENV( "USB2-AudioMix" )
 #define MIX_CONFIG_FLAGS ( GVF_GLOBAL_ONLY | GVF_BINARY_VAR | GVF_DONT_NULL_TERM )
 
@@ -63,6 +64,7 @@ Mix_ValidConfig( const struct MixConfig *config )
 	for( index = 0; index < MIX_OUTPUTS; index++ )
 	{
 		if ( ( ! memchr( config->IDs[index], 0, sizeof( config->IDs[index] ) ) ) ||
+			( ( config->OutputLevel[index] & ~USB2_AHI_PLAYBACK_MUTED ) > 100 ) ||
 			( ( config->AutoOutputs & ( 1U << index ) ) && ( ! config->IDs[index][0] ) ) ||
 			( ( config->IDs[index][0] ) && ( Mix_DuplicateID( config, index ) ) ) )
 		{
@@ -162,13 +164,14 @@ Mix_MigrateConfig( struct MixConfig *config, const U8 *buffer, S32 length )
 		case MIX_CONFIG_V4_SIZE: version = 4; break;
 		case MIX_CONFIG_V5_SIZE: version = 5; break;
 		case MIX_CONFIG_V6_SIZE: version = 6; break;
+		case MIX_CONFIG_V7_SIZE: version = 7; break;
 		case sizeof( *config ): version = MIX_CONFIG_VERSION; break;
 		default: return ( FALSE );
 	}
 
 	memset( config, 0, sizeof( *config ) );
 
-	if ( version < MIX_CONFIG_VERSION )
+	if ( version < 7 )
 	{
 		idBytes = MIX_LEGACY_OUTPUTS * AUDIO_ENDPOINT_ID_SIZE;
 
@@ -267,6 +270,7 @@ Mix_SaveConfig( const struct MixStatus *status )
 		output = Mix_StatusOutput( status, index );
 
 		memcpy( config.IDs[index], output->ID, sizeof( config.IDs[index] ) );
+		config.OutputLevel[index] = ( status->ControlsVersion == 1 ) ? status->OutputLevel[index] : 0;
 	}
 
 	for( index = 0; index < MIX_STREAMS; index++ )

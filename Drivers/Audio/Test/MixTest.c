@@ -574,9 +574,9 @@ Mix_Command( struct MixExtendedMessage *request, int argc, char **argv )
 		return ( Mix_Control( message ) ? RETURN_OK : RETURN_FAIL );
 	}
 
-	if ( ( argc == 3 ) && ( ! strcasecmp( argv[2], "PREFS" ) ) )
+	if ( ( argc == 3 ) && ( ( ! strcasecmp( argv[2], "PREFS" ) ) || ( ! strcasecmp( argv[2], "VOLUME" ) ) ) )
 	{
-		return ( Mix_Preferences( message ) );
+		return ( Mix_Preferences( message, ! strcasecmp( argv[2], "VOLUME" ) ) );
 	}
 
 	if ( ( ( argc == 3 ) || ( argc == 4 ) ) && ( ! strcasecmp( argv[2], "TEST" ) ) &&
@@ -595,7 +595,19 @@ Mix_Command( struct MixExtendedMessage *request, int argc, char **argv )
 		{
 			if ( ! strcasecmp( argv[2], "SAVE" ) )
 			{
-				return ( Mix_SaveConfig( & message->Data.Status ) ? RETURN_OK : RETURN_FAIL );
+				if ( ! Mix_SaveConfig( &message->Data.Status ) )
+				{
+					return ( RETURN_FAIL );
+				}
+
+				if ( message->Data.Status.ControlsVersion == 1 )
+				{
+					message->Operation = MIX_SAVE_MASTER;
+
+					return ( Mix_Control( message ) ? RETURN_OK : RETURN_FAIL );
+				}
+
+				return ( RETURN_OK );
 			}
 
 			Mix_PrintStatus( & message->Data.Status );

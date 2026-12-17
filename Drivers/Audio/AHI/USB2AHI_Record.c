@@ -54,15 +54,18 @@ Deliver( struct AHIRecording *record, struct AHIRecordMessage *message )
 
 // --
 
-static void
+static U32
 Convert( const U8 *raw, S16 *samples, ULONG frames, const struct AudioFormat *format, LONG gain )
 {
 	ULONG index;
 	ULONG bytes;
 	S32 left;
 	S32 right;
+	U32 peak;
+	U32 magnitude;
 
 	bytes = AudioPCM_SampleBytes( format->Encoding );
+	peak = 0;
 
 	for( index = 0; index < frames; index++ )
 	{
@@ -78,9 +81,15 @@ Convert( const U8 *raw, S16 *samples, ULONG frames, const struct AudioFormat *fo
 			raw += bytes;
 		}
 
-		*samples++ = ( (S64) left * gain ) / 4294967296LL;
-		*samples++ = ( (S64) right * gain ) / 4294967296LL;
+		left = (S16) ( ( (S64) left * gain ) / 4294967296LL );
+		right = (S16) ( ( (S64) right * gain ) / 4294967296LL );
+		*samples++ = left;
+		*samples++ = right;
+		magnitude = MAX( (U32) ( left < 0 ? -left : left ), (U32) ( right < 0 ? -right : right ) );
+		peak = MAX( peak, magnitude );
 	}
+
+	return ( peak );
 }
 
 // --
@@ -104,6 +113,7 @@ RecordUSB( struct AHIRecording *record, struct IOStdReq *io, struct TimeRequest 
 	ULONG delivered;
 	ULONG index;
 	U32 percent;
+	U32 peak;
 	LONG gain;
 	ULONG result;
 	ULONG empty;
@@ -233,14 +243,30 @@ RecordUSB( struct AHIRecording *record, struct IOStdReq *io, struct TimeRequest 
 		gain = __atomic_load_n( &record->Gain, __ATOMIC_RELAXED );
 		percent = USB2_AHI_PLAYBACK_VOLUME_FULL;
 
-		if ( ( record->Stack ) && ( record->GainUnit < USB2_AHI_UNIT_COUNT ) &&
-			( record->Stack->USB2_Attr_Get( record->GainUnit, USB2Tag_Attr_AHIUnitLevel,
-				&percent, sizeof( percent ) ) == sizeof( percent ) ) )
+		if ( ( record->Stack ) &&
+			( record->Stack->USB2_Attr_Get( 1, USB2Tag_Attr_AHIUnitLevel,
+				&percent, sizeof( percent ) ) == sizeof( percent ) ) &&
+			( percent <= USB2_AHI_PLAYBACK_VOLUME_FULL ) )
 		{
 			gain = gain * percent / USB2_AHI_PLAYBACK_VOLUME_FULL;
 		}
 
-		Convert( raw, samples, length, &format, gain );
+		if ( ( record->Stack ) && ( record->GainUnit > 1 ) && ( record->GainUnit < USB2_AHI_UNIT_COUNT ) &&
+			( record->Stack->USB2_Attr_Get( record->GainUnit, USB2Tag_Attr_AHIUnitLevel,
+				&percent, sizeof( percent ) ) == sizeof( percent ) ) &&
+			( percent <= USB2_AHI_PLAYBACK_VOLUME_FULL ) )
+		{
+			gain = gain * percent / USB2_AHI_PLAYBACK_VOLUME_FULL;
+		}
+
+		peak = Convert( raw, samples, length, &format, gain );
+
+		if ( record->Stack )
+		{
+			record->Stack->USB2_Attr_Set( USB2_AHI_UNIT_COUNT +
+				( record->GainUnit < USB2_AHI_UNIT_COUNT ? record->GainUnit : 1 ),
+				USB2Tag_Attr_AHIUnitPeak, &peak, sizeof( peak ) );
+		}
 
 		for( index = length * 2; index < delivered * 2; index++ )
 		{

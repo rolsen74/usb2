@@ -14,10 +14,11 @@
 // --
 
 static void
-Mix_Accumulate( struct MixStream *stream, const struct MixFilter *filter, S32 *mixed )
+Mix_Accumulate( struct MixStream *stream, const struct MixFilter *filter, S32 *mixed, U32 *peak )
 {
 	S32 first;
 	S32 next;
+	S32 scaled;
 	S32 values[MIX_CHANNELS];
 	U32 following;
 	U32 channel;
@@ -58,7 +59,9 @@ Mix_Accumulate( struct MixStream *stream, const struct MixFilter *filter, S32 *m
 
 		for( channel = 0; channel < MIX_CHANNELS; channel++ )
 		{
-			mixed[channel] += values[channel] * stream->Gain / 100;
+			scaled = values[channel] * stream->Gain / 100;
+			mixed[channel] += scaled;
+			*peak = MAX( *peak, (U32) ( scaled < 0 ? -scaled : scaled ) );
 		}
 	}
 
@@ -100,14 +103,20 @@ Mix_RenderFrames( struct MixServer *server, struct MixOutput *output, struct Mix
 	S32 value;
 	S32 mixed[MIX_CHANNELS];
 	S32 gain;
+	S32 outputGain;
 	U32 index;
 	U32 activeCount;
 	U32 frame;
 	U32 channel;
+	U32 peak;
+	U32 programPeaks[MIX_ENGINE_STREAMS];
 
 	pcm = write->PCM;
 	write->Streams = mask;
 	activeCount = 0;
+	peak = 0;
+	outputGain = ( server->MasterMuted || ( output->Level & USB2_AHI_PLAYBACK_MUTED ) )
+		? 0 : server->Master * ( 100U - output->Level );
 
 	if ( mask & ( mask - 1U ) )
 	{
@@ -120,6 +129,7 @@ Mix_RenderFrames( struct MixServer *server, struct MixOutput *output, struct Mix
 		{
 			stream = & server->Streams[index];
 			filters[activeCount] = Mix_PrepareFilter( stream, route, output->Status.Rate );
+			programPeaks[activeCount] = 0;
 
 			active[activeCount++] = stream;
 			stream->Status.InFlight++;
@@ -162,21 +172,32 @@ Mix_RenderFrames( struct MixServer *server, struct MixOutput *output, struct Mix
 
 			if ( stream->Status.Frames )
 			{
-				Mix_Accumulate( stream, filters[index], mixed );
+				Mix_Accumulate( stream, filters[index], mixed, &programPeaks[index] );
 			}
 		}
 
 		for( channel = 0; channel < MIX_CHANNELS; channel++ )
 		{
 			// Mixed samples carry eight fractional bits after gain. Scale before clipping.
-			value = mixed[channel] / 100 * (S32) server->Master +
-				( mixed[channel] % 100 ) * (S32) server->Master / 100;
+			value = mixed[channel] / 10000 * outputGain +
+				( mixed[channel] % 10000 ) * outputGain / 10000;
 			value = MAX( -8388608, MIN( value, 8388607 ) );
+			peak = MAX( peak, (U32) ( value < 0 ? -value : value ) );
 
 			AudioPCM_Encode( pcm, output->Encoding, output->SampleBytes, (S32) ( (U32) value << 8 ) );
 
 			pcm += output->SampleBytes;
 		}
+	}
+
+	output->Peak = MAX( ( output->PeakTick == server->Tick ) ? output->Peak : 0, peak >> 8 );
+	output->PeakTick = server->Tick;
+
+	for( index = 0; index < activeCount; index++ )
+	{
+		stream = active[index];
+		stream->Peak = MAX( ( stream->PeakTick == server->Tick ) ? stream->Peak : 0, programPeaks[index] >> 8 );
+		stream->PeakTick = server->Tick;
 	}
 
 	for( index = 0; index < MIX_ENGINE_STREAMS; index++ )

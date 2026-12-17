@@ -103,6 +103,9 @@ Mix_StatusExchange( struct MixMessage *message )
 	message->Operation = MIX_STATUS_ALL;
 
 	memset( message->Data.Status.OutputProgress, 0, sizeof( message->Data.Status.OutputProgress ) );
+	message->Data.Status.ControlsVersion = 0;
+	message->Data.Status.MasterMuted = FALSE;
+	message->Data.Status.MeterVersion = 0;
 
 	if ( ! Mix_Exchange( message ) )
 	{

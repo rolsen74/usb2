@@ -28,6 +28,36 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 
 	usbbase = (PTR) Self->Data.LibBase;
 
+	if ( tag == USB2Tag_Attr_AHIUnitPeak )
+	{
+		U32 peak;
+		U32 current;
+		U32 next;
+
+		if ( ( id >= USB2_AHI_UNIT_COUNT * 2 ) || ( ! buffer ) || ( buffersize != sizeof( peak ) ) )
+		{
+			return ( 0 );
+		}
+
+		MEM_COPY( buffer, &peak, sizeof( peak ) );
+
+		if ( peak > 32768 )
+		{
+			return ( 0 );
+		}
+
+		current = __atomic_load_n( &usbbase->usb_AHIUnitPeaks[id], __ATOMIC_RELAXED );
+
+		do
+		{
+			next = ( ( current + 0x10000U ) & 0xffff0000U ) | peak;
+		}
+		while( ! __atomic_compare_exchange_n( &usbbase->usb_AHIUnitPeaks[id], &current, next,
+			FALSE, __ATOMIC_RELAXED, __ATOMIC_RELAXED ) );
+
+		return ( sizeof( peak ) );
+	}
+
 	if ( ( tag == USB2Tag_Attr_AHIPlaybackRoute ) && ( ! id ) && ( buffer ) &&
 		( buffersize == sizeof( struct USB2_AHIPlaybackRouteUpdate ) ) )
 	{
@@ -104,8 +134,8 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 			USB2_AHI_PLAYBACK_UNCONDITIONAL, TRUE ) ? sizeof( settings ) : 0 );
 	}
 
-	if ( ( ( ( tag == USB2Tag_Attr_AHIPlaybackControl ) && ( ! id ) ) ||
-		( ( tag == USB2Tag_Attr_AHIUnitLevel ) && ( id < USB2_AHI_UNIT_COUNT ) ) ) && ( buffer ) &&
+	if ( ( ( tag == USB2Tag_Attr_AHIPlaybackControl ) || ( tag == USB2Tag_Attr_AHIUnitLevel ) ) &&
+		( id < USB2_AHI_UNIT_COUNT ) && ( buffer ) &&
 		( buffersize == sizeof( struct USB2_AHIPlaybackControl ) ) )
 	{
 		struct USB2_AHIPlaybackControl settings;

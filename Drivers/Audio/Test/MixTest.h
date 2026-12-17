@@ -5,6 +5,7 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <devices/timer.h>
+#include <devices/usb2.h>
 #include <dos/dos.h>
 #include <dos/dosextens.h>
 #include <devices/usb2mixer.h>
@@ -77,7 +78,11 @@ enum MixOperation
 	MIX_STATUS,
 	MIX_STOP_SERVER,
 	MIX_FLUSH,
-	MIX_STATUS_ALL
+	MIX_STATUS_ALL,
+	MIX_OUTPUT_GAIN,
+	MIX_OUTPUT_MUTE,
+	MIX_MASTER_MUTE,
+	MIX_SAVE_MASTER
 };
 
 enum MixResult
@@ -188,6 +193,12 @@ struct MixStatus
 	// Keep the original status payload as the prefix for existing SDK clients.
 	struct MixOutputStatus ExtraOutputs[MIX_OUTPUTS - MIX_LEGACY_OUTPUTS];
 	struct MixOutputProgress OutputProgress[MIX_OUTPUTS];
+	U32 ControlsVersion;
+	U32 OutputLevel[MIX_OUTPUTS];
+	BOOL MasterMuted;
+	U32 MeterVersion;
+	U32 OutputPeak[MIX_OUTPUTS];
+	U32 ProgramPeak[MIX_STREAMS];
 };
 
 _Static_assert( sizeof( struct MixStatus ) <= MIX_MESSAGE_FRAMES * MIX_FRAME_BYTES,
@@ -214,6 +225,7 @@ struct MixConfig
 	U32 Discover;
 	struct MixAppSettings Apps[MIX_APP_COUNT];
 	U32 AutoOutputs;
+	U32 OutputLevel[MIX_OUTPUTS];
 };
 
 struct MixClientInfo
@@ -304,6 +316,9 @@ struct MixOutput
 	U32 Depth;
 	U32 Active;
 	U32 CloseState;
+	U32 Level; // Attenuation from 100 percent, with the playback mute bit.
+	U32 Peak;
+	U32 PeakTick;
 	BOOL Cancelling;
 	BOOL Discovered;
 	BOOL WasReady;
@@ -351,6 +366,8 @@ struct MixStream
 	U32 RampFrames;
 	S32 Gain;
 	S32 TargetGain;
+	U32 Peak;
+	U32 PeakTick;
 	enum MixStreamState State;
 	BOOL Disrupted;
 	struct MixFilter Filters[MIX_OUTPUTS];
@@ -389,6 +406,7 @@ struct MixServer
 	PTR USBSubscription;
 	U32 Default;
 	U32 Master;
+	BOOL MasterMuted;
 	U32 PausedDefault;
 	BOOL PauseOnLoss;
 	BOOL Discover;
@@ -410,7 +428,7 @@ BOOL Mix_ExchangeSamples( struct MixExtendedMessage *request, const S16 *samples
 BOOL Mix_StatusExchange( struct MixMessage *message );
 BOOL Mix_Send( struct MixMessage *message );
 const char *Mix_ErrorText( S32 error );
-S32 Mix_Preferences( struct MixMessage *message );
+S32 Mix_Preferences( struct MixMessage *message, BOOL compact );
 S32 Mix_CheckOutput( const char *id );
 S32 Mix_Serve( const struct MixConfig *config );
 BOOL Mix_InitConfig( struct MixConfig *config, U32 count, char *const *ids );
@@ -426,6 +444,8 @@ void Mix_FinishOpen( struct MixServer *server, struct MixOutput *output );
 void Mix_StartUSBWatch( struct MixServer *server );
 void Mix_CollectUSBEvents( struct MixServer *server );
 void Mix_StopUSBWatch( struct MixServer *server );
+void Mix_ReadSpeaker( struct MixServer *server );
+BOOL Mix_SetSpeaker( struct MixServer *server, U32 operation, U32 value );
 void Mix_ServiceOutput( struct MixServer *server, U32 route );
 void Mix_ForgetStreamWrites( struct MixServer *server, U32 stream );
 void Mix_RetireOutput( struct MixServer *server, U32 route, S32 error );

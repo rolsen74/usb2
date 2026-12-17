@@ -9,17 +9,20 @@
 // --
 
 #include <classes/window.h>
+#include <devices/usb2defaults.h>
 #include <gadgets/button.h>
 #include <gadgets/checkbox.h>
 #include <gadgets/chooser.h>
 #include <gadgets/layout.h>
-#include <gadgets/slider.h>
 #include <images/label.h>
 #include <images/bevel.h>
+#include <interfaces/usb2.h>
+#include <proto/graphics.h>
 #include <proto/intuition.h>
 #include <stdio.h>
 #include <string.h>
 #include "MixTest.h"
+#include "MixFader.h"
 
 // --
 
@@ -28,7 +31,6 @@ enum MixClass
 	MIX_CLASS_WINDOW,
 	MIX_CLASS_LAYOUT,
 	MIX_CLASS_CHOOSER,
-	MIX_CLASS_SLIDER,
 	MIX_CLASS_CHECKBOX,
 	MIX_CLASS_BUTTON,
 	MIX_CLASS_LABEL,
@@ -40,21 +42,37 @@ enum MixGadget
 	MIX_GADGET_DEFAULT = 1,
 	MIX_GADGET_SYSTEM,
 	MIX_GADGET_MASTER,
+	MIX_GADGET_MASTER_MUTE,
+	MIX_GADGET_MIC,
+	MIX_GADGET_MIC_MUTE,
+	MIX_GADGET_OUTPUT,
+	MIX_GADGET_OUTPUT_GAIN,
+	MIX_GADGET_OUTPUT_MUTE,
 	MIX_GADGET_LOSS,
 	MIX_GADGET_PROGRAM,
 	MIX_GADGET_ROUTE,
 	MIX_GADGET_GAIN,
 	MIX_GADGET_MUTE,
 	MIX_GADGET_ACTUAL,
+	MIX_GADGET_START,
 	MIX_GADGET_TEST,
 	MIX_GADGET_RECONNECT,
 	MIX_GADGET_SAVE,
+	MIX_GADGET_VIEW,
 	MIX_GADGET_COUNT
 };
+
+#define MIX_AHI_DEVICES ( USB2_AHI_UNIT_COUNT - 2 )
+#define MIX_DEVICE_COUNT ( MIX_OUTPUTS + MIX_AHI_DEVICES )
 
 struct MixPrefs
 {
 	struct MixMessage *Message;
+	struct USB2IFace *USB;
+	struct Library *Graphics;
+	Class *Fader;
+	Class *CompactFader;
+	struct IORequest USBRequest;
 	struct MixStatus Status;
 	struct TimeRequest Timer;
 	struct MsgPort *Ticks;
@@ -65,17 +83,32 @@ struct MixPrefs
 
 	char OutputLabels[MIX_OUTPUTS][AUDIO_ENDPOINT_NAME_SIZE + 28];
 	char ProgramLabels[MIX_STREAMS][MIX_LABEL_SIZE + 12];
+	char AHIOutputLabels[MIX_AHI_DEVICES][AUDIO_ENDPOINT_NAME_SIZE + 20];
+	struct USB2AudioUnitChoice Units[USB2_AHI_UNIT_COUNT];
 	char SystemLabel[AUDIO_ENDPOINT_NAME_SIZE + 32];
 	char ActualLabel[AUDIO_ENDPOINT_NAME_SIZE + 32];
 	const char *DefaultLabels[MIX_OUTPUTS + 2];
 	const char *RouteLabels[MIX_OUTPUTS + 2];
 	const char *Programs[MIX_STREAMS + 1];
+	const char *Devices[MIX_DEVICE_COUNT + 1];
 	ULONG WindowMask;
 	ULONG GadgetValues[MIX_GADGET_COUNT];
 	ULONG GadgetDisabled[MIX_GADGET_COUNT];
+	U32 FaderPeaks[MIX_GADGET_COUNT];
+	U32 FaderMutes[MIX_GADGET_COUNT];
+	U32 MeterStamp[USB2_AHI_UNIT_COUNT * 2];
+	U32 MeterPeak[USB2_AHI_UNIT_COUNT * 2];
+	U8 MeterIdle[USB2_AHI_UNIT_COUNT * 2];
 	U32 ProgramSlots[MIX_STREAMS];
 	U32 ProgramCount;
 	U32 Selected;
+	U32 Device;
+	U32 Speaker;
+	U32 Mic;
+	BOOL Online;
+	BOOL Compact;
+	BOOL SpeakerAvailable;
+	BOOL MicAvailable;
 	U32 Pending;
 	U32 PendingValue;
 	U32 PendingStream;
@@ -84,12 +117,15 @@ struct MixPrefs
 	U32 PendingEpoch;
 	U32 PendingGuardEpoch;
 	U32 PendingToken;
+	U32 StartTicks;
+	U32 RetryTick;
 };
 
 struct IntuitionIFace *IIntuition;
+struct GraphicsIFace *IGraphics;
 
 static const char *const MixClasses[MIX_CLASS_COUNT] = {
-	"window.class", "gadgets/layout.gadget", "gadgets/chooser.gadget", "gadgets/slider.gadget",
+	"window.class", "gadgets/layout.gadget", "gadgets/chooser.gadget",
 	"gadgets/checkbox.gadget", "gadgets/button.gadget", "images/label.image"
 };
 
@@ -164,13 +200,36 @@ Mix_Chooser( struct MixPrefs *prefs, U32 id, const char **labels, U32 selected )
 
 // --
 
-static Object *
-Mix_Slider( struct MixPrefs *prefs, U32 id, U32 value )
+static BOOL
+Mix_Fader( struct MixPrefs *prefs, Object *layout, U32 id )
 {
-	return ( NewObject( prefs->Classes[MIX_CLASS_SLIDER], NULL, GA_ID, id,
-		GA_RelVerify, TRUE, GA_TabCycle, TRUE, SLIDER_Orientation, SLIDER_HORIZONTAL,
-		SLIDER_Min, 0, SLIDER_Max, 100, SLIDER_Level, value, SLIDER_Invert, FALSE,
-		SLIDER_LevelFormat, "%ld%%", SLIDER_LevelMaxLen, 4, SLIDER_LevelPlace, PLACETEXT_RIGHT, TAG_END ) );
+	prefs->Gadgets[id] = Mix_AddChild( layout, NewObject( prefs->Fader, NULL,
+		GA_ID, id, GA_RelVerify, TRUE, TAG_END ), NULL );
+
+	return ( prefs->Gadgets[id] != NULL );
+}
+
+// --
+
+static Object *
+Mix_Strip( struct MixPrefs *prefs, Object *channels, const char *title )
+{
+	return ( Mix_AddChild( channels, NewObject( prefs->Classes[MIX_CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_VERT, LAYOUT_BevelStyle, BVS_GROUP, LAYOUT_Label, title,
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END ), NULL ) );
+}
+
+// --
+
+static BOOL
+Mix_BuildVolume( struct MixPrefs *prefs, Object *layout )
+{
+	return ( ( Mix_Field( prefs, layout, MIX_GADGET_MASTER, NewObject( prefs->CompactFader, NULL,
+			GA_ID, MIX_GADGET_MASTER, GA_RelVerify, TRUE, TAG_END ), "Speaker" ) ) &&
+		( Mix_Field( prefs, layout, MIX_GADGET_MIC, NewObject( prefs->CompactFader, NULL,
+			GA_ID, MIX_GADGET_MIC, GA_RelVerify, TRUE, TAG_END ), "Mic" ) ) &&
+		( Mix_AddChild( layout, NewObject( prefs->Classes[MIX_CLASS_BUTTON], NULL,
+			GA_ID, MIX_GADGET_VIEW, GA_Text, "Mixer...", GA_RelVerify, TRUE, GA_TabCycle, TRUE, TAG_END ), FixedHeight ) ) );
 }
 
 // --
@@ -180,6 +239,11 @@ Mix_BuildPrefs( struct MixPrefs *prefs, Object *layout )
 {
 	const struct MixStreamStatus *stream;
 	Object *buttons;
+	Object *channels;
+	Object *speaker;
+	Object *mic;
+	Object *devices;
+	Object *programs;
 
 	stream = & prefs->Status.Streams[prefs->ProgramCount ? prefs->Selected : 0];
 
@@ -187,20 +251,40 @@ Mix_BuildPrefs( struct MixPrefs *prefs, Object *layout )
 		Mix_Chooser( prefs, MIX_GADGET_DEFAULT, prefs->DefaultLabels, prefs->Status.Default ), "Default output" ) ) ||
 		( ! Mix_Field( prefs, layout, MIX_GADGET_SYSTEM, NewObject( prefs->Classes[MIX_CLASS_BUTTON], NULL,
 		GA_Text, prefs->SystemLabel, GA_ReadOnly, TRUE, BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, TAG_END ), "Current system output" ) ) ||
-		( ! Mix_Field( prefs, layout, MIX_GADGET_MASTER,
-		Mix_Slider( prefs, MIX_GADGET_MASTER, prefs->Status.Master ), "Master volume" ) ) ||
 		( ! Mix_Field( prefs, layout, MIX_GADGET_LOSS, NewObject( prefs->Classes[MIX_CLASS_CHECKBOX], NULL,
 		GA_ID, MIX_GADGET_LOSS, GA_Text, "Pause if automatic output disconnects", GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-		CHECKBOX_Checked, prefs->Status.PauseOnLoss, TAG_END ), "" ) ) ||
+		CHECKBOX_Checked, prefs->Status.PauseOnLoss, TAG_END ), "" ) ))
+	{
+		return ( FALSE );
+	}
+
+	channels = Mix_AddChild( layout, NewObject( prefs->Classes[MIX_CLASS_LAYOUT], NULL,
+		LAYOUT_Orientation, LAYOUT_ORIENT_HORIZ, LAYOUT_EvenSize, TRUE, LAYOUT_SpaceInner, TRUE, TAG_END ), NULL );
+
+	if ( ! channels )
+	{
+		return ( FALSE );
+	}
+
+	speaker = Mix_Strip( prefs, channels, "Speaker" );
+
+	mic = Mix_Strip( prefs, channels, "Mic" );
+
+	devices = Mix_Strip( prefs, channels, "Device" );
+
+	programs = Mix_Strip( prefs, channels, "Program" );
+
+	if ( ( ! speaker ) || ( ! mic ) || ( ! devices ) || ( ! programs ) ||
+		( ! Mix_Fader( prefs, speaker, MIX_GADGET_MASTER ) ) ||
+		( ! Mix_Fader( prefs, mic, MIX_GADGET_MIC ) ) ||
+		( ! Mix_Fader( prefs, devices, MIX_GADGET_OUTPUT_GAIN ) ) ||
+		( ! Mix_Fader( prefs, programs, MIX_GADGET_GAIN ) ) ||
+		( ! Mix_Field( prefs, layout, MIX_GADGET_OUTPUT,
+		Mix_Chooser( prefs, MIX_GADGET_OUTPUT, prefs->Devices, prefs->Device ), "Device fader" ) ) ||
 		( ! Mix_Field( prefs, layout, MIX_GADGET_PROGRAM,
-		Mix_Chooser( prefs, MIX_GADGET_PROGRAM, prefs->Programs, 0 ), "Program" ) ) ||
+		Mix_Chooser( prefs, MIX_GADGET_PROGRAM, prefs->Programs, 0 ), "Program fader" ) ) ||
 		( ! Mix_Field( prefs, layout, MIX_GADGET_ROUTE,
 		Mix_Chooser( prefs, MIX_GADGET_ROUTE, prefs->RouteLabels, stream->Selected ), "Program output" ) ) ||
-		( ! Mix_Field( prefs, layout, MIX_GADGET_GAIN,
-		Mix_Slider( prefs, MIX_GADGET_GAIN, stream->Gain ), "Program volume" ) ) ||
-		( ! Mix_Field( prefs, layout, MIX_GADGET_MUTE, NewObject( prefs->Classes[MIX_CLASS_CHECKBOX], NULL,
-		GA_ID, MIX_GADGET_MUTE, GA_Text, "Mute program", GA_RelVerify, TRUE, GA_TabCycle, TRUE,
-		CHECKBOX_Checked, stream->Muted, TAG_END ), "" ) ) ||
 		( ! Mix_Field( prefs, layout, MIX_GADGET_ACTUAL, NewObject( prefs->Classes[MIX_CLASS_BUTTON], NULL,
 		GA_Text, prefs->ActualLabel, GA_ReadOnly, TRUE, BUTTON_Transparent, TRUE, BUTTON_BevelStyle, BVS_NONE, TAG_END ), "Current program output" ) ) )
 	{
@@ -219,10 +303,16 @@ Mix_BuildPrefs( struct MixPrefs *prefs, Object *layout )
 	prefs->Gadgets[MIX_GADGET_RECONNECT] = Mix_AddChild( buttons, NewObject( prefs->Classes[MIX_CLASS_BUTTON], NULL,
 		GA_ID, MIX_GADGET_RECONNECT, GA_Text, "Reconnect output", GA_RelVerify, TRUE, GA_Disabled, TRUE, TAG_END ), NULL );
 
+	prefs->Gadgets[MIX_GADGET_START] = Mix_AddChild( buttons, NewObject( prefs->Classes[MIX_CLASS_BUTTON], NULL,
+		GA_ID, MIX_GADGET_START, GA_Text, "Start mixer", GA_RelVerify, TRUE, TAG_END ), NULL );
+
 	prefs->Gadgets[MIX_GADGET_SAVE] = Mix_AddChild( buttons, NewObject( prefs->Classes[MIX_CLASS_BUTTON], NULL,
 		GA_ID, MIX_GADGET_SAVE, GA_Text, "Save settings", GA_RelVerify, TRUE, TAG_END ), NULL );
 
-	return ( ( prefs->Gadgets[MIX_GADGET_RECONNECT] ) && ( prefs->Gadgets[MIX_GADGET_SAVE] ) );
+	return ( ( prefs->Gadgets[MIX_GADGET_RECONNECT] ) && ( prefs->Gadgets[MIX_GADGET_START] ) &&
+		( prefs->Gadgets[MIX_GADGET_SAVE] ) &&
+		( Mix_AddChild( buttons, NewObject( prefs->Classes[MIX_CLASS_BUTTON], NULL,
+			GA_ID, MIX_GADGET_VIEW, GA_Text, "Volume...", GA_RelVerify, TRUE, GA_TabCycle, TRUE, TAG_END ), NULL ) ) );
 }
 
 // --
@@ -298,6 +388,7 @@ Mix_Choices( struct MixPrefs *prefs )
 
 		prefs->DefaultLabels[index + 1] = prefs->OutputLabels[index];
 		prefs->RouteLabels[index + 1] = prefs->OutputLabels[index];
+		prefs->Devices[index] = prefs->OutputLabels[index];
 	}
 
 	for( index = 0; index < MIX_STREAMS; index++ )
@@ -355,6 +446,9 @@ Mix_Choices( struct MixPrefs *prefs )
 
 			RefreshSetGadgetAttrs( (PTR) prefs->Gadgets[MIX_GADGET_ROUTE], prefs->Window, NULL,
 				CHOOSER_LabelArray, prefs->RouteLabels, TAG_END );
+
+			RefreshSetGadgetAttrs( (PTR) prefs->Gadgets[MIX_GADGET_OUTPUT], prefs->Window, NULL,
+				CHOOSER_LabelArray, prefs->Devices, CHOOSER_Selected, prefs->Device, TAG_END );
 		}
 
 		if ( programsChanged )
@@ -415,16 +509,182 @@ Mix_ReconnectRoute( const struct MixPrefs *prefs )
 // --
 
 static void
+Mix_SetFader( struct MixPrefs *prefs, U32 id, U32 level, BOOL disabled, U32 peak )
+{
+	U32 mute;
+
+	mute = !! ( level & USB2_AHI_PLAYBACK_MUTED );
+	level &= ~USB2_AHI_PLAYBACK_MUTED;
+
+	if ( ( prefs->GadgetValues[id] != level ) || ( prefs->GadgetDisabled[id] != (ULONG) disabled ) ||
+		( prefs->FaderMutes[id] != mute ) || ( prefs->FaderPeaks[id] != peak ) )
+	{
+		prefs->GadgetValues[id] = level;
+		prefs->GadgetDisabled[id] = disabled;
+		prefs->FaderMutes[id] = mute;
+		prefs->FaderPeaks[id] = peak;
+
+		SetGadgetAttrs( (PTR) prefs->Gadgets[id], prefs->Window, NULL,
+			MIXF_Level, level, MIXF_Muted, mute, MIXF_Peak, peak, GA_Disabled, disabled, TAG_END );
+
+		RefreshGList( (PTR) prefs->Gadgets[id], prefs->Window, NULL, 1 );
+	}
+}
+
+// --
+
+static void
+Mix_ReadAHIMeters( struct MixPrefs *prefs )
+{
+	U32 slot;
+	U32 sample;
+
+	for( slot = 0; slot < USB2_AHI_UNIT_COUNT * 2; slot++ )
+	{
+		if ( ( ! prefs->USB ) ||
+			( prefs->USB->USB2_Attr_Get( slot, USB2Tag_Attr_AHIUnitPeak, &sample, sizeof( sample ) ) != sizeof( sample ) ) )
+		{
+			prefs->MeterPeak[slot] = MIXF_PEAK_UNAVAILABLE;
+		}
+		else if ( sample != prefs->MeterStamp[slot] )
+		{
+			prefs->MeterStamp[slot] = sample;
+			prefs->MeterPeak[slot] = sample & 0xffffU;
+			prefs->MeterIdle[slot] = 3;
+		}
+		else if ( prefs->MeterIdle[slot] )
+		{
+			prefs->MeterIdle[slot]--;
+		}
+		else
+		{
+			prefs->MeterPeak[slot] = 0;
+		}
+	}
+}
+
+// --
+
+static U32
+Mix_PeakMax( U32 a, U32 b )
+{
+	return ( a == MIXF_PEAK_UNAVAILABLE ? b : b == MIXF_PEAK_UNAVAILABLE ? a : MAX( a, b ) );
+}
+
+// --
+
+static BOOL
+Mix_FaderActive( struct MixPrefs *prefs )
+{
+	static const U32 ids[] = { MIX_GADGET_MASTER, MIX_GADGET_MIC, MIX_GADGET_OUTPUT_GAIN, MIX_GADGET_GAIN };
+
+	ULONG active;
+	U32 index;
+
+	for( index = 0; index < sizeof( ids ) / sizeof( ids[0] ); index++ )
+	{
+		if ( ( prefs->Gadgets[ids[index]] ) &&
+			( GetAttr( MIXF_Active, prefs->Gadgets[ids[index]], &active ) ) && ( active ) )
+		{
+			return ( TRUE );
+		}
+	}
+
+	return ( FALSE );
+}
+
+// --
+
+static void
 Mix_Refresh( struct MixPrefs *prefs )
 {
 	const struct MixStreamStatus *stream;
+	const struct MixOutputStatus *output;
 	const char *label;
+
+	U32 level;
+	U32 unit;
+	U32 index;
+	U32 peak;
+	U32 speakerPeak;
+	U32 micPeak;
+	BOOL device;
+	BOOL speaker;
+
+	prefs->SpeakerAvailable = ( prefs->USB ) &&
+		( prefs->USB->USB2_Attr_Get( 0, USB2Tag_Attr_AHIUnitControl, &prefs->Speaker, sizeof( U32 ) ) == sizeof( U32 ) );
+	prefs->MicAvailable = ( prefs->USB ) &&
+		( prefs->USB->USB2_Attr_Get( 1, USB2Tag_Attr_AHIUnitControl, &prefs->Mic, sizeof( U32 ) ) == sizeof( U32 ) );
+	speaker = ( prefs->SpeakerAvailable ) || ( prefs->Online );
+	level = prefs->SpeakerAvailable ? prefs->Speaker :
+		prefs->Status.Master | ( prefs->Status.MasterMuted ? USB2_AHI_PLAYBACK_MUTED : 0 );
+
+	if ( prefs->Compact )
+	{
+		Mix_SetFader( prefs, MIX_GADGET_MASTER, level, ! speaker, MIXF_PEAK_UNAVAILABLE );
+
+		Mix_SetFader( prefs, MIX_GADGET_MIC, prefs->Mic, ! prefs->MicAvailable, MIXF_PEAK_UNAVAILABLE );
+
+		return;
+	}
+
+	Mix_ReadAHIMeters( prefs );
+
+	speakerPeak = MIXF_PEAK_UNAVAILABLE;
+	micPeak = MIXF_PEAK_UNAVAILABLE;
+
+	for( index = 0; index < USB2_AHI_UNIT_COUNT; index++ )
+	{
+		speakerPeak = Mix_PeakMax( speakerPeak, prefs->MeterPeak[index] );
+		micPeak = Mix_PeakMax( micPeak, prefs->MeterPeak[USB2_AHI_UNIT_COUNT + index] );
+	}
+
+	if ( prefs->Status.MeterVersion == 1 )
+	{
+		for( index = 0; index < MIX_OUTPUTS; index++ )
+		{
+			speakerPeak = Mix_PeakMax( speakerPeak, prefs->Status.OutputPeak[index] );
+		}
+	}
+
+	Mix_SetFader( prefs, MIX_GADGET_MASTER, level, ! speaker, speakerPeak );
+
+	Mix_SetFader( prefs, MIX_GADGET_MIC, prefs->Mic, ! prefs->MicAvailable, micPeak );
 
 	Mix_Choices( prefs );
 
-	stream = ( prefs->Selected < MIX_STREAMS ) ? & prefs->Status.Streams[prefs->Selected] : NULL;
+	stream = ( prefs->Selected < MIX_STREAMS ) ? &prefs->Status.Streams[prefs->Selected] : NULL;
 
-	Mix_SetGadget( prefs, MIX_GADGET_MASTER, SLIDER_Level, prefs->Status.Master );
+	peak = MIXF_PEAK_UNAVAILABLE;
+
+	if ( prefs->Device < MIX_OUTPUTS )
+	{
+		output = Mix_StatusOutput( &prefs->Status, prefs->Device );
+		device = ( prefs->Online ) && ( prefs->Status.ControlsVersion == 1 ) && ( output->ID[0] );
+		level = device ? ( 100U - ( prefs->Status.OutputLevel[prefs->Device] & ~USB2_AHI_PLAYBACK_MUTED ) ) |
+			( prefs->Status.OutputLevel[prefs->Device] & USB2_AHI_PLAYBACK_MUTED ) : 100;
+
+		if ( prefs->Status.MeterVersion == 1 )
+		{
+			peak = prefs->Status.OutputPeak[prefs->Device];
+		}
+	}
+	else
+	{
+		unit = prefs->Device - MIX_OUTPUTS + 2;
+		level = 100;
+		peak = Mix_PeakMax( prefs->MeterPeak[unit], prefs->MeterPeak[USB2_AHI_UNIT_COUNT + unit] );
+		device = ( prefs->USB ) && ( prefs->Units[unit].ID[0] ) &&
+			( prefs->USB->USB2_Attr_Get( unit, USB2Tag_Attr_AHIUnitControl, &level, sizeof( level ) ) == sizeof( level ) );
+	}
+
+	Mix_SetGadget( prefs, MIX_GADGET_OUTPUT, GA_Disabled, ( ! prefs->Online ) && ( ! prefs->USB ) );
+	Mix_SetFader( prefs, MIX_GADGET_OUTPUT_GAIN, level, ! device, peak );
+
+	Mix_SetGadget( prefs, MIX_GADGET_DEFAULT, GA_Disabled, ! prefs->Online );
+	Mix_SetGadget( prefs, MIX_GADGET_LOSS, GA_Disabled, ! prefs->Online );
+	Mix_SetGadget( prefs, MIX_GADGET_TEST, GA_Disabled, ! prefs->Online );
+	Mix_SetGadget( prefs, MIX_GADGET_START, GA_Disabled, ( prefs->Online ) || ( prefs->StartTicks ) );
 
 	Mix_SetGadget( prefs, MIX_GADGET_LOSS, CHECKBOX_Checked, prefs->Status.PauseOnLoss );
 
@@ -432,17 +692,14 @@ Mix_Refresh( struct MixPrefs *prefs )
 
 	Mix_SetGadget( prefs, MIX_GADGET_ROUTE, GA_Disabled, ! stream );
 
-	Mix_SetGadget( prefs, MIX_GADGET_GAIN, GA_Disabled, ! stream );
+	level = stream ? stream->Gain | ( stream->Muted ? USB2_AHI_PLAYBACK_MUTED : 0 ) : 100;
+	peak = ( ( stream ) && ( prefs->Status.MeterVersion == 1 ) ) ? prefs->Status.ProgramPeak[prefs->Selected] : MIXF_PEAK_UNAVAILABLE;
 
-	Mix_SetGadget( prefs, MIX_GADGET_MUTE, GA_Disabled, ! stream );
-
-	Mix_SetGadget( prefs, MIX_GADGET_GAIN, SLIDER_Level, stream ? stream->Gain : 100 );
-
-	Mix_SetGadget( prefs, MIX_GADGET_MUTE, CHECKBOX_Checked, stream ? stream->Muted : FALSE );
+	Mix_SetFader( prefs, MIX_GADGET_GAIN, level, ! stream, peak );
 
 	Mix_SetGadget( prefs, MIX_GADGET_RECONNECT, GA_Disabled, ! Mix_ReconnectRoute( prefs ) );
 
-	Mix_SetGadget( prefs, MIX_GADGET_SAVE, GA_Disabled, prefs->Pending == MIX_DEFAULT );
+	Mix_SetGadget( prefs, MIX_GADGET_SAVE, GA_Disabled, ( ! speaker ) && ( ! prefs->MicAvailable ) );
 
 	if ( prefs->Pending != MIX_DEFAULT )
 	{
@@ -454,7 +711,8 @@ Mix_Refresh( struct MixPrefs *prefs )
 		Mix_SetGadget( prefs, MIX_GADGET_ROUTE, CHOOSER_Selected, stream ? stream->Selected : MIX_FOLLOW );
 	}
 
-	label = prefs->Status.ActiveDefault ? prefs->DefaultLabels[prefs->Status.ActiveDefault] : "Waiting for output";
+	label = ( ! prefs->Online ) ? ( prefs->StartTicks ? "Starting mixer" : "Mixer is stopped" ) :
+		prefs->Status.ActiveDefault ? prefs->DefaultLabels[prefs->Status.ActiveDefault] : "Waiting for output";
 
 	if ( strcmp( label, prefs->SystemLabel ) )
 	{
@@ -487,11 +745,18 @@ Mix_QueryPrefs( struct MixPrefs *prefs )
 {
 	prefs->Message->Operation = MIX_STATUS_ALL;
 
-	if ( ( ! Mix_Send( prefs->Message ) ) || ( prefs->Message->Result != MIX_OK ) )
+	if ( ( ! Mix_StatusExchange( prefs->Message ) ) || ( prefs->Message->Result != MIX_OK ) )
 	{
+		prefs->Online = FALSE;
+		prefs->Pending = 0;
+
+		memset( &prefs->Status, 0, sizeof( prefs->Status ) );
+
 		return ( FALSE );
 	}
 
+	prefs->Online = TRUE;
+	prefs->StartTicks = 0;
 	prefs->Status = prefs->Message->Data.Status;
 
 	return ( TRUE );
@@ -516,7 +781,7 @@ Mix_ApplyPrefs( struct MixPrefs *prefs, U32 operation, U32 slot, U32 value )
 	message->Epoch = ( tracks && prefs->Pending ) ? prefs->PendingEpoch : 0;
 	message->GuardEpoch = 0;
 	message->Token = 0;
-	title = "USB2Audio Sound";
+	title = "USB2Mixer";
 
 	if ( ( operation == MIX_ROUTE ) || ( operation == MIX_GAIN ) || ( operation == MIX_MUTE ) )
 	{
@@ -537,14 +802,22 @@ Mix_ApplyPrefs( struct MixPrefs *prefs, U32 operation, U32 slot, U32 value )
 		}
 	}
 
+	if ( ( operation == MIX_OUTPUT_GAIN ) || ( operation == MIX_OUTPUT_MUTE ) )
+	{
+		message->Stream = prefs->Device;
+		message->GuardEpoch = prefs->Status.Epoch;
+
+		memcpy( message->Data.ID, Mix_StatusOutput( &prefs->Status, prefs->Device )->ID, sizeof( message->Data.ID ) );
+	}
+
 	if ( ! Mix_Send( message ) )
 	{
-		title = "USB2Audio Sound - Server stopped";
+		title = "USB2Mixer - Server stopped";
 		prefs->Pending = 0;
 	}
 	else if ( ( tracks ) && ( message->Result == MIX_RETRY ) && ( prefs->PendingTicks < 10 ) )
 	{
-		title = "USB2Audio Sound - Checking output";
+		title = "USB2Mixer - Checking output";
 		prefs->Pending = operation;
 		prefs->PendingStream = slot;
 		prefs->PendingValue = value;
@@ -567,7 +840,7 @@ Mix_ApplyPrefs( struct MixPrefs *prefs, U32 operation, U32 slot, U32 value )
 		}
 		else if ( prefs->Pending )
 		{
-			title = "USB2Audio Sound - Checking output";
+			title = "USB2Mixer - Checking output";
 		}
 	}
 
@@ -576,25 +849,161 @@ Mix_ApplyPrefs( struct MixPrefs *prefs, U32 operation, U32 slot, U32 value )
 
 // --
 
+static BOOL
+Mix_SetAHILevel( struct MixPrefs *prefs, U32 unit, U32 gadget, U32 value, BOOL save )
+{
+	struct USB2_AHIPlaybackControl control;
+
+	U32 current;
+
+	if ( ( ! prefs->USB ) ||
+		( prefs->USB->USB2_Attr_Get( unit, USB2Tag_Attr_AHIUnitControl, &current, sizeof( current ) ) != sizeof( current ) ) )
+	{
+		return ( FALSE );
+	}
+
+	control.Expected = current;
+	control.Level = current;
+	control.Save = save;
+
+	switch ( gadget )
+	{
+		case MIX_GADGET_MASTER:
+		case MIX_GADGET_MIC:
+		case MIX_GADGET_OUTPUT_GAIN:
+			control.Level = ( current & USB2_AHI_PLAYBACK_MUTED ) | value;
+			break;
+
+		case MIX_GADGET_MASTER_MUTE:
+		case MIX_GADGET_MIC_MUTE:
+		case MIX_GADGET_OUTPUT_MUTE:
+			control.Level = ( current & ~USB2_AHI_PLAYBACK_MUTED ) | ( value ? USB2_AHI_PLAYBACK_MUTED : 0 );
+			break;
+	}
+
+	return ( prefs->USB->USB2_Attr_Set( unit, USB2Tag_Attr_AHIUnitControl, &control, sizeof( control ) ) == sizeof( control ) );
+}
+
+// --
+
+static BOOL
+Mix_StartFromPanel( void )
+{
+	char path[512];
+	char command[sizeof( path ) * 2 + 16];
+	char *dest;
+	const char *source;
+	BPTR lock;
+	BOOL resolved;
+
+	lock = Lock( "PROGDIR:USB2Mixer", ACCESS_READ );
+
+	if ( ! lock )
+	{
+		lock = Lock( "SYS:Tools/USB2Mixer", ACCESS_READ );
+	}
+
+	if ( ! lock )
+	{
+		return ( FALSE );
+	}
+
+	resolved = NameFromLock( lock, path, sizeof( path ) );
+
+	UnLock( lock );
+
+	if ( ! resolved )
+	{
+		return ( FALSE );
+	}
+
+	dest = command;
+	*dest++ = '"';
+
+	for( source = path; *source; source++ )
+	{
+		if ( ( *source == '\n' ) || ( *source == '\r' ) )
+		{
+			return ( FALSE );
+		}
+
+		if ( ( *source == '"' ) || ( *source == '*' ) )
+		{
+			*dest++ = '*';
+		}
+
+		*dest++ = *source;
+	}
+
+	strcpy( dest, "\" SERVER" );
+
+	return ( SystemTags( command, SYS_Asynch, TRUE, TAG_END ) == 0 );
+}
+
+// --
+
 static void
-Mix_PrefsEvent( struct MixPrefs *prefs, U32 choice )
+Mix_PrefsEvent( struct MixPrefs *prefs, U32 choice, U16 code )
 {
 	ULONG value;
 	ULONG attr;
 	U32 operation;
+	U32 source;
+	U32 unit;
+	BOOL saved;
 
 	operation = 0;
 	attr = 0;
 	value = 0;
 
+	source = choice;
+
+	if ( code == MIXF_MUTE_CHANGED )
+	{
+		switch ( choice )
+		{
+			case MIX_GADGET_MASTER: choice = MIX_GADGET_MASTER_MUTE; break;
+			case MIX_GADGET_MIC: choice = MIX_GADGET_MIC_MUTE; break;
+			case MIX_GADGET_OUTPUT_GAIN: choice = MIX_GADGET_OUTPUT_MUTE; break;
+			case MIX_GADGET_GAIN: choice = MIX_GADGET_MUTE; break;
+		}
+	}
+
 	switch( choice )
 	{
 		case MIX_GADGET_DEFAULT: operation = MIX_DEFAULT; attr = CHOOSER_Selected; break;
-		case MIX_GADGET_MASTER: operation = MIX_MASTER; attr = SLIDER_Level; break;
+		case MIX_GADGET_MASTER: operation = MIX_MASTER; attr = MIXF_Level; break;
+		case MIX_GADGET_MASTER_MUTE: operation = MIX_MASTER_MUTE; attr = MIXF_Muted; break;
+		case MIX_GADGET_MIC: attr = MIXF_Level; break;
+		case MIX_GADGET_MIC_MUTE: attr = MIXF_Muted; break;
+		case MIX_GADGET_OUTPUT_GAIN: operation = MIX_OUTPUT_GAIN; attr = MIXF_Level; break;
+		case MIX_GADGET_OUTPUT_MUTE: operation = MIX_OUTPUT_MUTE; attr = MIXF_Muted; break;
+		case MIX_GADGET_OUTPUT:
+		{
+			if ( ( GetAttr( CHOOSER_Selected, prefs->Gadgets[source], &value ) ) && ( value < MIX_DEVICE_COUNT ) )
+			{
+				prefs->Device = value;
+			}
+
+			break;
+		}
 		case MIX_GADGET_LOSS: operation = MIX_LOSS_POLICY; attr = CHECKBOX_Checked; break;
 		case MIX_GADGET_ROUTE: operation = MIX_ROUTE; attr = CHOOSER_Selected; break;
-		case MIX_GADGET_GAIN: operation = MIX_GAIN; attr = SLIDER_Level; break;
-		case MIX_GADGET_MUTE: operation = MIX_MUTE; attr = CHECKBOX_Checked; break;
+		case MIX_GADGET_GAIN: operation = MIX_GAIN; attr = MIXF_Level; break;
+		case MIX_GADGET_MUTE: operation = MIX_MUTE; attr = MIXF_Muted; break;
+		case MIX_GADGET_START:
+		{
+			if ( Mix_StartFromPanel() )
+			{
+				prefs->StartTicks = 100;
+			}
+			else
+			{
+				SetWindowTitles( prefs->Window, "USB2Mixer - Could not start server", (CONST_STRPTR) -1 );
+			}
+
+			break;
+		}
 		case MIX_GADGET_TEST: operation = MIX_TEST_SOUND; break;
 		case MIX_GADGET_RECONNECT:
 		{
@@ -610,7 +1019,7 @@ Mix_PrefsEvent( struct MixPrefs *prefs, U32 choice )
 
 		case MIX_GADGET_PROGRAM:
 		{
-			if ( ( GetAttr( CHOOSER_Selected, prefs->Gadgets[choice], & value ) ) && ( value < prefs->ProgramCount ) )
+			if ( ( GetAttr( CHOOSER_Selected, prefs->Gadgets[source], & value ) ) && ( value < prefs->ProgramCount ) )
 			{
 				prefs->Selected = prefs->ProgramSlots[value];
 			}
@@ -625,22 +1034,77 @@ Mix_PrefsEvent( struct MixPrefs *prefs, U32 choice )
 				break;
 			}
 
-			if ( ( Mix_QueryPrefs( prefs ) ) && ( Mix_SaveConfig( & prefs->Status ) ) )
+			saved = TRUE;
+
+			if ( prefs->SpeakerAvailable )
 			{
-				SetWindowTitles( prefs->Window, "USB2Audio Sound - Settings saved", (CONST_STRPTR) -1 );
+				saved = Mix_SetAHILevel( prefs, 0, choice, 0, TRUE );
+			}
+
+			if ( prefs->MicAvailable )
+			{
+				saved = Mix_SetAHILevel( prefs, 1, choice, 0, TRUE ) && saved;
+			}
+
+			if ( prefs->USB )
+			{
+				for( unit = 2; unit < USB2_AHI_UNIT_COUNT; unit++ )
+				{
+					if ( prefs->Units[unit].ID[0] )
+					{
+						saved = Mix_SetAHILevel( prefs, unit, choice, 0, TRUE ) && saved;
+					}
+				}
+			}
+
+			if ( Mix_QueryPrefs( prefs ) )
+			{
+				saved = Mix_SaveConfig( &prefs->Status ) && saved;
+			}
+
+			if ( saved )
+			{
+				SetWindowTitles( prefs->Window, "USB2Mixer - Settings saved", (CONST_STRPTR) -1 );
 			}
 			else
 			{
-				SetWindowTitles( prefs->Window, "USB2Audio Sound - Could not save settings", (CONST_STRPTR) -1 );
+				SetWindowTitles( prefs->Window, "USB2Mixer - Could not save settings", (CONST_STRPTR) -1 );
 			}
 
 			break;
 		}
 	}
 
-	if ( ( operation ) && ( ( ! attr ) || ( GetAttr( attr, prefs->Gadgets[choice], & value ) ) ) )
+	unit = USB2_AHI_UNIT_COUNT;
+
+	if ( ( prefs->SpeakerAvailable ) && ( ( choice == MIX_GADGET_MASTER ) || ( choice == MIX_GADGET_MASTER_MUTE ) ) )
 	{
-		prefs->GadgetValues[choice] = ~0UL;
+		unit = 0;
+	}
+	else if ( ( choice == MIX_GADGET_MIC ) || ( choice == MIX_GADGET_MIC_MUTE ) )
+	{
+		unit = 1;
+	}
+	else if ( ( prefs->Device >= MIX_OUTPUTS ) && ( ( choice == MIX_GADGET_OUTPUT_GAIN ) || ( choice == MIX_GADGET_OUTPUT_MUTE ) ) )
+	{
+		unit = prefs->Device - MIX_OUTPUTS + 2;
+	}
+
+	if ( unit < USB2_AHI_UNIT_COUNT )
+	{
+		if ( GetAttr( attr, prefs->Gadgets[source], &value ) )
+		{
+			prefs->GadgetValues[source] = ~0UL;
+
+			if ( ! Mix_SetAHILevel( prefs, unit, choice, value, FALSE ) )
+			{
+				DisplayBeep( prefs->Window->WScreen );
+			}
+		}
+	}
+	else if ( ( operation ) && ( ( ! attr ) || ( GetAttr( attr, prefs->Gadgets[source], & value ) ) ) )
+	{
+		prefs->GadgetValues[source] = ~0UL;
 
 		if ( ( operation == MIX_DEFAULT ) || ( operation == MIX_ROUTE ) || ( operation == MIX_TEST_SOUND ) )
 		{
@@ -651,10 +1115,9 @@ Mix_PrefsEvent( struct MixPrefs *prefs, U32 choice )
 		Mix_ApplyPrefs( prefs, operation, prefs->Selected, value );
 	}
 
-	if ( Mix_QueryPrefs( prefs ) )
-	{
-		Mix_Refresh( prefs );
-	}
+	Mix_QueryPrefs( prefs );
+
+	Mix_Refresh( prefs );
 }
 
 // --
@@ -664,14 +1127,14 @@ Mix_ArmPrefsTimer( struct MixPrefs *prefs )
 {
 	prefs->Timer.Request.io_Command = TR_ADDREQUEST;
 	prefs->Timer.Time.Seconds = 0;
-	prefs->Timer.Time.Microseconds = 500000;
+	prefs->Timer.Time.Microseconds = 100000;
 
 	SendIO( & prefs->Timer.Request );
 }
 
 // --
 
-static void
+static BOOL
 Mix_RunPrefs( struct MixPrefs *prefs, Object *window )
 {
 	ULONG event;
@@ -679,8 +1142,10 @@ Mix_RunPrefs( struct MixPrefs *prefs, Object *window )
 	ULONG signals;
 	UWORD code;
 	BOOL closing;
+	BOOL changeView;
 
 	closing = FALSE;
+	changeView = FALSE;
 	mask = prefs->WindowMask | ( 1UL << prefs->Ticks->mp_SigBit ) | SIGBREAKF_CTRL_C;
 
 	Mix_ArmPrefsTimer( prefs );
@@ -696,7 +1161,9 @@ Mix_RunPrefs( struct MixPrefs *prefs, Object *window )
 
 		while (( event = IDoMethod( window, WM_HANDLEINPUT, & code ) ) != WMHI_LASTMSG )
 		{
-			if ( ( event & WMHI_CLASSMASK ) == WMHI_CLOSEWINDOW )
+			if ( ( ( event & WMHI_CLASSMASK ) == WMHI_CLOSEWINDOW ) ||
+				( ( ( event & WMHI_CLASSMASK ) == WMHI_INACTIVE ) && ( prefs->Compact ) ) ||
+				( ( ( event & WMHI_CLASSMASK ) == WMHI_RAWKEY ) && ( code == 0x45 ) ) )
 			{
 				closing = TRUE;
 				break;
@@ -704,7 +1171,15 @@ Mix_RunPrefs( struct MixPrefs *prefs, Object *window )
 
 			if ( ( event & WMHI_CLASSMASK ) == WMHI_GADGETUP )
 			{
-				Mix_PrefsEvent( prefs, event & WMHI_GADGETMASK );
+				if ( ( event & WMHI_GADGETMASK ) == MIX_GADGET_VIEW )
+				{
+					changeView = TRUE;
+					closing = TRUE;
+
+					break;
+				}
+
+				Mix_PrefsEvent( prefs, event & WMHI_GADGETMASK, code );
 			}
 		}
 
@@ -714,18 +1189,27 @@ Mix_RunPrefs( struct MixPrefs *prefs, Object *window )
 
 			if ( prefs->Timer.Request.io_Error )
 			{
-				return;
+				return ( FALSE );
 			}
 
-			if ( prefs->Pending )
+			if ( Mix_FaderActive( prefs ) )
+			{
+				Mix_ArmPrefsTimer( prefs );
+
+				continue;
+			}
+
+			if ( prefs->Pending && ( ++prefs->RetryTick % 5 == 0 ) )
 			{
 				Mix_ApplyPrefs( prefs, prefs->Pending, prefs->PendingStream, prefs->PendingValue );
 			}
 
-			if ( ! Mix_QueryPrefs( prefs ) )
+			if ( prefs->StartTicks )
 			{
-				return;
+				prefs->StartTicks--;
 			}
+
+			Mix_QueryPrefs( prefs );
 
 			Mix_Refresh( prefs );
 
@@ -739,20 +1223,99 @@ Mix_RunPrefs( struct MixPrefs *prefs, Object *window )
 	}
 
 	WaitIO( & prefs->Timer.Request );
+
+	return ( changeView );
+}
+
+// --
+
+static BOOL
+Mix_OpenView( struct MixPrefs *prefs, BOOL *changeView )
+{
+	Object *layout;
+	Object *window;
+
+	BOOL built;
+	BOOL opened;
+
+	*changeView = FALSE;
+
+	memset( prefs->Gadgets, 0, sizeof( prefs->Gadgets ) );
+
+	memset( prefs->GadgetValues, 0xff, sizeof( prefs->GadgetValues ) );
+
+	memset( prefs->GadgetDisabled, 0xff, sizeof( prefs->GadgetDisabled ) );
+
+	layout = NewObject( prefs->Classes[MIX_CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
+		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
+
+	if ( ! layout )
+	{
+		return ( FALSE );
+	}
+
+	if ( prefs->Compact )
+	{
+		built = Mix_BuildVolume( prefs, layout );
+	}
+	else
+	{
+		Mix_Choices( prefs );
+
+		built = Mix_BuildPrefs( prefs, layout );
+	}
+
+	if ( ! built )
+	{
+		DisposeObject( layout );
+
+		return ( FALSE );
+	}
+
+	window = NewObject( prefs->Classes[MIX_CLASS_WINDOW], NULL, WA_Title, prefs->Compact ? "Sound" : "USB2Mixer",
+		WA_Width, prefs->Compact ? 270 : 540, WA_AutoAdjust, TRUE, WA_Activate, TRUE, WA_DragBar, TRUE,
+		WA_DepthGadget, ! prefs->Compact, WA_CloseGadget, TRUE,
+		WINDOW_Position, prefs->Compact ? WPOS_CENTERMOUSE : WPOS_CENTERSCREEN,
+		WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP | IDCMP_RAWKEY | IDCMP_INACTIVEWINDOW, TAG_END );
+
+	if ( ! window )
+	{
+		DisposeObject( layout );
+
+		return ( FALSE );
+	}
+
+	SetAttrs( window, WINDOW_Layout, layout, TAG_END );
+
+	prefs->Window = (PTR) IDoMethod( window, WM_OPEN, NULL );
+
+	opened = ( prefs->Window ) && ( GetAttr( WINDOW_SigMask, window, &prefs->WindowMask ) ) && ( prefs->WindowMask );
+
+	if ( opened )
+	{
+		Mix_Refresh( prefs );
+
+		*changeView = Mix_RunPrefs( prefs, window );
+	}
+
+	DisposeObject( window );
+
+	prefs->Window = NULL;
+
+	return ( opened );
 }
 
 // --
 
 S32
-Mix_Preferences( struct MixMessage *message )
+Mix_Preferences( struct MixMessage *message, BOOL compact )
 {
 	struct MixPrefs *prefs;
 	struct Library *intuition;
-	Object *layout;
-	Object *window;
 
 	U32 index;
 	S32 result;
+	BOOL changeView;
 
 	prefs = AllocVecTags( sizeof( *prefs ), AVT_ClearWithValue, 0, TAG_END );
 
@@ -763,20 +1326,11 @@ Mix_Preferences( struct MixMessage *message )
 
 	prefs->Message = message;
 	prefs->Selected = MIX_ANY_STREAM;
-	layout = NULL;
-	window = NULL;
+	prefs->Compact = compact;
 	result = RETURN_FAIL;
 
-	memset( prefs->GadgetValues, 0xff, sizeof( prefs->GadgetValues ) );
 
-	memset( prefs->GadgetDisabled, 0xff, sizeof( prefs->GadgetDisabled ) );
-
-	if ( ! Mix_QueryPrefs( prefs ) )
-	{
-		FreeVec( prefs );
-
-		return ( result );
-	}
+	Mix_QueryPrefs( prefs );
 
 	intuition = OpenLibrary( "intuition.library", 50 );
 
@@ -790,6 +1344,34 @@ Mix_Preferences( struct MixMessage *message )
 	IIntuition = (PTR) GetInterface( intuition, "main", 1, NULL );
 
 	if ( ! IIntuition )
+	{
+		goto bailout;
+	}
+
+	prefs->Graphics = OpenLibrary( "graphics.library", 50 );
+
+	if ( ! prefs->Graphics )
+	{
+		goto bailout;
+	}
+
+	IGraphics = (PTR) GetInterface( prefs->Graphics, "main", 1, NULL );
+
+	if ( ! IGraphics )
+	{
+		goto bailout;
+	}
+
+	prefs->Fader = Mix_MakeFaderClass( FALSE );
+
+	if ( ! prefs->Fader )
+	{
+		goto bailout;
+	}
+
+	prefs->CompactFader = Mix_MakeFaderClass( TRUE );
+
+	if ( ! prefs->CompactFader )
 	{
 		goto bailout;
 	}
@@ -812,6 +1394,18 @@ Mix_Preferences( struct MixMessage *message )
 		goto bailout;
 	}
 
+	prefs->USBRequest.io_Message.mn_Length = sizeof( prefs->USBRequest );
+	prefs->USBRequest.io_Message.mn_ReplyPort = prefs->Ticks;
+
+	if ( ! OpenDevice( "usb2.device", 0, &prefs->USBRequest, 0 ) )
+	{
+		prefs->USB = (PTR) GetInterface( (PTR) prefs->USBRequest.io_Device, "main", 1, NULL );
+	}
+	else
+	{
+		prefs->USBRequest.io_Device = NULL;
+	}
+
 	prefs->Timer.Request.io_Message.mn_Length = sizeof( prefs->Timer );
 	prefs->Timer.Request.io_Message.mn_ReplyPort = prefs->Ticks;
 
@@ -822,46 +1416,40 @@ Mix_Preferences( struct MixMessage *message )
 
 	strcpy( prefs->ActualLabel, "Idle" );
 
-	Mix_Choices( prefs );
-
-	layout = NewObject( prefs->Classes[MIX_CLASS_LAYOUT], NULL, LAYOUT_Orientation, LAYOUT_ORIENT_VERT,
-		LAYOUT_SpaceInner, TRUE, LAYOUT_SpaceOuter, TRUE, TAG_END );
-
-	if ( ( layout ) && ( Mix_BuildPrefs( prefs, layout ) ) )
+	if ( ! USB2_ReadAudioUnitChoices( IDOS, IExec, prefs->Units, FALSE ) )
 	{
-		window = NewObject( prefs->Classes[MIX_CLASS_WINDOW], NULL, WA_Title, "USB2Audio Sound",
-			WA_Width, 540, WA_AutoAdjust, TRUE, WA_Activate, TRUE, WA_DragBar, TRUE, WA_DepthGadget, TRUE,
-			WA_CloseGadget, TRUE, WINDOW_Position, WPOS_CENTERSCREEN, WA_IDCMP, IDCMP_CLOSEWINDOW | IDCMP_GADGETUP, TAG_END );
+		USB2_ReadAudioUnitChoices( IDOS, IExec, prefs->Units, TRUE );
+	}
 
-		if ( window )
+	for( index = 0; index < MIX_AHI_DEVICES; index++ )
+	{
+		snprintf( prefs->AHIOutputLabels[index], sizeof( prefs->AHIOutputLabels[index] ), "AHI %lu: %s",
+			(unsigned long) index + 2, prefs->Units[index + 2].Name[0] ? prefs->Units[index + 2].Name : "unassigned" );
+		prefs->Devices[MIX_OUTPUTS + index] = prefs->AHIOutputLabels[index];
+	}
+
+	do
+	{
+		result = Mix_OpenView( prefs, &changeView ) ? RETURN_OK : RETURN_FAIL;
+
+		if ( changeView )
 		{
-			SetAttrs( window, WINDOW_Layout, layout, TAG_END );
-
-			layout = NULL;
-			prefs->Window = (PTR) IDoMethod( window, WM_OPEN, NULL );
-
-			if ( ( prefs->Window ) && ( GetAttr( WINDOW_SigMask, window, & prefs->WindowMask ) ) && ( prefs->WindowMask ) )
-			{
-				Mix_Refresh( prefs );
-
-				Mix_RunPrefs( prefs, window );
-
-				result = RETURN_OK;
-			}
+			prefs->Compact = ! prefs->Compact;
 		}
 	}
+	while( changeView );
 
 	CloseDevice( & prefs->Timer.Request );
 
 bailout:
-	if ( window )
+	if ( prefs->USB )
 	{
-		DisposeObject( window );
+		DropInterface( (PTR) prefs->USB );
 	}
 
-	if ( layout )
+	if ( prefs->USBRequest.io_Device )
 	{
-		DisposeObject( layout );
+		CloseDevice( &prefs->USBRequest );
 	}
 
 	if ( prefs->Ticks )
@@ -875,6 +1463,28 @@ bailout:
 		{
 			CloseClass( prefs->Libraries[index - 1] );
 		}
+	}
+
+	if ( prefs->Fader )
+	{
+		FreeClass( prefs->Fader );
+	}
+
+	if ( prefs->CompactFader )
+	{
+		FreeClass( prefs->CompactFader );
+	}
+
+	if ( IGraphics )
+	{
+		DropInterface( (PTR) IGraphics );
+
+		IGraphics = NULL;
+	}
+
+	if ( prefs->Graphics )
+	{
+		CloseLibrary( prefs->Graphics );
 	}
 
 	if ( IIntuition )

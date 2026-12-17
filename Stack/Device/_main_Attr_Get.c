@@ -272,11 +272,28 @@ PTR mem;
 			break;
 		}
 
+		case USB2Tag_Attr_AHIUnitPeak:
+		{
+			if ( ( id >= USB2_AHI_UNIT_COUNT * 2 ) || ( ( buffer ) && ( buffersize < sizeof( value ) ) ) )
+			{
+				return ( 0 );
+			}
+
+			if ( buffer )
+			{
+				value = __atomic_load_n( &usbbase->usb_AHIUnitPeaks[id], __ATOMIC_RELAXED );
+
+				MEM_COPY( &value, buffer, sizeof( value ) );
+			}
+
+			return ( sizeof( value ) );
+		}
+
 		case USB2Tag_Attr_AHIPlaybackVolume:
 		case USB2Tag_Attr_AHIPlaybackControl:
 		case USB2Tag_Attr_AHIUnitLevel:
 		{
-			if ( ( id >= ( ( tag == USB2Tag_Attr_AHIUnitLevel ) ? USB2_AHI_UNIT_COUNT : 1 ) ) ||
+			if ( ( id >= ( ( tag == USB2Tag_Attr_AHIPlaybackVolume ) ? 1 : USB2_AHI_UNIT_COUNT ) ) ||
 				( ( buffer ) && ( buffersize < sizeof( value ) ) ) )
 			{
 				return ( 0 );

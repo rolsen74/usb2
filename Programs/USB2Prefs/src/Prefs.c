@@ -36,6 +36,7 @@
 #include <interfaces/usb2media.h>
 #include <interfaces/usb2eth.h>
 #include <interfaces/usb2port.h>
+#include <interfaces/wb.h>
 #include <proto/dos.h>
 #include <proto/exec.h>
 #include <proto/intuition.h>
@@ -279,7 +280,7 @@ struct Manager
 
 struct IntuitionIFace *IIntuition;
 
-static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.37 (16.12.2026)";
+static const char Version[] __attribute__((used)) = "\0$VER: USB2Prefs 1.38 (17.12.2026)";
 static const char *const ClassNames[] =
 {
 	"window.class",
@@ -4683,13 +4684,6 @@ OpenUSBStack( struct Manager *manager )
 {
 	struct IORequest *request;
 
-	U32 unit;
-
-	for( unit = 0; unit < USB2_AHI_UNIT_COUNT; unit++ )
-	{
-		manager->AudioVolume[unit] = USB2_AHI_PLAYBACK_VOLUME_FULL;
-	}
-
 	request = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_ReplyPort, manager->Port,
 		ASOIOR_Size, sizeof( *request ), TAG_END );
 
@@ -4708,6 +4702,19 @@ OpenUSBStack( struct Manager *manager )
 	manager->USBStackIO = request;
 
 	manager->USBStack = (PTR) GetInterface( (PTR) request->io_Device, "main", 1, NULL );
+}
+
+// --
+
+static void
+LoadStackAudioLevels( struct Manager *manager )
+{
+	U32 unit;
+
+	for( unit = 0; unit < USB2_AHI_UNIT_COUNT; unit++ )
+	{
+		manager->AudioVolume[unit] = USB2_AHI_PLAYBACK_VOLUME_FULL;
+	}
 
 	manager->AudioVolumeSupported = ( manager->USBStack ) && ( manager->Classes[CLASS_SLIDER] ) &&
 		( manager->USBStack->USB2_Attr_Get( 0, USB2Tag_Attr_AHIUnitLevel, NULL, 0 ) == sizeof( U32 ) );
@@ -5117,8 +5124,40 @@ RunWindow( struct Manager *manager )
 
 // --
 
+static BOOL
+OpenVolume( void )
+{
+	struct Library *base;
+	struct WorkbenchIFace *workbench;
+
+	BOOL opened;
+
+	opened = FALSE;
+
+	base = OpenLibrary( "workbench.library", 50 );
+
+	if ( base )
+	{
+		workbench = (PTR) GetInterface( base, "main", 1, NULL );
+
+		if ( workbench )
+		{
+			opened = ( workbench->OpenWorkbenchObjectA( "PROGDIR:/Tools/USB2Mixer", NULL ) ) ||
+				( workbench->OpenWorkbenchObjectA( "SYS:Tools/USB2Mixer", NULL ) );
+
+			DropInterface( (PTR) workbench );
+		}
+
+		CloseLibrary( base );
+	}
+
+	return ( opened );
+}
+
+// --
+
 int
-main( void )
+main( int argc, char **argv )
 {
 	struct Manager manager;
 	struct Library *intuition;
@@ -5157,12 +5196,28 @@ main( void )
 		goto done;
 	}
 
+	if ( ( argc == 2 ) && ( ! strcasecmp( argv[1], "VOLUME" ) ) )
+	{
+		if ( OpenVolume() )
+		{
+			result = RETURN_OK;
+		}
+		else
+		{
+			ShowError( &manager, "Could not open USB2Mixer. Look for it in the USB2 Tools drawer." );
+		}
+
+		goto done;
+	}
+
 	manager.Port = AllocSysObjectTags( ASOT_PORT, TAG_END );
 
 	if ( ! manager.Port )
 	{
 		goto done;
 	}
+
+	OpenUSBStack( & manager );
 
 	manager.IO = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Size, sizeof( *manager.IO ),
 		ASOIOR_ReplyPort, manager.Port, TAG_END );
@@ -5219,7 +5274,7 @@ main( void )
 
 	OpenWiFi( & manager );
 
-	OpenUSBStack( & manager );
+	LoadStackAudioLevels( & manager );
 
 	LoadDevicePolicies( & manager );
 

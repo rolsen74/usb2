@@ -25,8 +25,8 @@
 // --
 
 #define DRIVER_NAME "usb2.audio"
-#define DRIVER_REVISION 30
-#define DRIVER_ID DRIVER_NAME " 6.30 (02.12.2026)\r\n"
+#define DRIVER_REVISION 32
+#define DRIVER_ID DRIVER_NAME " 6.32 (17.12.2026)\r\n"
 #define WORKER_NAME "USB2 AHI playback"
 #define OUTPUT_NAME "USB audio"
 #define OUTPUT_VOLUME_FULL USB2_AHI_GAIN_UNITY
@@ -475,6 +475,8 @@ Playback_MasterGain( struct Playback *play )
 	const char *transport;
 	U32 state;
 	U32 percent;
+	U32 device;
+	U32 combined;
 	U32 gain;
 	BOOL available;
 
@@ -483,10 +485,10 @@ Playback_MasterGain( struct Playback *play )
 
 	if ( play->Stack )
 	{
-		available = play->Stack->USB2_Attr_Get( play->Route.Preset, USB2Tag_Attr_AHIUnitLevel,
+		available = play->Stack->USB2_Attr_Get( 0, USB2Tag_Attr_AHIUnitLevel,
 			&state, sizeof( state ) ) == sizeof( state );
 
-		if ( ( ! available ) && ( ! play->Route.Preset ) )
+		if ( ! available )
 		{
 			available = ( play->Stack->USB2_Attr_Get( 0, USB2Tag_Attr_AHIPlaybackControl,
 				&state, sizeof( state ) ) == sizeof( state ) ) ||
@@ -505,7 +507,19 @@ Playback_MasterGain( struct Playback *play )
 		percent = ( state & USB2_AHI_PLAYBACK_MUTED ) ? 0 : state;
 	}
 
-	gain = __atomic_load_n( & play->Volume, __ATOMIC_RELAXED ) * percent / USB2_AHI_PLAYBACK_VOLUME_FULL;
+	combined = percent * USB2_AHI_PLAYBACK_VOLUME_FULL;
+
+	if ( ( play->Stack ) && ( play->Route.Preset ) &&
+		( play->Stack->USB2_Attr_Get( play->Route.Preset, USB2Tag_Attr_AHIUnitLevel,
+			&device, sizeof( device ) ) == sizeof( device ) ) &&
+		( device <= USB2_AHI_PLAYBACK_VOLUME_FULL ) )
+	{
+		combined = percent * device;
+	}
+
+	percent = combined / USB2_AHI_PLAYBACK_VOLUME_FULL;
+	gain = __atomic_load_n( & play->Volume, __ATOMIC_RELAXED ) * combined /
+		( USB2_AHI_PLAYBACK_VOLUME_FULL * USB2_AHI_PLAYBACK_VOLUME_FULL );
 
 	if ( ( state != play->PlaybackTrim ) || ( gain != (U32) play->MixedVolume ) )
 	{
@@ -522,16 +536,17 @@ Playback_MasterGain( struct Playback *play )
 		{
 			DebugPrintF( "USB2 AHI: %s %s, unit %lu, playback volume %lu%%, %s, output gain $%08lx.\n",
 				transport, play->Route.Name, (ULONG) play->Route.Preset, (ULONG) percent,
-				percent ? "unmuted" : "muted", (ULONG) gain );
+				combined ? "unmuted" : "muted", (ULONG) gain );
 		}
 	}
 
-	return ( percent * OUTPUT_VOLUME_FULL / USB2_AHI_PLAYBACK_VOLUME_FULL );
+	return ( combined * OUTPUT_VOLUME_FULL /
+		( USB2_AHI_PLAYBACK_VOLUME_FULL * USB2_AHI_PLAYBACK_VOLUME_FULL ) );
 }
 
 // --
 
-static inline void
+static inline U32
 Playback_Encode( const struct Playback *play, U8 *dest, ULONG bytes, LONG sample, U32 gain )
 {
 	if ( gain != OUTPUT_VOLUME_FULL )
@@ -544,12 +559,16 @@ Playback_Encode( const struct Playback *play, U8 *dest, ULONG bytes, LONG sample
 	}
 
 	AudioPCM_Encode( dest, play->Route.Info.Format.Encoding, bytes, sample );
+
+	sample >>= 16;
+
+	return ( sample < 0 ? -sample : sample );
 }
 
 // --
 
 static BOOL
-Playback_Resample( struct Playback *play, struct PlaybackSource *source, U8 *dest, ULONG length, U32 gain )
+Playback_Resample( struct Playback *play, struct PlaybackSource *source, U8 *dest, ULONG length, U32 gain, U32 *peak )
 {
 	ULONG outputRate;
 	ULONG mixRate;
@@ -557,6 +576,7 @@ Playback_Resample( struct Playback *play, struct PlaybackSource *source, U8 *des
 	ULONG bytes;
 	LONG fraction;
 	LONG sample;
+	U32 magnitude;
 
 	outputRate = play->Route.Info.Format.SampleRate;
 	mixRate = play->Audio->ahiac_MixFreq;
@@ -600,7 +620,8 @@ Playback_Resample( struct Playback *play, struct PlaybackSource *source, U8 *des
 			sample = source->Current[channel] +
 				( ( (S64) source->Next[channel] - source->Current[channel] ) * fraction ) / 32768;
 
-			Playback_Encode( play, dest, bytes, sample, gain );
+			magnitude = Playback_Encode( play, dest, bytes, sample, gain );
+			*peak = MAX( *peak, magnitude );
 
 			dest += bytes;
 			length -= bytes;
@@ -621,12 +642,20 @@ Playback_Fill( struct Playback *play, struct PlaybackSource *source, U8 *dest, U
 	ULONG index;
 	LONG samples[2];
 	U32 gain;
+	U32 peak;
+	U32 magnitude;
 
 	gain = Playback_MasterGain( play );
+	peak = 0;
 
 	if ( play->Audio->ahiac_MixFreq != play->Route.Info.Format.SampleRate )
 	{
-		return ( Playback_Resample( play, source, dest, length, gain ) );
+		if ( ! Playback_Resample( play, source, dest, length, gain, &peak ) )
+		{
+			return ( FALSE );
+		}
+
+		length = 0;
 	}
 
 	bytes = AudioPCM_SampleBytes( play->Route.Info.Format.Encoding );
@@ -640,11 +669,17 @@ Playback_Fill( struct Playback *play, struct PlaybackSource *source, U8 *dest, U
 
 		for( index = 0; index < source->Channels; index++ )
 		{
-			Playback_Encode( play, dest, bytes, samples[index], gain );
+			magnitude = Playback_Encode( play, dest, bytes, samples[index], gain );
+			peak = MAX( peak, magnitude );
 
 			dest += bytes;
 			length -= bytes;
 		}
+	}
+
+	if ( ( play->Stack ) && ( play->Route.Preset < USB2_AHI_UNIT_COUNT ) )
+	{
+		play->Stack->USB2_Attr_Set( play->Route.Preset, USB2Tag_Attr_AHIUnitPeak, &peak, sizeof( peak ) );
 	}
 
 	return ( TRUE );

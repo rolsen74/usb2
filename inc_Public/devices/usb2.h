@@ -974,6 +974,9 @@ enum USB2CapsLockMode
 #define USB2Tag_Attr_PIDPoolInfo ( USB2Tag_Dummy + 307 )
 #define USB2Tag_Attr_USBAddress ( USB2Tag_Dummy + 308 ) // [G.] U32, assigned device address
 #define USB2Tag_Attr_ActiveAlternate ( USB2Tag_Dummy + 309 ) // [G.] U32, interface ID
+// [GS] AHI peak by unit. Capture IDs start at USB2_AHI_UNIT_COUNT.
+// Set takes 0..32768. Get returns the peak in the low word and a change counter above it.
+#define USB2Tag_Attr_AHIUnitPeak ( USB2Tag_Dummy + 310 )
 
 struct USB2_HIDPointerButtons
 {
@@ -1021,6 +1024,8 @@ struct USB2_AHIPlaybackVolume
 
 // Get returns the volume percentage with the mute bit. Set takes USB2_AHIPlaybackControl.
 #define USB2Tag_Attr_AHIPlaybackControl ( USB2Tag_Dummy + 290 )
+// The same control can address any USB2 AHI unit.
+#define USB2Tag_Attr_AHIUnitControl USB2Tag_Attr_AHIPlaybackControl
 #define USB2_AHI_PLAYBACK_MUTED 0x80U
 #define USB2_AHI_PLAYBACK_UNCONDITIONAL (~0U)
 
