@@ -352,7 +352,7 @@ Master_Show_Device_Alert ( struct USBBase * usbbase, const struct DeviceAlert * 
 
 	if ( IDOS->CreateNewProcTags (			//
 			 NP_Name, "USB2 Notifications", //
-			 NP_Child, FALSE,				//
+			 NP_Child, TRUE,				//
 			 NP_Cli, TRUE,					//
 			 NP_StackSize, 32768,			//
 			 NP_WindowPtr, (PTR)-1,			//
