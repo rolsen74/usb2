@@ -13,7 +13,7 @@
 // --
 
 static SEC_CODE void
-CopyResult( struct USB2MediaDevice *base, struct IOStdReq *request, const void *value, U32 length )
+CopyResult ( struct USB2MediaDevice * base, struct IOStdReq * request, const void * value, U32 length )
 {
 	if ( ( ! request->io_Data ) || ( request->io_Length < length ) )
 	{
@@ -22,7 +22,7 @@ CopyResult( struct USB2MediaDevice *base, struct IOStdReq *request, const void *
 		return;
 	}
 
-	base->IExec->CopyMem( value, request->io_Data, length );
+	base->IExec->CopyMem ( value, request->io_Data, length );
 
 	request->io_Actual = length;
 }
@@ -30,11 +30,11 @@ CopyResult( struct USB2MediaDevice *base, struct IOStdReq *request, const void *
 // --
 
 static SEC_CODE void
-FormatCommand( struct MediaBluetooth *stream, struct IOStdReq *request )
+FormatCommand ( struct MediaBluetooth * stream, struct IOStdReq * request )
 {
-	struct AudioEndpoint endpoint;
+	struct AudioEndpoint	 endpoint;
 	struct AudioPlaybackInfo info;
-	struct USB2MediaDevice *base;
+	struct USB2MediaDevice * base;
 
 	U32 value;
 
@@ -50,7 +50,7 @@ FormatCommand( struct MediaBluetooth *stream, struct IOStdReq *request )
 			}
 			else
 			{
-				MediaBluetooth_Stop( stream );
+				MediaBluetooth_Stop ( stream );
 			}
 
 			break;
@@ -60,28 +60,28 @@ FormatCommand( struct MediaBluetooth *stream, struct IOStdReq *request )
 		case AUDIO_CMD_QUERY:
 		case AUDIO_CMD_GET_PLAYBACK_INFO:
 		{
-			MediaBluetooth_Endpoint( base, &stream->Route, &endpoint, TRUE );
+			MediaBluetooth_Endpoint ( base, &stream->Route, &endpoint, TRUE );
 
 			if ( request->io_Command == AUDIO_CMD_QUERY_ENDPOINT )
 			{
-				CopyResult( base, request, &endpoint, sizeof( endpoint ) );
+				CopyResult ( base, request, &endpoint, sizeof ( endpoint ) );
 
 				break;
 			}
 
-			info.Format = endpoint.DefaultFormat;
+			info.Format			   = endpoint.DefaultFormat;
 			info.Format.SampleRate = stream->Rate;
-			info.IntervalUS = MEDIA_BT_BATCH_US;
-			info.PacketsPerWrite = 1;
-			info.MaxQueuedWrites = AUDIO_MAX_QUEUED_WRITES;
+			info.IntervalUS		   = MEDIA_BT_BATCH_US;
+			info.PacketsPerWrite   = 1;
+			info.MaxQueuedWrites   = AUDIO_MAX_QUEUED_WRITES;
 
 			if ( request->io_Command == AUDIO_CMD_QUERY )
 			{
-				CopyResult( base, request, &info.Format, sizeof( info.Format ) );
+				CopyResult ( base, request, &info.Format, sizeof ( info.Format ) );
 			}
 			else
 			{
-				CopyResult( base, request, &info, sizeof( info ) );
+				CopyResult ( base, request, &info, sizeof ( info ) );
 			}
 
 			break;
@@ -91,14 +91,14 @@ FormatCommand( struct MediaBluetooth *stream, struct IOStdReq *request )
 		case AUDIO_CMD_SET_RATE:
 		case AUDIO_CMD_SET_ENCODING:
 		{
-			if ( ( ! request->io_Data ) || ( request->io_Length < sizeof( value ) ) )
+			if ( ( ! request->io_Data ) || ( request->io_Length < sizeof ( value ) ) )
 			{
 				request->io_Error = IOERR_BADLENGTH;
 
 				break;
 			}
 
-			base->IExec->CopyMem( request->io_Data, &value, sizeof( value ) );
+			base->IExec->CopyMem ( request->io_Data, &value, sizeof ( value ) );
 
 			if ( request->io_Command == AUDIO_CMD_SET_ENCODING )
 			{
@@ -130,10 +130,10 @@ FormatCommand( struct MediaBluetooth *stream, struct IOStdReq *request )
 
 				stream->Rate = value;
 
-				MediaBluetooth_Stop( stream );
+				MediaBluetooth_Stop ( stream );
 			}
 
-			request->io_Actual = sizeof( value );
+			request->io_Actual = sizeof ( value );
 			break;
 		}
 
@@ -148,17 +148,17 @@ FormatCommand( struct MediaBluetooth *stream, struct IOStdReq *request )
 // --
 
 SEC_CODE void
-MediaBluetooth_BeginIO( struct USB2MediaDevice *base, struct IOStdReq *request )
+MediaBluetooth_BeginIO ( struct USB2MediaDevice * base, struct IOStdReq * request )
 {
-	struct MediaBluetooth *stream;
+	struct MediaBluetooth * stream;
 
 	BOOL queued;
 
 	request->io_Actual = 0;
-	request->io_Error = 0;
-	queued = FALSE;
+	request->io_Error  = 0;
+	queued			   = FALSE;
 
-	base->IExec->ObtainSemaphore( &base->Lock );
+	base->IExec->ObtainSemaphore ( &base->Lock );
 
 	stream = base->Bluetooth;
 
@@ -168,19 +168,19 @@ MediaBluetooth_BeginIO( struct USB2MediaDevice *base, struct IOStdReq *request )
 	}
 	else if ( ( request->io_Command == CMD_WRITE ) || ( request->io_Command == AUDIO_CMD_QUEUE_WRITE ) )
 	{
-		queued = MediaBluetooth_Queue( stream, request );
+		queued = MediaBluetooth_Queue ( stream, request );
 	}
 	else
 	{
-		FormatCommand( stream, request );
+		FormatCommand ( stream, request );
 	}
 
 	if ( ( ! queued ) && ( ! ( request->io_Flags & IOF_QUICK ) ) )
 	{
-		base->IExec->ReplyMsg( (PTR) request );
+		base->IExec->ReplyMsg ( (PTR)request );
 	}
 
-	base->IExec->ReleaseSemaphore( &base->Lock );
+	base->IExec->ReleaseSemaphore ( &base->Lock );
 }
 
 // --

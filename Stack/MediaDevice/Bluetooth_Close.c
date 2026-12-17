@@ -13,16 +13,16 @@
 // --
 
 SEC_CODE void
-MediaBluetooth_Close( struct USB2MediaDevice *base, struct IORequest *request )
+MediaBluetooth_Close ( struct USB2MediaDevice * base, struct IORequest * request )
 {
-	struct MediaBluetooth *stream;
-	struct ExecIFace *IExec;
+	struct MediaBluetooth * stream;
+	struct ExecIFace *		IExec;
 
 	IExec = base->IExec;
 
-	IExec->ObtainSemaphore( &base->Lock );
+	IExec->ObtainSemaphore ( &base->Lock );
 
-	stream = base->Bluetooth;
+	stream			 = base->Bluetooth;
 	request->io_Unit = NULL;
 
 	if ( stream )
@@ -31,17 +31,17 @@ MediaBluetooth_Close( struct USB2MediaDevice *base, struct IORequest *request )
 
 		if ( stream->Count )
 		{
-			MediaBluetooth_Stop( stream );
+			MediaBluetooth_Stop ( stream );
 		}
 
 		if ( stream->Worker )
 		{
-			IExec->Signal( stream->Worker, MEDIA_BT_WAKE );
+			IExec->Signal ( stream->Worker, MEDIA_BT_WAKE );
 		}
 	}
 
 	// The worker owns the stream until the outstanding Bluetooth2 call returns.
-	IExec->ReleaseSemaphore( &base->Lock );
+	IExec->ReleaseSemaphore ( &base->Lock );
 }
 
 // --
