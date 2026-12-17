@@ -17,7 +17,7 @@
 #include <devices/usb2deviceprefs.h>
 #include <devices/usb2defaults.h>
 #include <devices/usb2pcm.h>
-#include <usb2wifi.h>
+#include <libraries/usb2wifi.h>
 #include <gadgets/button.h>
 #include <gadgets/chooser.h>
 #include <gadgets/clicktab.h>
