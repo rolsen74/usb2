@@ -4,13 +4,12 @@ from __future__ import with_statement
 
 import os
 import re
-import shutil
 import stat
 import sys
 import time
 
 
-GROUPS = (
+INSTALL_GROUPS = (
     ("Stack", (
         "Kickstart/usb2.kmod",
     )),
@@ -61,9 +60,60 @@ COMPONENTS = (
 
 LAYOUT = "Kickstart/Kicklayout"
 STACK_MODULE = "Kickstart/usb2.kmod"
+CLASS_DIRECTORY = "Libs/USB2"
+CLASS_GROUPS = set(("AHI", "Drivers", "Libs"))
+# A path is USB2-owned. A (target, package source) pair requires matching contents.
+REMOVE_GROUPS = (
+    ("Stack", (STACK_MODULE,)),
+    ("AHI", (
+        "Devs/AHI/usb2.audio", "Devs/AudioModes/USB2",
+        "Libs/USB2/cls_Audio.Class", "Libs/USB2/cls_Audio.Driver",
+    )),
+    ("Drivers", (
+        "Devs/usb2audio.device", "Devs/usb2parallel.device", "Devs/usb2printer.device",
+        "Devs/usb2serial.device", "Devs/usb2video.device",
+        "Devs/Network/usb2ethernet.device", "Devs/Networks/usb2ethernet.device",
+        "Libs/USB2/cls_PTP.Class", "Libs/USB2/cls_PTP.Driver",
+        "Libs/USB2/cls_Printer.Class", "Libs/USB2/cls_Printer.Driver",
+        "Libs/USB2/cls_CDCACM.Class", "Libs/USB2/ser_FTDI.Class",
+        "Libs/USB2/ser_FTDI.Driver", "Libs/USB2/ser_PL2303.Class",
+        "Libs/USB2/ser_PL2303.Driver", "Libs/USB2/cls_Video.Class",
+        "Libs/USB2/cls_Video.Driver", "Libs/USB2/misc_PlayStationEye.Class",
+        "Libs/USB2/eth_AX88772.Class", "Libs/USB2/eth_AX88772.Driver",
+        "Libs/USB2/eth_Pegasus.Class", "Libs/USB2/eth_Pegasus.Driver",
+        "Libs/USB2/eth_RTL8152.Class", "Libs/USB2/eth_RTL8152.Driver",
+        "Libs/USB2/pci_E1000.Driver", "Libs/USB2/pci_E1000E.Driver",
+        "Libs/USB2/pci_RTL8139.Driver", "Libs/USB2/misc_Wacom.Class",
+        "Libs/USB2/misc_Wacom.Driver",
+    )),
+    ("Libs", (
+        "Devs/Networks/usb2ethernet.device",
+        "Devs/Firmware/rt2870.bin", "Devs/Firmware/rt2870.licence",
+        "Devs/Firmware/rtl8188eufw.bin", "Devs/Firmware/rtl8188eufw.licence",
+        "Devs/Firmware/rtw8821a_fw.bin", "Devs/Firmware/rtw8821a_fw.licence",
+        "Devs/Firmware/rtw8821c_fw.bin", "Devs/Firmware/rtw8821c_fw.licence",
+        "Libs/USB2/eth_RT2870.Class", "Libs/USB2/eth_RT2870.Driver",
+        "Libs/USB2/eth_RTL8188EU.Class", "Libs/USB2/eth_RTL8188EU.Driver",
+        ("Libs/usb2wifi.library", "Libs/usb2wifi.library"),
+        ("Libs/usb2wpa.library", "Libs/usb2wpa.library"),
+        ("Libs/usb2wpa2.library", "Libs/usb2wpa2.library"),
+        ("Libs/usb2wpa3.library", "Libs/usb2wpa3.library"),
+    )),
+    ("Prefs", (
+        ("Prefs/USB2", "Prefs/USB2"),
+        ("Prefs/USB2.info", "Prefs/USB2.info"),
+    )),
+    ("Tools", (
+        ("Tools/USB2", "Prefs/USB2"), ("Tools/USB2.info", "Prefs/USB2.info"),
+        ("Tools/USB2Mixer", "Tools/USB2Mixer"), ("Tools/USB2Mixer.info", "Tools/USB2Mixer.info"),
+        ("Tools/USB2Analyzer", "Tools/USB2Analyzer"), ("Tools/USB2Analyzer.info", "Tools/USB2Analyzer.info"),
+        ("Tools/USB2SDR", "Tools/USB2SDR"), ("Tools/USB2SDR.info", "Tools/USB2SDR.info"),
+        ("Tools/USB2Video", "Tools/USB2Video"), ("Tools/USB2Video.info", "Tools/USB2Video.info"),
+    )),
+)
 BOOT_LABEL = "AmigaOS 4.1 (USB2)"
 USB2_MODULE = "usb2.kmod"
-LEGACY_MODULES = set("""
+LEGACY_MODULES = tuple("""
     usbsys.device usbresource.library bootkeyboard.usbfd bootmouse.usbfd
     massstorage.usbfd hub.usbfd uhci.usbhcd ohci.usbhcd ehci.usbhcd xhci.usbhcd
 """.split())
@@ -75,6 +125,7 @@ PARTITION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_. +\-]*:\Z")
 DISK_VALIDATED = 82
 INSTALL_LOG_LINES = 19
 FILE_VERSION = re.compile(r"\$VER:[ \t]+[^\0\r\n]+?[ \t]+([0-9]+\.[0-9]+)(?=[ \t(\0\r\n]|$)")
+path_stat = getattr(os, "lstat", os.stat)
 
 
 def read(path):
@@ -184,14 +235,25 @@ def update_layout(layout, selected):
     return layout + separator + "".join(section)
 
 
-def payload(enabled):
+def install_payload(enabled):
     enabled = set(enabled)
     files = {}
-    for group, paths in GROUPS:
+    for group, paths in INSTALL_GROUPS:
         if group not in enabled:
             continue
         for path in paths:
             source, target = path if isinstance(path, tuple) else (path, path)
+            files[target] = source
+    return files
+
+
+def removal_payload(enabled):
+    files = {}
+    for group, paths in REMOVE_GROUPS:
+        if group not in enabled:
+            continue
+        for path in paths:
+            target, source = path if isinstance(path, tuple) else (path, None)
             files[target] = source
     return files
 
@@ -226,48 +288,136 @@ def removal_layout(system, layout):
                 entry = generated[len(backup):].lstrip("\r\n")
                 if layout[label.start():end] == entry:
                     return layout[:label.start()] + layout[end:]
+
+        # A stock USB2 entry can also be identified by its legacy boot entry.
+        remaining = layout[:label.start()] + layout[end:]
+        for choice, _, modules in boot_entries(remaining):
+            if not any(module in LEGACY_MODULES for module in modules):
+                continue
+            try:
+                generated = update_layout(remaining, choice)
+            except ValueError:
+                continue
+            entry = generated[len(remaining):].strip("\r\n")
+            if layout[label.start():end].strip("\r\n") == entry:
+                return remaining
     return layout
+
+
+def local_usb2_module(line, system):
+    match = MODULE.match(line)
+    if not match or module_name(line) != USB2_MODULE:
+        return False
+    volume, separator, _ = match.group(1).partition(":")
+    return not separator or volume.lower() in ("", "sys", system.rstrip(":").lower())
+
+
+def plan_stack_removal(system, original):
+    layout = removal_layout(system, original)
+    labels = list(LABEL.finditer(layout))
+    prefix = layout[:labels[0].start()] if labels else layout
+    entries = boot_entries(layout)
+    depends_on_usb2 = [any(local_usb2_module(line, system) for line in lines[1:])
+                       for _, lines, _ in entries]
+    has_alternative = any(not uses_usb2 and any(EXEC.match(line) for line in lines[1:])
+                          for (_, lines, _), uses_usb2 in zip(entries, depends_on_usb2))
+    shared_module = any(local_usb2_module(line, system) for line in prefix.splitlines())
+    if shared_module or ((layout != original or any(depends_on_usb2)) and not has_alternative):
+        return original, False, "Kicklayout still needs usb2.kmod. No independent boot entry is available."
+
+    if any(depends_on_usb2):
+        sections = [prefix]
+        for (_, lines, _), uses_usb2 in zip(entries, depends_on_usb2):
+            if uses_usb2:
+                # Keep the custom entry in the file but take it out of the boot menu.
+                sections.extend("; " + line for line in lines)
+            else:
+                sections.extend(lines)
+        return "".join(sections), True, "Disabled custom USB2 boot entries. Kicklayout will be backed up."
+
+    return layout, True, ""
+
+
+def check_volume_parent(system, target, created=None):
+    parent = system.rstrip("/")
+    for part in target.split("/")[:-1]:
+        parent = parent + part if parent.endswith(":") else parent + "/" + part
+        if created is not None and not os.path.exists(parent) and not os.path.islink(parent):
+            os.mkdir(parent)
+            created.append(parent)
+        if not stat.S_ISDIR(path_stat(parent).st_mode):
+            raise ValueError("Expected a directory on the selected volume: " + parent)
+
+
+def removal_identity(info):
+    return (info.st_mode, info.st_dev, info.st_ino, info.st_size,
+            info.st_mtime, info.st_ctime)
+
+
+def removal_snapshot(path):
+    info = path_stat(path)
+    identity = removal_identity(info)
+    if stat.S_ISDIR(info.st_mode):
+        contents = tuple((name, removal_snapshot(path + "/" + name))
+                         for name in sorted(os.listdir(path)))
+        return (identity, contents)
+    return (identity, None)
+
+
+def removal_paths(path, snapshot):
+    _, contents = snapshot
+    if contents is None:
+        yield path
+    else:
+        yield path + "/"
+        for name, child in contents:
+            for entry in removal_paths(path + "/" + name, child):
+                yield entry
 
 
 def removal_plan(root, system, original, enabled):
     if not enabled:
         raise ValueError("Select at least one component to remove.")
     layout = original
-    files = payload(enabled)
+    files = removal_payload(enabled)
+    retained = []
+    boot_note = ""
     if "Stack" in enabled:
-        layout = removal_layout(system, original)
-        if any(module_name(line) == USB2_MODULE for line in layout.splitlines()):
-            raise ValueError("A custom USB2 boot entry still uses usb2.kmod.\n"
-                             "Resolve that entry in Kicklayout before removing USB2.")
-        if layout != original and not any(EXEC.match(line)
-                                          for _, lines, _ in boot_entries(layout) for line in lines[1:]):
-            raise ValueError("Keep a working boot entry in Kicklayout before removing USB2.")
-        if os.path.exists(system + STACK_MODULE) and read(system + STACK_MODULE) != read(root + STACK_MODULE):
-            raise ValueError("The installed usb2.kmod differs from this release.\n"
-                             "Use the installer from the matching release.")
-
+        check_volume_parent(system, LAYOUT)
+        layout, remove_module, boot_note = plan_stack_removal(system, original)
+        if not remove_module:
+            files.pop(STACK_MODULE, None)
+            if os.path.exists(system + STACK_MODULE):
+                retained.append(STACK_MODULE)
     # Keep a shared file while the other component still has files installed.
     selected_paths = set(files)
-    for group, _ in GROUPS:
+    for group, _ in REMOVE_GROUPS:
         if group in enabled:
             continue
-        other_paths = set(payload((group,)))
+        other_paths = set(removal_payload((group,)))
         shared = selected_paths & other_paths
         if shared and any(os.path.exists(system + path) for path in other_paths - selected_paths):
             for path in shared:
                 files.pop(path, None)
 
     remove = {}
-    retained = []
+    if CLASS_GROUPS.issubset(enabled) and os.path.isdir(system + CLASS_DIRECTORY):
+        check_volume_parent(system, CLASS_DIRECTORY)
+        remove[CLASS_DIRECTORY] = removal_snapshot(system + CLASS_DIRECTORY)
+        files = dict((target, source) for target, source in files.items()
+                     if not target.startswith(CLASS_DIRECTORY + "/"))
+
     for target, source in sorted(files.items()):
         if not os.path.exists(system + target):
             continue
-        if (os.path.isfile(system + target) and os.path.isfile(root + source)
-                and read(system + target) == read(root + source)):
-            remove[target] = source
+        check_volume_parent(system, target)
+        if (os.path.isfile(system + target) and
+                (source is None or (os.path.isfile(root + source) and
+                                    read(system + target) == read(root + source)))):
+            remove[target] = removal_snapshot(system + target)
         else:
             retained.append(target)
-    return layout, remove, retained
+    return layout, remove, retained, boot_note
 
 
 def file_details(path, content, modified):
@@ -291,12 +441,12 @@ def install_plan(root, system, layout, selected_files, ask):
             continue
         files[target] = source
         existing[target] = current
-        if ask and current is not None:
+        if ask and current is not None and target != STACK_MODULE:
             conflicts[target] = (file_details(target, current, os.stat(path).st_mtime),
                                  file_details(target, incoming, os.stat(root + source).st_mtime), incoming)
 
     return {"layout": layout, "files": files, "existing": existing, "conflicts": conflicts,
-            "order": order, "index": 0, "log": [], "last_choice": None, "skipped": set()}
+            "order": order, "index": 0, "log": [], "last_choice": None}
 
 
 def backup_layout(system, original):
@@ -317,100 +467,126 @@ def backup_layout(system, original):
     return backup
 
 
-def commit_changes(root, system, original, layout, files, removing, existing=None, approved=None):
+def write_verified(path, content, mode=None):
+    with open(path, "wb") as stream:
+        stream.write(content)
+    if read(path) != content:
+        raise OSError("Write verification failed for " + path)
+    if mode is not None:
+        os.chmod(path, mode)
 
+
+def editable_file(path):
+    info = path_stat(path)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+        raise ValueError("Expected a regular file without other links at " + path)
+    return stat.S_IMODE(info.st_mode)
+
+
+def write_kicklayout(system, original, layout):
+    check_volume_parent(system, LAYOUT)
+    path = system + LAYOUT
+    editable_file(path)
+    backup = backup_layout(system, original)
+    previous = original.encode("latin-1")
+    try:
+        write_verified(path, layout.encode("latin-1"))
+    except Exception:
+        try:
+            if read(path) != previous:
+                write_verified(path, previous)
+        except (IOError, OSError):
+            raise OSError("Could not restore Kicklayout. The backup is at " + backup)
+        raise
+
+
+def install_files(root, system, original, layout, files, existing, approved, on_file):
     if read(system + LAYOUT) != original.encode("latin-1"):
         raise ValueError("Kicklayout changed. Reopen the installer and review it again.")
 
-    work = system + "USB2-Install-Work"
-    os.mkdir(work)
-    staged = []
-    applied = []
+    prepared = []
     directories = []
-    keep_work = False
-    committed = False
+    applied = []
+    for target in sorted(files, key=lambda target: (target != STACK_MODULE, target)):
+        source = root + files[target]
+        incoming = read(source)
+        if approved and target in approved and incoming != approved[target]:
+            raise ValueError("Source changed before installation: " + source)
+        prepared.append((target, incoming, stat.S_IMODE(os.stat(source).st_mode)))
+
     try:
-        # Prepare the full payload before replacing any installed file.
-        order = sorted(files, key=lambda target: (removing or target != STACK_MODULE, target))
-        for index, target in enumerate(order):
-            source = files[target]
-            if removing:
-                staged.append((system + target, None))
-                continue
-            source = root + source
-            new = work + "/new-" + str(index)
-            shutil.copyfile(source, new)
-            os.chmod(new, os.stat(source).st_mode & 0x1ff)
-            expected = approved[target] if approved and target in approved else read(source)
-            if read(new) != expected:
-                raise OSError("Copy verification failed for " + source)
-            staged.append((system + target, new))
+        for target, incoming, mode in prepared:
+            path = system + target
+            check_volume_parent(system, target, directories)
+
+            previous = previous_mode = None
+            if os.path.exists(path) or os.path.islink(path):
+                previous_mode = editable_file(path)
+                previous = read(path)
+            if previous != existing[target]:
+                raise ValueError("File changed before installation: " + path)
+
+            applied.append((path, previous, previous_mode))
+            write_verified(path, incoming, mode)
+            on_file(target)
 
         if layout != original:
-            backup_layout(system, original)
-            new = work + "/layout"
-            with open(new, "wb") as stream:
-                stream.write(layout.encode("latin-1"))
-            os.chmod(new, os.stat(system + LAYOUT).st_mode & 0x1ff)
-            if read(new) != layout.encode("latin-1"):
-                raise OSError("New Kicklayout verification failed.")
-            if removing:
-                staged.insert(0, (system + LAYOUT, new))
-            else:
-                staged.append((system + LAYOUT, new))
-
-        for index, (target, new) in enumerate(staged):
-            relative = target[len(system):]
-            if removing and new is None and read(target) != read(root + files[relative]):
-                raise ValueError("File changed during removal: " + target)
-            if existing is not None and relative in existing:
-                current = read(target) if os.path.exists(target) else None
-                if current != existing[relative]:
-                    raise ValueError("File changed before installation: " + target)
-            parent = system.rstrip("/")
-            for part in relative.split("/")[:-1]:
-                parent = (parent + part if parent.endswith(":")
-                          else parent + "/" + part)
-                if not os.path.isdir(parent):
-                    os.mkdir(parent)
-                    directories.append(parent)
-
-            saved = None
-            if os.path.exists(target):
-                if not os.path.isfile(target):
-                    raise OSError("Expected a file at " + target)
-                saved = work + "/old-" + str(index)
-                os.rename(target, saved)
-            applied.append((target, saved, False))
-            if new is not None:
-                os.rename(new, target)
-                applied[-1] = (target, saved, True)
-        committed = True
+            write_kicklayout(system, original, layout)
     except Exception:
         try:
-            for target, saved, replaced in reversed(applied):
-                if replaced:
-                    os.remove(target)
-                if saved is not None:
-                    os.rename(saved, target)
-            for directory in reversed(directories):
-                os.rmdir(directory)
-        except OSError:
-            keep_work = True
-            raise OSError("Rollback needs attention. Backups are in " + work)
+            for path, previous, mode in reversed(applied):
+                if previous is None:
+                    if os.path.exists(path):
+                        os.remove(path)
+                else:
+                    if read(path) != previous:
+                        write_verified(path, previous)
+                    if stat.S_IMODE(os.stat(path).st_mode) != mode:
+                        os.chmod(path, mode)
+            for path in reversed(directories):
+                os.rmdir(path)
+        except (IOError, OSError):
+            raise OSError("Could not restore installation changes at " + path)
         raise
-    finally:
-        if not keep_work:
-            try:
-                shutil.rmtree(work)
-            except OSError:
-                # AmigaDOS has a separate delete protection bit on staged files.
-                if PARTITION_NAME.match(system):
-                    os.system('C:Delete "%s" ALL QUIET FORCE' % work)
-                if os.path.exists(work):
-                    if committed:
-                        raise OSError("USB2 file changes were applied. Could not clear " + work)
-                    raise
+
+
+def remove_item(system, target, snapshot, on_file):
+    path = system + target
+    identity, children = snapshot
+    check_volume_parent(system, target)
+    if removal_identity(path_stat(path)) != identity:
+        raise ValueError("File changed during removal: " + path)
+
+    if children is None:
+        os.remove(path)
+        on_file(target)
+    else:
+        for name, child in children:
+            remove_item(system, target + "/" + name, child, on_file)
+        os.rmdir(path)
+        on_file(target + "/")
+
+
+def remove_files(system, original, layout, files, on_file):
+    check_volume_parent(system, LAYOUT)
+    if read(system + LAYOUT) != original.encode("latin-1"):
+        raise ValueError("Kicklayout changed. Reopen the installer and review it again.")
+
+    order = sorted(files, key=lambda target: (target == STACK_MODULE, target))
+    for target in order:
+        check_volume_parent(system, target)
+        if removal_snapshot(system + target) != files[target]:
+            raise ValueError("File changed during removal: " + system + target)
+
+    for target in order:
+        if target != STACK_MODULE:
+            remove_item(system, target, files[target], on_file)
+
+    if layout != original:
+        write_kicklayout(system, original, layout)
+
+    if STACK_MODULE in files:
+        remove_item(system, STACK_MODULE, files[STACK_MODULE], on_file)
 
 
 def main(ui):
@@ -436,16 +612,14 @@ def main(ui):
     actions = ui.NewPage(ui.GUI)
     options = ui.NewPage(ui.GUI)
     comparison = ui.NewPage(ui.GUI)
-    install_complete = ui.NewPage(ui.GUI)
+    complete = ui.NewPage(ui.GUI)
     finish = ui.NewPage(ui.FINISH)
-    # Native Previous follows page order. Give removal its own copy of the
-    # shared start screens so it returns through the same menu.
     remove_welcome = ui.NewPage(ui.WELCOME)
     remove_partition = ui.NewPage(ui.GUI)
     remove_actions = ui.NewPage(ui.GUI)
     remove_options = ui.NewPage(ui.GUI)
-    remove_review = ui.NewPage(ui.GUI)
-    remove_finish = ui.NewPage(ui.GUI)
+    remove_run = ui.NewPage(ui.GUI)
+    edit_result = ui.NewPage(ui.GUI)
     # Installation Utility requires a destination page even with a custom selector.
     destination = ui.NewPage(ui.DESTINATION)
     ui.SetString(destination, "destination", "SYS:")
@@ -457,15 +631,16 @@ def main(ui):
              (0, ""),
              (54, "Source code on GitHub (GPLv3)"),
              (48, SOURCE_URL))
-    for page in (welcome, remove_welcome):
-        ui.SetString(page, "message", "\n" * 11 + "\n".join(" " * pad + line for pad, line in lines))
+    welcome_text = "\n" * 11 + "\n".join(" " * pad + line for pad, line in lines)
+    ui.SetString(welcome, "message", welcome_text)
+    ui.SetString(remove_welcome, "message", welcome_text)
     ui.SetString(finish, "message", "Installation stopped. Files already copied are kept.")
 
     state = {"partition": 0, "system": targets[0][0], "original": None, "choices": [],
-             "choice_error": "", "done": False, "plan": None, "install_plan": None,
-             "install_result": "", "ask": True, "remove_report": None, "remove_redraw": False}
+             "choice_error": "", "done": False, "install_plan": None,
+             "completed_lines": [], "ask": True, "edit_menu": actions}
     remove_enabled = set(group for group, _ in COMPONENTS)
-    tools_available = all(os.path.isfile(root + source) for source in payload(("Tools",)).values())
+    tools_available = all(os.path.isfile(root + source) for source in install_payload(("Tools",)).values())
     install_components = tuple((group, label) for group, label in COMPONENTS
                                if group != "Tools" or tools_available)
     enabled = set(group for group, _ in install_components)
@@ -529,7 +704,8 @@ def main(ui):
             state["choice_error"] = str(sys.exc_info()[1])
         return True
 
-    def edit_kicklayout(*args):
+    def edit_kicklayout(page, *args):
+        state["edit_menu"] = page
         system = state["system"]
         try:
             editor = "SYS:Utilities/Notepad"
@@ -539,10 +715,20 @@ def main(ui):
             if os.system('C:Run >NIL: "%s" "%s"' % (editor, system + LAYOUT)):
                 raise OSError("Could not start Notepad.")
         except (IOError, OSError, ValueError):
-            show_finish("Kicklayout editor stopped.\n" + str(sys.exc_info()[1]))
-            return
-        show_finish("Kicklayout is open in Notepad.\nBackup: %s\n"
-                    "Reopen the installer after saving any changes." % backup)
+            lines = ["Kicklayout editor stopped."] + str(sys.exc_info()[1]).splitlines()
+        else:
+            lines = ["Backup: " + backup,
+                     "Save any changes in Notepad, then click Next.", "",
+                     "Remove from the USB2 boot entry:", ""]
+            lines.extend("MODULE Kickstart/" + name for name in LEGACY_MODULES)
+            lines.extend(("", "Add to the USB2 boot entry:", "", "MODULE " + STACK_MODULE))
+        redraw_file_log(edit_result, edit_log, lines)
+
+    def return_from_edit(page, direction):
+        if direction == ui.NEXT:
+            state["original"] = None
+            ui.GotoPage(state["edit_menu"])
+        return True
 
     def start_install(*args):
         ui.GotoPage(options)
@@ -589,8 +775,10 @@ def main(ui):
         components = COMPONENTS if removing else install_components
         for group, label in components:
             ui.AddCheckBox(label=label, checked=int(group in selection), onclick=toggle_group(selection, group))
-        if not removing:
-            ui.AddLabel(label="", weight=6)
+        ui.AddLabel(label="", weight=6)
+        if removing:
+            ui.AddLabel(label="Next removes the selected components.")
+        else:
             ui.AddCheckBox(label="Ask before overwrite", checked=1, onclick=toggle_overwrite)
         ui.AddLabel(label="", weight=100)
         ui.EndGroup()
@@ -607,15 +795,48 @@ def main(ui):
         files = dict((target, plan["files"][target]) for target in targets if target in plan["files"])
         if layout is None:
             layout = original
-        if files or layout != original:
-            commit_changes(root, system, original, layout, files, False, plan["existing"], approved)
+        if not targets and layout == original:
+            return
+
+        log = plan["log"]
+        log_start = len(log)
+        pending = iter(targets)
+        redraw_file_log(complete, completed_log, log[-INSTALL_LOG_LINES:])
+
+        def report_file(target, action):
+            log.append("%s (%s)" % (target, action))
+            show_progress_log(log)
+
+        def report_copied(target):
+            for entry in pending:
+                if entry == target:
+                    report_file(entry, "copied")
+                    break
+                report_file(entry, "unchanged")
+
+        try:
+            if files or layout != original:
+                install_files(root, system, original, layout, files, plan["existing"], approved, report_copied)
+        except Exception:
+            del log[log_start:]
+            raise
+
         state["original"] = layout
-        for target in targets:
-            if target in files:
-                result = "copied"
-            else:
-                result = "unchanged"
-            plan["log"].append("%s (%s)" % (target, result))
+        for target in pending:
+            report_file(target, "unchanged")
+
+    def show_file_log(page, control, lines):
+        ui.SetUIAttr(page, control, ui.GUI_LABEL, "\n".join(lines))
+        return True
+
+    def redraw_file_log(page, control, lines):
+        ui.GotoPage(page)
+        show_file_log(page, control, lines)
+        ui.GotoPage(page)
+        return True
+
+    def show_progress_log(log):
+        show_file_log(complete, completed_log, log[-INSTALL_LOG_LINES:])
 
     def show_install_log(*args):
         plan = state["install_plan"]
@@ -629,29 +850,24 @@ def main(ui):
         for details, label in ((current, "old"), (incoming, "new")):
             line = "%s - %s - %s - (%s)" % (details + (label,))
             lines.append(line.encode("latin-1") if sys.version_info[0] == 2 else line)
-        ui.SetUIAttr(comparison, log_text, ui.GUI_LABEL, "\n".join(lines))
-        return True
+        return show_file_log(comparison, log_text, lines)
 
-    def finish_install(*args):
-        ui.GotoPage(install_complete)
-        ui.SetUIAttr(install_complete, completed_log, ui.GUI_LABEL, state["install_result"])
-        ui.GotoPage(install_complete)
-        return True
+    def show_completed_log(*args):
+        return redraw_file_log(complete, completed_log, state["completed_lines"])
 
-    def complete_install(message, entering=False):
-        plan = state["install_plan"]
+    def complete_file_log(log, message):
         remaining = max(0, INSTALL_LOG_LINES - len(message.splitlines()) - 1)
-        lines = plan["log"][-remaining:] if plan and remaining else []
+        lines = log[-remaining:] if remaining else []
         if lines:
             lines = lines + [""]
-        state["install_result"] = "\n".join(lines + [message])
-        if entering:
-            # Switch pages after the utility has drawn the page being entered.
-            ui.SetObject(comparison, "processor", finish_install)
-        else:
-            finish_install()
+        state["completed_lines"] = lines + [message]
+        show_completed_log()
 
-    def continue_install(entering=False):
+    def complete_install(message):
+        plan = state["install_plan"]
+        complete_file_log(plan["log"] if plan else [], message)
+
+    def continue_install():
         plan = state["install_plan"]
         batch = []
         while plan["index"] < len(plan["order"]):
@@ -661,23 +877,20 @@ def main(ui):
             batch.append(target)
             plan["index"] += 1
         pending = plan["index"] < len(plan["order"])
-        # Add the boot entry after copying the files, unless the module was skipped.
-        layout = plan["layout"] if not pending and STACK_MODULE not in plan["skipped"] else None
+        # Add the boot entry after copying the files.
+        layout = plan["layout"] if not pending else None
         apply_install_batch(batch, layout=layout)
         if pending:
-            if entering:
-                show_install_log()
-            else:
-                ui.GotoPage(comparison)
-                show_install_log()
-                ui.GotoPage(comparison)
+            ui.GotoPage(comparison)
+            show_install_log()
+            ui.GotoPage(comparison)
         else:
             message = "Installation finished on %s." % state["system"]
             if "Stack" in enabled and any(
                     name.lower() == BOOT_LABEL.lower() and USB2_MODULE in modules
                     for name, _, modules in boot_entries(state["original"])):
                 message += "\nCold reboot and select AmigaOS 4.1 (USB2)."
-            complete_install(message, entering)
+            complete_install(message)
 
     def choose_update(update):
         def clicked(*args):
@@ -688,7 +901,6 @@ def main(ui):
                     incoming = plan["conflicts"][target][2]
                     apply_install_batch([target], {target: incoming})
                 else:
-                    plan["skipped"].add(target)
                     plan["log"].append("%s (skipped)" % target)
                 plan["last_choice"] = len(plan["log"]) - 1
                 plan["index"] += 1
@@ -697,7 +909,7 @@ def main(ui):
                 complete_install("USB2 setup stopped.\n" + str(sys.exc_info()[1]))
         return clicked
 
-    def enter_comparison(*args):
+    def run_install(*args):
         if state["install_plan"] is not None:
             return True
         system, original = state["system"], state["original"]
@@ -709,10 +921,10 @@ def main(ui):
                 if not state["choices"]:
                     raise ValueError(state["choice_error"])
                 layout = update_layout(original, state["choices"][0])
-            state["install_plan"] = install_plan(root, system, layout, payload(enabled), state["ask"])
-            continue_install(True)
+            state["install_plan"] = install_plan(root, system, layout, install_payload(enabled), state["ask"])
+            continue_install()
         except Exception:
-            complete_install("USB2 setup stopped.\n" + str(sys.exc_info()[1]), True)
+            complete_install("USB2 setup stopped.\n" + str(sys.exc_info()[1]))
         return True
 
     def build_file_log(page, buttons, inhibit):
@@ -739,90 +951,46 @@ def main(ui):
         return control
 
     busy = ui.INHIBIT_FORWARD | ui.INHIBIT_BACKWARD
-    ui.SetObject(comparison, "entryhandler", enter_comparison)
-    ui.SetInteger(install_complete, "final", 1)
+    ui.SetObject(comparison, "processor", run_install)
+    ui.SetInteger(complete, "final", 1)
     log_text = build_file_log(comparison, (("Update", choose_update(True)), ("Skip", choose_update(False))), busy)
-    completed_log = build_file_log(install_complete, (), busy)
+    completed_log = build_file_log(complete, (), busy)
+    edit_log = build_file_log(edit_result, (), ui.INHIBIT_BACKWARD)
+    # Redirect before the native Next handler draws the next page.
+    ui.SetObject(edit_result, "exithandler", return_from_edit)
 
-    def removal_report(heading, files, retained, action):
-        entries = ["%s (%s)" % (target, action) for target in sorted(files)]
-        entries += ["%s (kept, changed)" % target for target in retained]
-        return {"heading": heading, "entries": entries, "offset": 0, "size": INSTALL_LOG_LINES - len(heading) - 2}
-
-    def show_remove_log(page, control):
-        report = state["remove_report"]
-        heading, entries, offset = report["heading"], report["entries"], report["offset"]
-        size = report["size"]
-        lines = heading + [""]
-        lines += entries[offset:offset + size]
-        if len(entries) > size:
-            lines.append("Files %d-%d of %d" % (offset + 1, min(offset + size, len(entries)), len(entries)))
-        ui.SetUIAttr(page, control, ui.GUI_LABEL, "\n".join(lines))
-
-    def more_remove_files(page, control):
-        report = state["remove_report"]
-        size = report["size"]
-        offset = report["offset"] + size
-        if len(report["entries"]) > size:
-            report["offset"] = offset if offset < len(report["entries"]) else 0
-            show_remove_log(page, remove_log if page == remove_review else removed_log)
-            state["remove_redraw"] = True
-            try:
-                ui.GotoPage(page)
-            finally:
-                state["remove_redraw"] = False
-
-    def review_removal(*args):
-        if state["remove_redraw"]:
-            return True
+    def run_removal(*args):
+        if state["done"]:
+            return show_completed_log()
+        state["done"] = True
         system, original = state["system"], state["original"]
-        state["plan"] = None
-        heading = ["Remove USB2 from " + system]
+        lines = []
         try:
-            layout, files, retained = removal_plan(root, system, original, remove_enabled)
-            state["plan"] = (layout, files, retained)
-            heading.append("%d files to remove. %d changed files to keep." % (len(files), len(retained)))
-            if layout != original:
-                heading.append("Remove the USB2 boot entry.")
-            state["remove_report"] = removal_report(heading, files, retained, "remove")
-        except (IOError, OSError, ValueError):
-            heading.extend(str(sys.exc_info()[1]).splitlines())
-            state["remove_report"] = removal_report(heading, (), (), "remove")
-        show_remove_log(remove_review, remove_log)
+            layout, files, retained, boot_note = removal_plan(root, system, original, remove_enabled)
+            if files or layout != original:
+                redraw_file_log(complete, completed_log, lines)
+
+                def report_removed(target):
+                    lines.append(target + " (removed)")
+                    show_progress_log(lines)
+
+                remove_files(system, original, layout, files, report_removed)
+                heading = ["Removal finished on %s. Removed %d items. Kept %d files." %
+                           (system, len(lines), len(retained))]
+                if layout != original or STACK_MODULE in files:
+                    heading.append("Cold reboot to boot without USB2.")
+            else:
+                heading = ["No files or boot entries were removed."]
+            if boot_note:
+                heading.append(boot_note)
+            lines.extend("%s (kept)" % target for target in retained)
+        except Exception:
+            heading = ["USB2 removal stopped."] + str(sys.exc_info()[1]).splitlines()
+        complete_file_log(lines, "\n".join(heading))
         return True
 
-    def confirm_removal(*args):
-        if not state["done"]:
-            system, original = state["system"], state["original"]
-            try:
-                plan = removal_plan(root, system, original, remove_enabled)
-                if plan != state["plan"]:
-                    raise ValueError("The removal plan changed. Reopen the installer and review it again.")
-                layout, files, retained = plan
-                if files or layout != original:
-                    commit_changes(root, system, original, layout, files, True)
-                    heading = ["Removed %d files from %s. Kept %d changed files." %
-                               (len(files), system, len(retained))]
-                    if layout != original or STACK_MODULE in files:
-                        heading.append("Cold reboot to boot without USB2.")
-                else:
-                    heading = ["No matching USB2 files or boot entry were found."]
-                state["remove_report"] = removal_report(heading, files, retained, "removed")
-            except Exception:
-                heading = ["USB2 removal stopped."] + str(sys.exc_info()[1]).splitlines()
-                state["remove_report"] = removal_report(heading, (), (), "removed")
-            state["done"] = True
-        ui.GotoPage(remove_finish)
-        show_remove_log(remove_finish, removed_log)
-        ui.GotoPage(remove_finish)
-
-    ui.SetObject(remove_review, "entryhandler", review_removal)
-    ui.SetInteger(remove_finish, "final", 1)
-    remove_log = build_file_log(remove_review, (
-        ("Remove USB2", confirm_removal), ("More files", more_remove_files)),
-        ui.INHIBIT_FORWARD)
-    removed_log = build_file_log(remove_finish, (("More files", more_remove_files),),
-                                 busy)
+    ui.SetObject(remove_run, "processor", run_removal)
+    build_file_log(remove_run, (), busy)
     ui.RunInstaller()
 
 

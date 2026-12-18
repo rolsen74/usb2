@@ -54,13 +54,13 @@ stack: $(STACK_TARGETS)
 	$(call stack_class,RTL8152,0x0bda:0x8152 0x0bda:0x8153)
 	$(call stack_class,RTL8188EU,0x0bda:0x8179)
 	$(call stack_class,RT2870,0x07d1:0x3c09)
-	cp Install.txt Install.txt.info LICENSE "$(BINDIR)/usb2/"
-	cp "Installer/Install USB2" "Installer/Install USB2.info" "$(BINDIR)/usb2/"
+	cp Install.info Notes Notes.info LICENSE LICENSE.info "$(BINDIR)/usb2/"
+	cp "Installer/Install USB2" "$(BINDIR)/usb2/Install"
 	cp Installer/Background.png "$(BINDIR)/usb2/InstallerBackground.png"
-	cp usb2.info "$(BINDIR)/"
+	cp LICENSE usb2.info "$(BINDIR)/"
 	$(ARCHIVE_STRIP) "$(BINDIR)/usb2/Prefs/USB2" "$(BINDIR)/usb2/Devs/AHI/usb2.audio" \
 		"$(BINDIR)/usb2/Libs/USB2/"*.Driver
-	cd "$(BINDIR)" && lha aq usb2-stack.lha usb2.info usb2
+	cd "$(BINDIR)" && lha aq usb2-stack.lha LICENSE usb2.info usb2
 	lha tq "$(BINDIR)/usb2-stack.lha"
 	mv "$(BINDIR)/usb2-stack.lha" "$(STACK_ARCHIVE)"
 

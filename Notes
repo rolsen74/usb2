@@ -13,12 +13,13 @@ usb2-stack.lha provides the installer and runtime. usb2-tools.lha adds
 the Tools/ drawer. usb2-sdk.lha provides AutoDocs/ and C/ headers.
 
 usb2/
-|-- Install USB2
-|-- Install USB2.info
+|-- Install
+|-- Install.info
 |-- InstallerBackground.png
-|-- Install.txt
-|-- Install.txt.info
+|-- Notes
+|-- Notes.info
 |-- LICENSE
+|-- LICENSE.info
 |-- Devs/
 |   |-- AHI/
 |   |   `-- usb2.audio
@@ -53,7 +54,7 @@ Install from Workbench
 
 Extract usb2-stack.lha. To add the tools, extract usb2-tools.lha into the
 same parent drawer so both archives share a usb2/ drawer. Double-click
-Install USB2. Click Next on the welcome page, choose a writable AmigaOS
+Install. Click Next on the welcome page, choose a writable AmigaOS
 partition, and click Next again. Choose Install / Update. Available
 components start checked. Clear any components you want to skip. USB2
 Stack installs the Kickstart module. Run additional utilities directly
@@ -68,20 +69,31 @@ and modification dates. Update copies the incoming file. Skip keeps the
 installed file. After either choice, the log shows the result and
 installation continues. The completion message appears below the file
 log. Cancelling leaves completed copies in place.
+Installation and removal use the selected volume directly.
 
-If you skip usb2.kmod, the installer keeps the current boot configuration.
-When it adds a USB2 boot entry, it saves a backup of Kicklayout. Cold reboot
-and select AmigaOS 4.1 (USB2) after installing the stack and its boot entry.
+Selecting USB2 Stack installs or updates usb2.kmod automatically.
+When the installer adds a USB2 boot entry, it saves a backup of
+Kicklayout. Cold reboot and select AmigaOS 4.1 (USB2) after installing
+the stack and its boot entry.
 
 Edit Kickstart backs up the selected partition's Kicklayout and
-opens it in Notepad. Reopen the installer after saving any changes.
+opens it in Notepad. Save any changes, then click Next to return to
+the Install / Update and Remove menu.
 
 Choose Remove and check the components to remove. All six start checked.
-Review the files in the removal log, then choose Remove USB2 to confirm.
-Use More files when the list spans several pages. Use the installer from
-the matching release. Removal keeps saved settings and changed files. Removing USB2
-Stack uses the Kicklayout backup to identify the USB2 boot entry the
-installer created. Cold reboot after removing the stack.
+Click Next to remove the selected components. The file log updates as
+removal runs. Click Finish to close the installer.
+If removal stops, the log shows the files already removed. Run Remove
+again to finish removing the remaining files.
+Removal works on the selected volume and recognizes USB2 device files
+and firmware by name.
+Selecting USB2 Classes, USB2 Wi-Fi Support, and Audio (AHI) removes the
+entire Libs/USB2 drawer. Other firmware and saved settings are kept.
+Removing USB2 Stack backs up Kicklayout before editing it. The installer
+removes the standard USB2 entry and comments out custom entries that
+load the selected volume's usb2.kmod when another boot entry is available.
+If Kicklayout still needs usb2.kmod, the module stays in place and the
+other selected files are removed. Cold reboot after removing the stack.
 
 Install the stack manually
 --------------------------
