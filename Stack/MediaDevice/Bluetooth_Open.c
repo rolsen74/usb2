@@ -109,9 +109,18 @@ MediaBluetooth_Open ( struct USB2MediaDevice * base, struct IORequest * request 
 
 	IExec->ReleaseSemaphore ( &base->Lock );
 
-	if ( ! IDOS->CreateNewProcTags ( NP_Name, "USB2 Bluetooth audio", NP_Child, FALSE, NP_StackSize, 32768, NP_Input, 0,
-									 NP_Output, 0, NP_CurrentDir, 0, NP_ProgramDir, 0, NP_CopyVars, FALSE, NP_Entry,
-									 MediaBluetooth_Worker, NP_UserData, stream, TAG_END ) )
+	if ( ! IDOS->CreateNewProcTags (		  //
+			 NP_Name, "USB2 Bluetooth audio", //
+			 NP_Child, FALSE,				  //
+			 NP_StackSize, 32768,			  //
+			 NP_Input, 0,					  //
+			 NP_Output, 0,					  //
+			 NP_CurrentDir, 0,				  //
+			 NP_ProgramDir, 0,				  //
+			 NP_CopyVars, FALSE,			  //
+			 NP_Entry, MediaBluetooth_Worker, //
+			 NP_UserData, stream,			  //
+			 TAG_END ) )
 	{
 		IExec->ObtainSemaphore ( &base->Lock );
 

@@ -92,8 +92,14 @@ Full_Boot ( void )
 		goto bailout;
 	}
 
-	process = IDOS->CreateNewProcTags ( NP_Name, "Universal Serial Bus - Fullboot Process", NP_Child, FALSE, NP_Priority, 0,
-										NP_Entry, Full_Boot_Entry, NP_UserData, IDOS, TAG_END );
+	process = IDOS->CreateNewProcTags (						//
+		NP_Name, "Universal Serial Bus - Fullboot Process", //
+		NP_Child, FALSE,									//
+		NP_Priority, 0,										//
+		NP_Entry, Full_Boot_Entry,							//
+		NP_UserData, IDOS,									//
+		TAG_END												//
+	);
 
 bailout:
 

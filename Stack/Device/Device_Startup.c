@@ -148,8 +148,12 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 	}
 
 	extern const PTR devInterfaces[];
-	usbbase = (PTR)IExec->CreateLibraryTags ( CLT_DataSize, sizeof ( struct USBBase ), CLT_Interfaces, devInterfaces,
-											  CLT_NoLegacyIFace, TRUE, TAG_END );
+	usbbase = (PTR)IExec->CreateLibraryTags (	 //
+		CLT_DataSize, sizeof ( struct USBBase ), //
+		CLT_Interfaces, devInterfaces,			 //
+		CLT_NoLegacyIFace, TRUE,				 //
+		TAG_END									 //
+	);
 
 	if ( ! usbbase )
 	{
@@ -288,16 +292,16 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 
 	usbbase->usb_AHIPlaybackVolume = ~0U;
 
-	MEM_SET( usbbase->usb_AHIUnitLevels, 0xFF, sizeof( usbbase->usb_AHIUnitLevels ) );
+	MEM_SET ( usbbase->usb_AHIUnitLevels, 0xFF, sizeof ( usbbase->usb_AHIUnitLevels ) );
 
-	MEM_SET( usbbase->usb_AHIUnitPeaks, 0, sizeof( usbbase->usb_AHIUnitPeaks ) );
+	MEM_SET ( usbbase->usb_AHIUnitPeaks, 0, sizeof ( usbbase->usb_AHIUnitPeaks ) );
 
 	usbbase->usb_AudioPlaybackPeak = 0;
-	usbbase->usb_AudioCapturePeak = 0;
+	usbbase->usb_AudioCapturePeak  = 0;
 
-	MEM_SET( usbbase->usb_AudioPlaybackPeaks, 0, sizeof( usbbase->usb_AudioPlaybackPeaks ) );
+	MEM_SET ( usbbase->usb_AudioPlaybackPeaks, 0, sizeof ( usbbase->usb_AudioPlaybackPeaks ) );
 
-	SEMAPHORE_INIT( &usbbase->usb_AudioPlaybackPeakLock );
+	SEMAPHORE_INIT ( &usbbase->usb_AudioPlaybackPeakLock );
 
 	SEMAPHORE_INIT ( &usbbase->usb_AHIPlaybackRouteLock );
 
@@ -410,9 +414,9 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 		goto bailout;
 	}
 
-	node = FDRIVER_CREATETAGS ( USB2Tag_FDriver_Title, "Physical Interface Device",
-		USB2Tag_FDriver_Type, USB2Val_FDriver_Interface, USB2Tag_FDriver_Entry, HID_Entry,
-		USB2Tag_FDriver_Priority, 0, USB2Tag_FDriver_Class, USBCLASS_Physical, TAG_END );
+	node = FDRIVER_CREATETAGS ( USB2Tag_FDriver_Title, "Physical Interface Device", USB2Tag_FDriver_Type,
+								USB2Val_FDriver_Interface, USB2Tag_FDriver_Entry, HID_Entry, USB2Tag_FDriver_Priority, 0,
+								USB2Tag_FDriver_Class, USBCLASS_Physical, TAG_END );
 
 	if ( ! node )
 	{

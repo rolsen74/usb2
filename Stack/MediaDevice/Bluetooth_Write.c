@@ -17,7 +17,7 @@
 SEC_CODE void
 MediaBluetooth_Reply ( struct MediaBluetooth * stream, U32 index, S8 error )
 {
-	struct IOStdReq * request;
+	struct IOStdReq *				request;
 	static const struct AudioFormat format = { .Encoding = AUDIO_ENCODING_PCM_S16LE, .Channels = 2 };
 
 	U32 peak;

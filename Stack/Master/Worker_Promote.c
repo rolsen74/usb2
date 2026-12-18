@@ -122,10 +122,19 @@ Cmd_Promote_Worker ( struct USBBase * usbbase, struct WorkerStart * start )
 
 	// DOS assigns the calling process as the parent of NP_Child workers.
 	// Avoid opening files or locking directories while a USB controller waits.
-	return ( IDOS->CreateNewProcTags ( NP_Name, start->Worker->Node->tn_Name, NP_Child, TRUE, NP_Priority,
-									   start->Command.cm_Task->tc_Node.ln_Pri, NP_StackSize, start->Worker->StackSize, NP_Input,
-									   0, NP_Output, 0, NP_CurrentDir, 0, NP_ProgramDir, 0, NP_CopyVars, FALSE, NP_Entry,
-									   Worker_Process_Entry, NP_UserData, start, TAG_END )
+	return ( IDOS->CreateNewProcTags (								  //
+				 NP_Name, start->Worker->Node->tn_Name,				  //
+				 NP_Child, TRUE,									  //
+				 NP_Priority, start->Command.cm_Task->tc_Node.ln_Pri, //
+				 NP_StackSize, start->Worker->StackSize,			  //
+				 NP_Input, 0,										  //
+				 NP_Output, 0,										  //
+				 NP_CurrentDir, 0,									  //
+				 NP_ProgramDir, 0,									  //
+				 NP_CopyVars, FALSE,								  //
+				 NP_Entry, Worker_Process_Entry,					  //
+				 NP_UserData, start,								  //
+				 TAG_END )
 			 != NULL );
 }
 

@@ -16,73 +16,73 @@
 
 struct WiFiPromptWork
 {
-	struct USB2WiFiPrompt *Prompt;
-	U32 Adapter;
-	U32 Unit;
+	struct USB2WiFiPrompt * Prompt;
+	U32						Adapter;
+	U32						Unit;
 };
 
 // --
 
 static S32
-PromptProcess( void )
+PromptProcess ( void )
 {
-	struct USB2WiFiPrompt *prompt;
-	struct WiFiPromptWork *work;
-	struct USB2WiFiProfile profile;
-	struct Task *task;
+	struct USB2WiFiPrompt * prompt;
+	struct WiFiPromptWork * work;
+	struct USB2WiFiProfile	profile;
+	struct Task *			task;
 
 	S32 cancelled;
 	U32 adapter;
 	U32 unit;
 
-	task = FindTask( NULL );
-	work = task->tc_UserData;
-	prompt = work->Prompt;
+	task	= FindTask ( NULL );
+	work	= task->tc_UserData;
+	prompt	= work->Prompt;
 	adapter = work->Adapter;
-	unit = work->Unit;
+	unit	= work->Unit;
 
-	FreeVec( work );
+	FreeVec ( work );
 
-	ObtainSemaphore( & WiFiLock );
+	ObtainSemaphore ( &WiFiLock );
 
-	cancelled = prompt->Cancelled;
+	cancelled	   = prompt->Cancelled;
 	prompt->Worker = task;
 
-	ReleaseSemaphore( & WiFiLock );
+	ReleaseSemaphore ( &WiFiLock );
 
 	if ( ! cancelled )
 	{
-		memset( & profile, 0, sizeof( profile ) );
+		memset ( &profile, 0, sizeof ( profile ) );
 
 		profile.Security = prompt->Security;
 
-		memcpy( profile.SSID, prompt->SSID, sizeof( profile.SSID ) );
+		memcpy ( profile.SSID, prompt->SSID, sizeof ( profile.SSID ) );
 
-		prompt->Result = WiFi_Window( & profile, adapter, unit, FALSE, prompt->Retry, & prompt->PasswordAction );
+		prompt->Result = WiFi_Window ( &profile, adapter, unit, FALSE, prompt->Retry, &prompt->PasswordAction );
 
 		if ( prompt->Result == USB2WIFI_OK )
 		{
-			memcpy( prompt->Password, profile.Password, sizeof( prompt->Password ) );
+			memcpy ( prompt->Password, profile.Password, sizeof ( prompt->Password ) );
 		}
 
 		{
-			volatile char *p;
-			U32 i;
+			volatile char * p;
+			U32				i;
 
 			p = profile.Password;
 
-			for( i = 0; i < sizeof( profile.Password ); i++ )
+			for ( i = 0; i < sizeof ( profile.Password ); i++ )
 			{
 				p[i] = 0;
 			}
 		}
 	}
 
-	ObtainSemaphore( & WiFiLock );
+	ObtainSemaphore ( &WiFiLock );
 
 	prompt->Worker = NULL;
 
-	ReleaseSemaphore( & WiFiLock );
+	ReleaseSemaphore ( &WiFiLock );
 
 	// DOS sends Death only after this entry point has returned.
 	return ( RETURN_OK );
@@ -91,50 +91,55 @@ PromptProcess( void )
 // --
 
 S32
-WiFi_StartPrompt( struct USB2WiFiIFace *self, struct USB2WiFiPrompt *prompt )
+WiFi_StartPrompt ( struct USB2WiFiIFace * self, struct USB2WiFiPrompt * prompt )
 {
-	return ( WiFi_StartPromptForUnit( self, prompt, USB2WIFI_RTL8188, ~0U ) );
+	return ( WiFi_StartPromptForUnit ( self, prompt, USB2WIFI_RTL8188, ~0U ) );
 }
 
 // --
 
 S32
-WiFi_StartPromptForUnit( struct USB2WiFiIFace *self __attribute__((unused)), struct USB2WiFiPrompt *prompt,
-	U32 adapter, U32 unit )
+WiFi_StartPromptForUnit ( struct USB2WiFiIFace * self __attribute__ ( ( unused ) ), struct USB2WiFiPrompt * prompt, U32 adapter,
+						  U32 unit )
 {
-	struct WiFiPromptWork *work;
+	struct WiFiPromptWork * work;
 
-	if ( ( ! prompt ) || ( ! prompt->Death.dm_Msg.mn_ReplyPort ) ||
-		( ! prompt->SSID[0] ) || ( ! memchr( prompt->SSID, 0, sizeof( prompt->SSID ) ) ) ||
-		( prompt->Security < USB2WIFI_WPA ) || ( prompt->Security > USB2WIFI_WPA3 ) )
+	if ( ( ! prompt ) || ( ! prompt->Death.dm_Msg.mn_ReplyPort ) || ( ! prompt->SSID[0] )
+		 || ( ! memchr ( prompt->SSID, 0, sizeof ( prompt->SSID ) ) ) || ( prompt->Security < USB2WIFI_WPA )
+		 || ( prompt->Security > USB2WIFI_WPA3 ) )
 	{
 		return ( FALSE );
 	}
 
-	work = AllocVecTags( sizeof( *work ), TAG_END );
+	work = AllocVecTags ( sizeof ( *work ), TAG_END );
 
 	if ( ! work )
 	{
 		return ( FALSE );
 	}
 
-	work->Prompt = prompt;
-	work->Adapter = adapter;
-	work->Unit = unit;
-	prompt->Result = USB2WIFI_MISSING;
-	prompt->Worker = NULL;
-	prompt->Cancelled = FALSE;
-	prompt->PasswordAction = USB2WIFI_KEEP_PASSWORD;
+	work->Prompt						 = prompt;
+	work->Adapter						 = adapter;
+	work->Unit							 = unit;
+	prompt->Result						 = USB2WIFI_MISSING;
+	prompt->Worker						 = NULL;
+	prompt->Cancelled					 = FALSE;
+	prompt->PasswordAction				 = USB2WIFI_KEEP_PASSWORD;
 	prompt->Death.dm_Msg.mn_Node.ln_Type = NT_MESSAGE;
-	prompt->Death.dm_Msg.mn_Length = sizeof( prompt->Death );
+	prompt->Death.dm_Msg.mn_Length		 = sizeof ( prompt->Death );
 
-	memset( prompt->Password, 0, sizeof( prompt->Password ) );
+	memset ( prompt->Password, 0, sizeof ( prompt->Password ) );
 
-	if ( ! CreateNewProcTags( NP_Name, "USB2 Ethernet - Wi-Fi password",
-		NP_Entry, PromptProcess, NP_UserData, work, NP_Child, FALSE, NP_StackSize, 32768,
-		NP_NotifyOnDeathMessage, & prompt->Death, TAG_END ) )
+	if ( ! CreateNewProcTags (							//
+			 NP_Name, "USB2 Ethernet - Wi-Fi password", //
+			 NP_Entry, PromptProcess,					//
+			 NP_UserData, work,							//
+			 NP_Child, FALSE,							//
+			 NP_StackSize, 32768,						//
+			 NP_NotifyOnDeathMessage, &prompt->Death,	//
+			 TAG_END ) )
 	{
-		FreeVec( work );
+		FreeVec ( work );
 
 		return ( FALSE );
 	}
@@ -145,18 +150,18 @@ WiFi_StartPromptForUnit( struct USB2WiFiIFace *self __attribute__((unused)), str
 // --
 
 void
-WiFi_CancelPrompt( struct USB2WiFiIFace *self __attribute__((unused)), struct USB2WiFiPrompt *prompt )
+WiFi_CancelPrompt ( struct USB2WiFiIFace * self __attribute__ ( ( unused ) ), struct USB2WiFiPrompt * prompt )
 {
-	ObtainSemaphore( & WiFiLock );
+	ObtainSemaphore ( &WiFiLock );
 
 	prompt->Cancelled = TRUE;
 
 	if ( prompt->Worker )
 	{
-		Signal( prompt->Worker, SIGBREAKF_CTRL_C );
+		Signal ( prompt->Worker, SIGBREAKF_CTRL_C );
 	}
 
-	ReleaseSemaphore( & WiFiLock );
+	ReleaseSemaphore ( &WiFiLock );
 }
 
 // --

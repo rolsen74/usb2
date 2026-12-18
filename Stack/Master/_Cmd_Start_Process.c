@@ -408,16 +408,28 @@ __Cmd_Start_Process ( struct USBBase * usbbase, struct intern * in UNUSED, struc
 	{
 		USBDEBUG ( "__Cmd_Start_Process : 12 : Process" );
 
-		task = (PTR)IDOS->CreateNewProcTags ( NP_Name, "USB2 - Process Initialing", NP_Child, TRUE, NP_Priority, tm->tm_Prioity,
-											  NP_StackSize, tm->tm_StackSize, NP_Entry, CmdStart_Process, NP_UserData, tm,
-											  TAG_END );
+		task = (PTR)IDOS->CreateNewProcTags (	  //
+			NP_Name, "USB2 - Process Initialing", //
+			NP_Child, TRUE,						  //
+			NP_Priority, tm->tm_Prioity,		  //
+			NP_StackSize, tm->tm_StackSize,		  //
+			NP_Entry, CmdStart_Process,			  //
+			NP_UserData, tm,					  //
+			TAG_END								  //
+		);
 	}
 	else
 	{
 		USBDEBUG ( "__Cmd_Start_Process : 13 : Task" );
 
-		task = IExec->CreateTaskTags ( "USB2 - Task Initialing", tm->tm_Prioity, CmdStart_Entry, tm->tm_StackSize, AT_Param1, tm,
-									   TAG_END );
+		task = IExec->CreateTaskTags ( //
+			"USB2 - Task Initialing",  //
+			tm->tm_Prioity,			   //
+			CmdStart_Entry,			   //
+			tm->tm_StackSize,		   //
+			AT_Param1, tm,			   //
+			TAG_END					   //
+		);
 	}
 
 	if ( task )

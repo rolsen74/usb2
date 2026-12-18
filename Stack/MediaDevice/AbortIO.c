@@ -13,22 +13,22 @@
 // --
 
 SEC_CODE void
-MediaDevice_AbortIO( struct DeviceManagerInterface *Self, struct IORequest *request )
+MediaDevice_AbortIO ( struct DeviceManagerInterface * Self, struct IORequest * request )
 {
-	struct USB2MediaDevice *base;
-	struct DeviceManagerInterface *backend;
+	struct USB2MediaDevice *		base;
+	struct DeviceManagerInterface * backend;
 
-	base = (PTR) Self->Data.LibBase;
+	base = (PTR)Self->Data.LibBase;
 
-	if ( ( base->Audio ) && ( request->io_Unit == (PTR) &base->Bluetooth ) )
+	if ( ( base->Audio ) && ( request->io_Unit == (PTR)&base->Bluetooth ) )
 	{
-		MediaBluetooth_AbortIO( base, (PTR) request );
+		MediaBluetooth_AbortIO ( base, (PTR)request );
 	}
 	else if ( request->io_Unit )
 	{
-		backend = MediaDevice_IOBackend( base, request );
+		backend = MediaDevice_IOBackend ( base, request );
 
-		backend->AbortIO( request );
+		backend->AbortIO ( request );
 	}
 }
 
