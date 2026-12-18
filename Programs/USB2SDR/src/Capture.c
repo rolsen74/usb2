@@ -269,7 +269,7 @@ SDR_StartCapture ( struct SDRCaptureJob * job, struct MsgPort * reply )
 		NP_Child, FALSE,					  //
 		NP_Output, output,					  //
 		NP_CloseOutput, FALSE,				  //
-		NP_StackSize, 65536,				  //
+		NP_StackSize, 1024 * 32,			  //
 		NP_NotifyOnDeathMessage, &job->Death, //
 		TAG_END								  //
 	);

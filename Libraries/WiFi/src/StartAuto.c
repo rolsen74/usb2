@@ -153,7 +153,7 @@ WiFi_StartAuto ( struct USB2WiFiIFace * self, U32 adapter, U32 unit )
 		NP_Entry, AutoProcess,					 //
 		NP_UserData, worker,					 //
 		NP_Child, FALSE,						 //
-		NP_StackSize, 65536,					 //
+		NP_StackSize, 1024 * 32,				 //
 		NP_NotifyOnDeathMessage, &worker->Death, //
 		TAG_END									 //
 	);

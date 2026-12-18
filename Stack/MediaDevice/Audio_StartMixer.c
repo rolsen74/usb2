@@ -211,7 +211,7 @@ MediaAudio_StartMixer ( struct USB2MediaDevice * base, struct IOStdReq * request
 	process = IDOS->CreateNewProcTags (	   //
 		NP_Name, "USB2 Audio Mixer",	   //
 		NP_Child, FALSE,				   // Don't set too true
-		NP_StackSize, 65536,			   //
+		NP_StackSize, 1024 * 32,		   //
 		NP_Input, 0,					   //
 		NP_Output, 0,					   //
 		NP_CurrentDir, 0,				   //

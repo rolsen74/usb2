@@ -404,7 +404,7 @@ Master_Service_Device_Alerts ( struct USBBase * usbbase, struct intern * in )
 		 && ( ! usbbase->usb_IDOS->CreateNewProcTags (					   //
 			 NP_Name, "USB2 Device Alerts",								   //
 			 NP_Child, TRUE,											   //
-			 NP_StackSize, 32 * 1024,									   //
+			 NP_StackSize, 1024 * 32,									   //
 			 NP_Entry, Device_Alert_Entry,								   //
 			 NP_UserData, usbbase,										   //
 			 NP_NotifyOnDeathSigTask, usbbase->usb_Master_Task.tn_TaskAdr, //

@@ -354,7 +354,7 @@ Master_Show_Device_Alert ( struct USBBase * usbbase, const struct DeviceAlert * 
 			 NP_Name, "USB2 Notifications", //
 			 NP_Child, TRUE,				//
 			 NP_Cli, TRUE,					//
-			 NP_StackSize, 32768,			//
+			 NP_StackSize, 1024 * 32,		//
 			 NP_WindowPtr, (PTR)-1,			//
 			 NP_Input, 0,					//
 			 NP_Output, 0,					//

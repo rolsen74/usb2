@@ -135,7 +135,7 @@ WiFi_StartPromptForUnit ( struct USB2WiFiIFace * self __attribute__ ( ( unused )
 			 NP_Entry, PromptProcess,					//
 			 NP_UserData, work,							//
 			 NP_Child, FALSE,							//
-			 NP_StackSize, 32768,						//
+			 NP_StackSize, 1024 * 32,					//
 			 NP_NotifyOnDeathMessage, &prompt->Death,	//
 			 TAG_END ) )
 	{

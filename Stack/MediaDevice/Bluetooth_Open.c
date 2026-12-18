@@ -112,7 +112,7 @@ MediaBluetooth_Open ( struct USB2MediaDevice * base, struct IORequest * request 
 	if ( ! IDOS->CreateNewProcTags (		  //
 			 NP_Name, "USB2 Bluetooth audio", //
 			 NP_Child, FALSE,				  //
-			 NP_StackSize, 32768,			  //
+			 NP_StackSize, 1024 * 32,		  //
 			 NP_Input, 0,					  //
 			 NP_Output, 0,					  //
 			 NP_CurrentDir, 0,				  //
