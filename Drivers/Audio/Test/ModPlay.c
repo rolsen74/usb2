@@ -24,6 +24,7 @@
 #define MOD_MAX_FRAMES 4096
 #define MOD_DEFAULT_FRAMES 1024
 #define MOD_GAIN_ONE 65536
+#define MOD_OUTPUT_SLOTS 2
 
 struct ModOutput
 {
@@ -36,7 +37,7 @@ struct ModStream
 {
 	struct AudioPlaybackInfo Playback;
 	struct AudioFormat Format;
-	struct ModOutput Output[2];
+	struct ModOutput Output[MOD_OUTPUT_SLOTS];
 	S16 Stereo[ MOD_MAX_FRAMES * 2 ];
 	U64 BatchSamples;
 	U32 Phase;
@@ -149,7 +150,7 @@ QueryOutput( struct ModStream *stream )
 		{
 			batchUS = (U64) info->IntervalUS * info->PacketsPerWrite;
 			batchSamples = MIN( batchUS, 1000000U ) * info->Format.SampleRate;
-			stream->Depth = 2;
+			stream->Depth = MIN( info->MaxQueuedWrites, MOD_OUTPUT_SLOTS );
 			stream->Command = AUDIO_CMD_QUEUE_WRITE;
 
 			if ( batchSamples >= 1000000U )
@@ -225,6 +226,31 @@ FillOutput( struct ModStream *stream, struct ModOutput *output )
 
 // --
 
+static BOOL
+PrepareOutput( struct ModStream *stream, struct ModOutput *output )
+{
+	struct IOStdReq *ioreq;
+
+	U32 bytes;
+
+	bytes = FillOutput( stream, output );
+
+	if ( ! bytes )
+	{
+		return ( FALSE );
+	}
+
+	ioreq = output->Request;
+	ioreq->io_Command = stream->Command;
+	ioreq->io_Data = output->PCM;
+	ioreq->io_Length = bytes;
+	ioreq->io_Offset = 0;
+
+	return ( TRUE );
+}
+
+// --
+
 static S32
 PlayModule( struct ModStream *stream, struct MsgPort *port )
 {
@@ -236,18 +262,50 @@ PlayModule( struct ModStream *stream, struct MsgPort *port )
 	U32 index;
 	U32 next;
 	U32 pending;
-	U32 bytes;
+	U32 prepared;
 	U32 gapUS;
 	S32 result;
 	BOOL finished;
 
 	mask = ( 1UL << port->mp_SigBit ) | SIGBREAKF_CTRL_C;
 	signals = 0;
-	next = 0;
 	pending = 0;
 	gapUS = 0;
 	result = RETURN_OK;
 	finished = FALSE;
+
+	// Render the startup queue before the first write starts the USB schedule.
+	for ( prepared = 0; prepared < stream->Depth; prepared++ )
+	{
+		if ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C )
+		{
+			return ( RETURN_WARN );
+		}
+
+		if ( ! PrepareOutput( stream, &stream->Output[prepared] ) )
+		{
+			finished = TRUE;
+			break;
+		}
+	}
+
+	for ( index = 0; index < prepared; index++ )
+	{
+		if ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C )
+		{
+			result = RETURN_WARN;
+			finished = TRUE;
+			break;
+		}
+
+		output = &stream->Output[index];
+		output->Pending = TRUE;
+		pending++;
+
+		SendIO( (PTR) output->Request );
+	}
+
+	next = pending % stream->Depth;
 
 	while( ( ! finished ) || ( pending ) )
 	{
@@ -288,14 +346,8 @@ PlayModule( struct ModStream *stream, struct MsgPort *port )
 			output = &stream->Output[next];
 			ioreq = output->Request;
 
-			bytes = FillOutput( stream, output );
-
-			if ( bytes )
+			if ( PrepareOutput( stream, output ) )
 			{
-				ioreq->io_Command = stream->Command;
-				ioreq->io_Data = output->PCM;
-				ioreq->io_Length = bytes;
-				ioreq->io_Offset = 0;
 				output->Pending = TRUE;
 				pending++;
 				next = ( next + 1 ) % stream->Depth;
@@ -346,12 +398,12 @@ main( int argc, char **argv )
 	struct ModStream *stream;
 	struct MsgPort *port;
 	struct IOStdReq *ioreq;
-	struct IOStdReq *second;
 
 	S8 *module;
 	char *end;
 	long gainDB;
 	S32 result;
+	U32 slots;
 
 	if ( ( argc < 2 ) || ( argc > 3 ) )
 	{
@@ -416,8 +468,7 @@ main( int argc, char **argv )
 
 	stream->Output[0].Request = ioreq;
 	stream->Output[0].Pending = FALSE;
-	stream->Output[1].Pending = FALSE;
-	second = NULL;
+	slots = 1;
 
 	if ( ! QueryOutput( stream ) )
 	{
@@ -433,28 +484,28 @@ main( int argc, char **argv )
 		goto close_audio;
 	}
 
-	if ( stream->Depth == 2 )
+	for ( ; slots < stream->Depth; slots++ )
 	{
-		second = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Duplicate, ioreq, TAG_END );
+		stream->Output[slots].Request = AllocSysObjectTags( ASOT_IOREQUEST, ASOIOR_Duplicate, ioreq, TAG_END );
 
-		if ( ! second )
+		if ( ! stream->Output[slots].Request )
 		{
 			goto close_audio;
 		}
 
-		stream->Output[1].Request = second;
+		stream->Output[slots].Pending = FALSE;
 	}
 
 	Printf( "Playing %s. Press Ctrl-C to stop.\n", argv[1] );
 
 	result = PlayModule( stream, port );
 
-	if ( second )
+close_audio:
+	while ( slots > 1 )
 	{
-		FreeSysObject( ASOT_IOREQUEST, second );
+		FreeSysObject( ASOT_IOREQUEST, stream->Output[--slots].Request );
 	}
 
-close_audio:
 	CloseDevice( (PTR) ioreq );
 
 free_request:
