@@ -9,7 +9,6 @@
 // --
 
 #include <string.h>
-#include <ctype.h>
 #include <stdlib.h>
 #include <interfaces/utility.h>
 #include "MixTest.h"
@@ -79,32 +78,6 @@ Mix_ActiveRoute( const struct MixServer *server, const struct MixStream *stream 
 	}
 
 	return ( Mix_RouteReady( server, stream->Status.Selected ) ? stream->Status.Selected : MIX_FOLLOW );
-}
-
-// --
-
-BOOL
-Mix_USBSerialID( const char *id )
-{
-	const char *suffix;
-	U32 index;
-
-	suffix = strrchr( id, '-' );
-
-	if ( ( ! suffix ) || ( suffix[1] != 's' ) || ( strlen( suffix ) != 18 ) || ( strncmp( id, "usb-", 4 ) ) )
-	{
-		return ( FALSE );
-	}
-
-	for( index = 2; index < 18; index++ )
-	{
-		if ( ! isxdigit( (U8) suffix[index] ) )
-		{
-			return ( FALSE );
-		}
-	}
-
-	return ( TRUE );
 }
 
 // --
@@ -1485,7 +1458,7 @@ Mix_Serve( const struct MixConfig *config )
 
 	if ( ! server->Epoch )
 	{
-		Printf( "Could not assign a mixer instance ID.\n" );
+		DebugPrintF( "USB2 Audio: could not assign a mixer instance ID.\n" );
 		goto bailout;
 	}
 
@@ -1510,13 +1483,13 @@ Mix_Serve( const struct MixConfig *config )
 
 	if ( OpenDevice( TIMERNAME, UNIT_MICROHZ, & server->Timer.Request, 0 ) )
 	{
-		Printf( "Could not open mixer timer.\n" );
+		DebugPrintF( "USB2 Audio: could not open the mixer timer.\n" );
 		goto bailout;
 	}
 
 	if ( ! Mix_AddPort( server->Port ) )
 	{
-		Printf( "A mixer test server is already running.\n" );
+		DebugPrintF( "USB2 Audio: a mixer service is already running.\n" );
 
 		CloseDevice( & server->Timer.Request );
 
@@ -1528,6 +1501,7 @@ Mix_Serve( const struct MixConfig *config )
 	server->PauseOnLoss = !! config->PauseOnLoss;
 	server->Discover = !! config->Discover;
 	server->LastScan = 0U - MIX_SCAN_TICKS;
+	server->ScanInterval = MIX_SCAN_TICKS;
 
 	memcpy( server->Apps, config->Apps, sizeof( server->Apps ) );
 
@@ -1550,11 +1524,9 @@ Mix_Serve( const struct MixConfig *config )
 
 		if ( output->ID[0] )
 		{
-			Mix_BeginOpen( server, & server->Outputs[index] );
+			output->State = MIX_IDLE;
 		}
 	}
-
-	Printf( "Mixer running. Use MIX STATUS to check the outputs, Ctrl-C to stop.\n" );
 
 	Mix_StartUSBWatch( server );
 
@@ -1583,7 +1555,7 @@ Mix_Serve( const struct MixConfig *config )
 
 		if ( output->ID[0] )
 		{
-			Printf( "Output %lc: Batches with multiple streams: %lu. Short writes: %lu.\n",
+			DebugPrintF( "USB2 Audio: mixer output %lc mixed %lu batches with multiple streams, %lu short writes.\n",
 				'A' + index, output->MixedBatches, output->ShortWrites );
 		}
 	}

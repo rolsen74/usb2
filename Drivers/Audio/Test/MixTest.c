@@ -27,7 +27,7 @@ Mix_Send( struct MixMessage *message )
 		return ( TRUE );
 	}
 
-	Printf( "No mixer server is running. Start it with USB2Audio MIX SERVER.\n" );
+	Printf( "The usb2audio.device playback mixer is unavailable.\n" );
 
 	return ( FALSE );
 }
@@ -728,9 +728,10 @@ Audio_TestMix( int argc, char **argv )
 {
 	struct MixExtendedMessage *request;
 	struct MsgPort *port;
-	struct MixConfig *config;
+	struct AudioMixerStart options;
 
-	BOOL valid;
+	U32 index;
+	U32 previous;
 	S32 result;
 
 	if ( ( argc == 4 ) && ( ! strcasecmp( argv[2], "CHECKOUTPUT" ) ) )
@@ -740,36 +741,43 @@ Audio_TestMix( int argc, char **argv )
 
 	if ( ( argc >= 3 ) && ( argc <= 3 + (S32) MIX_OUTPUTS ) && ( ! strcasecmp( argv[2], "SERVER" ) ) )
 	{
-		config = AllocVecTags( sizeof( *config ), TAG_END );
+		options = (struct AudioMixerStart) { 0 };
 
-		if ( ! config )
+		if ( ( argc > 3 ) && ( ( argc != 4 ) || ( strcasecmp( argv[3], "AUTO" ) ) ) )
 		{
+			options.OutputCount = argc - 3;
+
+			for ( index = 0; index < options.OutputCount; index++ )
+			{
+				if ( ( ! argv[index + 3][0] ) || ( strlen( argv[index + 3] ) >= AUDIO_ENDPOINT_ID_SIZE ) )
+				{
+					Printf( "Specify distinct output IDs from USB2Audio LIST.\n" );
+
+					return ( RETURN_FAIL );
+				}
+
+				for ( previous = 0; previous < index; previous++ )
+				{
+					if ( ! strcmp( options.OutputID[previous], argv[index + 3] ) )
+					{
+						Printf( "Specify distinct output IDs from USB2Audio LIST.\n" );
+
+						return ( RETURN_FAIL );
+					}
+				}
+
+				strcpy( options.OutputID[index], argv[index + 3] );
+			}
+		}
+
+		if ( ! Mix_EnsureService( argc == 3 ? NULL : &options ) )
+		{
+			Printf( "Could not start the playback mixer with the requested settings.\n" );
+
 			return ( RETURN_FAIL );
 		}
 
-		if ( argc == 3 )
-		{
-			valid = Mix_LoadConfig( config );
-
-			if ( ! valid )
-			{
-				valid = Mix_InitConfig( config, 0, NULL );
-			}
-		}
-		else if ( ( argc == 4 ) && ( ! strcasecmp( argv[3], "AUTO" ) ) )
-		{
-			valid = Mix_InitConfig( config, 0, NULL );
-		}
-		else
-		{
-			valid = Mix_InitConfig( config, argc - 3, & argv[3] );
-		}
-
-		result = valid ? Mix_Serve( config ) : RETURN_FAIL;
-
-		FreeVec( config );
-
-		return ( result );
+		return ( RETURN_OK );
 	}
 
 	request = AllocVecTags( sizeof( *request ), AVT_Type, MEMF_SHARED, AVT_ClearWithValue, 0, TAG_END );

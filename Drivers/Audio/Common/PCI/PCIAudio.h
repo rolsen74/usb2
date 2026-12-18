@@ -45,6 +45,7 @@ struct PCIAudioBase
 	struct SignalSemaphore Lock;
 	struct Task *Worker;
 	struct TimerIFace *Timer;
+	struct USB2AudioControlIFace *AudioControl;
 	PTR DMA;
 	struct IOStdReq *Ordinary;
 	struct PCIAudioWrite Writes[PCI_AUDIO_BUFFER_SLOTS];

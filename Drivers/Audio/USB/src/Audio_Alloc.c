@@ -42,6 +42,8 @@ S32 ambiguous;
 	unit->Base = base;
 	unit->StartMsg = msg;
 	unit->UnitNr = AUDIO_NATIVE_MAX_UNITS;
+	unit->LastPlaybackVolume = ~0U;
+	unit->EndpointLevel = AUDIO_ENDPOINT_LEVEL_FULL;
 	unit->InterfaceNr = msg->InterfaceDescriptor->InterfaceNumber;
 	unit->Protocol = msg->InterfaceDescriptor->InterfaceProtocol;
 

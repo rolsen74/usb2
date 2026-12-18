@@ -15,6 +15,7 @@
 #define AUDIO_PACKET_COUNT 256
 #define AUDIO_BATCH_US 32000U
 #define AUDIO_WRITE_BATCH_US 16000U
+#define AUDIO_ENDPOINT_PEAK_HISTORY 8U
 #define AUDIO_USB_REQUESTS 3
 #define AUDIO_WRITE_REQUESTS AUDIO_MAX_QUEUED_WRITES
 #define AUDIO_WRITE_WARMUP ( 1UL << 31 )
@@ -96,7 +97,9 @@ struct AudioWrite
 struct AudioWriteBatch
 {
 	U32 Owners;
+	BOOL DeviceAttenuated;
 	U16 Source[AUDIO_PACKET_COUNT][AUDIO_WRITE_REQUESTS];
+	U16 MasterPeak[AUDIO_PACKET_COUNT];
 	U16 Wire[AUDIO_PACKET_COUNT];
 	U16 Payload[AUDIO_PACKET_COUNT];
 	U16 Lengths[AUDIO_PACKET_COUNT];
@@ -266,6 +269,10 @@ struct AudioUnit
 	U32 EmptyBatches;
 	U32 EmptyFailedPackets;
 	U32 WritePhase;
+	U32 LastPlaybackVolume;
+	U32 EndpointLevel;
+	U32 EndpointPeak;
+	U32 EndpointPeaks[AUDIO_ENDPOINT_PEAK_HISTORY];
 	U32 FeedbackRate;
 	U32 FeedbackPhase;
 	U32 FeedbackAge;
@@ -427,6 +434,9 @@ SEC_CODE void Audio_EndpointInit( struct AudioUnit *unit );
 SEC_CODE void Audio_EndpointList( struct AudioBase *base, struct IOStdReq *ioreq );
 SEC_CODE void Audio_CopyEndpoint( struct AudioUnit *unit, struct AudioEndpoint *entry );
 SEC_CODE S32 Audio_SameEndpointID( const char *left, const char *right );
+SEC_CODE void Audio_EndpointLevel( struct AudioBase *base, struct IOStdReq *ioreq );
+SEC_CODE void Audio_ScalePCM( U8 *data, U32 length, U32 encoding, U32 sampleBytes, U32 gain );
+SEC_CODE void Audio_EndpointPeak( struct AudioUnit *unit, U32 peak );
 SEC_CODE S32 Audio_EndpointFind( struct AudioBase *base, const char *id, struct AudioUnit **selected );
 SEC_CODE S32 Audio_EndpointOpen( struct AudioBase *base, struct IORequest *ioreq, struct AudioUnit **selected );
 SEC_CODE void Audio_EndpointRates( struct AudioUnit *unit, struct AudioEndpoint *endpoint );

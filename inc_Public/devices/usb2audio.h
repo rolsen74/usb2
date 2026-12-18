@@ -45,6 +45,8 @@
 #define AUDIO_TIMED_READ_REVISION 9
 // On an open output, io_Data points to AudioPlaybackInfo.
 #define AUDIO_CMD_GET_PLAYBACK_INFO 0x8008
+// Flags returned in io_Offset by AUDIO_CMD_GET_PLAYBACK_INFO.
+#define AUDIO_PLAYBACK_DEVICE_VOLUME ( 1UL << 0 )
 // On an open stream, io_Data points to AudioEndpoint.
 #define AUDIO_CMD_QUERY_ENDPOINT 0x8009
 // On an idle native handle, select a layout before the first transfer.
@@ -114,6 +116,12 @@
 #define AUDIO_CMD_SET_USB_FORMAT 0x8020
 #define AUDIO_CMD_USB_PACKETS 0x8021
 #define AUDIO_CMD_WAIT_CLOCK_EVENT 0x8022
+// Query-unit commands for live integer PCM volume and mute on a USB endpoint.
+#define AUDIO_CMD_GET_ENDPOINT_LEVEL 0x8023
+#define AUDIO_CMD_SET_ENDPOINT_LEVEL 0x8024
+// Query-unit command from a DOS process. Request startup using saved settings.
+// Optional data lists explicit outputs or requests fresh automatic discovery.
+#define AUDIO_CMD_START_MIXER 0x8025
 struct AudioUSBFormat
 {
 	U32 Encoding;
@@ -185,6 +193,27 @@ struct AudioUAC4FeatureChange
 #define AUDIO_ENDPOINT_ID_SIZE 64
 #define AUDIO_ENDPOINT_NAME_SIZE 64
 #define AUDIO_ENDPOINT_MAX_RATES 82
+#define AUDIO_MIXER_MAX_OUTPUTS 4U
+
+struct AudioMixerStart
+{
+	U32 OutputCount; // Zero requests fresh automatic discovery.
+	char OutputID[AUDIO_MIXER_MAX_OUTPUTS][AUDIO_ENDPOINT_ID_SIZE];
+};
+#define AUDIO_ENDPOINT_LEVEL_FULL 100U
+#define AUDIO_ENDPOINT_LEVEL_MUTED 0x80U
+#define AUDIO_ENDPOINT_LEVEL_CHANGE_VOLUME 1U
+#define AUDIO_ENDPOINT_LEVEL_CHANGE_MUTE 2U
+#define AUDIO_ENDPOINT_LEVEL_READ_WINDOW 4U
+
+struct AudioEndpointLevel
+{
+	char ID[AUDIO_ENDPOINT_ID_SIZE];
+	U32 Direction;
+	U32 Level; // Percentage with AUDIO_ENDPOINT_LEVEL_MUTED.
+	U32 Change; // SET update mask, or READ_WINDOW on GET to read recent batches since Peak.
+	U32 Peak; // Low 16 bits hold the peak. High 16 bits hold the PCM batch sequence.
+};
 #define AUDIO_ENCODING_PCM_S16LE 1
 #define AUDIO_ENCODING_PCM_S8 2
 #define AUDIO_ENCODING_PCM_U8 3
@@ -197,6 +226,10 @@ struct AudioUAC4FeatureChange
 #define AUDIO_ENCODING_DSD_LE64 10
 #define AUDIO_ENCODING_IEC61937_LE16 11
 #define AUDIO_ENCODING_USB_PACKETS 12
+#define AUDIO_ENDPOINT_INTEGER_PCM ( AUDIO_ENDPOINT_ENCODING_BIT( AUDIO_ENCODING_PCM_S8 ) | \
+	AUDIO_ENDPOINT_ENCODING_BIT( AUDIO_ENCODING_PCM_U8 ) | AUDIO_ENDPOINT_ENCODING_BIT( AUDIO_ENCODING_PCM_S16LE ) | \
+	AUDIO_ENDPOINT_ENCODING_BIT( AUDIO_ENCODING_PCM_S24LE ) | AUDIO_ENDPOINT_ENCODING_BIT( AUDIO_ENCODING_PCM_S24_IN_32LE ) | \
+	AUDIO_ENDPOINT_ENCODING_BIT( AUDIO_ENCODING_PCM_S32LE ) )
 #define AUDIO_PLAYBACK_UNIT_BASE 16
 #define AUDIO_MAX_UNITS 32
 #define AUDIO_NATIVE_INPUT_BASE 32

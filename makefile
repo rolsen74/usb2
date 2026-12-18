@@ -126,6 +126,11 @@ MSD_UAS		?= 1
 
 SRCDIRS		:= Stack/PortDevice Stack/EthDevice Stack/MediaDevice
 
+MIXER_SRCS	:= $(addprefix Drivers/Audio/Test/,EndpointList.c MixConfig.c MixFilter.c MixIO.c \
+	MixNotify.c MixOpen.c MixOutput.c MixOutputOpen.c MixSamples.c MixServer.c MixWait.c)
+SRCS		+= $(MIXER_SRCS)
+LIBS		+= -lm
+
 ifeq ($(DRV_MSD),1)
 SRCDIRS		+= Drivers/MSD
 CFLAGS		+= -DDRV_MSD
@@ -442,6 +447,9 @@ OBJS		:= $(patsubst %.c,$(OBJDIR)/%.o,$(SRCS2))
 DEPS		:= $(patsubst %.c,$(OBJDIR)/%.d,$(SRCS2))
 
 all: $(BINDIR)/$(TARGET)
+
+$(patsubst %.c,$(OBJDIR)/%.o,$(MIXER_SRCS)): private CFLAGS += -D__USE_INLINE__ \
+	-DIExec=MediaMixerExec -DIDOS=MediaMixerDOS
 
 ###########################################################################
 

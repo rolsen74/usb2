@@ -24,22 +24,24 @@
 #define FADER_MIN_WIDTH 66
 #define FADER_MIN_HEIGHT 170
 #define FADER_TOP 23
+#define FADER_TITLE_HEIGHT 18
 #define FADER_FOOT 32
 #define FADER_KNOB_HEIGHT 13
-#define FADER_LINE_WIDTH 122
-#define FADER_LINE_HEIGHT 22
-#define FADER_LINE_LEFT 7
-#define FADER_LINE_MUTE 50
 
 struct MixFader
 {
+	const char *Title;
+	struct BitMap *Buffer;
+	const struct BitMap *ScreenBitmap;
+	LONG BufferWidth;
+	LONG BufferHeight;
+	LONG TitlePen;
 	U32 Level;
 	U32 Peak;
 	U32 Original;
 	LONG Grab;
 	ULONG Action;
 	BOOL Muted;
-	BOOL Horizontal;
 };
 
 struct FaderPaint
@@ -88,68 +90,17 @@ FaderLabel( struct FaderPaint *paint, LONG left, LONG right, LONG baseline, cons
 // --
 
 static LONG
-FaderTravel( const struct Gadget *gadget, BOOL horizontal )
+FaderTop( const struct MixFader *fader )
 {
-	if ( horizontal )
-	{
-		return ( MAX( 1, gadget->Width - FADER_LINE_LEFT - FADER_LINE_MUTE - 7 ) );
-	}
-
-	return ( MAX( 1, gadget->Height - FADER_TOP - FADER_FOOT ) );
+	return ( FADER_TOP + ( fader->Title ? FADER_TITLE_HEIGHT : 0 ) );
 }
 
 // --
 
-static void
-FaderLine( struct FaderPaint *paint, const struct Gadget *gadget, const struct MixFader *fader )
+static LONG
+FaderTravel( const struct Gadget *gadget, LONG top )
 {
-	LONG left;
-	LONG right;
-	LONG top;
-	LONG bottom;
-	LONG center;
-	LONG start;
-	LONG travel;
-	LONG knob;
-	BOOL disabled;
-
-	left = gadget->LeftEdge;
-	right = left + gadget->Width - 1;
-	top = gadget->TopEdge;
-	bottom = top + gadget->Height - 1;
-	center = ( top + bottom ) / 2;
-	start = left + FADER_LINE_LEFT;
-	travel = FaderTravel( gadget, TRUE );
-	knob = start + travel * fader->Level / 100;
-	disabled = !! ( gadget->Flags & GFLG_DISABLED );
-
-	SetDrMd( &paint->Port, JAM1 );
-
-	SetAPen( &paint->Port, paint->Info->dri_Pens[BACKGROUNDPEN] );
-
-	RectFill( &paint->Port, left, top, right, bottom );
-
-	FaderColor( paint, 0xff68747a, SHADOWPEN );
-
-	RectFill( &paint->Port, start, center, start + travel, center );
-
-	if ( ( ! disabled ) && ( ! fader->Muted ) )
-	{
-		FaderColor( paint, 0xff35879e, FILLPEN );
-
-		RectFill( &paint->Port, start, center, knob, center );
-	}
-
-	FaderColor( paint, ( disabled || fader->Muted ) ? 0xff68747a : 0xff35879e, disabled ? SHADOWPEN : FILLPEN );
-
-	RectFill( &paint->Port, knob - 2, center - 3, knob + 2, center + 3 );
-
-	RectFill( &paint->Port, knob - 3, center - 2, knob + 3, center + 2 );
-
-	SetAPen( &paint->Port, paint->Info->dri_Pens[disabled ? SHADOWPEN : TEXTPEN] );
-
-	FaderLabel( paint, right - FADER_LINE_MUTE + 1, right, center + paint->Port.Font->tf_Baseline -
-		paint->Port.Font->tf_YSize / 2, fader->Muted ? "Muted" : "Mute" );
+	return ( MAX( 1, gadget->Height - top - FADER_FOOT ) );
 }
 
 // --
@@ -250,18 +201,19 @@ FaderReadout( struct FaderPaint *paint, LONG center, LONG top, U32 level, BOOL d
 // --
 
 static void
-FaderRender( const struct Gadget *gadget, const struct MixFader *fader, const struct gpRender *render )
+FaderDraw( const struct Gadget *gadget, const struct MixFader *fader, const struct RastPort *port,
+	const struct DrawInfo *info, LONG left, LONG top )
 {
 	static const U32 steps[] = { 130, 260, 520, 1036, 2068, 4125, 6540, 10362, 16423, 23198, 29205, 32767 };
 
 	struct FaderPaint paint;
 
-	LONG left;
 	LONG right;
-	LONG top;
 	LONG bottom;
 	LONG center;
 	LONG rail;
+	LONG travel;
+	LONG trackTop;
 	LONG knob;
 	LONG y;
 	LONG step;
@@ -269,38 +221,39 @@ FaderRender( const struct Gadget *gadget, const struct MixFader *fader, const st
 	BOOL disabled;
 	BOOL lit;
 
-	if ( ( ! render->gpr_RPort ) || ( ! render->gpr_GInfo ) || ( ! render->gpr_GInfo->gi_DrInfo ) ||
-		( gadget->Width < ( fader->Horizontal ? FADER_LINE_WIDTH : FADER_MIN_WIDTH ) ) ||
-		( gadget->Height < ( fader->Horizontal ? FADER_LINE_HEIGHT : FADER_MIN_HEIGHT ) ) )
-	{
-		return;
-	}
-
-	paint.Port = *render->gpr_RPort;
-	paint.Info = render->gpr_GInfo->gi_DrInfo;
+	paint.Port = *port;
+	paint.Info = info;
 	paint.TrueColor = GetBitMapAttr( paint.Port.BitMap, BMA_DEPTH ) > 8;
 
-	if ( fader->Horizontal )
-	{
-		FaderLine( &paint, gadget, fader );
-
-		return;
-	}
-
 	disabled = !! ( gadget->Flags & GFLG_DISABLED );
-	left = gadget->LeftEdge;
 	right = left + gadget->Width - 1;
-	top = gadget->TopEdge;
 	bottom = top + gadget->Height - 1;
 	center = ( left + right ) / 2;
-	rail = top + FADER_TOP;
-	knob = rail + FaderTravel( gadget, FALSE ) * ( 100 - fader->Level ) / 100;
+	trackTop = FaderTop( fader );
+	rail = top + trackTop;
+	travel = FaderTravel( gadget, trackTop );
+	knob = rail + travel * ( 100 - fader->Level ) / 100;
 
 	SetDrMd( &paint.Port, JAM1 );
 
 	FaderColor( &paint, 0xff23303a, BACKGROUNDPEN );
 
 	RectFill( &paint.Port, left, top, right, bottom );
+
+	if ( fader->Title )
+	{
+		if ( ( ! paint.TrueColor ) && ( fader->TitlePen >= 0 ) )
+		{
+			SetAPen( &paint.Port, fader->TitlePen );
+		}
+		else
+		{
+			FaderColor( &paint, 0xffffffff, TEXTPEN );
+		}
+
+		FaderLabel( &paint, left, right, top + MAX( 0, ( FADER_TITLE_HEIGHT - paint.Port.TxHeight ) / 2 ) +
+			paint.Port.TxBaseline, fader->Title );
+	}
 
 	FaderColor( &paint, 0xff121c25, SHADOWPEN );
 
@@ -310,21 +263,21 @@ FaderRender( const struct Gadget *gadget, const struct MixFader *fader, const st
 
 	FaderColor( &paint, 0xff425563, FILLPEN );
 
-	RectFill( &paint.Port, center - 17, rail, center - 14, rail + FaderTravel( gadget, FALSE ) );
+	RectFill( &paint.Port, center - 17, rail, center - 14, rail + travel );
 
 	for( index = 0; index <= 4; index++ )
 	{
-		y = rail + index * FaderTravel( gadget, FALSE ) / 4;
+		y = rail + index * travel / 4;
 
 		RectFill( &paint.Port, center + 14, y, center + ( ( index & 1 ) ? 17 : 21 ), y );
 	}
 
-	step = ( FaderTravel( gadget, FALSE ) + 1 ) / ( sizeof( steps ) / sizeof( steps[0] ) );
+	step = ( travel + 1 ) / ( sizeof( steps ) / sizeof( steps[0] ) );
 
 	for( index = 0; index < sizeof( steps ) / sizeof( steps[0] ); index++ )
 	{
 		lit = ( ! disabled ) && ( fader->Peak != MIXF_PEAK_UNAVAILABLE ) && ( fader->Peak >= steps[index] );
-		y = rail + FaderTravel( gadget, FALSE ) - index * step;
+		y = rail + travel - index * step;
 
 		FaderColor( &paint, lit ? ( index >= 10 ? 0xfff0ac51 : 0xff4dd0ab ) : 0xff2e434e,
 			lit ? HIGHLIGHTTEXTPEN : SHADOWPEN );
@@ -338,7 +291,7 @@ FaderRender( const struct Gadget *gadget, const struct MixFader *fader, const st
 
 	RectFill( &paint.Port, left + 6, bottom - 20, right - 6, bottom - 5 );
 
-	FaderReadout( &paint, center, top, fader->Level, disabled );
+	FaderReadout( &paint, center, rail - FADER_TOP, fader->Level, disabled );
 
 	FaderColor( &paint, disabled ? 0xff80919d : 0xffedf4f6,
 		disabled ? SHADOWPEN : fader->Muted ? FILLTEXTPEN : TEXTPEN );
@@ -349,7 +302,83 @@ FaderRender( const struct Gadget *gadget, const struct MixFader *fader, const st
 // --
 
 static void
-FaderRedraw( Object *object, const struct MixFader *fader, struct GadgetInfo *info )
+FaderFreeBuffer( struct MixFader *fader )
+{
+	if ( fader->Buffer )
+	{
+		WaitBlit();
+
+		FreeBitMap( fader->Buffer );
+
+		fader->Buffer = NULL;
+	}
+}
+
+// --
+
+static void
+FaderRender( const struct Gadget *gadget, struct MixFader *fader, const struct gpRender *render )
+{
+	struct RastPort bufferPort;
+	struct RastPort *screenPort;
+	const struct DrawInfo *info;
+
+	U32 depth;
+
+	screenPort = render->gpr_RPort;
+
+	if ( ( ! screenPort ) || ( ! screenPort->BitMap ) || ( ! render->gpr_GInfo ) ||
+		( ! render->gpr_GInfo->gi_DrInfo ) ||
+		( gadget->Width < FADER_MIN_WIDTH ) || ( gadget->Height < FADER_MIN_HEIGHT ) )
+	{
+		return;
+	}
+
+	info = render->gpr_GInfo->gi_DrInfo;
+
+	if ( ( fader->ScreenBitmap != screenPort->BitMap ) || ( fader->BufferWidth != gadget->Width ) ||
+		( fader->BufferHeight != gadget->Height ) )
+	{
+		FaderFreeBuffer( fader );
+
+		fader->ScreenBitmap = screenPort->BitMap;
+		fader->BufferWidth = gadget->Width;
+		fader->BufferHeight = gadget->Height;
+
+		depth = GetBitMapAttr( screenPort->BitMap, BMA_DEPTH );
+
+		fader->Buffer = AllocBitMap( gadget->Width, gadget->Height, depth, BMF_MINPLANES, screenPort->BitMap );
+	}
+
+	if ( fader->Buffer )
+	{
+		InitRastPort( &bufferPort );
+
+		bufferPort.BitMap = fader->Buffer;
+
+		SetFont( &bufferPort, screenPort->Font );
+
+		// Finish any previous copy from this bitmap before drawing into it again.
+		WaitBlit();
+
+		FaderDraw( gadget, fader, &bufferPort, info, 0, 0 );
+
+		if ( BltBitMapRastPort( fader->Buffer, 0, 0, screenPort, gadget->LeftEdge, gadget->TopEdge,
+			gadget->Width, gadget->Height, 0xc0 ) )
+		{
+			return;
+		}
+
+		FaderFreeBuffer( fader );
+	}
+
+	FaderDraw( gadget, fader, screenPort, info, gadget->LeftEdge, gadget->TopEdge );
+}
+
+// --
+
+static void
+FaderRedraw( Object *object, struct MixFader *fader, struct GadgetInfo *info )
 {
 	struct gpRender render;
 
@@ -413,6 +442,14 @@ FaderSet( struct MixFader *fader, const struct opSet *set )
 			case MIXF_Peak:
 				fader->Peak = item->ti_Data;
 				break;
+
+			case MIXF_Title:
+				fader->Title = (const char *) item->ti_Data;
+				break;
+
+			case MIXF_TitlePen:
+				fader->TitlePen = (LONG) item->ti_Data;
+				break;
 		}
 
 		item++;
@@ -422,31 +459,35 @@ FaderSet( struct MixFader *fader, const struct opSet *set )
 // --
 
 static BOOL
-OnMute( const struct Gadget *gadget, BOOL horizontal, LONG x, LONG y )
+OnMute( const struct Gadget *gadget, LONG x, LONG y )
 {
-	if ( horizontal )
-	{
-		return ( ( x >= gadget->Width - FADER_LINE_MUTE ) && ( x < gadget->Width ) &&
-			( y >= 0 ) && ( y < gadget->Height ) );
-	}
-
 	return ( ( x >= 6 ) && ( x < gadget->Width - 6 ) && ( y >= gadget->Height - 21 ) && ( y < gadget->Height - 4 ) );
 }
 
 // --
 
-static void
+static BOOL
 FaderTrack( struct MixFader *fader, const struct Gadget *gadget, LONG coordinate )
 {
 	LONG travel;
 	LONG position;
+	LONG top;
 	U32 percent;
 
-	travel = FaderTravel( gadget, fader->Horizontal );
-	position = coordinate - fader->Grab - ( fader->Horizontal ? FADER_LINE_LEFT : FADER_TOP );
+	top = FaderTop( fader );
+	travel = FaderTravel( gadget, top );
+	position = coordinate - fader->Grab - top;
 	position = MAX( 0, MIN( position, travel ) );
-	percent = ( position * 100 + travel / 2 ) / travel;
-	fader->Level = fader->Horizontal ? percent : 100 - percent;
+	percent = 100 - ( position * 100 + travel / 2 ) / travel;
+
+	if ( percent == fader->Level )
+	{
+		return ( FALSE );
+	}
+
+	fader->Level = percent;
+
+	return ( TRUE );
 }
 
 // --
@@ -467,6 +508,7 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 	ULONG result;
 	LONG coordinate;
 	LONG knob;
+	LONG top;
 
 	class = (Class *) hook;
 	msg = message;
@@ -479,11 +521,16 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 		if ( opened )
 		{
 			fader = INST_DATA( class, opened );
+			fader->Title = NULL;
+			fader->Buffer = NULL;
+			fader->ScreenBitmap = NULL;
+			fader->BufferWidth = 0;
+			fader->BufferHeight = 0;
+			fader->TitlePen = -1;
 			fader->Level = 100;
 			fader->Peak = MIXF_PEAK_UNAVAILABLE;
 			fader->Action = 0;
 			fader->Muted = FALSE;
-			fader->Horizontal = class->cl_UserData != 0;
 
 			FaderSet( fader, message );
 		}
@@ -496,10 +543,8 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 		domain = message;
 		domain->gpd_Domain.Left = 0;
 		domain->gpd_Domain.Top = 0;
-		domain->gpd_Domain.Width = ( domain->gpd_Which == GDOMAIN_MAXIMUM ) ? 32767 :
-			class->cl_UserData ? FADER_LINE_WIDTH : FADER_MIN_WIDTH;
-		domain->gpd_Domain.Height = class->cl_UserData ? FADER_LINE_HEIGHT :
-			( domain->gpd_Which == GDOMAIN_MAXIMUM ) ? 320 : FADER_MIN_HEIGHT;
+		domain->gpd_Domain.Width = ( domain->gpd_Which == GDOMAIN_MAXIMUM ) ? 32767 : FADER_MIN_WIDTH;
+		domain->gpd_Domain.Height = ( domain->gpd_Which == GDOMAIN_MAXIMUM ) ? 320 : FADER_MIN_HEIGHT;
 
 		return ( 1 );
 	}
@@ -508,6 +553,11 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 
 	switch( msg->MethodID )
 	{
+		case OM_DISPOSE:
+			FaderFreeBuffer( fader );
+
+			return ( IDoSuperMethodA( class, object, msg ) );
+
 		case OM_GET:
 			get = message;
 
@@ -534,11 +584,11 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 		case GM_HITTEST:
 			hit = message;
 			coordinate = hit->gpht_Mouse.Y;
+			top = FaderTop( fader );
 
 			return ( ( ! ( gadget->Flags & GFLG_DISABLED ) ) &&
-				( ( fader->Horizontal ) ||
-				  ( coordinate >= FADER_TOP - 7 && coordinate <= FADER_TOP + FaderTravel( gadget, FALSE ) + 7 ) ||
-				  ( OnMute( gadget, FALSE, hit->gpht_Mouse.X, coordinate ) ) ) ? GMR_GADGETHIT : 0 );
+				( ( coordinate >= top - 7 && coordinate <= top + FaderTravel( gadget, top ) + 7 ) ||
+				  ( OnMute( gadget, hit->gpht_Mouse.X, coordinate ) ) ) ? GMR_GADGETHIT : 0 );
 
 		case GM_GOACTIVE:
 			input = message;
@@ -548,7 +598,7 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 				return ( GMR_NOREUSE );
 			}
 
-			if ( OnMute( gadget, fader->Horizontal, input->gpi_Mouse.X, input->gpi_Mouse.Y ) )
+			if ( OnMute( gadget, input->gpi_Mouse.X, input->gpi_Mouse.Y ) )
 			{
 				fader->Action = MIXF_MUTE_CHANGED;
 			}
@@ -556,22 +606,16 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 			{
 				fader->Action = MIXF_VOLUME_CHANGED;
 				fader->Original = fader->Level;
-				if ( fader->Horizontal )
-				{
-					coordinate = input->gpi_Mouse.X;
-					knob = FADER_LINE_LEFT + FaderTravel( gadget, TRUE ) * fader->Level / 100;
-				}
-				else
-				{
-					coordinate = input->gpi_Mouse.Y;
-					knob = FADER_TOP + FaderTravel( gadget, FALSE ) * ( 100 - fader->Level ) / 100;
-				}
+				coordinate = input->gpi_Mouse.Y;
+				top = FaderTop( fader );
+				knob = top + FaderTravel( gadget, top ) * ( 100 - fader->Level ) / 100;
 
 				fader->Grab = ( coordinate >= knob - 6 && coordinate <= knob + 6 ) ? coordinate - knob : 0;
 
-				FaderTrack( fader, gadget, coordinate );
-
-				FaderRedraw( object, fader, input->gpi_GInfo );
+				if ( FaderTrack( fader, gadget, coordinate ) )
+				{
+					FaderRedraw( object, fader, input->gpi_GInfo );
+				}
 			}
 
 			return ( GMR_MEACTIVE );
@@ -595,10 +639,8 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 				return ( GMR_NOREUSE );
 			}
 
-			if ( fader->Action == MIXF_VOLUME_CHANGED )
+			if ( ( fader->Action == MIXF_VOLUME_CHANGED ) && ( FaderTrack( fader, gadget, input->gpi_Mouse.Y ) ) )
 			{
-				FaderTrack( fader, gadget, fader->Horizontal ? input->gpi_Mouse.X : input->gpi_Mouse.Y );
-
 				FaderRedraw( object, fader, input->gpi_GInfo );
 			}
 
@@ -606,7 +648,7 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 			{
 				if ( fader->Action == MIXF_MUTE_CHANGED )
 				{
-					if ( ! OnMute( gadget, fader->Horizontal, input->gpi_Mouse.X, input->gpi_Mouse.Y ) )
+					if ( ! OnMute( gadget, input->gpi_Mouse.X, input->gpi_Mouse.Y ) )
 					{
 						return ( GMR_NOREUSE );
 					}
@@ -625,7 +667,7 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 			return ( GMR_MEACTIVE );
 
 		case GM_GOINACTIVE:
-			if ( fader->Action == MIXF_VOLUME_CHANGED )
+			if ( ( fader->Action == MIXF_VOLUME_CHANGED ) && ( fader->Level != fader->Original ) )
 			{
 				fader->Level = fader->Original;
 				FaderRedraw( object, fader, ((struct gpGoInactive *) message)->gpgi_GInfo );
@@ -642,7 +684,7 @@ FaderDispatch( struct Hook *hook, APTR object, APTR message )
 // --
 
 Class *
-Mix_MakeFaderClass( BOOL horizontal )
+Mix_MakeFaderClass( void )
 {
 	Class *class;
 
@@ -651,7 +693,6 @@ Mix_MakeFaderClass( BOOL horizontal )
 	if ( class )
 	{
 		class->cl_Dispatcher.h_Entry = FaderDispatch;
-		class->cl_UserData = horizontal;
 	}
 
 	return ( class );

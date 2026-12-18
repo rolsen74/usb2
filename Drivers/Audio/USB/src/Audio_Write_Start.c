@@ -9,6 +9,7 @@
 // --
 
 #include "inc/All.h"
+#include <devices/usb2pcm.h>
 
 // --
 
@@ -36,6 +37,12 @@ Audio_Write_Start( struct AudioUnit *unit )
 	U32 length;
 	U32 byte;
 	U32 header;
+	U32 sampleBytes;
+	U32 volume;
+	U32 control;
+	U32 deviceLevel;
+	U32 gain;
+	U32 peak;
 	U8 silence;
 	S32 opaque;
 	S32 feedback;
@@ -46,6 +53,7 @@ Audio_Write_Start( struct AudioUnit *unit )
 	}
 
 	framesize = Audio_StreamFrameBytes( &unit->Format );
+	sampleBytes = AudioPCM_SampleBytes( unit->Format.Encoding );
 	capacity = unit->PacketBytes;
 	queued = 0;
 	feedback = unit->Feedback || unit->ImplicitAddress;
@@ -100,6 +108,35 @@ Audio_Write_Start( struct AudioUnit *unit )
 		}
 
 		ioreq = unit->Stream->IORequests[slot];
+		volume = USB2_AHI_PLAYBACK_VOLUME_FULL;
+		deviceLevel = AUDIO_ENDPOINT_LEVEL_FULL;
+
+		if ( sampleBytes )
+		{
+			if ( ( USB2_Attr_Get( 0, USB2Tag_Attr_AHIUnitControl, &control, sizeof( control ) ) == sizeof( control ) ) &&
+				( ( control & ~USB2_AHI_PLAYBACK_MUTED ) <= USB2_AHI_PLAYBACK_VOLUME_FULL ) )
+			{
+				volume = ( control & USB2_AHI_PLAYBACK_MUTED ) ? 0 : control;
+			}
+			else
+			{
+				// Wait for a valid master level rather than sending an unscaled batch.
+				volume = 0;
+			}
+
+			if ( volume != unit->LastPlaybackVolume )
+			{
+				DebugPrintF( "USB Audio: output unit %lu, master volume %lu%%.\n", unit->UnitNr, volume );
+
+				unit->LastPlaybackVolume = volume;
+			}
+
+			deviceLevel = __atomic_load_n( &unit->EndpointLevel, __ATOMIC_RELAXED );
+			deviceLevel = ( deviceLevel & AUDIO_ENDPOINT_LEVEL_MUTED ) ? 0 : deviceLevel;
+		}
+
+		gain = volume * deviceLevel;
+		batch->DeviceAttenuated = deviceLevel < AUDIO_ENDPOINT_LEVEL_FULL;
 
 		for( packet = 0; ( packet < unit->PacketCount ) && ( queued ); packet++ )
 		{
@@ -126,6 +163,7 @@ Audio_Write_Start( struct AudioUnit *unit )
 
 			length = nominal * framesize;
 			offset = 0;
+			batch->MasterPeak[packet] = 0;
 
 			for( request = 0; request < AUDIO_WRITE_REQUESTS; request++ )
 			{
@@ -172,6 +210,17 @@ Audio_Write_Start( struct AudioUnit *unit )
 			if ( unit->WriteScratch )
 			{
 				length = Audio_Feedback_Packet( unit, payload, dest, length / framesize, nominal );
+			}
+
+			if ( ( batch->DeviceAttenuated ) && ( volume ) && ( offset ) && ( length >= framesize ) )
+			{
+				peak = AudioPCM_Peak( &unit->Format, dest, length );
+				batch->MasterPeak[packet] = peak * volume / USB2_AHI_PLAYBACK_VOLUME_FULL;
+			}
+
+			if ( ( sampleBytes ) && ( gain < USB2_AHI_PLAYBACK_VOLUME_FULL * AUDIO_ENDPOINT_LEVEL_FULL ) )
+			{
+				Audio_ScalePCM( dest, length, unit->Format.Encoding, sampleBytes, gain );
 			}
 
 			if ( feedback )

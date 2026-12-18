@@ -28,13 +28,16 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 
 	usbbase = (PTR) Self->Data.LibBase;
 
-	if ( tag == USB2Tag_Attr_AHIUnitPeak )
+	if ( ( tag == USB2Tag_Attr_AHIUnitPeak ) || ( tag == USB2Tag_Attr_AudioPlaybackPeak ) ||
+		( tag == USB2Tag_Attr_AudioCapturePeak ) )
 	{
+		U32 *meter;
 		U32 peak;
 		U32 current;
 		U32 next;
 
-		if ( ( id >= USB2_AHI_UNIT_COUNT * 2 ) || ( ! buffer ) || ( buffersize != sizeof( peak ) ) )
+		if ( ( id >= ( ( tag == USB2Tag_Attr_AHIUnitPeak ) ? USB2_AHI_UNIT_COUNT * 2 : 1 ) ) ||
+			( ! buffer ) || ( buffersize != sizeof( peak ) ) )
 		{
 			return ( 0 );
 		}
@@ -46,13 +49,31 @@ _main_Attr_Set( struct USB2IFace *Self, USB2_ID id, U32 tag, PTR buffer, U32 buf
 			return ( 0 );
 		}
 
-		current = __atomic_load_n( &usbbase->usb_AHIUnitPeaks[id], __ATOMIC_RELAXED );
+		meter = ( tag == USB2Tag_Attr_AHIUnitPeak ) ? &usbbase->usb_AHIUnitPeaks[id] :
+			( tag == USB2Tag_Attr_AudioPlaybackPeak ) ? &usbbase->usb_AudioPlaybackPeak : &usbbase->usb_AudioCapturePeak;
+
+		if ( tag == USB2Tag_Attr_AudioPlaybackPeak )
+		{
+			SEMAPHORE_OBTAIN( &usbbase->usb_AudioPlaybackPeakLock );
+
+			current = __atomic_load_n( meter, __ATOMIC_RELAXED );
+			next = ( ( current + 0x10000U ) & 0xffff0000U ) | peak;
+			usbbase->usb_AudioPlaybackPeaks[( next >> 16 ) % USB2_AUDIO_PEAK_HISTORY] = peak;
+
+			__atomic_store_n( meter, next, __ATOMIC_RELAXED );
+
+			SEMAPHORE_RELEASE( &usbbase->usb_AudioPlaybackPeakLock );
+
+			return ( sizeof( peak ) );
+		}
+
+		current = __atomic_load_n( meter, __ATOMIC_RELAXED );
 
 		do
 		{
 			next = ( ( current + 0x10000U ) & 0xffff0000U ) | peak;
 		}
-		while( ! __atomic_compare_exchange_n( &usbbase->usb_AHIUnitPeaks[id], &current, next,
+		while( ! __atomic_compare_exchange_n( meter, &current, next,
 			FALSE, __ATOMIC_RELAXED, __ATOMIC_RELAXED ) );
 
 		return ( sizeof( peak ) );

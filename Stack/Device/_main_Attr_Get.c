@@ -272,16 +272,65 @@ PTR mem;
 			break;
 		}
 
-		case USB2Tag_Attr_AHIUnitPeak:
+		case USB2Tag_Attr_AudioPlaybackPeakWindow:
 		{
-			if ( ( id >= USB2_AHI_UNIT_COUNT * 2 ) || ( ( buffer ) && ( buffersize < sizeof( value ) ) ) )
+			struct USB2_AudioPeakWindow window;
+
+			U32 latest;
+			U32 sequence;
+			U32 pending;
+			U32 peak;
+
+			if ( ( id ) || ( ( buffer ) && ( buffersize < sizeof( window ) ) ) )
 			{
 				return ( 0 );
 			}
 
 			if ( buffer )
 			{
-				value = __atomic_load_n( &usbbase->usb_AHIUnitPeaks[id], __ATOMIC_RELAXED );
+				MEM_COPY( buffer, &window, sizeof( window ) );
+
+				SEMAPHORE_OBTAIN( &usbbase->usb_AudioPlaybackPeakLock );
+
+				latest = __atomic_load_n( &usbbase->usb_AudioPlaybackPeak, __ATOMIC_RELAXED );
+				sequence = latest >> 16;
+				pending = MIN( ( sequence - ( window.Previous >> 16 ) ) & 0xffffU, USB2_AUDIO_PEAK_HISTORY );
+				peak = latest & 0xffffU;
+
+				while ( pending > 1 )
+				{
+					pending--;
+					peak = MAX( peak, usbbase->usb_AudioPlaybackPeaks[( sequence - pending ) % USB2_AUDIO_PEAK_HISTORY] );
+				}
+
+				SEMAPHORE_RELEASE( &usbbase->usb_AudioPlaybackPeakLock );
+
+				window.Peak = ( sequence << 16 ) | peak;
+
+				MEM_COPY( &window, buffer, sizeof( window ) );
+			}
+
+			return ( sizeof( window ) );
+		}
+
+		case USB2Tag_Attr_AHIUnitPeak:
+		case USB2Tag_Attr_AudioPlaybackPeak:
+		case USB2Tag_Attr_AudioCapturePeak:
+		{
+			const U32 *meter;
+
+			if ( ( id >= ( ( tag == USB2Tag_Attr_AHIUnitPeak ) ? USB2_AHI_UNIT_COUNT * 2 : 1 ) ) ||
+				( ( buffer ) && ( buffersize < sizeof( value ) ) ) )
+			{
+				return ( 0 );
+			}
+
+			if ( buffer )
+			{
+				meter = ( tag == USB2Tag_Attr_AHIUnitPeak ) ? &usbbase->usb_AHIUnitPeaks[id] :
+					( tag == USB2Tag_Attr_AudioPlaybackPeak ) ? &usbbase->usb_AudioPlaybackPeak : &usbbase->usb_AudioCapturePeak;
+
+				value = __atomic_load_n( meter, __ATOMIC_RELAXED );
 
 				MEM_COPY( &value, buffer, sizeof( value ) );
 			}

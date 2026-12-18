@@ -53,6 +53,9 @@ SEC_RODATA static const U16 AudioCommands[] = { NSCMD_DEVICEQUERY,
 												AUDIO_CMD_SET_USB_FORMAT,
 												AUDIO_CMD_USB_PACKETS,
 												AUDIO_CMD_WAIT_CLOCK_EVENT,
+												AUDIO_CMD_GET_ENDPOINT_LEVEL,
+												AUDIO_CMD_SET_ENDPOINT_LEVEL,
+												AUDIO_CMD_START_MIXER,
 												0 };
 
 SEC_RODATA static const U16 VideoCommands[] = { NSCMD_DEVICEQUERY,
@@ -146,8 +149,16 @@ SEC_RODATA static const struct TagItem IOBufferTags[] =
 	{ { MIT_Name, (Tag)USB2_MEDIA_IOBUFFER_INTERFACE }, { MIT_VectorTable, (Tag)IOBufferVectors },
 		{ MIT_Version, USB2_MEDIA_IOBUFFER_INTERFACE_VERSION }, { TAG_END, 0 } };
 
+SEC_RODATA static const PTR AudioControlVectors[] = { (PTR)Obtain, (PTR)Release, NULL, NULL,
+	(PTR)MediaAudio_GetAttr, (PTR)MediaAudio_SetAttr, (PTR)MediaAudio_AddUSBNotify,
+	(PTR)MediaAudio_RemoveUSBNotify, (PTR)-1 };
+
+SEC_RODATA static const struct TagItem AudioControlTags[] =
+	{ { MIT_Name, (Tag)USB2_AUDIO_CONTROL_INTERFACE }, { MIT_VectorTable, (Tag)AudioControlVectors },
+		{ MIT_Version, USB2_AUDIO_CONTROL_INTERFACE_VERSION }, { TAG_END, 0 } };
+
 SEC_RODATA static const PTR AudioInterfaces[] =
-	{ (PTR)ManagerTags, (PTR)MainTags, (PTR)PCITags, (PTR)PCIMultiTags, (PTR)IOBufferTags, NULL };
+	{ (PTR)ManagerTags, (PTR)MainTags, (PTR)PCITags, (PTR)PCIMultiTags, (PTR)IOBufferTags, (PTR)AudioControlTags, NULL };
 
 SEC_RODATA static const PTR Interfaces[] = { (PTR)ManagerTags, (PTR)MainTags, (PTR)IOBufferTags, NULL };
 
@@ -214,6 +225,7 @@ MediaDevice_Create ( struct USBBase * usbbase )
 	}
 
 	usbbase->usb_Library.lib_OpenCnt++;
+	usbbase->usb_AudioDevice = audio;
 
 	IExec->AddDevice ( (PTR)audio );
 

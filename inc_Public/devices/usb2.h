@@ -977,6 +977,18 @@ enum USB2CapsLockMode
 // [GS] AHI peak by unit. Capture IDs start at USB2_AHI_UNIT_COUNT.
 // Set takes 0..32768. Get returns the peak in the low word and a change counter above it.
 #define USB2Tag_Attr_AHIUnitPeak ( USB2Tag_Dummy + 310 )
+// [GS] Master PCM playback peak before per-output gain and mute, ID zero. Same format as AHIUnitPeak.
+#define USB2Tag_Attr_AudioPlaybackPeak ( USB2Tag_Dummy + 311 )
+// [GS] Peak of completed USB Audio PCM capture reads, ID zero. Same value format as AHIUnitPeak.
+#define USB2Tag_Attr_AudioCapturePeak ( USB2Tag_Dummy + 312 )
+// [G.] Highest recent master playback peak across outputs, ID zero.
+#define USB2Tag_Attr_AudioPlaybackPeakWindow ( USB2Tag_Dummy + 313 )
+
+struct USB2_AudioPeakWindow
+{
+	U32 Previous; // Prior packed result, or zero when opening a meter.
+	U32 Peak; // Low word holds the peak. High word holds the latest sequence.
+};
 
 struct USB2_HIDPointerButtons
 {

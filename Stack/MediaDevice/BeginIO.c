@@ -10,6 +10,7 @@
 
 #include "MediaDevice.h"
 #include <devices/usb2audio.h>
+#include "Drivers/Audio/Common/AudioDevice.h"
 #include "Drivers/Video/inc/VideoDevice.h"
 
 // --
@@ -33,6 +34,33 @@ MediaDevice_BeginIO( struct DeviceManagerInterface *Self, struct IORequest *requ
 	else if ( ( base->Audio ) && ( request->io_Command == AUDIO_CMD_ENUM_ENDPOINTS ) )
 	{
 		MediaAudio_Enum( base, (PTR) request );
+	}
+	else if ( ( base->Audio ) && ( ! request->io_Unit ) && ( request->io_Command == AUDIO_CMD_START_MIXER ) )
+	{
+		MediaAudio_StartMixer( base, (PTR) request );
+	}
+	else if ( ( base->Audio ) && ( ! request->io_Unit ) &&
+		( ( request->io_Command == AUDIO_CMD_GET_ENDPOINT_LEVEL ) || ( request->io_Command == AUDIO_CMD_SET_ENDPOINT_LEVEL ) ) )
+	{
+		struct Library *library;
+
+		((struct IOStdReq *) request)->io_Actual = 0;
+		request->io_Error = IOERR_NOCMD;
+
+		backend = MediaDevice_Backend( base );
+
+		if ( backend )
+		{
+			library = backend->Data.LibBase;
+
+			if ( ( library->lib_Version > AUDIO_DEVICE_VERSION ) ||
+				( ( library->lib_Version == AUDIO_DEVICE_VERSION ) && ( library->lib_Revision >= AUDIO_ENDPOINT_LEVEL_REVISION ) ) )
+			{
+				backend->BeginIO( request );
+
+				return;
+			}
+		}
 	}
 	else if ( ( ! base->Audio ) && ( request->io_Command == USB2_CMD_ENUM_UNITS ) )
 	{

@@ -46,6 +46,18 @@ struct AudioUnit *unit;
 		return;
 	}
 
+	if ( ( ioreq->io_Command == AUDIO_CMD_GET_ENDPOINT_LEVEL ) || ( ioreq->io_Command == AUDIO_CMD_SET_ENDPOINT_LEVEL ) )
+	{
+		Audio_EndpointLevel( base, ioreq );
+
+		if ( ! ( ioreq->io_Flags & IOF_QUICK ) )
+		{
+			ReplyMsg( (PTR) ioreq );
+		}
+
+		return;
+	}
+
 	ioreq->io_Flags &= ~( IOF_QUICK | AUDIO_IO_ABORT );
 	ioreq->io_Error = 0;
 	ioreq->io_Actual = 0;

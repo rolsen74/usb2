@@ -58,6 +58,7 @@ struct PlaybackOutput
 	ULONG DeviceUnit;
 	U32 Preset;
 	ULONG Transport;
+	BOOL DeviceVolume;
 	enum AHIOutputSelection Selection;
 	char Name[AUDIO_ENDPOINT_NAME_SIZE];
 	char ID[AUDIO_ENDPOINT_ID_SIZE];
@@ -507,16 +508,16 @@ Playback_MasterGain( struct Playback *play )
 		percent = ( state & USB2_AHI_PLAYBACK_MUTED ) ? 0 : state;
 	}
 
-	combined = percent * USB2_AHI_PLAYBACK_VOLUME_FULL;
+	device = USB2_AHI_PLAYBACK_VOLUME_FULL;
 
 	if ( ( play->Stack ) && ( play->Route.Preset ) &&
-		( play->Stack->USB2_Attr_Get( play->Route.Preset, USB2Tag_Attr_AHIUnitLevel,
-			&device, sizeof( device ) ) == sizeof( device ) ) &&
-		( device <= USB2_AHI_PLAYBACK_VOLUME_FULL ) )
+		( ( play->Stack->USB2_Attr_Get( play->Route.Preset, USB2Tag_Attr_AHIUnitLevel,
+			&device, sizeof( device ) ) != sizeof( device ) ) || ( device > USB2_AHI_PLAYBACK_VOLUME_FULL ) ) )
 	{
-		combined = percent * device;
+		device = USB2_AHI_PLAYBACK_VOLUME_FULL;
 	}
 
+	combined = percent * device;
 	percent = combined / USB2_AHI_PLAYBACK_VOLUME_FULL;
 	gain = __atomic_load_n( & play->Volume, __ATOMIC_RELAXED ) * combined /
 		( USB2_AHI_PLAYBACK_VOLUME_FULL * USB2_AHI_PLAYBACK_VOLUME_FULL );
@@ -540,7 +541,7 @@ Playback_MasterGain( struct Playback *play )
 		}
 	}
 
-	return ( combined * OUTPUT_VOLUME_FULL /
+	return ( ( play->Route.DeviceVolume ? device * USB2_AHI_PLAYBACK_VOLUME_FULL : combined ) * OUTPUT_VOLUME_FULL /
 		( USB2_AHI_PLAYBACK_VOLUME_FULL * USB2_AHI_PLAYBACK_VOLUME_FULL ) );
 }
 
@@ -677,7 +678,7 @@ Playback_Fill( struct Playback *play, struct PlaybackSource *source, U8 *dest, U
 		}
 	}
 
-	if ( ( play->Stack ) && ( play->Route.Preset < USB2_AHI_UNIT_COUNT ) )
+	if ( ( play->Stack ) && ( play->Route.Preset >= 2 ) && ( play->Route.Preset < USB2_AHI_UNIT_COUNT ) )
 	{
 		play->Stack->USB2_Attr_Set( play->Route.Preset, USB2Tag_Attr_AHIUnitPeak, &peak, sizeof( peak ) );
 	}
@@ -1729,6 +1730,7 @@ TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits )
 	io->io_Command = AUDIO_CMD_GET_PLAYBACK_INFO;
 	io->io_Data = output;
 	io->io_Length = sizeof( *output );
+	io->io_Offset = 0;
 
 	error = DoIO( (APTR) io );
 
@@ -1741,6 +1743,7 @@ TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits )
 		io->io_Command = AUDIO_CMD_GET_PLAYBACK_INFO;
 		io->io_Data = output;
 		io->io_Length = sizeof( *output );
+		io->io_Offset = 0;
 
 		error = DoIO( (APTR) io );
 	}
@@ -1758,6 +1761,7 @@ TryUSBPlayback( struct Playback *play, ULONG unit, ULONG rate, ULONG bits )
 			play->Route.BatchSamples = samples * output->PacketsPerWrite;
 			play->Route.BatchBytes = ( ( play->Route.BatchSamples + 999999U ) / 1000000U ) * frameBytes;
 			play->Route.Unit = unit;
+			play->Route.DeviceVolume = !! ( io->io_Offset & AUDIO_PLAYBACK_DEVICE_VOLUME );
 			play->Route.DeviceUnit = ( unit < AUDIO_ENDPOINT_CAPACITY ) ? unit : ~0U;
 			play->Route.Transport = unit == AUDIO_UNIT_BLUETOOTH ? AUDIO_TRANSPORT_BLUETOOTH : AUDIO_TRANSPORT_USB;
 

@@ -9,6 +9,7 @@
 // --
 
 #include "PCIAudio.h"
+#include <devices/usb2pcm.h>
 
 // --
 
@@ -30,12 +31,25 @@ PCIAudio_Retire( struct PCIAudioBase *base, U32 bytes, S8 error )
 {
 	struct PCIAudioWrite *write;
 	struct IOStdReq *request;
+	static const struct AudioFormat format = { .Encoding = AUDIO_ENCODING_PCM_S16LE, .Channels = 2 };
+
+	U32 peak;
 
 	write = &base->Writes[base->Head % PCI_AUDIO_BUFFER_SLOTS];
 	request = write->Request;
 	base->Head = ( base->Head + 1 ) & PCI_AUDIO_INDEX_MASK;
 	base->Count--;
 	request->io_Actual += bytes;
+
+	if ( ( ! error ) && ( bytes >= PCI_AUDIO_FRAME_BYTES ) && ( base->AudioControl ) )
+	{
+		peak = AudioPCM_Peak( &format, (const U8 *) request->io_Data + write->Offset, MIN( bytes, write->Length ) );
+
+		if ( peak != ~0U )
+		{
+			base->AudioControl->SetAudioAttr( 0, USB2Tag_Attr_AudioPlaybackPeak, &peak, sizeof( peak ) );
+		}
+	}
 
 	if ( ! base->Ordinary )
 	{

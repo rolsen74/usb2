@@ -21,6 +21,8 @@
 #define USB2_MEDIA_INTERFACE_VERSION 1
 #define USB2_MEDIA_IOBUFFER_INTERFACE "io-buffer"
 #define USB2_MEDIA_IOBUFFER_INTERFACE_VERSION 1
+#define USB2_AUDIO_CONTROL_INTERFACE "audio-control"
+#define USB2_AUDIO_CONTROL_INTERFACE_VERSION 1
 
 // Same interface layout. Registers one playback endpoint alongside the USB backend.
 // The PCI backend accepts its reserved unit, AUDIO_UNIT_FIRST_OUTPUT and a
@@ -57,6 +59,24 @@ struct USB2MediaIOBufferIFace
 	APTR APICALL (*USB2_IO_AllocBuffer)( struct USB2MediaIOBufferIFace *Self, ULONG size );
 	// Pass the original pointer after all I/O using it has finished.
 	void APICALL (*USB2_IO_FreeBuffer)( struct USB2MediaIOBufferIFace *Self, APTR buffer );
+};
+
+struct MsgPort;
+
+// Obtain from usb2audio.device on USB2_MEDIA_QUERY_UNIT.
+struct USB2AudioControlIFace
+{
+	struct InterfaceData Data;
+	ULONG APICALL (*Obtain)( struct USB2AudioControlIFace *Self );
+	ULONG APICALL (*Release)( struct USB2AudioControlIFace *Self );
+	void APICALL (*Expunge)( struct USB2AudioControlIFace *Self );
+	struct Interface *APICALL (*Clone)( struct USB2AudioControlIFace *Self );
+	// Audio level and peak tags from devices/usb2.h.
+	ULONG APICALL (*GetAudioAttr)( struct USB2AudioControlIFace *Self, ULONG unit, ULONG tag, APTR data, ULONG size );
+	ULONG APICALL (*SetAudioAttr)( struct USB2AudioControlIFace *Self, ULONG unit, ULONG tag, APTR data, ULONG size );
+	// USB function changes can require a rescan of audio endpoints.
+	APTR APICALL (*AddUSBNotify)( struct USB2AudioControlIFace *Self, struct MsgPort *port );
+	void APICALL (*RemoveUSBNotify)( struct USB2AudioControlIFace *Self, APTR subscription );
 };
 
 #endif

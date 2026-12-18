@@ -24,35 +24,46 @@ struct WorkerStartup
 // --
 
 static BOOL
-Publish( struct PCIAudioBase *base )
+Publish( struct PCIAudioBase *base, struct IORequest *request )
 {
-	struct IORequest request;
 	struct USB2MediaIFace *media;
 	struct ExecIFace *exec;
 
 	BOOL registered;
 
 	exec = base->Exec;
-	request = (struct IORequest) { 0 };
-	request.io_Message.mn_Length = sizeof( request );
+	*request = (struct IORequest) { 0 };
+	request->io_Message.mn_Length = sizeof( *request );
 
-	if ( exec->OpenDevice( AUDIO_DEVICE_NAME, USB2_MEDIA_QUERY_UNIT, &request, 0 ) )
+	if ( exec->OpenDevice( AUDIO_DEVICE_NAME, USB2_MEDIA_QUERY_UNIT, request, 0 ) )
 	{
 		return ( FALSE );
 	}
 
-	media = (PTR) exec->GetInterface( (PTR) request.io_Device, PCI_AUDIO_MEDIA_INTERFACE, USB2_MEDIA_INTERFACE_VERSION, NULL );
+	media = (PTR) exec->GetInterface( (PTR) request->io_Device, PCI_AUDIO_MEDIA_INTERFACE, USB2_MEDIA_INTERFACE_VERSION, NULL );
 
 	registered = FALSE;
 
 	if ( media )
 	{
+		base->AudioControl = (PTR) exec->GetInterface( (PTR) request->io_Device, USB2_AUDIO_CONTROL_INTERFACE,
+			USB2_AUDIO_CONTROL_INTERFACE_VERSION, NULL );
+
 		registered = media->RegisterBackend( (PTR) base );
 
 		exec->DropInterface( (PTR) media );
 	}
 
-	exec->CloseDevice( &request );
+	if ( ! registered )
+	{
+		if ( base->AudioControl )
+		{
+			exec->DropInterface( (PTR) base->AudioControl );
+			base->AudioControl = NULL;
+		}
+
+		exec->CloseDevice( request );
+	}
 
 	return ( registered );
 }
@@ -118,6 +129,7 @@ ServiceWrites( struct PCIAudioBase *base, struct TimeRequest *timer, struct MsgP
 static S32
 Worker( void )
 {
+	struct IORequest audioRequest;
 	struct ExecIFace *exec;
 	struct WorkerStartup *startup;
 	struct PCIAudioBase *base;
@@ -154,13 +166,21 @@ Worker( void )
 	{
 		base->Worker = exec->FindTask( NULL );
 
-		startup->Ready = Publish( base );
+		startup->Ready = Publish( base, &audioRequest );
 
 		if ( startup->Ready )
 		{
 			exec->ReplyMsg( &startup->Message );
 
 			ServiceWrites( base, timer, port );
+
+			if ( base->AudioControl )
+			{
+				exec->DropInterface( (PTR) base->AudioControl );
+				base->AudioControl = NULL;
+			}
+
+			exec->CloseDevice( &audioRequest );
 		}
 
 		exec->DropInterface( (PTR) base->Timer );

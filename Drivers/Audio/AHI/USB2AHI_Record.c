@@ -261,10 +261,9 @@ RecordUSB( struct AHIRecording *record, struct IOStdReq *io, struct TimeRequest 
 
 		peak = Convert( raw, samples, length, &format, gain );
 
-		if ( record->Stack )
+		if ( ( record->Stack ) && ( record->GainUnit >= 2 ) && ( record->GainUnit < USB2_AHI_UNIT_COUNT ) )
 		{
-			record->Stack->USB2_Attr_Set( USB2_AHI_UNIT_COUNT +
-				( record->GainUnit < USB2_AHI_UNIT_COUNT ? record->GainUnit : 1 ),
+			record->Stack->USB2_Attr_Set( USB2_AHI_UNIT_COUNT + record->GainUnit,
 				USB2Tag_Attr_AHIUnitPeak, &peak, sizeof( peak ) );
 		}
 

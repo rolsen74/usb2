@@ -19,7 +19,7 @@ else
 $(error Unknown host: $(HOSTOS))
 endif
 
-SOURCES := AudioTest.c EndpointList.c HDCPTest.c MixTest.c MixServer.c MixOutput.c MixIO.c MixOpen.c MixNotify.c MixConfig.c MixPrefs.c MixFader.c MixProbe.c MixSamples.c MixFilter.c MixWait.c WavFile.c ../Common/Wav.c
+SOURCES := AudioTest.c EndpointList.c HDCPTest.c MixTest.c MixOutputOpen.c MixConfig.c MixPrefs.c MixFader.c MixProbe.c WavFile.c ../Common/Wav.c
 HEADERS := EndpointList.h MixTest.h MixFader.h WavFile.h ../Common/Wav.h ../Common/AudioDevice.h ../../../inc_Public/devices/usb2audio.h ../../../inc_Public/devices/usb2pcm.h ../../../inc_Public/devices/usb2env.h ../../../inc_Public/devices/usb2mixer.h ../../../inc_Public/interfaces/usb2.h ../../../inc_Public/devices/usb2.h
 
 all: $(TARGET) $(MIX_EXAMPLE) $(MOD_EXAMPLE)

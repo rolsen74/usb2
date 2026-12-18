@@ -22,6 +22,9 @@ struct USB2_DeviceUnit
 };
 
 struct USB2_FullBootWaiter;
+struct USB2MediaDevice;
+
+#define USB2_AUDIO_PEAK_HISTORY 64U
 
 enum USB2_FullBootState
 {
@@ -48,6 +51,7 @@ struct USBBase
 	struct Library *   usb_ExpansionBase;
 	struct Library *   usb_IntuitionBase;
 	struct Library *   usb_MounterBase;
+	struct USB2MediaDevice *usb_AudioDevice;
 
 	struct PCIIFace *			 usb_IPCI;
 	struct MMUIFace *			 usb_IMMU;
@@ -122,6 +126,10 @@ struct USBBase
 	U32 usb_AHIPlaybackVolume;
 	U32 usb_AHIUnitLevels[USB2_AHI_UNIT_COUNT - 1];
 	U32 usb_AHIUnitPeaks[USB2_AHI_UNIT_COUNT * 2];
+	U32 usb_AudioPlaybackPeak;
+	U16 usb_AudioPlaybackPeaks[USB2_AUDIO_PEAK_HISTORY];
+	struct USB2_Semaphore usb_AudioPlaybackPeakLock;
+	U32 usb_AudioCapturePeak;
 	struct AHIPlaybackWorker *usb_AHIPlaybackWorkers;
 	struct USB2_AHIPlaybackRoute usb_AHIPlaybackRoute;
 	struct USB2_MsgPort *		 usb_Master_MsgPort;

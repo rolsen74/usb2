@@ -292,6 +292,13 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 
 	MEM_SET( usbbase->usb_AHIUnitPeaks, 0, sizeof( usbbase->usb_AHIUnitPeaks ) );
 
+	usbbase->usb_AudioPlaybackPeak = 0;
+	usbbase->usb_AudioCapturePeak = 0;
+
+	MEM_SET( usbbase->usb_AudioPlaybackPeaks, 0, sizeof( usbbase->usb_AudioPlaybackPeaks ) );
+
+	SEMAPHORE_INIT( &usbbase->usb_AudioPlaybackPeakLock );
+
 	SEMAPHORE_INIT ( &usbbase->usb_AHIPlaybackRouteLock );
 
 	SEMAPHORE_INIT ( &usbbase->usb_MSDSemaphore );

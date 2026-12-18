@@ -16,7 +16,7 @@
 #define MIX_APP_COUNT 32U
 #define MIX_TEST_STREAM MIX_STREAMS
 #define MIX_ENGINE_STREAMS ( MIX_STREAMS + 1U )
-#define MIX_OUTPUTS 4U
+#define MIX_OUTPUTS AUDIO_MIXER_MAX_OUTPUTS
 #define MIX_LEGACY_OUTPUTS 2U
 #define MIX_WRITES 3U
 // The original message size stays fixed for control requests and older clients.
@@ -52,6 +52,7 @@
 #define MIX_IDLE_TICKS 30U
 #define MIX_RETRY_TICKS 20U
 #define MIX_SCAN_TICKS 20U
+#define MIX_SCAN_MAX_TICKS 300U
 #define MIX_WAIT_MASK ( USB2_MIXER_WAIT_WRITABLE | USB2_MIXER_WAIT_ROUTE | USB2_MIXER_WAIT_DRAIN )
 
 // --
@@ -293,6 +294,7 @@ struct MixWrite
 
 	U32 Streams;
 	U32 SourceFrames[MIX_ENGINE_STREAMS];
+	U32 MasterPeak;
 	U32 Started;
 	BOOL Active;
 	BOOL Replied;
@@ -319,6 +321,7 @@ struct MixOutput
 	U32 Level; // Attenuation from 100 percent, with the playback mute bit.
 	U32 Peak;
 	U32 PeakTick;
+	BOOL DeviceVolume;
 	BOOL Cancelling;
 	BOOL Discovered;
 	BOOL WasReady;
@@ -338,6 +341,7 @@ struct MixOutputOpen
 	U32 SampleBytes;
 	U32 BatchSamples;
 	U32 Depth;
+	BOOL DeviceVolume;
 };
 
 struct MixFilter
@@ -394,8 +398,8 @@ struct MixServer
 	struct MsgPort *IOReplies;
 	struct MsgPort *IOExits;
 	struct MsgPort *USBEvents;
-	struct USB2IFace *USBInterface;
-	struct IORequest USBRequest;
+	struct USB2AudioControlIFace *AudioControl;
+	struct IORequest AudioRequest;
 	struct TimeRequest Timer;
 	struct MixOutput Outputs[MIX_OUTPUTS];
 	struct MixIOWorker Workers[MIX_OUTPUTS];
@@ -411,7 +415,10 @@ struct MixServer
 	BOOL PauseOnLoss;
 	BOOL Discover;
 	BOOL Scanning;
+	BOOL ScanOnUSBChange;
 	U32 LastScan;
+	U32 ScanInterval;
+	U32 USBChangeTick;
 	U32 Opening;
 	U32 Tick;
 	U32 NextToken;
@@ -426,6 +433,8 @@ struct MixServer
 BOOL Mix_Exchange( struct MixMessage *message );
 BOOL Mix_ExchangeSamples( struct MixExtendedMessage *request, const S16 *samples, U32 frames );
 BOOL Mix_StatusExchange( struct MixMessage *message );
+S32 Mix_RequestService( const struct AudioMixerStart *options );
+BOOL Mix_EnsureService( const struct AudioMixerStart *options );
 BOOL Mix_Send( struct MixMessage *message );
 const char *Mix_ErrorText( S32 error );
 S32 Mix_Preferences( struct MixMessage *message, BOOL compact );

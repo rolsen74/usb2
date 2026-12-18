@@ -9,6 +9,7 @@
 // --
 
 #include "MediaBluetooth.h"
+#include <devices/usb2pcm.h>
 
 // --
 
@@ -17,6 +18,9 @@ SEC_CODE void
 MediaBluetooth_Reply ( struct MediaBluetooth * stream, U32 index, S8 error )
 {
 	struct IOStdReq * request;
+	static const struct AudioFormat format = { .Encoding = AUDIO_ENCODING_PCM_S16LE, .Channels = 2 };
+
+	U32 peak;
 
 	request = stream->Writes[index].Request;
 
@@ -28,6 +32,13 @@ MediaBluetooth_Reply ( struct MediaBluetooth * stream, U32 index, S8 error )
 
 	stream->Count--;
 	request->io_Error = error;
+
+	if ( ( ! error ) && ( request->io_Actual ) )
+	{
+		peak = AudioPCM_Peak ( &format, request->io_Data, request->io_Actual );
+
+		stream->Base->USB->usb_IUSB2->USB2_Attr_Set ( 0, USB2Tag_Attr_AudioPlaybackPeak, &peak, sizeof ( peak ) );
+	}
 
 	stream->Base->IExec->ReplyMsg ( (PTR)request );
 }

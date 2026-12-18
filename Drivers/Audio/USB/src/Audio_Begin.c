@@ -8,6 +8,7 @@
 // --
 
 #include "inc/All.h"
+#include <devices/usb2pcm.h>
 
 // --
 
@@ -154,6 +155,7 @@ Audio_PlaybackInfo( struct AudioUnit *unit, struct IOStdReq *ioreq )
 		CopyMem( & info, ioreq->io_Data, sizeof( info ) );
 
 		ioreq->io_Actual = sizeof( info );
+		ioreq->io_Offset = AudioPCM_SampleBytes( info.Format.Encoding ) ? AUDIO_PLAYBACK_DEVICE_VOLUME : 0;
 	}
 }
 
@@ -213,6 +215,7 @@ Audio_Begin( struct AudioUnit *unit )
 
 			unit->ImplicitRunning = FALSE;
 			unit->IOStarted = FALSE;
+			unit->LastPlaybackVolume = ~0U;
 			unit->CommitGroup = 0;
 			unit->ClockFault = FALSE;
 

@@ -47,12 +47,113 @@ Mix_Post( struct MixMessage *message )
 
 // --
 
+S32
+Mix_RequestService( const struct AudioMixerStart *options )
+{
+	struct MsgPort *port;
+	struct IOStdReq request;
+	struct Task *task;
+
+	S32 error;
+
+	task = FindTask( NULL );
+
+	if ( task->tc_Node.ln_Type != NT_PROCESS )
+	{
+		return ( IOERR_OPENFAIL );
+	}
+
+	port = AllocSysObjectTags( ASOT_PORT, TAG_END );
+
+	if ( ! port )
+	{
+		return ( IOERR_OPENFAIL );
+	}
+
+	request = (struct IOStdReq) { 0 };
+	request.io_Message.mn_Length = sizeof( request );
+	request.io_Message.mn_ReplyPort = port;
+
+	error = OpenDevice( AUDIO_DEVICE_NAME, USB2_MEDIA_QUERY_UNIT, (PTR) &request, 0 );
+
+	if ( ! error )
+	{
+		request.io_Command = AUDIO_CMD_START_MIXER;
+		request.io_Data = (PTR) options;
+		request.io_Length = options ? sizeof( *options ) : 0;
+
+		error = DoIO( (PTR) &request );
+
+		CloseDevice( (PTR) &request );
+	}
+
+	FreeSysObject( ASOT_PORT, port );
+
+	return ( error );
+}
+
+// --
+
+static BOOL
+Mix_ServiceReady( void )
+{
+	BOOL ready;
+
+	Forbid();
+
+	ready = FindPort( MIX_PORT ) != NULL;
+
+	Permit();
+
+	return ( ready );
+}
+
+// --
+
+BOOL
+Mix_EnsureService( const struct AudioMixerStart *options )
+{
+	U32 attempt;
+
+	if ( ( ! options ) && ( Mix_ServiceReady() ) )
+	{
+		return ( TRUE );
+	}
+
+	if ( Mix_RequestService( options ) )
+	{
+		return ( FALSE );
+	}
+
+	for ( attempt = 0; attempt < 250; attempt++ )
+	{
+		if ( Mix_ServiceReady() )
+		{
+			return ( TRUE );
+		}
+
+		if ( SetSignal( 0, 0 ) & SIGBREAKF_CTRL_C )
+		{
+			break;
+		}
+
+		Delay( 1 );
+	}
+
+	return ( FALSE );
+}
+
+// --
+
 BOOL
 Mix_Exchange( struct MixMessage *message )
 {
 	if ( ! Mix_Post( message ) )
 	{
-		return ( FALSE );
+		if ( ( message->Operation != MIX_START ) || ( ! Mix_EnsureService( NULL ) ) || ( ! Mix_Post( message ) ) )
+		{
+			return ( FALSE );
+		}
 	}
 
 	WaitPort( message->Message.mn_ReplyPort );
@@ -239,7 +340,8 @@ USB2Mixer_ListOutputs( struct USB2MixerOutput *outputs, U32 capacity, U32 *count
 		return ( USB2_MIXER_NO_MEMORY );
 	}
 
-	result = Mix_StatusExchange( & handle->Request.Message ) ? handle->Request.Message.Result : USB2_MIXER_NO_SERVER;
+	result = ( Mix_EnsureService( NULL ) && Mix_StatusExchange( & handle->Request.Message ) ) ?
+		handle->Request.Message.Result : USB2_MIXER_NO_SERVER;
 
 	if ( result == USB2_MIXER_OK )
 	{

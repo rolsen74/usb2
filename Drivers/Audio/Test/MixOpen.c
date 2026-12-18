@@ -163,8 +163,7 @@ Mix_DiscoverableSlot( const struct MixServer *server, U32 slot )
 	}
 
 	if ( ( ! output->Discovered ) ||
-		( ( output->Status.State != MIX_CLOSED ) &&
-		  ( ( output->Status.State != MIX_IDLE ) || ( output->Status.Transport != AUDIO_TRANSPORT_PCI ) ) ) )
+		( ( output->Status.State != MIX_CLOSED ) && ( output->Status.State != MIX_IDLE ) ) )
 	{
 		return ( FALSE );
 	}
@@ -188,7 +187,23 @@ Mix_DiscoverOutputs( struct MixServer *server )
 {
 	U32 slot;
 
-	if ( ( ! server->Discover ) || ( server->Scanning ) || ( server->Tick - server->LastScan < MIX_SCAN_TICKS ) )
+	if ( ( ! server->Discover ) || ( server->Scanning ) )
+	{
+		return;
+	}
+
+	if ( server->ScanOnUSBChange )
+	{
+		// Give the USB class one tick to publish its endpoints.
+		if ( server->Tick == server->USBChangeTick )
+		{
+			return;
+		}
+
+		server->ScanOnUSBChange = FALSE;
+		server->ScanInterval = MIX_SCAN_TICKS;
+	}
+	else if ( server->Tick - server->LastScan < server->ScanInterval )
 	{
 		return;
 	}
@@ -199,6 +214,11 @@ Mix_DiscoverOutputs( struct MixServer *server )
 		{
 			server->LastScan = server->Tick;
 			server->Scanning = Mix_StartScan( server );
+
+			if ( ! server->Scanning )
+			{
+				server->ScanInterval = MIX_SCAN_TICKS;
+			}
 
 			return;
 		}
@@ -214,7 +234,7 @@ Mix_SupportsEndpoint( const struct AudioEndpoint *entry )
 		( ( entry->Transport == AUDIO_TRANSPORT_USB ) || ( entry->Transport == AUDIO_TRANSPORT_PCI ) ) &&
 		( entry->DefaultFormat.Channels == MIX_CHANNELS ) &&
 		( AudioPCM_SampleBytes( entry->DefaultFormat.Encoding ) >= 2 ) &&
-		( ! ( entry->Flags & AUDIO_ENDPOINT_BUSY ) ) && ( entry->ID[0] ) &&
+		( entry->ID[0] ) &&
 		( memchr( entry->ID, 0, sizeof( entry->ID ) ) ) );
 }
 
@@ -287,7 +307,8 @@ Mix_DiscoverySlot( const struct MixServer *server, const struct AudioEndpoint *e
 		}
 
 		if ( ( replacement == MIX_OUTPUTS ) &&
-			( ( ( output->Status.State == MIX_IDLE ) && ( entry->Transport == AUDIO_TRANSPORT_USB ) ) ||
+			( ( ( output->Status.State == MIX_IDLE ) && ( output->Status.Transport == AUDIO_TRANSPORT_PCI ) &&
+				( entry->Transport == AUDIO_TRANSPORT_USB ) ) ||
 			  ( ( output->Status.State == MIX_CLOSED ) && ( ! output->WasReady ) ) ||
 			  ( ! Mix_EndpointPresent( entries, count, output->Status.ID ) ) ) )
 		{
@@ -331,8 +352,8 @@ Mix_ApplyDiscovery( struct MixServer *server, const struct MixScanJob *job )
 			Mix_DescribeOutput( & output->Status, entry );
 
 			output->Discovered = TRUE;
-
-			Mix_BeginOpen( server, output );
+			output->Status.State = MIX_IDLE;
+			server->ScanInterval = MIX_SCAN_TICKS;
 		}
 	}
 }
@@ -347,6 +368,15 @@ Mix_CollectDiscovery( struct MixServer *server )
 	while( ( job = (PTR) GetMsg( server->ScanReplies ) ) )
 	{
 		server->Scanning = FALSE;
+
+		if ( ( job->Entries ) && ( job->USBComplete ) && ( server->USBSubscription ) )
+		{
+			server->ScanInterval = MIN( server->ScanInterval * 2U, MIX_SCAN_MAX_TICKS );
+		}
+		else
+		{
+			server->ScanInterval = MIX_SCAN_TICKS;
+		}
 
 		if ( ( ! server->Closing ) && ( job->Entries ) )
 		{

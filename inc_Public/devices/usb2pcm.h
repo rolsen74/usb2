@@ -99,4 +99,49 @@ AudioPCM_Encode( U8 *data, U32 encoding, U32 bytes, S32 value )
 	}
 }
 
+static inline U32
+AudioPCM_Peak( const struct AudioFormat *format, const U8 *data, U32 length )
+{
+	const U8 *sample;
+
+	U32 sampleBytes;
+	U32 frameBytes;
+	U32 frames;
+	U32 step;
+	U32 frame;
+	U32 channel;
+	U32 peak;
+	U32 magnitude;
+	S32 value;
+
+	frameBytes = AudioPCM_FrameBytes( format );
+
+	if ( ( ! frameBytes ) || ( length < frameBytes ) )
+	{
+		return ( ~0U );
+	}
+
+	sampleBytes = frameBytes / format->Channels;
+	frames = length / frameBytes;
+	// Bound the metering work before replying to a large PCM write.
+	step = ( frames - 1 ) / 256 + 1;
+	peak = 0;
+
+	for ( frame = 0; frame < frames; frame += MIN( step, frames - frame ) )
+	{
+		sample = data + frame * frameBytes;
+
+		for ( channel = 0; channel < format->Channels; channel++ )
+		{
+			value = AudioPCM_Decode( sample, format->Encoding, sampleBytes );
+
+			magnitude = ( value < 0 ) ? 0U - (U32) value : (U32) value;
+			peak = MAX( peak, magnitude );
+			sample += sampleBytes;
+		}
+	}
+
+	return ( peak >> 16 );
+}
+
 #endif

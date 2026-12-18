@@ -22,10 +22,12 @@ them in the new folder.
 ## Audio
 
 Open `Tools/USB2Mixer` for the compact Speaker and Mic panel. Each is a
-horizontal volume slider with mute for the default USB2 AHI device. **Mixer…**
+vertical fader with mute and a peak meter for the default USB2 AHI device. **Mixer…**
 switches to the full device and program controls in the same application.
 **Volume…** switches back. Run `USB2Mixer PREFS` to open the full mixer
 directly from a Shell.
+The native playback mixer runs inside `usb2audio.device` and stays active
+when the control panel closes.
 
 **Connected audio devices** lists the USB playback and capture endpoints
 registered with `usb2audio.device`, available PCI playback endpoints, and the configured Bluetooth output when its adapter is ready. Each row shows the name and type.

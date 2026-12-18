@@ -9,7 +9,7 @@
 // --
 
 #include "MixTest.h"
-#include <interfaces/usb2.h>
+#include <interfaces/usb2media.h>
 
 // --
 
@@ -23,26 +23,27 @@ Mix_StartUSBWatch( struct MixServer *server )
 		return;
 	}
 
-	server->USBRequest.io_Message.mn_Length = sizeof( server->USBRequest );
-	server->USBRequest.io_Message.mn_ReplyPort = server->USBEvents;
+	server->AudioRequest.io_Message.mn_Length = sizeof( server->AudioRequest );
+	server->AudioRequest.io_Message.mn_ReplyPort = server->USBEvents;
 
-	if ( OpenDevice( "usb2.device", 0, & server->USBRequest, 0 ) )
+	if ( OpenDevice( AUDIO_DEVICE_NAME, USB2_MEDIA_QUERY_UNIT, & server->AudioRequest, 0 ) )
 	{
-		server->USBRequest.io_Device = NULL;
+		server->AudioRequest.io_Device = NULL;
 
 		Mix_StopUSBWatch( server );
 
 		return;
 	}
 
-	server->USBInterface = (PTR) GetInterface( (PTR) server->USBRequest.io_Device, "main", 1, NULL );
+	server->AudioControl = (PTR) GetInterface( (PTR) server->AudioRequest.io_Device, USB2_AUDIO_CONTROL_INTERFACE,
+		USB2_AUDIO_CONTROL_INTERFACE_VERSION, NULL );
 
-	if ( ( server->USBInterface ) && ( server->Discover ) )
+	if ( ( server->AudioControl ) && ( server->Discover ) )
 	{
-		server->USBSubscription = server->USBInterface->USB2_Notify_Add( USBNT_Function, server->USBEvents );
+		server->USBSubscription = server->AudioControl->AddUSBNotify( server->USBEvents );
 	}
 
-	if ( ! server->USBInterface )
+	if ( ! server->AudioControl )
 	{
 		Mix_StopUSBWatch( server );
 	}
@@ -55,8 +56,8 @@ Mix_ReadSpeaker( struct MixServer *server )
 {
 	U32 level;
 
-	if ( ( server->USBInterface ) &&
-		( server->USBInterface->USB2_Attr_Get( 0, USB2Tag_Attr_AHIPlaybackControl, &level, sizeof( level ) ) == sizeof( level ) ) )
+	if ( ( server->AudioControl ) &&
+		( server->AudioControl->GetAudioAttr( 0, USB2Tag_Attr_AHIPlaybackControl, &level, sizeof( level ) ) == sizeof( level ) ) )
 	{
 		server->Master = level & ~USB2_AHI_PLAYBACK_MUTED;
 		server->MasterMuted = !! ( level & USB2_AHI_PLAYBACK_MUTED );
@@ -72,8 +73,8 @@ Mix_SetSpeaker( struct MixServer *server, U32 operation, U32 value )
 
 	U32 level;
 
-	if ( ( server->USBInterface ) &&
-		( server->USBInterface->USB2_Attr_Get( 0, USB2Tag_Attr_AHIPlaybackControl, &level, sizeof( level ) ) == sizeof( level ) ) )
+	if ( ( server->AudioControl ) &&
+		( server->AudioControl->GetAudioAttr( 0, USB2Tag_Attr_AHIPlaybackControl, &level, sizeof( level ) ) == sizeof( level ) ) )
 	{
 		control.Expected = level;
 		control.Save = operation == MIX_SAVE_MASTER;
@@ -88,7 +89,7 @@ Mix_SetSpeaker( struct MixServer *server, U32 operation, U32 value )
 			control.Level = ( level & ~USB2_AHI_PLAYBACK_MUTED ) | ( value ? USB2_AHI_PLAYBACK_MUTED : 0 );
 		}
 
-		if ( server->USBInterface->USB2_Attr_Set( 0, USB2Tag_Attr_AHIPlaybackControl, &control, sizeof( control ) ) != sizeof( control ) )
+		if ( server->AudioControl->SetAudioAttr( 0, USB2Tag_Attr_AHIPlaybackControl, &control, sizeof( control ) ) != sizeof( control ) )
 		{
 			return ( FALSE );
 		}
@@ -143,10 +144,10 @@ Mix_CollectUSBEvents( struct MixServer *server )
 		}
 	}
 
-	if ( ( changed ) && ( server->Tick - server->LastScan < MIX_SCAN_TICKS - 1U ) )
+	if ( ( changed ) && ( ! server->ScanOnUSBChange ) )
 	{
-		// Give the USB class time to publish its endpoints before the scan.
-		server->LastScan = server->Tick - ( MIX_SCAN_TICKS - 1U );
+		server->ScanOnUSBChange = TRUE;
+		server->USBChangeTick = server->Tick;
 	}
 }
 
@@ -159,7 +160,7 @@ Mix_StopUSBWatch( struct MixServer *server )
 
 	if ( server->USBSubscription )
 	{
-		server->USBInterface->USB2_Notify_Remove( server->USBSubscription );
+		server->AudioControl->RemoveUSBNotify( server->USBSubscription );
 
 		server->USBSubscription = NULL;
 	}
@@ -172,18 +173,18 @@ Mix_StopUSBWatch( struct MixServer *server )
 		}
 	}
 
-	if ( server->USBInterface )
+	if ( server->AudioControl )
 	{
-		DropInterface( (PTR) server->USBInterface );
+		DropInterface( (PTR) server->AudioControl );
 
-		server->USBInterface = NULL;
+		server->AudioControl = NULL;
 	}
 
-	if ( server->USBRequest.io_Device )
+	if ( server->AudioRequest.io_Device )
 	{
-		CloseDevice( & server->USBRequest );
+		CloseDevice( & server->AudioRequest );
 
-		server->USBRequest.io_Device = NULL;
+		server->AudioRequest.io_Device = NULL;
 	}
 
 	if ( server->USBEvents )

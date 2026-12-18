@@ -9,6 +9,7 @@
 // --
 
 #include "inc/All.h"
+#include <devices/usb2pcm.h>
 
 // --
 
@@ -19,6 +20,7 @@ Audio_Write_Account( struct AudioUnit *unit, U32 slot )
 	struct AudioWriteBatch *batch;
 	struct AudioWrite *write;
 
+	const U8 *payload;
 	U32 framesize;
 	U32 available;
 	U32 reported;
@@ -30,6 +32,11 @@ Audio_Write_Account( struct AudioUnit *unit, U32 slot )
 	U32 request;
 	U32 index;
 	U32 gap;
+	U32 peak;
+	U32 masterPeak;
+	U32 sample;
+	U32 header;
+	BOOL metered;
 
 	ioreq = unit->Stream->IORequests[slot];
 	batch = &unit->WriteBatches[slot];
@@ -37,6 +44,10 @@ Audio_Write_Account( struct AudioUnit *unit, U32 slot )
 	reported = 0;
 	available = ioreq->io_Actual;
 	gap = ioreq->io_Offset;
+	header = unit->ControlBytes ? 4 : 0;
+	metered = ( ! ioreq->io_Error ) && ( AudioPCM_SampleBytes( unit->Format.Encoding ) );
+	peak = 0;
+	masterPeak = 0;
 
 	for( packet = 0; packet < ioreq->io_IsoPacketCount; packet++ )
 	{
@@ -68,12 +79,20 @@ Audio_Write_Account( struct AudioUnit *unit, U32 slot )
 			source += batch->Source[packet][index];
 		}
 
-		if ( unit->ControlBytes )
-		{
-			actual -= MIN( actual, 4 );
-		}
+		actual -= MIN( actual, header );
 
 		wire = batch->Payload[packet];
+
+		if ( ( metered ) && ( source ) && ( MIN( actual, wire ) >= framesize ) )
+		{
+			payload = (const U8 *) ioreq->io_Data + packet * unit->PacketBytes + header;
+
+			sample = AudioPCM_Peak( &unit->Format, payload, MIN( actual, wire ) );
+
+			peak = MAX( peak, sample );
+			masterPeak = MAX( masterPeak, batch->DeviceAttenuated ? batch->MasterPeak[packet] : sample );
+		}
+
 		actual = wire ? (U64) MIN( actual, wire ) * source / wire : 0;
 		actual -= actual % framesize;
 
@@ -95,6 +114,13 @@ Audio_Write_Account( struct AudioUnit *unit, U32 slot )
 	}
 
 	batch->Owners = 0;
+
+	if ( metered )
+	{
+		Audio_EndpointPeak( unit, peak );
+
+		USB2_Attr_Set( 0, USB2Tag_Attr_AudioPlaybackPeak, &masterPeak, sizeof( masterPeak ) );
+	}
 }
 
 // --

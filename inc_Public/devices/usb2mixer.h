@@ -15,7 +15,7 @@
 
 // --
 
-// Experimental static client for the USB2Audio MIX service.
+// Native PCM client for the playback mixer in usb2audio.device.
 #define USB2_MIXER_APP_ID_SIZE 48U
 #define USB2_MIXER_NAME_SIZE 64U
 #define USB2_MIXER_SAMPLE_MIN_RATE 8000U
@@ -91,6 +91,7 @@ enum USB2MixerResult
 S32 USB2Mixer_ListOutputs( struct USB2MixerOutput *outputs, U32 capacity, U32 *count );
 // All calls for a handle must run on its owning task. The server may release
 // a stream after ten seconds without a request. Close inactive player handles.
+// A DOS process requests mixer startup if the service is down.
 S32 USB2Mixer_Open( struct USB2Mixer **client, const char *appID, const char *name, U32 rate );
 // Native signed PCM16 stereo, interleaved left/right. Accepted frames are copied.
 // Each call accepts up to USB2_MIXER_MAX_WRITE_FRAMES. Older services accept

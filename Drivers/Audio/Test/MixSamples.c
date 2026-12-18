@@ -104,19 +104,33 @@ Mix_RenderFrames( struct MixServer *server, struct MixOutput *output, struct Mix
 	S32 mixed[MIX_CHANNELS];
 	S32 gain;
 	S32 outputGain;
+	U32 masterGain;
+	U32 masterPeak;
 	U32 index;
 	U32 activeCount;
 	U32 frame;
 	U32 channel;
 	U32 peak;
 	U32 programPeaks[MIX_ENGINE_STREAMS];
+	BOOL meterMaster;
 
 	pcm = write->PCM;
 	write->Streams = mask;
 	activeCount = 0;
 	peak = 0;
-	outputGain = ( server->MasterMuted || ( output->Level & USB2_AHI_PLAYBACK_MUTED ) )
-		? 0 : server->Master * ( 100U - output->Level );
+	masterPeak = 0;
+	masterGain = server->MasterMuted ? 0 : server->Master;
+	meterMaster = ( mask ) && ( ( ! output->DeviceVolume ) || ( output->Level ) );
+	outputGain = ( output->Level & USB2_AHI_PLAYBACK_MUTED ) ? 0 : 100U - output->Level;
+
+	if ( ! output->DeviceVolume )
+	{
+		outputGain *= masterGain;
+	}
+	else
+	{
+		outputGain *= USB2_AHI_PLAYBACK_VOLUME_FULL;
+	}
 
 	if ( mask & ( mask - 1U ) )
 	{
@@ -178,6 +192,12 @@ Mix_RenderFrames( struct MixServer *server, struct MixOutput *output, struct Mix
 
 		for( channel = 0; channel < MIX_CHANNELS; channel++ )
 		{
+			if ( meterMaster )
+			{
+				value = mixed[channel];
+				masterPeak = MAX( masterPeak, (U32) ( value < 0 ? -value : value ) );
+			}
+
 			// Mixed samples carry eight fractional bits after gain. Scale before clipping.
 			value = mixed[channel] / 10000 * outputGain +
 				( mixed[channel] % 10000 ) * outputGain / 10000;
@@ -190,6 +210,7 @@ Mix_RenderFrames( struct MixServer *server, struct MixOutput *output, struct Mix
 		}
 	}
 
+	write->MasterPeak = meterMaster ? MIN( 32768U, (U64) masterPeak * masterGain / ( USB2_AHI_PLAYBACK_VOLUME_FULL * 256U ) ) : ~0U;
 	output->Peak = MAX( ( output->PeakTick == server->Tick ) ? output->Peak : 0, peak >> 8 );
 	output->PeakTick = server->Tick;
 

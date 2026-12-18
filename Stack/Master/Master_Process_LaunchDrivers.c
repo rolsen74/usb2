@@ -10,6 +10,7 @@
 
 #include "usb2_all.h"
 #include "Master.h"
+#include "Stack/MediaDevice/MediaDevice.h"
 #include <devices/usb2defaults.h>
 
 // --
@@ -46,6 +47,8 @@ __myProcess_Entry ( void )
 	{
 		USB2_GetAHIPlaybackVolume( usbbase, unit );
 	}
+
+	MediaAudio_BootMixer( usbbase );
 
 	USB2_ReadNotificationPrefs( usbbase->usb_IDOS, IExec, &alerts );
 

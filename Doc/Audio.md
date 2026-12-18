@@ -149,34 +149,24 @@ See the [AHI guide](AHI.md) for the playback and recording modes.
 ## USB2Mixer
 
 Open `Tools/USB2Mixer` from Workbench or a Shell. The compact panel shows
-the default AHI speaker and microphone levels and their mute controls.
+the master speaker and microphone controls.
 Choose **Mixer…** for the full view and **Volume…** to return to the compact
-panel. `USB2Mixer PREFS` opens the full view directly. Choose **Start mixer**
-for live device and program controls, or run `USB2Mixer SERVER` in a Shell. The Devices
-section adjusts the selected mixer output or a device assigned to AHI
-Unit 2–4 in USB2Prefs. The Programs section controls
-volume, mute, and routing for applications that stream through the server.
-The speaker master also scales the mixer outputs. Each output and program
-keeps its own level. For AHI playback and capture, the master speaker or
-mic level also applies to devices assigned to Units 2–4. Save keeps
-mixer device and program levels and the AHI levels. AHI mutes apply for
-the current boot.
+panel. `USB2Mixer PREFS` opens the full view directly. The playback mixer runs
+inside `usb2audio.device` and continues to play when the window closes.
+The Device chooser shows USB playback and capture endpoints and configured
+mixer outputs. The Program chooser shows native clients with open mixer streams.
+Each native stream has independent volume, mute, and routing controls.
 
 The four faders have a percentage readout, a mute button, and a live
-peak meter beside the track. Speaker and mic meters use audio already
-playing or recording through USB2 AHI. Mixer device and program meters
-come from the server's PCM. Opening the mixer does not start recording.
+peak meter beside the track. The Device meter updates every 50 ms.
+The Speaker control and meter also cover direct USB PCM playback.
 
-`USB2Audio MIX` runs a playback prototype alongside AHI. It accepts up to four
-USB or PCI outputs that report stereo integer PCM and timing information.
-Use `USB2Audio LIST` to find their full endpoint IDs. Start the service with
-`USB2Audio MIX SERVER` to use saved settings or discover outputs on first run.
-Use `USB2Audio MIX SERVER AUTO` to rediscover outputs with fresh settings. You can
-also name up to four outputs. The two-output example below starts a client in
-each of two other Shells.
+`usb2audio.device` starts the mixer at boot and opens outputs as streams need them.
+It supports up to four USB or PCI outputs that report stereo integer PCM and
+playback timing. Native players use the USB2Mixer client API. Test two streams
+by running these commands in separate Shells.
 
 ```text
-USB2Audio MIX SERVER <output A ID> [output B ID]
 USB2Audio MIX TONE 1 30
 USB2Audio MIX TONE 2 30
 ```
@@ -213,9 +203,11 @@ stream 2 follow future default changes. `MIX DEFAULT AUTO` follows a ready
 output in A-to-D order. With automatic discovery enabled, USB takes priority
 over PCI. The mixer can fill an empty slot, replace an unassigned automatic
 output that disappeared, or replace an idle automatic PCI output when USB
-arrives. USB device notifications trigger discovery, with a timed rescan as a
-fallback. If USB enumeration is busy, the mixer can discover PCI outputs
-and recheck USB on the next scan. When the default is Automatic, use
+arrives. USB device notifications trigger discovery. With notifications
+available, successful fallback scans with no new outputs increase the
+interval from two seconds to at most 30 seconds. If USB enumeration is busy,
+the mixer can discover PCI outputs and retry USB after two seconds. When the
+default is Automatic, use
 `MIX LOSS PAUSE` to wait for the same output after a disconnect, or
 `MIX LOSS FALLBACK` to let the mixer switch. An explicitly
 assigned stream stays silent if its output goes away.
@@ -247,21 +239,23 @@ the active default output is disconnected. **Reconnect output** retries the
 selected program's output or the paused default. **Test sound** plays a short tone
 through the mixer default.
 **Save settings** stores the mixer defaults, full endpoint IDs, and test stream
-presets independently of AHI. It also remembers gain and mute for up to 32
-application IDs. A program's output selection applies to its open stream. The next
-`USB2Audio MIX SERVER` with no IDs uses the saved settings. Passing IDs starts
-a fresh test configuration.
+presets. It also remembers gain and mute for up to 32 application IDs.
+A program's output selection applies to its open stream. The mixer loads saved
+settings when it starts.
 
 The equivalent Shell controls are `MIX GAIN 1 50`, `MIX MUTE 1 ON`,
 `MIX MUTE 1 OFF`, `MIX MASTER 80`, `MIX TEST [A|B|C|D]`, and `MIX SAVE`. The old
-`MIX GAIN 1 0` test still works. End the server with Ctrl-C or `MIX SHUTDOWN`
-to see each output's count of batches containing several streams and its short-write count.
+`MIX GAIN 1 0` test still works. To try a fresh configuration, stop the resident
+mixer with `USB2Audio MIX SHUTDOWN`, then use `USB2Audio MIX SERVER AUTO` or
+`USB2Audio MIX SERVER <output ID> ...`. Find endpoint IDs with `USB2Audio LIST`.
+`USB2Audio MIX SERVER` uses saved settings.
 
 ### Try the experimental client library
 
 The SDK archive includes `usb2/C/devices/usb2mixer.h`. Build the static
 library with `make -C Drivers/Audio/Test bin/libusb2mixer.a`. The tools
-archive includes the `Tools/USB2MixTone` example. The mixer must be running.
+archive includes the `Tools/USB2MixTone` example. Opening a native stream
+requests mixer startup if the service is down.
 
 ```text
 USB2MixTone LIST
