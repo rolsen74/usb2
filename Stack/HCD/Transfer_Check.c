@@ -12,6 +12,7 @@
 
 // --
 
+#ifndef USB2_QUIET
 static SEC_CODE void
 ReportEHCIOutGap( struct USBBase *usbbase, struct USB2_HCDNode *hn, struct USB2_EndPointNode *ep,
 	const struct RealRequest *next, U32 expected, U32 gap, U32 previous_packets )
@@ -67,6 +68,8 @@ ReportEHCIOutGap( struct USBBase *usbbase, struct USB2_HCDNode *hn, struct USB2_
 	}
 }
 
+#endif
+
 // --
 
 /*
@@ -83,7 +86,9 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 	struct RealRequest * next;
 
 	U32 expected;
+#ifndef USB2_QUIET
 	U32 previous_packets;
+#endif
 	U32 gap;
 	U32 frame_mask;
 	U32 first;
@@ -227,7 +232,9 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 		// Save the scheduled boundary before replying and releasing the request.
 		frame_mask = hn->hn_IsOHCI ? 0xffff : EHCI_FRINDEX_MASK;
 		expected = frame_mask + 1U;
+#ifndef USB2_QUIET
 		previous_packets = ioreq->req_Public.io_IsoPacketCount;
+#endif
 
 		if ( ( ! Force ) && ( ep->ep_Type == EPATT_Type_Isochronous ) &&
 			( ioreq->req_Public.io_Command == CMD_WRITE ) && ( ! ioreq->req_Public.io_Error ) &&
@@ -269,10 +276,12 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 					next->req_Public.io_Offset = gap;
 				}
 
+#ifndef USB2_QUIET
 				if ( hn->hn_IsEHCI )
 				{
 					ReportEHCIOutGap( usbbase, hn, ep, next, expected, gap, previous_packets );
 				}
+#endif
 			}
 		}
 

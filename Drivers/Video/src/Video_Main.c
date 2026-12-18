@@ -73,9 +73,11 @@ S32 notified;
 		}
 	}
 
+#ifndef USB2_QUIET
 	DebugPrintF( "USB Video: %04lx:%04lx unit %lu stopped (%s)\n",
 		unit->Format.VendorID, unit->Format.DeviceID, unit->UnitNr,
 		notified ? "USB detach notification" : "stack stop signal" );
+#endif
 }
 
 // --

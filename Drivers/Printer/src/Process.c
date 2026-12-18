@@ -109,8 +109,10 @@ Printer_Entry( struct USB2DriverIFace *Self UNUSED, struct USB2_DriverMessage *m
 
 	__myProcess_1_Get_Config( unit );
 
+#ifndef USB2_QUIET
 	DebugPrintF( "USB2 printer: %04lX:%04lX registered " USB2_PRINTER_DEVICE " unit %lu\n",
 		(ULONG) msg->VendorID, (ULONG) msg->DeviceID, unit->unit_UnitNr );
+#endif
 
 	Process_Main( unit );
 

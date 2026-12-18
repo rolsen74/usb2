@@ -25,6 +25,10 @@ DRV_UHCI	:= 1
 DRV_XHCI	:= 1
 
 CFLAGS		:= -O2
+
+ifeq ($(USB2_QUIET),1)
+CFLAGS += -DUSB2_QUIET
+endif
 CFLAGS		+= -I.
 CFLAGS		+= -Iinc_Public
 CFLAGS		+= -Iinc_Private

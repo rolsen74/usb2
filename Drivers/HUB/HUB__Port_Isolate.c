@@ -180,8 +180,10 @@ HUB__Port_Probe_Holds( struct USBBase *usbbase, struct intern *in, U32 port )
 
 			SEMAPHORE_RELEASE( &usbbase->usb_Addr_Semaphore );
 
+#ifndef USB2_QUIET
 			usbbase->usb_IExec->DebugPrintF( "USB HUB: HCD %lu hub %lu port %lu cleared address holds by %s\n",
 				in->HCDNode->hn_HCDIndex, in->Function->fkt_Address, port, disconnected ? "disconnect" : "disable" );
+#endif
 
 			pending = ( contained ) && ( ! entirePath );
 

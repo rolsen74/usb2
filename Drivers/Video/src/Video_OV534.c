@@ -361,7 +361,9 @@ Video_OV534_Init( struct VideoUnit *unit )
 
 	unit->OV534Initialized = TRUE;
 
+#ifndef USB2_QUIET
 	DebugPrintF( "USB Video: PlayStation Eye OV534 sensor %02lx%02lx initialized\n", (U32) high, (U32) low );
+#endif
 
 	return ( 0 );
 }

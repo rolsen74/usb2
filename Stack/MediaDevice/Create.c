@@ -285,7 +285,9 @@ MediaDevice_Create ( struct USBBase * usbbase )
 
 	IExec->AddDevice ( (PTR)video );
 
+#ifndef USB2_QUIET
 	IExec->DebugPrintF ( "USB : " AUDIO_DEVICE_NAME " and " VIDEO_DEVICE_NAME " ready\n" );
+#endif
 
 	return ( TRUE );
 }

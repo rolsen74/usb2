@@ -21,6 +21,11 @@ MAPFILE		:= $(TARGET).map
 
 # Compiler flags
 CFLAGS		:= -O2
+
+ifeq ($(USB2_QUIET),1)
+CFLAGS += -DUSB2_QUIET
+endif
+
 CFLAGS		+= -I.
 CFLAGS		+= -I../../../inc_Public
 CFLAGS		+= -Iinc

@@ -58,11 +58,13 @@ Publish ( struct PCIEthBase * base )
 
 	IExec->CloseDevice ( &request );
 
+#ifndef USB2_QUIET
 	if ( unit )
 	{
 		IExec->DebugPrintF ( "USB2 Ethernet: %s (%04lx:%04lx) registered on unit %lu\n", PCI_ETH_TITLE, (ULONG)PCI_ETH_VENDOR,
 							 (ULONG)PCI_ETH_PRODUCT, number );
 	}
+#endif
 
 	return ( unit != NULL );
 }

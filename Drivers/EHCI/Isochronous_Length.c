@@ -28,6 +28,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	U32 split;
 	U32 in;
 	U32 failed;
+#ifndef USB2_QUIET
 	U32 shortCount;
 	U32 firstShort;
 	U32 firstStatus;
@@ -36,6 +37,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	U32 firstEndpoint;
 	U32 current;
 	S32 reportShort;
+#endif
 	S32 published;
 
 	usbbase = hn->hn_USBBase;
@@ -44,6 +46,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	index = 0;
 	split = req->req_Function->fkt_Speed == USBSPEED_Full;
 	in = req->req_Public.io_Command == CMD_READ;
+#ifndef USB2_QUIET
 	shortCount = 0;
 	firstShort = 0;
 	firstStatus = 0;
@@ -53,6 +56,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	// Cancellation still needs packet accounting for the caller's partial write.
 	reportShort = ( ! in ) && ( req->req_Public.io_Error != IOERR_ABORTED ) &&
 		( hn->hn_HCD.EHCI.IsoOutReports < 4 );
+#endif
 	published = req->req_HCD.EHCI.IsoPublished != NULL;
 
 	for ( itd = req->req_HCD.EHCI.IsoHead; itd; itd = itd->Next )
@@ -74,6 +78,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 				actual = itd->Length - residual;
 			}
 
+#ifndef USB2_QUIET
 			if ( ( reportShort ) && ( actual < itd->Length ) )
 			{
 				if ( ! shortCount )
@@ -87,6 +92,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 
 				shortCount++;
 			}
+#endif
 		}
 		else
 		{
@@ -128,6 +134,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 		}
 	}
 
+#ifndef USB2_QUIET
 	if ( shortCount )
 	{
 		hn->hn_HCD.EHCI.IsoOutReports++;
@@ -142,6 +149,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 			firstShort, firstStatus, firstSchedule, firstCount, (S32) req->req_Public.io_Error,
 			req->req_HCD.EHCI.IsoFirstFrame, req->req_HCD.EHCI.IsoLastFrame, current );
 	}
+#endif
 
 	return ( total );
 }

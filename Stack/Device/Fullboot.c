@@ -64,7 +64,9 @@ Full_Boot ( void )
 	IExec	= USB2_GetExecIFace ();
 	process = NULL;
 
+#ifndef USB2_QUIET
 	IExec->DebugPrintF ( "USB : Full Boot ( " VERSTR " )\n" );
+#endif
 
 #ifdef MSD_DEBUG
 	IExec->DebugPrintF ( "USB : MSD debug active\n" );

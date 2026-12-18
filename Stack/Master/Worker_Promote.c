@@ -96,7 +96,9 @@ Worker_Process_Entry ( void )
 
 		self->tc_Node.ln_Name = worker.Node->tn_Name;
 
+#ifndef USB2_QUIET
 		IExec->DebugPrintF ( "USB : '%s' promoted to process\n", self->tc_Node.ln_Name );
+#endif
 
 		entry ( worker.Base, data, worker.Intern );
 

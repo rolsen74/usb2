@@ -61,9 +61,11 @@ Video_Open_Default( struct VideoUnit *unit, const struct VideoMode *preferred )
 			break;
 		}
 
+#ifndef USB2_QUIET
 		DebugPrintF( "USB Video: %04lx:%04lx trying format %lu frame %lu interval %lu\n",
 			mode.Format.VendorID, mode.Format.DeviceID, (U32) mode.FormatIndex, (U32) mode.FrameIndex,
 			mode.Format.FrameInterval );
+#endif
 	}
 
 	DropInterface( (PTR) unit->ProbeClock );

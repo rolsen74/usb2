@@ -1549,6 +1549,7 @@ Mix_Serve( const struct MixConfig *config )
 
 	Mix_ShutdownOutputs( server );
 
+#ifndef USB2_QUIET
 	for( index = 0; index < MIX_OUTPUTS; index++ )
 	{
 		output = & server->Outputs[index].Status;
@@ -1559,6 +1560,7 @@ Mix_Serve( const struct MixConfig *config )
 				'A' + index, output->MixedBatches, output->ShortWrites );
 		}
 	}
+#endif
 
 	CloseDevice( & server->Timer.Request );
 

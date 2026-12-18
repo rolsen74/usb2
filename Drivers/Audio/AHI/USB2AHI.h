@@ -15,6 +15,12 @@
 #include <devices/timer.h>
 #include "../Common/AudioDevice.h"
 
+#ifdef USB2_QUIET
+#define AHI_TRACE( ... ) do { if ( 0 ) DebugPrintF( __VA_ARGS__ ); } while ( 0 )
+#else
+#define AHI_TRACE( ... ) DebugPrintF( __VA_ARGS__ )
+#endif
+
 #define USB2_AHI_DEFAULT_RATE 48000U
 #define USB2_AHI_RECORD_FRAMES 2048U
 #define USB2_AHI_RECORD_CALLBACK_FRAMES 16384U

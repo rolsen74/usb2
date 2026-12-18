@@ -39,7 +39,11 @@
 
 #define USBDEBUG( ... ) ((void)0)
 #define USBERROR( fmt, ... ) DebugPrintF( fmt "\n", ##__VA_ARGS__ )
+#ifdef USB2_QUIET
+#define USBINFO( fmt, ... ) do { if ( 0 ) DebugPrintF( fmt "\n", ##__VA_ARGS__ ); } while ( 0 )
+#else
 #define USBINFO( fmt, ... ) DebugPrintF( fmt "\n", ##__VA_ARGS__ )
+#endif
 
 struct BufferManagement
 {

@@ -135,10 +135,12 @@ ReadPCM ( PTR context, U8 * data, U32 length )
 		goto done;
 	}
 
+#ifndef USB2_QUIET
 	if ( ! stream->Frames )
 	{
 		base->IExec->DebugPrintF ( "USB2 Bluetooth audio: A2DP streaming at %lu Hz\n", stream->Audio.PCM.Audio.Rate );
 	}
+#endif
 
 	for ( index = 0; ( index < stream->Count ) && ( used < length ); index++ )
 	{

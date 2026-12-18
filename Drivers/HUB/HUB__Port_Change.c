@@ -262,12 +262,14 @@ U32 power;
 
 		if ( fn )
 		{
+#ifndef USB2_QUIET
 			usbbase->usb_IExec->DebugPrintF(
 				"USB HUB: tier %lu addr %lu port %lu removing addr %lu (%04lx:%04lx), status $%04lx change $%04lx\n",
 				in->Function->fkt_Tier, in->Function->fkt_Address, port, fn->fkt_Address,
 				(U32) ( fn->fkt_DeviceDescriptor ? LE_SWAP16( fn->fkt_DeviceDescriptor->VendorID ) : 0 ),
 				(U32) ( fn->fkt_DeviceDescriptor ? LE_SWAP16( fn->fkt_DeviceDescriptor->DeviceID ) : 0 ),
 				(U32) stat.wPortStatus, (U32) stat.wPortChange );
+#endif
 
 			HUB__Port_Function_Rem( usbbase, in, port );
 		}
@@ -304,11 +306,13 @@ U32 power;
 						in->Function->fkt_Tier, in->Function->fkt_Address, port );
 				}
 			}
+#ifndef USB2_QUIET
 			else if ( reconnect )
 			{
 				usbbase->usb_IExec->DebugPrintF( "USB HUB: tier %lu addr %lu port %lu re-enumerated as addr %lu\n",
 					in->Function->fkt_Tier, in->Function->fkt_Address, port, in->PortFunctions[port]->fkt_Address );
 			}
+#endif
 		}
 	}
 

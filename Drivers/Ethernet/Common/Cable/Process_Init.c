@@ -39,7 +39,9 @@ int retval;
 		goto bailout;
 	}
 
+#ifndef USB2_QUIET
 	IExec->DebugPrintF( WIRED_NAME ": %s initialized\n", VERS );
+#endif
 
     retval = TRUE;
 

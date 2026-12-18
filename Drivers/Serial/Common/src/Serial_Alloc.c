@@ -100,8 +100,10 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 	data_nr		   = control_nr;
 	alt			   = 0;
 
+#ifndef USB2_QUIET
 	DebugPrintF ( "USB2 serial: probing %04lX:%04lX interface %lu (%s)\n", (U32)msg->VendorID, (U32)msg->DeviceID, control_nr,
 				  title );
+#endif
 
 	NewList ( &unit->ReadList );
 	NewList ( &unit->WriteList );
@@ -302,8 +304,10 @@ Serial_Alloc ( struct SerialContext * ctx, struct USB2_DriverMessage * msg, S32 
 		goto bailout;
 	}
 
+#ifndef USB2_QUIET
 	DebugPrintF ( "USB2 serial: %04lX:%04lX registered " USB2_SERIAL_DEVICE " unit %lu\n", (U32)msg->VendorID,
 				  (U32)msg->DeviceID, number );
+#endif
 
 	return ( unit );
 

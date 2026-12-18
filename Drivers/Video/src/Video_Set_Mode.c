@@ -44,9 +44,11 @@ SetMode( struct VideoUnit *unit, const struct VideoMode *requested )
 	{
 		if ( unit->Format.FrameInterval != requested->Format.FrameInterval )
 		{
+#ifndef USB2_QUIET
 			DebugPrintF( "USB Video: %04lx:%04lx unit %lu requested interval %lu, camera set %lu\n",
 				unit->Format.VendorID, unit->Format.DeviceID, unit->UnitNr,
 				requested->Format.FrameInterval, unit->Format.FrameInterval );
+#endif
 		}
 
 		return ( 0 );

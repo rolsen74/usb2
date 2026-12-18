@@ -476,7 +476,9 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 
 	IExec->AddDevice ( (PTR)ethernet );
 
+#ifndef USB2_QUIET
 	IExec->DebugPrintF ( "USB2 Ethernet: " USB2_ETH_DEVICE " ready\n" );
+#endif
 
 	if ( ! MediaDevice_Create ( usbbase ) )
 	{
@@ -501,7 +503,9 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 	USB2_Bind_Enumerated ( usbbase );
 
 	//	USBERROR( "Rock'n Roll" );
+#ifndef USB2_QUIET
 	IExec->DebugPrintF ( "USB : Rock'n Roll\n" );
+#endif
 
 	//	IExec->Wait(0);
 

@@ -28,6 +28,11 @@ INSTALLDIR	:= libs:usb2/
 
 # Compiler Flags
 CFLAGS		:= -O2
+
+ifeq ($(USB2_QUIET),1)
+CFLAGS += -DUSB2_QUIET
+endif
+
 CFLAGS		+= -I.
 CFLAGS		+= -I../../inc_Public
 CFLAGS		+= -Iinc

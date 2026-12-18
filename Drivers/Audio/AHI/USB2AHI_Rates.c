@@ -364,7 +364,7 @@ AHI_SetUSBEncoding( struct IOStdReq *io, U32 encoding, U32 rate )
 
 	if ( ( DoIO( (APTR) io ) ) || ( io->io_Actual != sizeof( encoding ) ) )
 	{
-		DebugPrintF( "USB2 AHI: USB encoding %lu at preferred %lu Hz rejected (error %ld).\n",
+		AHI_TRACE( "USB2 AHI: USB encoding %lu at preferred %lu Hz rejected (error %ld).\n",
 			encoding, rate, (LONG) io->io_Error );
 
 		return ( FALSE );

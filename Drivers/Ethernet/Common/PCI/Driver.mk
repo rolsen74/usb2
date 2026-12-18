@@ -9,6 +9,10 @@ CC := ppc-amigaos-gcc
 endif
 
 CFLAGS := -O2 -Wall -Wextra -ffreestanding -MMD -MP -I../../../inc_Public -Isrc -I$(PCI_COMMON) -I../Common
+
+ifeq ($(USB2_QUIET),1)
+CFLAGS += -DUSB2_QUIET
+endif
 LDFLAGS := -nostdlib -Wl,-e,_start
 SANA_NAMES := CopyPacket DeliverReads AbortPending QueueEvent SignalEvent Multicast GetGlobalStats GetSpecialStats SetCopyHook TrackType
 OBJECTS := $(addprefix $(OBJDIR)/sana/Sana2_,$(addsuffix .o,$(SANA_NAMES)))

@@ -61,7 +61,9 @@ EthClass_Entry( struct USB2DriverIFace *Self UNUSED, struct USB2_DriverMessage *
 
 	if ( registered )
 	{
+#ifndef USB2_QUIET
 		DebugPrintF( "USB2 Ethernet: %s detached from unit %lu\n", DEVNAME, unit->unit_UnitNr );
+#endif
 
 		EthClass_Unregister( & port );
 	}

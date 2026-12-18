@@ -126,7 +126,9 @@ Audio_Write_Start( struct AudioUnit *unit )
 
 			if ( volume != unit->LastPlaybackVolume )
 			{
+#ifndef USB2_QUIET
 				DebugPrintF( "USB Audio: output unit %lu, master volume %lu%%.\n", unit->UnitNr, volume );
+#endif
 
 				unit->LastPlaybackVolume = volume;
 			}

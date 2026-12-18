@@ -288,7 +288,7 @@ RecordUSB( struct AHIRecording *record, struct IOStdReq *io, struct TimeRequest 
 
 	AHI_WaitIO( io, timer, FALSE );
 
-	DebugPrintF( "USB2 AHI: recorded %lu frames, %lu short USB reads.\n", (ULONG) MIN( recorded, ~0UL ), shortReads );
+	AHI_TRACE( "USB2 AHI: recorded %lu frames, %lu short USB reads.\n", (ULONG) MIN( recorded, ~0UL ), shortReads );
 
 finished:
 	FreeVec( raw );

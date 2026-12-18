@@ -17,6 +17,9 @@ PTP_CLASSES := cls_PTP.Class
 DRV_MSD ?= 1
 MSD_UAS ?= 0
 MSD_DEBUG ?= 0
+# Keep controller discovery visible in release archives.
+USB2_QUIET ?= 1
+export USB2_QUIET
 
 # Keep archive objects separate from the development build.
 STACK_OPTIONS := OBJDIR="$(BINDIR)/obj" MAPFILE= \
@@ -120,6 +123,7 @@ build_serial: | build_dir_tree
 	$(MAKE) -f makefile clean && \
 	$(MAKE) -f makefile && \
 	cp bin/ser_PL2303.Driver ser_PL2303.Class cls_CDCACM.Class $(BINDIR)/usb2/Libs/USB2
+	$(MAKE) -C Drivers/Serial/FTDI clean
 	$(MAKE) -C Drivers/Serial/FTDI
 	cp Drivers/Serial/FTDI/bin/ser_FTDI.Driver Drivers/Serial/FTDI/ser_FTDI.Class $(BINDIR)/usb2/Libs/USB2
 	@echo "USB Serial done"
@@ -145,6 +149,7 @@ build_wacom: | build_dir_tree
 	cp Drivers/HID_Wacom/bin/misc_Wacom.Driver Drivers/HID_Wacom/misc_Wacom.Class $(BINDIR)/usb2/Libs/USB2
 
 build_ax88772: | build_dir_tree
+	$(MAKE) -C Drivers/Ethernet/AX88772 clean
 	$(MAKE) -C Drivers/Ethernet/AX88772
 	$(MAKE) -C Drivers/Ethernet/AX88772 strip
 	cp Drivers/Ethernet/AX88772/bin/eth_AX88772.Driver Drivers/Ethernet/AX88772/eth_AX88772.Class $(BINDIR)/usb2/Libs/USB2
@@ -159,6 +164,9 @@ build_rtl8152: | build_dir_tree
 	@echo "RTL8152 Ethernet done"
 
 build_pci_ethernet: | build_dir_tree
+	$(MAKE) -C Drivers/Ethernet/E1000 clean
+	$(MAKE) -C Drivers/Ethernet/E1000E clean
+	$(MAKE) -C Drivers/Ethernet/RTL8139 clean
 	$(MAKE) -C Drivers/Ethernet/E1000
 	$(MAKE) -C Drivers/Ethernet/E1000E
 	$(MAKE) -C Drivers/Ethernet/RTL8139
@@ -166,6 +174,7 @@ build_pci_ethernet: | build_dir_tree
 		Drivers/Ethernet/RTL8139/bin/pci_RTL8139.Driver $(BINDIR)/usb2/Libs/USB2
 
 build_pegasus: | build_dir_tree
+	$(MAKE) -C Drivers/Ethernet/Pegasus clean
 	$(MAKE) -C Drivers/Ethernet/Pegasus
 	$(MAKE) -C Drivers/Ethernet/Pegasus strip
 	cp Drivers/Ethernet/Pegasus/bin/eth_Pegasus.Driver Drivers/Ethernet/Pegasus/eth_Pegasus.Class $(BINDIR)/usb2/Libs/USB2

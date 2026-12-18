@@ -128,6 +128,7 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 		goto bailout;
 	}
 
+#ifndef USB2_QUIET
 	if ( fn->fkt_Parent )
 	{
 		usbbase->usb_IExec->DebugPrintF ( "USB Add : %04lX:%04lX addr %lu (HCD %lu hub %lu port %lu speed %lu)\n",
@@ -135,6 +136,7 @@ __myMain ( struct USBBase * usbbase, PTR userdata, PTR in UNUSED )
 										  (U32)LE_SWAP16 ( fn->fkt_DeviceDescriptor->DeviceID ), fn->fkt_Address,
 										  fn->fkt_HCD->hn_HCDIndex, fn->fkt_Parent->fkt_Address, fn->fkt_PortNr, fn->fkt_Speed );
 	}
+#endif
 
 	USBDEBUG ( "VendorID..: $%04lx", LE_SWAP16 ( fn->fkt_DeviceDescriptor->VendorID ) );
 	USBDEBUG ( "ProdictID.: $%04lx", LE_SWAP16 ( fn->fkt_DeviceDescriptor->DeviceID ) );

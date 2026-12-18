@@ -5,6 +5,10 @@ MODE_ID := 0x7f000001
 HOSTOS := $(shell uname)
 CFLAGS := -O2 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns -D__USE_INLINE__ -I../../../inc_Public
 
+ifeq ($(USB2_QUIET),1)
+CFLAGS += -DUSB2_QUIET
+endif
+
 ifeq ($(HOSTOS),AmigaOS)
 CC := gcc
 OBJCOPY := objcopy

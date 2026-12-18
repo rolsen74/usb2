@@ -5,6 +5,11 @@ BINDIR := bin
 HOSTOS := $(shell uname)
 
 CFLAGS := -O2 -I../Common -I../../../inc_Public $(SERIAL_CPPFLAGS) -W -Wall -MMD -MP -D__USE_INLINE__ -fno-builtin
+
+ifeq ($(USB2_QUIET),1)
+CFLAGS += -DUSB2_QUIET
+endif
+
 LDFLAGS := -nostartfiles
 
 ifeq ($(HOSTOS),AmigaOS)

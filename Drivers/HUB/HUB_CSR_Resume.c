@@ -134,10 +134,12 @@ HUB_CSR_Resume( struct USBBase *usbbase, struct intern *in, struct RealFunctionN
 		HUB_DELAY_MS( 20 );
 	}
 
+#ifndef USB2_QUIET
 	if ( ready )
 	{
 		usbbase->usb_IExec->DebugPrintF( "USB HUB: CSR 0A12:0001 rev 8891 port %lu suspend/resume confirmed\n", port );
 	}
+#endif
 
 done:
 	in->ControlDeadline = 0;

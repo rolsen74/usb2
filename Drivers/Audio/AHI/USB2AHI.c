@@ -530,12 +530,12 @@ Playback_MasterGain( struct Playback *play )
 
 		if ( state == ~0U )
 		{
-			DebugPrintF( "USB2 AHI: %s %s, stack volume unavailable, output gain $%08lx.\n",
+			AHI_TRACE( "USB2 AHI: %s %s, stack volume unavailable, output gain $%08lx.\n",
 				transport, play->Route.Name, (ULONG) gain );
 		}
 		else
 		{
-			DebugPrintF( "USB2 AHI: %s %s, unit %lu, playback volume %lu%%, %s, output gain $%08lx.\n",
+			AHI_TRACE( "USB2 AHI: %s %s, unit %lu, playback volume %lu%%, %s, output gain $%08lx.\n",
 				transport, play->Route.Name, (ULONG) play->Route.Preset, (ULONG) percent,
 				combined ? "unmuted" : "muted", (ULONG) gain );
 		}
@@ -1097,7 +1097,7 @@ Playback_Run( struct Playback *play, struct IOStdReq **requests, ULONG depth, st
 		Playback_CancelBluetooth( requests[0] );
 	}
 
-	DebugPrintF( "USB2 AHI: playback finished, %lu bytes written, nonzero PCM %s, EHCI gaps %lu us.\n",
+	AHI_TRACE( "USB2 AHI: playback finished, %lu bytes written, nonzero PCM %s, EHCI gaps %lu us.\n",
 		stats.Written, stats.SignalFound ? "yes" : "no", stats.GapUS );
 
 	return ( cancelled ? AHIE_ABORTED : AHIE_OK );
@@ -1399,7 +1399,7 @@ StartPlayback( struct AHIsubIFace *self, struct AHIAudioCtrlDrv *audio )
 		return ( AHIE_BADSAMPLETYPE );
 	}
 
-	DebugPrintF( "USB2 AHI: %lu-bit mode, mixer buffer type %lu, %lu-bit %s playback.\n",
+	AHI_TRACE( "USB2 AHI: %lu-bit mode, mixer buffer type %lu, %lu-bit %s playback.\n",
 		play->ModeBits, audio->ahiac_BuffType, play->Route.Info.Format.BitsPerSample,
 		PlaybackTransportName( play->Route.Transport ) );
 
@@ -1452,7 +1452,7 @@ StartPlayback( struct AHIsubIFace *self, struct AHIAudioCtrlDrv *audio )
 
 	if ( result == AHIE_OK )
 	{
-		DebugPrintF( "USB2 AHI: playback queued.\n" );
+		AHI_TRACE( "USB2 AHI: playback queued.\n" );
 	}
 
 	return ( result );
@@ -1525,7 +1525,7 @@ AHI_Start( struct AHIsubIFace *self, ULONG flags, struct AHIAudioCtrlDrv *audio 
 
 		if ( ( result != AHIE_OK ) && ( retryPCM16 ) && ( play->OutputFailed ) )
 		{
-			DebugPrintF( "USB2 AHI: native startup failed, retrying PCM16.\n" );
+			AHI_TRACE( "USB2 AHI: native startup failed, retrying PCM16.\n" );
 
 			CloseDevice( (APTR) play->Route.Request );
 
@@ -2217,12 +2217,12 @@ AHI_Alloc( struct AHIsubIFace *self, struct TagItem *tags, struct AHIAudioCtrlDr
 
 		if ( play->Route.Transport == AUDIO_TRANSPORT_BLUETOOTH )
 		{
-			DebugPrintF( "USB2 AHI: opened Bluetooth output, %lu Hz output, %lu Hz AHI, %lu channels, %lu-bit PCM.\n",
+			AHI_TRACE( "USB2 AHI: opened Bluetooth output, %lu Hz output, %lu Hz AHI, %lu channels, %lu-bit PCM.\n",
 				play->Route.Info.Format.SampleRate, rate, play->Route.Info.Format.Channels, play->Route.Info.Format.BitsPerSample );
 		}
 		else
 		{
-			DebugPrintF( "USB2 AHI: opened %s %04lx:%04lx, %lu Hz output, %lu Hz AHI, %lu channels, %lu-bit PCM encoding %lu.\n",
+			AHI_TRACE( "USB2 AHI: opened %s %04lx:%04lx, %lu Hz output, %lu Hz AHI, %lu channels, %lu-bit PCM encoding %lu.\n",
 				PlaybackTransportName( play->Route.Transport ), play->Route.Info.Format.VendorID, play->Route.Info.Format.DeviceID,
 				play->Route.Info.Format.SampleRate,
 				rate, play->Route.Info.Format.Channels, play->Route.Info.Format.BitsPerSample, play->Route.Info.Format.Encoding );
@@ -2230,7 +2230,7 @@ AHI_Alloc( struct AHIsubIFace *self, struct TagItem *tags, struct AHIAudioCtrlDr
 
 		if ( play->Route.Info.Format.BitsPerSample != play->ModeBits )
 		{
-			DebugPrintF( "USB2 AHI: %lu-bit mode using %lu-bit %s playback.\n",
+			AHI_TRACE( "USB2 AHI: %lu-bit mode using %lu-bit %s playback.\n",
 				play->ModeBits, play->Route.Info.Format.BitsPerSample,
 				PlaybackTransportName( play->Route.Transport ) );
 		}

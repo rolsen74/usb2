@@ -371,6 +371,7 @@ struct USB2_ConfigNode *cn;
 
 	SEMAPHORE_RELEASE ( &usbbase->usb_LockSemaphore );
 
+#ifndef USB2_QUIET
 	if ( ( ! error ) && ( msg ) && ( fn->fkt_Tier ) )
 	{
 		const char * name;
@@ -393,6 +394,7 @@ struct USB2_ConfigNode *cn;
 													  : "USB driver" );
 		}
 	}
+#endif
 
 bailout:
 

@@ -68,8 +68,10 @@ EthClass_Register( struct EthClassPort *port, const struct USB2EthOps *ops, PTR 
 
 	if ( port->Unit )
 	{
+#ifndef USB2_QUIET
 		DebugPrintF( "USB2 Ethernet: %s %04lX:%04lX registered " USB2_ETH_DEVICE " unit %lu\n",
 			DEVNAME, (ULONG) msg->VendorID, (ULONG) msg->DeviceID, *number );
+#endif
 
 		return ( TRUE );
 	}
