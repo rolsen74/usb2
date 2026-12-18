@@ -64,6 +64,11 @@ __myHandle_Begin ( struct USBBase * usbbase, struct USB2_HCDNode * hn )
 
 			fn = ioreq->req_Function;
 
+			if ( hn->hn_IsEHCI )
+			{
+				ioreq->req_HCD.EHCI.IsoQueueReason = EHCI_ISO_QUEUE_NONE;
+			}
+
 			if ( aborted )
 			{
 				ioreq->req_Public.io_Error = IOERR_ABORTED;

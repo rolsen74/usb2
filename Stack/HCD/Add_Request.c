@@ -485,6 +485,12 @@ __HCD_Add_Request ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struct R
 	{
 		USBDEBUG ( "Queuing Node for Addr $%02ld : EP    $%02lx", ioreq->req_Function->fkt_Address, ep->ep_Number );
 
+		if ( ( hn->hn_IsEHCI ) && ( ep->ep_Type == EPATT_Type_Isochronous ) )
+		{
+			ioreq->req_HCD.EHCI.IsoQueueReason =
+				( ep->ep_Request_Queue.uh_Head ) ? EHCI_ISO_QUEUE_PENDING : EHCI_ISO_QUEUE_PIPELINE;
+		}
+
 		ioreq->req_PublicStat = IORS_HCD_Queued;
 		NODE_ADDTAIL ( &ep->ep_Request_Queue, ioreq );
 

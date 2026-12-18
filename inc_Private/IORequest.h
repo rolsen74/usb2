@@ -45,6 +45,10 @@ struct __ehci
 	U32				  IsoFirstFrame;
 	U32				  IsoNextFrame;
 	U32				  IsoLastFrame;
+	U32				  IsoQueueReason;
+	U16				  IsoBuildFrame;
+	U16				  IsoPlanFrame;
+	U16				  IsoRejectFrame;
 	U32				  InterruptRetire;
 };
 

@@ -123,6 +123,8 @@ SchedulePackets ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 count,
 
 	if ( active )
 	{
+		req->req_HCD.EHCI.IsoPlanFrame = current & EHCI_FRINDEX_MASK;
+		req->req_HCD.EHCI.IsoRejectFrame = req->req_HCD.EHCI.IsoPlanFrame;
 		distance = ( active->req_HCD.EHCI.IsoNextFrame - current ) & EHCI_FRINDEX_MASK;
 
 		if ( ( distance >= EHCI_ISO_MIN_LEAD ) && ( distance < horizon ) )
@@ -134,6 +136,8 @@ SchedulePackets ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 count,
 		else
 		{
 			// Queue the continuation if its next frame cannot safely be linked.
+			req->req_HCD.EHCI.IsoQueueReason = EHCI_ISO_QUEUE_LEAD_AT_PLAN;
+
 			return ( FALSE );
 		}
 	}
@@ -144,6 +148,11 @@ SchedulePackets ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 count,
 
 		if ( ( ( microframe - current ) & EHCI_FRINDEX_MASK ) > latest )
 		{
+			if ( active )
+			{
+				req->req_HCD.EHCI.IsoQueueReason = EHCI_ISO_QUEUE_SPAN;
+			}
+
 			break;
 		}
 
@@ -177,8 +186,8 @@ SchedulePackets ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 count,
 
 		if ( ! itd )
 		{
-			distance = ( start + ( split ? 0 : phase ) - PCI_READLONG ( hn->hn_HCD.EHCI.CapLength + EHCI_FRINDEX ) )
-					   & EHCI_FRINDEX_MASK;
+			frame = PCI_READLONG ( hn->hn_HCD.EHCI.CapLength + EHCI_FRINDEX ) & EHCI_FRINDEX_MASK;
+			distance = ( start + ( split ? 0 : phase ) - frame ) & EHCI_FRINDEX_MASK;
 
 			// Frame caching can begin before the first transaction's microframe.
 			if ( ( distance >= EHCI_ISO_MIN_LEAD ) && ( distance <= latest ) )
@@ -199,7 +208,18 @@ SchedulePackets ( struct USB2_HCDNode * hn, struct RealRequest * req, U32 count,
 				return ( TRUE );
 			}
 
+			if ( active )
+			{
+				req->req_HCD.EHCI.IsoQueueReason = EHCI_ISO_QUEUE_LEAD_AFTER_PLAN;
+				req->req_HCD.EHCI.IsoRejectFrame = frame;
+			}
+
 			break;
+		}
+
+		if ( active )
+		{
+			req->req_HCD.EHCI.IsoQueueReason = EHCI_ISO_QUEUE_PERIODIC;
 		}
 	}
 
@@ -328,6 +348,11 @@ EHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 
 	link = &req->req_HCD.EHCI.IsoHead;
 
+	if ( ep->ep_Request_Active )
+	{
+		req->req_HCD.EHCI.IsoBuildFrame = PCI_READLONG ( hn->hn_HCD.EHCI.CapLength + EHCI_FRINDEX ) & EHCI_FRINDEX_MASK;
+	}
+
 	EHCI_Periodic_Reap ( hn, FALSE );
 
 	for ( index = 0, offset = 0; index < count; index++, offset += capacity )
@@ -395,8 +420,9 @@ EHCI_Isochronous_Build ( struct USB2_HCDNode * hn, struct RealRequest * req )
 		}
 	}
 
-	if ( ( ! SchedulePackets ( hn, req, count, step, split, EHCI_ISO_LEAD ) )
-		 && ( ! SchedulePackets ( hn, req, count, step, split, EHCI_ISO_RETRY_LEAD ) ) )
+	// A continuation has one fixed start. A larger lead only helps a new schedule.
+	if ( ( ! SchedulePackets ( hn, req, count, step, split, EHCI_ISO_LEAD ) ) &&
+		 ( ( ep->ep_Request_Active ) || ( ! SchedulePackets ( hn, req, count, step, split, EHCI_ISO_RETRY_LEAD ) ) ) )
 	{
 		req->req_Public.io_Error = USB2Err_Host_NoBandWidth;
 

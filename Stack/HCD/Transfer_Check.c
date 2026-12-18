@@ -13,9 +13,12 @@
 // --
 
 static SEC_CODE void
-ReportEHCIOutGap( struct USBBase *usbbase, struct USB2_HCDNode *hn, struct USB2_EndPointNode *ep, U32 gap )
+ReportEHCIOutGap( struct USBBase *usbbase, struct USB2_HCDNode *hn, struct USB2_EndPointNode *ep,
+	const struct RealRequest *next, U32 expected, U32 gap, U32 previous_packets )
 {
 	struct TimeVal now;
+
+	const char *reason;
 
 	hn->hn_HCD.EHCI.IsoOutGapCount++;
 	hn->hn_HCD.EHCI.IsoOutGapUsecs += gap;
@@ -27,11 +30,34 @@ ReportEHCIOutGap( struct USBBase *usbbase, struct USB2_HCDNode *hn, struct USB2_
 	if ( ( hn->hn_HCD.EHCI.IsoOutGapReports < 4 ) ||
 		( (U32) ( now.Seconds - hn->hn_HCD.EHCI.IsoOutGapReportTime ) >= 30 ) )
 	{
+		switch ( next->req_HCD.EHCI.IsoQueueReason )
+		{
+			case EHCI_ISO_QUEUE_PENDING: reason = "older write queued"; break;
+			case EHCI_ISO_QUEUE_PIPELINE: reason = "pipeline limit"; break;
+			case EHCI_ISO_QUEUE_LEAD_AT_PLAN: reason = "outside window before planning"; break;
+			case EHCI_ISO_QUEUE_SPAN: reason = "batch extends past window"; break;
+			case EHCI_ISO_QUEUE_LEAD_AFTER_PLAN: reason = "outside window after planning"; break;
+			case EHCI_ISO_QUEUE_PERIODIC: reason = "periodic slot conflict"; break;
+			default: reason = "no queue reason recorded"; break;
+		}
+
 		usbbase->usb_IExec->DebugPrintF (
 			"EHCI iso OUT gap: HCD %lu addr %lu ep %lu, %lu us with a write queued"
-			" (%lu gaps, %lu us total, %lu us max since previous report)\n",
+			" (%lu gaps, %lu us total, %lu us max since previous report), expected $%04lx, started $%04lx, %s\n",
 			(U32) hn->hn_HCDIndex, ep->ep_Function->fkt_Address, (U32) ep->ep_Number, gap,
-			hn->hn_HCD.EHCI.IsoOutGapCount, hn->hn_HCD.EHCI.IsoOutGapUsecs, hn->hn_HCD.EHCI.IsoOutGapMax );
+			hn->hn_HCD.EHCI.IsoOutGapCount, hn->hn_HCD.EHCI.IsoOutGapUsecs, hn->hn_HCD.EHCI.IsoOutGapMax,
+			expected, next->req_HCD.EHCI.IsoFirstFrame, reason );
+
+		if ( ( next->req_HCD.EHCI.IsoQueueReason == EHCI_ISO_QUEUE_LEAD_AT_PLAN ) ||
+			 ( next->req_HCD.EHCI.IsoQueueReason == EHCI_ISO_QUEUE_SPAN ) ||
+			 ( next->req_HCD.EHCI.IsoQueueReason == EHCI_ISO_QUEUE_LEAD_AFTER_PLAN ) )
+		{
+			usbbase->usb_IExec->DebugPrintF (
+				"EHCI iso OUT timing: HCD %lu addr %lu ep %lu, %lu -> %lu packets, FRINDEX build $%04lx, plan $%04lx, reject $%04lx\n",
+				(U32) hn->hn_HCDIndex, ep->ep_Function->fkt_Address, (U32) ep->ep_Number,
+				previous_packets, next->req_Public.io_IsoPacketCount, (U32) next->req_HCD.EHCI.IsoBuildFrame,
+				(U32) next->req_HCD.EHCI.IsoPlanFrame, (U32) next->req_HCD.EHCI.IsoRejectFrame );
+		}
 
 		hn->hn_HCD.EHCI.IsoOutGapReports++;
 		hn->hn_HCD.EHCI.IsoOutGapReportTime = now.Seconds;
@@ -57,6 +83,7 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 	struct RealRequest * next;
 
 	U32 expected;
+	U32 previous_packets;
 	U32 gap;
 	U32 frame_mask;
 	U32 first;
@@ -200,6 +227,7 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 		// Save the scheduled boundary before replying and releasing the request.
 		frame_mask = hn->hn_IsOHCI ? 0xffff : EHCI_FRINDEX_MASK;
 		expected = frame_mask + 1U;
+		previous_packets = ioreq->req_Public.io_IsoPacketCount;
 
 		if ( ( ! Force ) && ( ep->ep_Type == EPATT_Type_Isochronous ) &&
 			( ioreq->req_Public.io_Command == CMD_WRITE ) && ( ! ioreq->req_Public.io_Error ) &&
@@ -243,7 +271,7 @@ __HCD_Transfer_Check ( struct USBBase * usbbase, struct USB2_HCDNode * hn, struc
 
 				if ( hn->hn_IsEHCI )
 				{
-					ReportEHCIOutGap( usbbase, hn, ep, gap );
+					ReportEHCIOutGap( usbbase, hn, ep, next, expected, gap, previous_packets );
 				}
 			}
 		}

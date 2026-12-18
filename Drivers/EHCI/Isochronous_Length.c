@@ -34,6 +34,8 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	U32 firstSchedule;
 	U32 firstCount;
 	U32 firstEndpoint;
+	U32 current;
+	S32 reportShort;
 	S32 published;
 
 	usbbase = hn->hn_USBBase;
@@ -48,6 +50,9 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	firstSchedule = 0;
 	firstCount = 0;
 	firstEndpoint = 0;
+	// Cancellation still needs packet accounting for the caller's partial write.
+	reportShort = ( ! in ) && ( req->req_Public.io_Error != IOERR_ABORTED ) &&
+		( hn->hn_HCD.EHCI.IsoOutReports < 4 );
 	published = req->req_HCD.EHCI.IsoPublished != NULL;
 
 	for ( itd = req->req_HCD.EHCI.IsoHead; itd; itd = itd->Next )
@@ -69,7 +74,7 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 				actual = itd->Length - residual;
 			}
 
-			if ( ( ! in ) && ( actual < itd->Length ) && ( hn->hn_HCD.EHCI.IsoOutReports < 4 ) )
+			if ( ( reportShort ) && ( actual < itd->Length ) )
 			{
 				if ( ! shortCount )
 				{
@@ -127,11 +132,15 @@ EHCI_Isochronous_Length ( struct USB2_HCDNode *hn, struct RealRequest *req )
 	{
 		hn->hn_HCD.EHCI.IsoOutReports++;
 
+		current = PCI_READLONG( hn->hn_HCD.EHCI.CapLength + EHCI_FRINDEX ) & EHCI_FRINDEX_MASK;
+
 		usbbase->usb_IExec->DebugPrintF(
-			"EHCI split OUT: addr %lu ep %lu via hub %lu port %lu, %lu/%lu short, first index %lu, status $%08lx, mask $%02lx, remaining splits %lu\n",
+			"EHCI split OUT: addr %lu ep %lu via hub %lu port %lu, %lu/%lu short, first index %lu, "
+			"status $%08lx, mask $%02lx, remaining splits %lu, error %ld, scheduled $%04lx-$%04lx, checked $%04lx\n",
 			req->req_Function->fkt_Address, req->req_EndPoint->ep_Number,
 			( firstEndpoint >> 16 ) & 0x7f, ( firstEndpoint >> 24 ) & 0x7f, shortCount, index,
-			firstShort, firstStatus, firstSchedule, firstCount );
+			firstShort, firstStatus, firstSchedule, firstCount, (S32) req->req_Public.io_Error,
+			req->req_HCD.EHCI.IsoFirstFrame, req->req_HCD.EHCI.IsoLastFrame, current );
 	}
 
 	return ( total );
