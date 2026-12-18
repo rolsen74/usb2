@@ -128,6 +128,11 @@ MediaDevice_Open( struct DeviceManagerInterface *Self, struct IORequest *request
 		return;
 	}
 
+	if ( base->Audio )
+	{
+		USB2_GetAHIPlaybackVolume( base->USB, 0 );
+	}
+
 	base->IExec->ObtainSemaphore( & base->Lock );
 
 	base->Library.lib_OpenCnt++;

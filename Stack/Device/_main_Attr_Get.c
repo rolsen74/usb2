@@ -301,8 +301,7 @@ PTR mem;
 
 			if ( buffer )
 			{
-				value = __atomic_load_n( id ? &usbbase->usb_AHIUnitLevels[id - 1] :
-					&usbbase->usb_AHIPlaybackVolume, __ATOMIC_RELAXED );
+				value = USB2_GetAHIPlaybackVolume( usbbase, id );
 
 				if ( ( value & ~USB2_AHI_PLAYBACK_MUTED ) > USB2_AHI_PLAYBACK_VOLUME_FULL )
 				{
