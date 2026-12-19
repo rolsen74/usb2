@@ -13,7 +13,7 @@
 // --
 
 SEC_CODE PTR
-MediaDevice_IO_AllocBuffer( struct USB2MediaIOBufferIFace *Self, U32 size )
+MediaDevice_IO_AllocBuffer( struct USB2MediaIFace *Self, U32 size )
 {
 	struct USB2MediaDevice *base;
 

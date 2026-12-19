@@ -13,7 +13,7 @@
 // --
 
 SEC_CODE void
-MediaDevice_IO_FreeBuffer( struct USB2MediaIOBufferIFace *Self, PTR buffer )
+MediaDevice_IO_FreeBuffer( struct USB2MediaIFace *Self, PTR buffer )
 {
 	struct USB2MediaDevice *base;
 

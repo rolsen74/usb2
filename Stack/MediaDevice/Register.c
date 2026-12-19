@@ -62,7 +62,7 @@ RegisterBackend( struct USB2MediaDevice *base, struct DeviceManagerInterface **s
 		return ( FALSE );
 	}
 
-	manager = (PTR) IExec->GetInterface( (PTR) device, "__device", 1, NULL );
+	manager = (PTR) IExec->GetInterface( (PTR) device, slot ? "__device" : "main", 1, NULL );
 
 	if ( ! manager )
 	{

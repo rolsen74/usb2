@@ -511,7 +511,7 @@ SmartCard_CommandInstance( struct USB2SmartCardIFace *Self, ULONG unit, ULONG in
 
 // --
 LONG
-SmartCard_GetParameters( struct USB2SmartCardParametersIFace *Self, ULONG unit, ULONG instance,
+SmartCard_GetParameters( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	ULONG slot, struct USB2SmartCardParameters *parameters, struct USB2SmartCardReply *reply )
 {
 	return ( Command( (PTR) Self->Data.LibBase, unit, instance, slot, CCID_OP_PARAMETERS,
@@ -521,7 +521,7 @@ SmartCard_GetParameters( struct USB2SmartCardParametersIFace *Self, ULONG unit, 
 // --
 
 LONG
-SmartCard_OpenSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG *session )
+SmartCard_OpenSession( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG *session )
 {
 	struct USB2SmartCardReply reply;
 
@@ -539,7 +539,7 @@ SmartCard_OpenSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG 
 // --
 
 LONG
-SmartCard_CloseSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG session )
+SmartCard_CloseSession( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG session )
 {
 	struct USB2SmartCardReply reply;
 
@@ -555,7 +555,7 @@ SmartCard_CloseSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG
 // --
 
 LONG
-SmartCard_CommandSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance, ULONG slot,
+SmartCard_CommandSession( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot,
 	ULONG session, enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply, ULONG timeoutMs )
 {

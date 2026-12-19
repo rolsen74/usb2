@@ -204,7 +204,7 @@ cleanup:
 // --
 
 static BOOL
-PrintValues( struct USB2SmartCardCapabilitiesIFace *caps, ULONG unit, ULONG instance,
+PrintValues( struct USB2SmartCardIFace *caps, ULONG unit, ULONG instance,
 	enum USB2SmartCardValueList list, const char *label, const char *units )
 {
 	ULONG values[USB2SMARTCARD_VALUES_MAX];
@@ -243,11 +243,10 @@ PrintValues( struct USB2SmartCardCapabilitiesIFace *caps, ULONG unit, ULONG inst
 // --
 
 static int
-Capabilities( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit )
+Capabilities( struct USB2SmartCardIFace *card, ULONG unit )
 {
 	struct USB2SmartCardInfo info;
 	struct USB2SmartCardCapabilities capabilities;
-	struct USB2SmartCardCapabilitiesIFace *caps;
 
 	ULONG instance;
 	LONG result;
@@ -264,17 +263,7 @@ Capabilities( struct Library *driver, struct USB2SmartCardIFace *card, ULONG uni
 		return ( RETURN_WARN );
 	}
 
-	caps = (APTR) IExec->GetInterface( driver, USB2SMARTCARD_CAPABILITIES_INTERFACE,
-		USB2SMARTCARD_CAPABILITIES_VERSION, NULL );
-
-	if ( ! caps )
-	{
-		puts( "The active CCID driver does not expose reader capabilities." );
-
-		return ( RETURN_WARN );
-	}
-
-	result = caps->GetCapabilities( unit, instance, &capabilities );
+	result = card->GetCapabilities( unit, instance, &capabilities );
 
 	if ( result == USB2SC_Okay )
 	{
@@ -284,9 +273,9 @@ Capabilities( struct Library *driver, struct USB2SmartCardIFace *card, ULONG uni
 		printf( "Unit %lu data rate: default %lu bps, maximum %lu bps.\n",
 			unit, capabilities.DefaultRateBps, capabilities.MaximumRateBps );
 
-		clocks = PrintValues( caps, unit, instance, USB2SC_ClockFrequencies, "Selectable clocks", "kHz" );
+		clocks = PrintValues( card, unit, instance, USB2SC_ClockFrequencies, "Selectable clocks", "kHz" );
 
-		rates = PrintValues( caps, unit, instance, USB2SC_DataRates, "Selectable data rates", "bps" );
+		rates = PrintValues( card, unit, instance, USB2SC_DataRates, "Selectable data rates", "bps" );
 
 		status = ( clocks && rates ) ? RETURN_OK : RETURN_WARN;
 	}
@@ -296,17 +285,14 @@ Capabilities( struct Library *driver, struct USB2SmartCardIFace *card, ULONG uni
 		status = RETURN_WARN;
 	}
 
-	IExec->DropInterface( (APTR) caps );
-
 	return ( status );
 }
 
 // --
 
 static int
-Parameters( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit, ULONG slot )
+Parameters( struct USB2SmartCardIFace *card, ULONG unit, ULONG slot )
 {
-	struct USB2SmartCardParametersIFace *parameters;
 	struct USB2SmartCardParameters data;
 	struct USB2SmartCardReply reply;
 	struct USB2SmartCardInfo info;
@@ -323,19 +309,7 @@ Parameters( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit,
 		return ( RETURN_WARN );
 	}
 
-	parameters = (APTR) IExec->GetInterface( driver, USB2SMARTCARD_PARAMETERS_INTERFACE,
-		USB2SMARTCARD_PARAMETERS_VERSION, NULL );
-
-	if ( ! parameters )
-	{
-		puts( "The active CCID driver does not expose slot parameters." );
-
-		return ( RETURN_WARN );
-	}
-
-	result = parameters->GetParameters( unit, instance, slot, &data, &reply );
-
-	IExec->DropInterface( (APTR) parameters );
+	result = card->GetParameters( unit, instance, slot, &data, &reply );
 
 	if ( result != USB2SC_Okay )
 	{
@@ -374,9 +348,8 @@ Parameters( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit,
 // --
 
 static int
-Watch( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit )
+Watch( struct USB2SmartCardIFace *card, ULONG unit )
 {
-	struct USB2SmartCardEventIFace *events;
 	struct USB2SmartCardEvent event;
 	struct USB2SmartCardInfo info;
 
@@ -395,16 +368,7 @@ Watch( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit )
 		return ( RETURN_WARN );
 	}
 
-	events = (APTR) IExec->GetInterface( driver, USB2SMARTCARD_EVENTS_INTERFACE, USB2SMARTCARD_EVENTS_VERSION, NULL );
-
-	if ( ! events )
-	{
-		puts( "The active CCID driver does not provide slot-change events." );
-
-		return ( RETURN_WARN );
-	}
-
-	result = events->GetCursor( unit, instance, &cursor );
+	result = card->GetCursor( unit, instance, &cursor );
 
 	if ( result == USB2SC_Okay )
 	{
@@ -412,7 +376,7 @@ Watch( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit )
 
 		while ( ! ( IExec->SetSignal( 0, SIGBREAKF_CTRL_C ) & SIGBREAKF_CTRL_C ) )
 		{
-			result = events->ReadEvent( unit, instance, &cursor, &event );
+			result = card->ReadEvent( unit, instance, &cursor, &event );
 
 			if ( result == USB2SC_NoEvent )
 			{
@@ -448,8 +412,6 @@ Watch( struct Library *driver, struct USB2SmartCardIFace *card, ULONG unit )
 			result = USB2SC_Okay;
 		}
 	}
-
-	IExec->DropInterface( (APTR) events );
 
 	if ( result != USB2SC_Okay )
 	{
@@ -524,21 +486,21 @@ main( void )
 		goto done;
 	}
 
-	card = (APTR) IExec->GetInterface( driver, USB2SMARTCARD_INSTANCE_INTERFACE, USB2SMARTCARD_INSTANCE_VERSION, NULL );
+	card = (APTR) IExec->GetInterface( driver, USB2SMARTCARD_INTERFACE, USB2SMARTCARD_VERSION, NULL );
 
-	if ( card )
+	if ( ( card ) && ( card->Data.PositiveSize >= sizeof( *card ) ) )
 	{
 		if ( values[3] )
 		{
-			result = Watch( driver, card, unit );
+			result = Watch( card, unit );
 		}
 		else if ( values[4] )
 		{
-			result = Capabilities( driver, card, unit );
+			result = Capabilities( card, unit );
 		}
 		else if ( values[5] )
 		{
-			result = Parameters( driver, card, unit, slot );
+			result = Parameters( card, unit, slot );
 		}
 		else if ( ( values[6] ) || ( values[7] ) )
 		{
@@ -585,13 +547,16 @@ main( void )
 				result = RETURN_WARN;
 			}
 		}
-
-		IExec->DropInterface( (APTR) card );
 	}
 	else
 	{
-		puts( "cls_SmartCard.Driver does not expose the CCID version 2 interface." );
+		puts( "cls_SmartCard.Driver requires an update for this version of USB2SmartCard." );
 		result = RETURN_ERROR;
+	}
+
+	if ( card )
+	{
+		IExec->DropInterface( (APTR) card );
 	}
 
 	IExec->CloseLibrary( driver );

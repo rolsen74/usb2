@@ -161,7 +161,7 @@ static const PTR ManagerVectors[] =
 	(PTR) Open, (PTR) Close, (PTR) Expunge, NULL, (PTR) -1
 };
 
-static const PTR DeviceVectors[] =
+static const PTR MainVectors[] =
 {
 	(PTR) Obtain, (PTR) Release, NULL, NULL,
 	(PTR) PCIAudio_DeviceOpen, (PTR) PCIAudio_DeviceClose, (PTR) Expunge, NULL,
@@ -176,15 +176,15 @@ static const struct TagItem ManagerTags[] =
 	{ TAG_END, 0 }
 };
 
-static const struct TagItem DeviceTags[] =
+static const struct TagItem MainTags[] =
 {
-	{ MIT_Name, (Tag) "__device" },
-	{ MIT_VectorTable, (Tag) DeviceVectors },
+	{ MIT_Name, (Tag) "main" },
+	{ MIT_VectorTable, (Tag) MainVectors },
 	{ MIT_Version, 1 },
 	{ TAG_END, 0 }
 };
 
-static const PTR Interfaces[] = { (PTR) ManagerTags, (PTR) DeviceTags, NULL };
+static const PTR Interfaces[] = { (PTR) ManagerTags, (PTR) MainTags, NULL };
 
 static const struct TagItem InitTags[] =
 {

@@ -37,12 +37,12 @@ struct USB2MediaDevice
 SEC_CODE S32  MediaDevice_Create ( struct USBBase * usbbase );
 SEC_CODE BOOL MediaDevice_Register ( struct USB2MediaIFace * Self, struct Device * backend );
 SEC_CODE BOOL MediaDevice_RegisterPCI ( struct USB2MediaIFace * Self, struct Device * backend );
-SEC_CODE PTR  MediaDevice_IO_AllocBuffer ( struct USB2MediaIOBufferIFace * Self, U32 size );
-SEC_CODE void MediaDevice_IO_FreeBuffer ( struct USB2MediaIOBufferIFace * Self, PTR buffer );
-SEC_CODE U32  MediaAudio_GetAttr ( struct USB2AudioControlIFace * Self, U32 unit, U32 tag, PTR data, U32 size );
-SEC_CODE U32  MediaAudio_SetAttr ( struct USB2AudioControlIFace * Self, U32 unit, U32 tag, PTR data, U32 size );
-SEC_CODE PTR  MediaAudio_AddUSBNotify ( struct USB2AudioControlIFace * Self, struct MsgPort * port );
-SEC_CODE void MediaAudio_RemoveUSBNotify ( struct USB2AudioControlIFace * Self, PTR subscription );
+SEC_CODE PTR  MediaDevice_IO_AllocBuffer ( struct USB2MediaIFace * Self, U32 size );
+SEC_CODE void MediaDevice_IO_FreeBuffer ( struct USB2MediaIFace * Self, PTR buffer );
+SEC_CODE U32  MediaAudio_GetAttr ( struct USB2MediaIFace * Self, U32 unit, U32 tag, PTR data, U32 size );
+SEC_CODE U32  MediaAudio_SetAttr ( struct USB2MediaIFace * Self, U32 unit, U32 tag, PTR data, U32 size );
+SEC_CODE PTR  MediaAudio_AddUSBNotify ( struct USB2MediaIFace * Self, struct MsgPort * port );
+SEC_CODE void MediaAudio_RemoveUSBNotify ( struct USB2MediaIFace * Self, PTR subscription );
 SEC_CODE struct DeviceManagerInterface * MediaDevice_IOBackend ( struct USB2MediaDevice * base, struct IORequest * request );
 SEC_CODE struct DeviceManagerInterface * MediaDevice_PCIBackend ( struct USB2MediaDevice * base, U32 index );
 SEC_CODE S32 MediaAudio_ReadPCIEndpoint ( struct USB2MediaDevice * base, struct DeviceManagerInterface * backend, U32 version,

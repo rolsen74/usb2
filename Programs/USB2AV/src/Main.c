@@ -666,15 +666,18 @@ main( int argc, char **argv )
 	av = (PTR) GetInterface( base, USB2_AV_INTERFACE, USB2_AV_INTERFACE_VERSION, NULL );
 	result = RETURN_FAIL;
 
-	if ( av )
+	if ( ( av ) && ( av->Data.PositiveSize >= sizeof( *av ) ) )
 	{
 		result = Run( av, argc, argv );
-
-		DropInterface( (PTR) av );
 	}
 	else
 	{
-		fputs( "USB2AV requires the AVControl driver interface version 2.\n", stderr );
+		fputs( "USB2AV requires an updated AV Control driver.\n", stderr );
+	}
+
+	if ( av )
+	{
+		DropInterface( (PTR) av );
 	}
 
 	CloseLibrary( base );

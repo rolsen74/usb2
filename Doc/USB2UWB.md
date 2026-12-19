@@ -19,10 +19,11 @@ information-element summaries. Use the displayed controller index to
 request its current information elements or read the next queued
 indication. Both commands display raw event bytes.
 
-Native applications can enumerate controllers through the existing
-`uwb` version 1 interface. Use the returned function ID and interface
-number with `uwb-control` version 1, defined in
-`usb2/C/interfaces/usb2uwb.h`. `Command` accepts a raw RCCB and
+Native applications obtain the `main` version 1 interface defined in
+`usb2/C/interfaces/usb2uwb.h`. Check that `Data.PositiveSize` is at least
+`sizeof(struct USB2UWBIFace)` before calling its UWB methods. Use the
+function ID and interface number from `GetControllers` with `Command`
+and `ReadEvent`. `Command` accepts a raw RCCB and
 returns a complete RCEB, including the controller's wire result. The driver
 assigns regular command contexts. At attachment, the driver tries
 interrupt event alternates in ascending order until it obtains a usable

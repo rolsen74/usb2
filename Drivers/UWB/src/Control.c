@@ -34,7 +34,7 @@ FindController( struct UWBDriver *base, USB2_ID function, U8 interface )
 // --
 
 U32
-UWB_Command( struct USB2UWBControlIFace *Self, USB2_ID function, U8 interface,
+UWB_Command( struct USB2UWBIFace *Self, USB2_ID function, U8 interface,
 	const U8 *command, U32 length, U8 *reply, U32 capacity, U32 *actual, U32 timeoutMs )
 {
 	struct UWBController *controller;
@@ -97,7 +97,7 @@ UWB_Command( struct USB2UWBControlIFace *Self, USB2_ID function, U8 interface,
 // --
 
 U32
-UWB_ReadEvent( struct USB2UWBControlIFace *Self, USB2_ID function, U8 interface,
+UWB_ReadEvent( struct USB2UWBIFace *Self, USB2_ID function, U8 interface,
 	U8 *event, U32 capacity, U32 *actual )
 {
 	struct UWBController *controller;

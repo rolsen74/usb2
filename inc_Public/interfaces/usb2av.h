@@ -13,7 +13,7 @@
 #include <devices/usb2.h>
 
 #define USB2_AV_DRIVER "cls_AVControl.Driver"
-#define USB2_AV_INTERFACE "avcontrol"
+#define USB2_AV_INTERFACE "main"
 
 #define USB2_AV_CONTROL_SUBCLASS 0x01
 #define USB2_AV_VIDEO_SUBCLASS 0x02
@@ -21,7 +21,7 @@
 #define USB2_AV_PROTOCOL_1_0 0x10
 #define USB2_AV_MAX_PAYLOAD 0x00ffffffU
 #define USB2_AV_MAX_CAPTURE_PACKETS 4096U
-#define USB2_AV_INTERFACE_VERSION 2U
+#define USB2_AV_INTERFACE_VERSION 1U
 
 #define USB2_AV_SETR 1
 #define USB2_AV_SET 2
@@ -88,6 +88,9 @@ struct USB2_AVStreamInfo
 	U16 Entity;
 };
 
+struct USB2DriverIFace;
+struct USB2_DriverMessage;
+
 struct USB2AVIFace
 {
 	struct InterfaceData Data;
@@ -95,6 +98,8 @@ struct USB2AVIFace
 	U32 APICALL (*Release)( struct USB2AVIFace *Self );
 	void APICALL (*Expunge)( struct USB2AVIFace *Self );
 	struct Interface *APICALL (*Clone)( struct USB2AVIFace *Self );
+
+	U32 APICALL (*Entry)( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg );
 	U32 APICALL (*GetFunctions)( struct USB2AVIFace *Self, struct USB2_AVInfo *entries, U32 capacity );
 	S32 APICALL (*Control)( struct USB2AVIFace *Self, const struct USB2_AVInfo *target,
 		const struct USB2_AVCommand *command, const U8 *input, U32 size, U8 *output, U32 capacity, U32 *actual );
@@ -102,12 +107,12 @@ struct USB2AVIFace
 	// USB2_ISO_PACKET_ERROR marks a failed interval without any payload.
 	S32 APICALL (*Capture)( struct USB2AVIFace *Self, const struct USB2_AVInfo *target,
 		U32 interface, U32 alternate, U32 packets, U8 *output, U32 capacity, U32 *actual );
-	// Version 2. A short buffer leaves the next event queued.
+	// A short buffer leaves the next event queued.
 	S32 APICALL (*GetEvent)( struct USB2AVIFace *Self, const struct USB2_AVInfo *target,
 		struct USB2_AVEvent *event, U8 *output, U32 capacity, U32 *actual );
 	S32 APICALL (*StreamInfo)( struct USB2AVIFace *Self, const struct USB2_AVInfo *target,
 		U32 interface, U32 alternate, U32 direction, struct USB2_AVStreamInfo *info );
-	// Version 2 playback accepts the same length-prefix format as Capture.
+	// Playback accepts the same length-prefix format as Capture.
 	S32 APICALL (*Playback)( struct USB2AVIFace *Self, const struct USB2_AVInfo *target,
 		U32 interface, U32 alternate, U32 packets, const U8 *input, U32 size, U32 *actual );
 	// Configure the advertised AVData entity while disabled and select the smallest adequate IN alternate.

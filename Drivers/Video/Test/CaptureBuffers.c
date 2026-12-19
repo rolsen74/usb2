@@ -74,8 +74,14 @@ VideoTest_PrepareIsoBuffers( struct IOStdReq *ioreq, struct VideoTestBuffers *bu
 
 	buffers->Iso.Size = ioreq->io_Actual;
 
-	buffers->Allocator = (PTR) GetInterface( (PTR) ioreq->io_Device, USB2_MEDIA_IOBUFFER_INTERFACE,
-		USB2_MEDIA_IOBUFFER_INTERFACE_VERSION, NULL );
+	buffers->Allocator = (PTR) GetInterface( (PTR) ioreq->io_Device, USB2_MEDIA_INTERFACE, USB2_MEDIA_INTERFACE_VERSION, NULL );
+
+	if ( ( buffers->Allocator ) && ( buffers->Allocator->Data.PositiveSize < sizeof( *buffers->Allocator ) ) )
+	{
+		DropInterface( (PTR) buffers->Allocator );
+
+		buffers->Allocator = NULL;
+	}
 
 	if ( ! buffers->Allocator )
 	{

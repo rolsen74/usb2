@@ -52,42 +52,29 @@ Show_Controller( const struct USB2_UWBInfo *info )
 // --
 
 static int
-RunControl( struct Library *base, const struct USB2_UWBInfo *info, const char *action )
+RunControl( struct USB2UWBIFace *uwb, const struct USB2_UWBInfo *info, const char *action )
 {
-	struct USB2UWBControlIFace *control;
-
 	static const U8 request[] = { 0, 18, 0, 0 };
 	U8 *reply;
 	U32 result;
 	U32 actual;
 	U32 index;
 
-	control = (PTR) GetInterface( base, USB2_UWB_CONTROL_INTERFACE, USB2_UWB_CONTROL_VERSION, NULL );
-
-	if ( ! control )
-	{
-		fputs( "Could not open the UWB control interface.\n", stderr );
-
-		return ( RETURN_FAIL );
-	}
-
 	reply = malloc( USB2_UWB_MAX_MESSAGE );
 
 	if ( ! reply )
 	{
-		DropInterface( (PTR) control );
-
 		return ( RETURN_FAIL );
 	}
 
 	if ( ! strcmp( action, "ie" ) )
 	{
-		result = control->Command( info->FunctionID, info->InterfaceNumber, request,
+		result = uwb->Command( info->FunctionID, info->InterfaceNumber, request,
 			sizeof( request ), reply, USB2_UWB_MAX_MESSAGE, &actual, 0 );
 	}
 	else
 	{
-		result = control->ReadEvent( info->FunctionID, info->InterfaceNumber, reply,
+		result = uwb->ReadEvent( info->FunctionID, info->InterfaceNumber, reply,
 			USB2_UWB_MAX_MESSAGE, &actual );
 	}
 
@@ -114,8 +101,6 @@ RunControl( struct Library *base, const struct USB2_UWBInfo *info, const char *a
 	}
 
 	free( reply );
-
-	DropInterface( (PTR) control );
 
 	return ( result == USB2_UWB_OK ? RETURN_OK : ( result == USB2_UWB_NO_EVENT ? RETURN_WARN : RETURN_FAIL ) );
 }
@@ -169,13 +154,18 @@ main( int argc, char **argv )
 		return ( RETURN_FAIL );
 	}
 
-	uwb = (PTR) GetInterface( base, USB2_UWB_INTERFACE, 1, NULL );
+	uwb = (PTR) GetInterface( base, USB2_UWB_INTERFACE, USB2_UWB_INTERFACE_VERSION, NULL );
 
-	if ( ! uwb )
+	if ( ( ! uwb ) || ( uwb->Data.PositiveSize < sizeof( *uwb ) ) )
 	{
+		if ( uwb )
+		{
+			DropInterface( (PTR) uwb );
+		}
+
 		CloseLibrary( base );
 
-		fputs( "Could not open the UWB diagnostics interface.\n", stderr );
+		fputs( "USB2UWB requires an updated UWB driver.\n", stderr );
 
 		return ( RETURN_FAIL );
 	}
@@ -201,7 +191,7 @@ main( int argc, char **argv )
 		}
 		else
 		{
-			result = RunControl( base, &entries[selected], argv[2] );
+			result = RunControl( uwb, &entries[selected], argv[2] );
 		}
 	}
 	else

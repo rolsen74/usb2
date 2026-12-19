@@ -19,10 +19,6 @@
 
 #include "Driver.h"
 
-#ifndef PCI_AUDIO_MEDIA_INTERFACE
-#define PCI_AUDIO_MEDIA_INTERFACE USB2_MEDIA_PCI_AUDIO_INTERFACE
-#endif
-
 #define PCI_AUDIO_FRAME_BYTES 4U
 #define PCI_AUDIO_BLOCK_BYTES 4096U
 #define PCI_AUDIO_BUFFER_SLOTS ( AUDIO_MAX_QUEUED_WRITES + 1 )
@@ -45,7 +41,7 @@ struct PCIAudioBase
 	struct SignalSemaphore Lock;
 	struct Task *Worker;
 	struct TimerIFace *Timer;
-	struct USB2AudioControlIFace *AudioControl;
+	struct USB2MediaIFace *AudioControl;
 	PTR DMA;
 	struct IOStdReq *Ordinary;
 	struct PCIAudioWrite Writes[PCI_AUDIO_BUFFER_SLOTS];

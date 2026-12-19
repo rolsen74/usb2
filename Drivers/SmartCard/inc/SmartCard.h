@@ -125,12 +125,12 @@ struct SmartCardCommand
 
 U32 SmartCard_Entry( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg );
 S32 SmartCard_Parse( struct USB2_DriverMessage *msg, struct SmartCardReader *reader );
-LONG SmartCard_OpenSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG *session );
-LONG SmartCard_CloseSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG session );
-LONG SmartCard_CommandSession( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance, ULONG slot,
+LONG SmartCard_OpenSession( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG *session );
+LONG SmartCard_CloseSession( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot, ULONG session );
+LONG SmartCard_CommandSession( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot,
 	ULONG session, enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply, ULONG timeoutMs );
-LONG SmartCard_GetDescriptorInfo( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+LONG SmartCard_GetDescriptorInfo( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	struct USB2SmartCardDescriptorInfo *descriptor );
 LONG SmartCard_GetInfo( struct USB2SmartCardIFace *Self, ULONG unit, struct USB2SmartCardInfo *info );
 LONG SmartCard_Command( struct USB2SmartCardIFace *Self, ULONG unit, ULONG slot,
@@ -141,20 +141,20 @@ LONG SmartCard_GetInstance( struct USB2SmartCardIFace *Self, ULONG unit,
 LONG SmartCard_CommandInstance( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, ULONG slot,
 	enum USB2SmartCardOperation operation, CONST_APTR input, ULONG inputSize,
 	APTR output, ULONG outputSize, struct USB2SmartCardReply *reply );
-LONG SmartCard_GetParameters( struct USB2SmartCardParametersIFace *Self, ULONG unit, ULONG instance,
+LONG SmartCard_GetParameters( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	ULONG slot, struct USB2SmartCardParameters *parameters, struct USB2SmartCardReply *reply );
 void SmartCard_Notice( struct SmartCardReader *reader, U32 signals );
 void SmartCard_OpenEvents( struct SmartCardReader *reader );
 void SmartCard_PollEvents( struct SmartCardReader *reader );
 void SmartCard_CloseEvents( struct SmartCardReader *reader );
-LONG SmartCard_ReadEventRecord( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+LONG SmartCard_ReadEventRecord( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	uint64_t *cursor, struct USB2SmartCardEventRecord *event );
-LONG SmartCard_GetCursor( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uint64_t *cursor );
-LONG SmartCard_ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance,
+LONG SmartCard_GetCursor( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, uint64_t *cursor );
+LONG SmartCard_ReadEvent( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	uint64_t *cursor, struct USB2SmartCardEvent *event );
-LONG SmartCard_GetCapabilities( struct USB2SmartCardCapabilitiesIFace *Self, ULONG unit, ULONG instance,
+LONG SmartCard_GetCapabilities( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	struct USB2SmartCardCapabilities *capabilities );
-LONG SmartCard_GetValues( struct USB2SmartCardCapabilitiesIFace *Self, ULONG unit, ULONG instance,
+LONG SmartCard_GetValues( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	enum USB2SmartCardValueList list, ULONG *values, ULONG capacity, ULONG *count );
 LONG SmartCard_QueryValues( struct SmartCardReader *reader, struct SmartCardCommand *command );
 void SmartCard_ClearTiming( struct SmartCardReader *reader, U8 slot );

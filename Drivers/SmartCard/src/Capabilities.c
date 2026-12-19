@@ -13,7 +13,7 @@
 // --
 
 LONG
-SmartCard_GetCapabilities( struct USB2SmartCardCapabilitiesIFace *Self, ULONG unit, ULONG instance,
+SmartCard_GetCapabilities( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	struct USB2SmartCardCapabilities *capabilities )
 {
 	struct SmartCardDriver *base;
@@ -47,7 +47,7 @@ SmartCard_GetCapabilities( struct USB2SmartCardCapabilitiesIFace *Self, ULONG un
 // --
 
 LONG
-SmartCard_GetDescriptorInfo( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+SmartCard_GetDescriptorInfo( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	struct USB2SmartCardDescriptorInfo *descriptor )
 {
 	struct SmartCardDriver *base;
@@ -81,7 +81,7 @@ SmartCard_GetDescriptorInfo( struct USB2SmartCardReaderIFace *Self, ULONG unit, 
 // --
 
 LONG
-SmartCard_GetValues( struct USB2SmartCardCapabilitiesIFace *Self, ULONG unit, ULONG instance,
+SmartCard_GetValues( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	enum USB2SmartCardValueList list, ULONG *values, ULONG capacity, ULONG *count )
 {
 	struct USB2SmartCardCapabilities capabilities;

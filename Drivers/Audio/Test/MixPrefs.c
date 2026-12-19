@@ -80,7 +80,7 @@ enum MixGadget
 struct MixPrefs
 {
 	struct MixMessage *	  Message;
-	struct USB2AudioControlIFace *AudioControl;
+	struct USB2MediaIFace *AudioControl;
 	struct Library *	  Graphics;
 	Class *				  Fader;
 	struct IOStdReq		  AudioRequest;
@@ -1750,8 +1750,14 @@ Mix_Preferences ( struct MixMessage * message, BOOL compact )
 
 	if ( ! OpenDevice ( AUDIO_DEVICE_NAME, USB2_MEDIA_QUERY_UNIT, (PTR) &prefs->AudioRequest, 0 ) )
 	{
-		prefs->AudioControl = (PTR)GetInterface ( (PTR)prefs->AudioRequest.io_Device, USB2_AUDIO_CONTROL_INTERFACE,
-			USB2_AUDIO_CONTROL_INTERFACE_VERSION, NULL );
+		prefs->AudioControl = (PTR)GetInterface ( (PTR)prefs->AudioRequest.io_Device, USB2_MEDIA_INTERFACE, USB2_MEDIA_INTERFACE_VERSION, NULL );
+
+		if ( ( prefs->AudioControl ) && ( prefs->AudioControl->Data.PositiveSize < sizeof ( *prefs->AudioControl ) ) )
+		{
+			DropInterface( (PTR) prefs->AudioControl );
+
+			prefs->AudioControl = NULL;
+		}
 	}
 	else
 	{

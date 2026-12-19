@@ -2,11 +2,11 @@
 #define USB2_VIDEO_TEST_PREVIEW_H
 
 struct TimerIFace;
-struct USB2MediaIOBufferIFace;
+struct USB2MediaIFace;
 
 struct VideoTestBuffers
 {
-	struct USB2MediaIOBufferIFace *Allocator;
+	struct USB2MediaIFace *Allocator;
 	struct VideoIsoBuffers Iso;
 };
 

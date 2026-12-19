@@ -35,8 +35,14 @@ Mix_StartUSBWatch( struct MixServer *server )
 		return;
 	}
 
-	server->AudioControl = (PTR) GetInterface( (PTR) server->AudioRequest.io_Device, USB2_AUDIO_CONTROL_INTERFACE,
-		USB2_AUDIO_CONTROL_INTERFACE_VERSION, NULL );
+	server->AudioControl = (PTR) GetInterface( (PTR) server->AudioRequest.io_Device, USB2_MEDIA_INTERFACE, USB2_MEDIA_INTERFACE_VERSION, NULL );
+
+	if ( ( server->AudioControl ) && ( server->AudioControl->Data.PositiveSize < sizeof( *server->AudioControl ) ) )
+	{
+		DropInterface( (PTR) server->AudioControl );
+
+		server->AudioControl = NULL;
+	}
 
 	if ( ( server->AudioControl ) && ( server->Discover ) )
 	{
@@ -160,7 +166,10 @@ Mix_StopUSBWatch( struct MixServer *server )
 
 	if ( server->USBSubscription )
 	{
-		server->AudioControl->RemoveUSBNotify( server->USBSubscription );
+		if ( server->AudioControl )
+		{
+			server->AudioControl->RemoveUSBNotify( server->USBSubscription );
+		}
 
 		server->USBSubscription = NULL;
 	}

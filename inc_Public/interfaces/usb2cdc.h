@@ -13,7 +13,8 @@
 #include <devices/usb2.h>
 
 #define USB2_CDC_DRIVER "cls_CDCControl.Driver"
-#define USB2_CDC_INTERFACE "cdc"
+#define USB2_CDC_INTERFACE "main"
+#define USB2_CDC_INTERFACE_VERSION 1
 #define USB2_CDC_WRAPPER_HEADER_SIZE 4U
 #define USB2_CDC_MEMBER_COUNT 256U
 #define USB2_CDC_MAX_TRANSFER 65535U
@@ -142,6 +143,9 @@ struct USB2_CDCCommand
 	U16 Reserved;
 };
 
+struct USB2DriverIFace;
+struct USB2_DriverMessage;
+
 struct USB2CDCIFace
 {
 	struct InterfaceData Data;
@@ -149,6 +153,8 @@ struct USB2CDCIFace
 	U32 APICALL (*Release)( struct USB2CDCIFace *Self );
 	void APICALL (*Expunge)( struct USB2CDCIFace *Self );
 	struct Interface *APICALL (*Clone)( struct USB2CDCIFace *Self );
+
+	U32 APICALL (*Entry)( struct USB2DriverIFace *Self, struct USB2_DriverMessage *msg );
 	// Returns the total bound interface count, even when capacity limits the copy.
 	U32 APICALL (*GetInterfaces)( struct USB2CDCIFace *Self, struct USB2_CDCInfo *entries, U32 capacity );
 	S32 APICALL (*Control)( struct USB2CDCIFace *Self, const struct USB2_CDCInfo *target,

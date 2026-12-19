@@ -228,15 +228,15 @@ build_wpa3: | build_dir_tree
 	@echo "WPA3 Library done"
 
 build_cdc_control: | build_dir_tree
-	$(MAKE) -C Drivers/CDCControl
+	$(MAKE) -C Drivers/CDCControl BINDIR=bin
 	cp Drivers/CDCControl/bin/cls_CDCControl.Driver Drivers/CDCControl/*.Class $(BINDIR)/usb2/Libs/USB2
 
 build_uwb: | build_dir_tree
-	$(MAKE) -C Drivers/UWB
+	$(MAKE) -C Drivers/UWB BINDIR=bin
 	cp Drivers/UWB/bin/cls_UWB.Driver Drivers/UWB/cls_UWB.Class $(BINDIR)/usb2/Libs/USB2
 
 build_av: | build_dir_tree
-	$(MAKE) -C Drivers/AV
+	$(MAKE) -C Drivers/AV BINDIR=bin
 	cp Drivers/AV/bin/cls_AVControl.Driver Drivers/AV/cls_AVControl.Class Drivers/AV/cls_AVControl_Legacy.Class $(BINDIR)/usb2/Libs/USB2
 
 build_bluetooth_driver: | build_dir_tree
@@ -245,13 +245,13 @@ build_bluetooth_driver: | build_dir_tree
 	cp Drivers/Bluetooth/USBHCI/bin/cls_Bluetooth.Driver Drivers/Bluetooth/USBHCI/cls_Bluetooth.Class $(BINDIR)/usb2/Libs/USB2
 
 build_smartcard: | build_dir_tree
-	$(MAKE) -C Drivers/SmartCard
+	$(MAKE) -C Drivers/SmartCard BINDIR=bin
 	cp Drivers/SmartCard/bin/cls_SmartCard.Driver Drivers/SmartCard/cls_SmartCard.Class $(BINDIR)/usb2/Libs/USB2
 
 build_pci_audio: | build_dir_tree
-	$(MAKE) -C Drivers/Audio/AC97
-	$(MAKE) -C Drivers/Audio/ES1370
-	$(MAKE) -C Drivers/Audio/VirtIOSound
+	$(MAKE) -C Drivers/Audio/AC97 BINDIR=bin
+	$(MAKE) -C Drivers/Audio/ES1370 BINDIR=bin
+	$(MAKE) -C Drivers/Audio/VirtIOSound BINDIR=bin
 	cp Drivers/Audio/AC97/bin/pci_AC97.Driver Drivers/Audio/ES1370/bin/pci_ES1370.Driver \
 		Drivers/Audio/VirtIOSound/bin/pci_VirtIOSound.Driver $(BINDIR)/usb2/Libs/USB2
 

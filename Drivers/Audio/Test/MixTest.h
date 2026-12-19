@@ -398,7 +398,7 @@ struct MixServer
 	struct MsgPort *IOReplies;
 	struct MsgPort *IOExits;
 	struct MsgPort *USBEvents;
-	struct USB2AudioControlIFace *AudioControl;
+	struct USB2MediaIFace *AudioControl;
 	struct IORequest AudioRequest;
 	struct TimeRequest Timer;
 	struct MixOutput Outputs[MIX_OUTPUTS];

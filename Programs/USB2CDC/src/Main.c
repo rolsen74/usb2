@@ -1117,13 +1117,20 @@ main( int argc, char **argv )
 		return ( RETURN_FAIL );
 	}
 
-	av = (PTR) GetInterface( base, USB2_CDC_INTERFACE, 1, NULL );
+	av = (PTR) GetInterface( base, USB2_CDC_INTERFACE, USB2_CDC_INTERFACE_VERSION, NULL );
 	result = RETURN_FAIL;
+
+	if ( ( av ) && ( av->Data.PositiveSize >= sizeof( *av ) ) )
+	{
+		result = Run( av, argc, argv );
+	}
+	else
+	{
+		fputs( "USB2CDC requires an updated CDC Control driver.\n", stderr );
+	}
 
 	if ( av )
 	{
-		result = Run( av, argc, argv );
-
 		DropInterface( (PTR) av );
 	}
 

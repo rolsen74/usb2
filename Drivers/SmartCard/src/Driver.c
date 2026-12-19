@@ -76,22 +76,16 @@ static const PTR ManagerVectors[] =
 	(PTR) Expunge, NULL, (PTR) -1
 };
 
-static const PTR DriverVectors[] =
-{
-	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) SmartCard_Entry, (PTR) -1
-};
-
-static const PTR ClientVectors[] =
+static const PTR MainVectors[] =
 {
 	(PTR) Obtain, (PTR) Release, NULL, NULL,
-	(PTR) SmartCard_GetInfo, (PTR) SmartCard_Command, (PTR) -1
-};
-
-static const PTR InstanceVectors[] =
-{
-	(PTR) Obtain, (PTR) Release, NULL, NULL,
-	(PTR) SmartCard_GetInfo, (PTR) SmartCard_Command,
-	(PTR) SmartCard_GetInstance, (PTR) SmartCard_CommandInstance, (PTR) -1
+	(PTR) SmartCard_Entry,
+	(PTR) SmartCard_GetInfo, (PTR) SmartCard_Command, (PTR) SmartCard_GetInstance, (PTR) SmartCard_CommandInstance,
+	(PTR) SmartCard_GetCursor, (PTR) SmartCard_ReadEvent,
+	(PTR) SmartCard_GetCapabilities, (PTR) SmartCard_GetValues, (PTR) SmartCard_GetParameters,
+	(PTR) SmartCard_GetDescriptorInfo, (PTR) SmartCard_ReadEventRecord,
+	(PTR) SmartCard_OpenSession, (PTR) SmartCard_CloseSession, (PTR) SmartCard_CommandSession,
+	(PTR) -1
 };
 
 static const struct TagItem ManagerTags[] =
@@ -102,91 +96,17 @@ static const struct TagItem ManagerTags[] =
 	{ TAG_END, 0 }
 };
 
-static const struct TagItem DriverTags[] =
-{
-	{ MIT_Name, (Tag) "main" },
-	{ MIT_VectorTable, (Tag) DriverVectors },
-	{ MIT_Version, 1 },
-	{ TAG_END, 0 }
-};
-
-static const struct TagItem ClientTags[] =
+static const struct TagItem MainTags[] =
 {
 	{ MIT_Name, (Tag) USB2SMARTCARD_INTERFACE },
-	{ MIT_VectorTable, (Tag) ClientVectors },
+	{ MIT_VectorTable, (Tag) MainVectors },
 	{ MIT_Version, USB2SMARTCARD_VERSION },
-	{ TAG_END, 0 }
-};
-
-static const struct TagItem InstanceTags[] =
-{
-	{ MIT_Name, (Tag) USB2SMARTCARD_INSTANCE_INTERFACE },
-	{ MIT_VectorTable, (Tag) InstanceVectors },
-	{ MIT_Version, USB2SMARTCARD_INSTANCE_VERSION },
-	{ TAG_END, 0 }
-};
-
-static const PTR EventVectors[] =
-{
-	(PTR) Obtain, (PTR) Release, NULL, NULL,
-	(PTR) SmartCard_GetCursor, (PTR) SmartCard_ReadEvent, (PTR) -1
-};
-
-static const struct TagItem EventTags[] =
-{
-	{ MIT_Name, (Tag) USB2SMARTCARD_EVENTS_INTERFACE },
-	{ MIT_VectorTable, (Tag) EventVectors },
-	{ MIT_Version, USB2SMARTCARD_EVENTS_VERSION },
-	{ TAG_END, 0 }
-};
-
-static const PTR CapabilitiesVectors[] =
-{
-	(PTR) Obtain, (PTR) Release, NULL, NULL,
-	(PTR) SmartCard_GetCapabilities, (PTR) SmartCard_GetValues, (PTR) -1
-};
-
-static const struct TagItem CapabilitiesTags[] =
-{
-	{ MIT_Name, (Tag) USB2SMARTCARD_CAPABILITIES_INTERFACE },
-	{ MIT_VectorTable, (Tag) CapabilitiesVectors },
-	{ MIT_Version, USB2SMARTCARD_CAPABILITIES_VERSION },
-	{ TAG_END, 0 }
-};
-
-static const PTR ParametersVectors[] =
-{
-	(PTR) Obtain, (PTR) Release, NULL, NULL,
-	(PTR) SmartCard_GetParameters, (PTR) -1
-};
-
-static const struct TagItem ParametersTags[] =
-{
-	{ MIT_Name, (Tag) USB2SMARTCARD_PARAMETERS_INTERFACE },
-	{ MIT_VectorTable, (Tag) ParametersVectors },
-	{ MIT_Version, USB2SMARTCARD_PARAMETERS_VERSION },
-	{ TAG_END, 0 }
-};
-
-static const PTR ReaderVectors[] =
-{
-	(PTR) Obtain, (PTR) Release, NULL, NULL,
-	(PTR) SmartCard_GetDescriptorInfo, (PTR) SmartCard_ReadEventRecord,
-	(PTR) SmartCard_OpenSession, (PTR) SmartCard_CloseSession, (PTR) SmartCard_CommandSession, (PTR) -1
-};
-
-static const struct TagItem ReaderTags[] =
-{
-	{ MIT_Name, (Tag) USB2SMARTCARD_READER_INTERFACE },
-	{ MIT_VectorTable, (Tag) ReaderVectors },
-	{ MIT_Version, USB2SMARTCARD_READER_VERSION },
 	{ TAG_END, 0 }
 };
 
 static const PTR Interfaces[] =
 {
-	(PTR) ManagerTags, (PTR) DriverTags, (PTR) ClientTags, (PTR) InstanceTags, (PTR) EventTags,
-	(PTR) CapabilitiesTags, (PTR) ParametersTags, (PTR) ReaderTags, NULL
+	(PTR) ManagerTags, (PTR) MainTags, NULL
 };
 
 // --

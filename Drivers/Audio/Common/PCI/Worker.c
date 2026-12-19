@@ -40,26 +40,24 @@ Publish ( struct PCIAudioBase * base, struct IORequest * request )
 		return ( FALSE );
 	}
 
-	media = (PTR)exec->GetInterface ( (PTR)request->io_Device, PCI_AUDIO_MEDIA_INTERFACE, USB2_MEDIA_INTERFACE_VERSION, NULL );
+	media = (PTR)exec->GetInterface ( (PTR)request->io_Device, USB2_MEDIA_INTERFACE, USB2_MEDIA_INTERFACE_VERSION, NULL );
 
 	registered = FALSE;
 
-	if ( media )
+	if ( ( media ) && ( media->Data.PositiveSize >= sizeof ( *media ) ) )
 	{
-		base->AudioControl = (PTR)exec->GetInterface ( (PTR)request->io_Device, USB2_AUDIO_CONTROL_INTERFACE,
-													   USB2_AUDIO_CONTROL_INTERFACE_VERSION, NULL );
-
-		registered = media->RegisterBackend ( (PTR)base );
-
-		exec->DropInterface ( (PTR)media );
+		registered = media->RegisterPCIBackend ( (PTR)base );
 	}
 
-	if ( ! registered )
+	if ( registered )
 	{
-		if ( base->AudioControl )
+		base->AudioControl = media;
+	}
+	else
+	{
+		if ( media )
 		{
-			exec->DropInterface ( (PTR)base->AudioControl );
-			base->AudioControl = NULL;
+			exec->DropInterface ( (PTR)media );
 		}
 
 		exec->CloseDevice ( request );

@@ -81,9 +81,9 @@ void UWB_PollEvents( struct UWBController *controller, const U8 *match, struct U
 void UWB_RecoverEvents( struct UWBController *controller );
 void UWB_StartEvents( struct UWBController *controller );
 void UWB_StopEvents( struct UWBController *controller );
-U32 UWB_Command( struct USB2UWBControlIFace *Self, USB2_ID function, U8 interface,
+U32 UWB_Command( struct USB2UWBIFace *Self, USB2_ID function, U8 interface,
 	const U8 *command, U32 length, U8 *reply, U32 capacity, U32 *actual, U32 timeoutMs );
-U32 UWB_ReadEvent( struct USB2UWBControlIFace *Self, USB2_ID function, U8 interface,
+U32 UWB_ReadEvent( struct USB2UWBIFace *Self, USB2_ID function, U8 interface,
 	U8 *event, U32 capacity, U32 *actual );
 
 #endif

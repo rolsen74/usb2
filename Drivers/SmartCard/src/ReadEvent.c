@@ -91,7 +91,7 @@ ReadEvent( struct SmartCardDriver *base, ULONG unit, ULONG instance, uint64_t *c
 // --
 
 LONG
-SmartCard_GetCursor( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance, uint64_t *cursor )
+SmartCard_GetCursor( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance, uint64_t *cursor )
 {
 	return ( ReadEvent( (PTR) Self->Data.LibBase, unit, instance, cursor, NULL, FALSE ) );
 }
@@ -99,7 +99,7 @@ SmartCard_GetCursor( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG ins
 // --
 
 LONG
-SmartCard_ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG instance,
+SmartCard_ReadEvent( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	uint64_t *cursor, struct USB2SmartCardEvent *event )
 {
 	struct USB2SmartCardEventRecord record;
@@ -124,7 +124,7 @@ SmartCard_ReadEvent( struct USB2SmartCardEventIFace *Self, ULONG unit, ULONG ins
 // --
 
 LONG
-SmartCard_ReadEventRecord( struct USB2SmartCardReaderIFace *Self, ULONG unit, ULONG instance,
+SmartCard_ReadEventRecord( struct USB2SmartCardIFace *Self, ULONG unit, ULONG instance,
 	uint64_t *cursor, struct USB2SmartCardEventRecord *event )
 {
 	if ( ! event )

@@ -37,8 +37,10 @@ insertion. The driver powers off the slot and waits 10 ms before applying an
 explicit voltage. Use only a voltage supported by the card.
 
 AmigaOS 4 applications can open the active `cls_SmartCard.Driver` library
-and obtain its `ccid` version 1 interface. The declarations are in
-`inc_Public/interfaces/usb2smartcard.h` in the source tree. Call `GetInfo`
+and obtain its `main` version 1 interface. The declarations are in
+`inc_Public/interfaces/usb2smartcard.h` in the source tree. Check that
+`Data.PositiveSize` is at least `sizeof(struct USB2SmartCardIFace)` before
+calling the SmartCard methods. Call `GetInfo`
 for each unit to enumerate readers. Use `Command` to check a slot, power a
 card on or off, or send a short APDU to a reader that supports APDU-level
 exchange. Exchange responses include the card's two status bytes. Command
@@ -46,11 +48,10 @@ replies also provide the slot state and CCID reader error. Provide an output buf
 of at least `USB2SMARTCARD_ATR_MAX` for power-on or
 `USB2SMARTCARD_APDU_RESPONSE_MAX` for exchange.
 
-The driver also exposes `ccid-instance` version 2. Use `GetInstance` to get
+Use `GetInstance` to get
 the reader instance and pass it to `CommandInstance`. The command fails if
-that unit now belongs to another reader. The original `ccid` interface
-looks up the current reader on each call. Neither interface reserves a
-slot across several calls or detects a different card in the same slot.
+that unit now belongs to another reader. `Command` looks up the current reader
+on each call. Use a session to reserve a slot across calls.
 
 A too-small output buffer is rejected before the operation starts, with
 the required capacity in the reply. A transport error after dispatch can
@@ -61,8 +62,7 @@ On readers with an interrupt IN endpoint, `WATCH` reports insertions and
 removals across all slots from the time the watch starts. Ctrl+C ends the
 watch. Status and APDU requests can continue while it runs.
 
-Native clients use `ccid-events` version 1 for the same notifications.
-Get the reader instance through `ccid-instance`, then initialize a
+Native clients get the reader instance through `GetInstance`, then initialize a
 cursor with `GetCursor`. Poll `ReadEvent` for one complete slot-change
 bitmap. `USB2SC_NoEvent` means the cursor is current. The driver retains
 16 frames. `USB2SC_EventOverflow` advances the cursor to the oldest
@@ -81,8 +81,7 @@ default and maximum clocks, which can coincide. A zero data-rate count
 denotes the interval from the default through the maximum data rate. The tool reports failure
 of either list separately.
 
-Native callers use `ccid-capabilities` version 1 with the reader
-instance from `GetInstance`. `GetCapabilities` returns the fixed values
+Pass the reader instance from `GetInstance` to `GetCapabilities` to get the fixed values
 and advertised list counts. `GetValues` accepts a caller-owned buffer
 with capacity in `ULONG` entries and returns its result count. A small
 buffer yields `USB2SC_BufferTooSmall` and the required count before any
@@ -95,7 +94,7 @@ settings for one slot. It does not activate the card or change settings.
 The command reports an empty slot or a reader error if parameters are
 unavailable.
 
-Native callers use `ccid-parameters` version 1. Pass the reader instance
+Pass the reader instance
 from `GetInstance` and the slot to `GetParameters`. A successful call
 reports the protocol and its five or seven parameter bytes. The reply
 also gives the slot state, and the output parameters remain untouched
@@ -133,16 +132,14 @@ its command deadline.
 short VERIFY or CHANGE REFERENCE DATA template. The user enters the PIN
 on a reader that advertises the requested capability. Explicit
 `USB2SCC_PowerOn` uses one byte of input containing a
-`USB2SmartCardVoltage` value. The original interface still uses automatic
-voltage selection.
+`USB2SmartCardVoltage` value. `USB2SCC_PowerOn` uses automatic voltage selection when called without a voltage.
 
-Driver 1.8 adds the `ccid-reader` version 1 interface. Use the same
-reader instance as for `CommandInstance`. `GetDescriptorInfo` returns the
+Use the same reader instance as for `CommandInstance`. `GetDescriptorInfo` returns the
 CCID revision, card protocol and voltage bits, PIN support, maximum IFSD,
 LCD layout, advertised busy slots, mechanical capabilities, and default
 GET RESPONSE and ENVELOPE class bytes.
 
-`ReadEventRecord` uses a cursor from `ccid-events.GetCursor`. A successful
+`ReadEventRecord` uses a cursor from `GetCursor`. A successful
 read returns a slot-change bitmap, a hardware error with slot and error
 code, or a gap in interrupt capture. `SequenceValid` indicates a match
 against the outstanding bulk command observed by the driver. USB

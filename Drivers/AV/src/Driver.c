@@ -76,20 +76,12 @@ static const PTR ManagerVectors[] =
 	(PTR) Expunge, NULL, (PTR) -1
 };
 
-static const PTR DriverVectors[] =
+static const PTR MainVectors[] =
 {
-	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) AV_Entry, (PTR) -1
-};
-
-static const PTR AVVectorsV1[] =
-{
-	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) AV_GetFunctions, (PTR) AV_Control, (PTR) AV_Capture, (PTR) -1
-};
-
-static const PTR AVVectors[] =
-{
-	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) AV_GetFunctions, (PTR) AV_Control, (PTR) AV_Capture,
-	(PTR) AV_GetEvent, (PTR) AV_StreamInfo, (PTR) AV_Playback, (PTR) AV_CaptureMode, (PTR) -1
+	(PTR) Obtain, (PTR) Release, NULL, NULL,
+	(PTR) AV_Entry, (PTR) AV_GetFunctions, (PTR) AV_Control, (PTR) AV_Capture,
+	(PTR) AV_GetEvent, (PTR) AV_StreamInfo, (PTR) AV_Playback, (PTR) AV_CaptureMode,
+	(PTR) -1
 };
 
 static const struct TagItem ManagerTags[] =
@@ -100,33 +92,17 @@ static const struct TagItem ManagerTags[] =
 	{ TAG_END, 0 }
 };
 
-static const struct TagItem DriverTags[] =
-{
-	{ MIT_Name, (Tag) "main" },
-	{ MIT_VectorTable, (Tag) DriverVectors },
-	{ MIT_Version, 1 },
-	{ TAG_END, 0 }
-};
-
-static const struct TagItem AVTagsV1[] =
+static const struct TagItem MainTags[] =
 {
 	{ MIT_Name, (Tag) USB2_AV_INTERFACE },
-	{ MIT_VectorTable, (Tag) AVVectorsV1 },
-	{ MIT_Version, 1 },
-	{ TAG_END, 0 }
-};
-
-static const struct TagItem AVTags[] =
-{
-	{ MIT_Name, (Tag) USB2_AV_INTERFACE },
-	{ MIT_VectorTable, (Tag) AVVectors },
+	{ MIT_VectorTable, (Tag) MainVectors },
 	{ MIT_Version, USB2_AV_INTERFACE_VERSION },
 	{ TAG_END, 0 }
 };
 
 static const PTR Interfaces[] =
 {
-	(PTR) ManagerTags, (PTR) DriverTags, (PTR) AVTagsV1, (PTR) AVTags, NULL
+	(PTR) ManagerTags, (PTR) MainTags, NULL
 };
 
 // --

@@ -76,14 +76,11 @@ static const PTR ManagerVectors[] =
 	(PTR) Expunge, NULL, (PTR) -1
 };
 
-static const PTR DriverVectors[] =
+static const PTR MainVectors[] =
 {
-	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) CDC_Entry, (PTR) -1
-};
-
-static const PTR CDCVectors[] =
-{
-	(PTR) Obtain, (PTR) Release, NULL, NULL, (PTR) CDC_GetInterfaces, (PTR) CDC_Control, (PTR) -1
+	(PTR) Obtain, (PTR) Release, NULL, NULL,
+	(PTR) CDC_Entry, (PTR) CDC_GetInterfaces, (PTR) CDC_Control,
+	(PTR) -1
 };
 
 static const struct TagItem ManagerTags[] =
@@ -94,25 +91,17 @@ static const struct TagItem ManagerTags[] =
 	{ TAG_END, 0 }
 };
 
-static const struct TagItem DriverTags[] =
-{
-	{ MIT_Name, (Tag) "main" },
-	{ MIT_VectorTable, (Tag) DriverVectors },
-	{ MIT_Version, 1 },
-	{ TAG_END, 0 }
-};
-
-static const struct TagItem CDCTags[] =
+static const struct TagItem MainTags[] =
 {
 	{ MIT_Name, (Tag) USB2_CDC_INTERFACE },
-	{ MIT_VectorTable, (Tag) CDCVectors },
-	{ MIT_Version, 1 },
+	{ MIT_VectorTable, (Tag) MainVectors },
+	{ MIT_Version, USB2_CDC_INTERFACE_VERSION },
 	{ TAG_END, 0 }
 };
 
 static const PTR Interfaces[] =
 {
-	(PTR) ManagerTags, (PTR) DriverTags, (PTR) CDCTags, NULL
+	(PTR) ManagerTags, (PTR) MainTags, NULL
 };
 
 // --

@@ -157,14 +157,15 @@ usb2video.device/VIDEO_CMD_VC_CONTROL
 
    SYNOPSIS
        allocator = (APTR) GetInterface((APTR) ioreq->io_Device,
-                    USB2_MEDIA_IOBUFFER_INTERFACE,
-                    USB2_MEDIA_IOBUFFER_INTERFACE_VERSION, NULL);
+                    USB2_MEDIA_INTERFACE,
+                    USB2_MEDIA_INTERFACE_VERSION, NULL);
        buffer = (allocator->USB2_IO_AllocBuffer)(size);
 
    FUNCTION
-       Include <interfaces/usb2media.h> for struct USB2MediaIOBufferIFace.
-       Obtain the io-buffer interface from an open stream or the query unit.
-       If GetInterface() returns NULL, this device lacks the allocator.
+       Include <interfaces/usb2media.h> for struct USB2MediaIFace.
+       Obtain the main interface from an open stream or the query unit.
+       Before calling the allocator, check that GetInterface() returned a
+       pointer and Data.PositiveSize is at least sizeof(struct USB2MediaIFace).
        Request the nonzero capacity in bytes.
        Register the buffers with VIDEO_CMD_SET_ISO_BUFFERS.
        Use driver-owned buffers if the interface is unavailable.
