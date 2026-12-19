@@ -114,12 +114,19 @@ SEC_RODATA static const PTR main_v1_vectors[] = //
 	  (PTR)-1 };
 
 SEC_RODATA static const struct TagItem _main_Tags[] = //
-	{ { MIT_Name, ( Tag ) "main" }, { MIT_VectorTable, (Tag)main_v1_vectors }, { MIT_Version, (Tag)1 }, { TAG_END, (Tag)0 } };
+	{
+		{ MIT_Name, ( Tag ) "main" },			   //
+		{ MIT_VectorTable, (Tag)main_v1_vectors }, //
+		{ MIT_Version, (Tag)1 },				   //
+		{ TAG_END, (Tag)0 }						   //
+	};
 
 // --
 
 SEC_RODATA const PTR devInterfaces[] = //
-	{ (PTR)_manager_Tags, (PTR)_main_Tags, (PTR)NULL };
+	{ (PTR)_manager_Tags,			   //
+	  (PTR)_main_Tags,				   //
+	  (PTR)NULL };
 
 // --
 // Note: don't add Static
@@ -137,8 +144,8 @@ SEC_RWDATA const struct Resident usb_res = //
 	  /* rt_Flags		*/ RTF_NATIVE | RTF_COLDSTART,
 	  /* rt_Version		*/ VERSION,
 	  /* rt_Type		*/ NT_UNKNOWN,
-	  /* rt_Pri			*/ 1,
-	  /* rt_Name		*/ ( STR ) "usb2.device", //"Universal Serial Bus",
+	  /* rt_Pri			*/ 1, // Before usb2sata at 2
+	  /* rt_Name		*/ ( STR ) "usb2.kmod",
 	  /* rt_IdString	*/ (STR)VSTRING,
 	  /* rt_Init		*/ (PTR)ROMInit };
 

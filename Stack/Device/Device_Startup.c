@@ -383,12 +383,14 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 #ifdef DRV_HUB
 
 	SEC_CODE void HUB_Entry ( void );
-	node = FDRIVER_CREATETAGS ( USB2Tag_FDriver_Title, "HUB", USB2Tag_FDriver_Type, USB2Val_FDriver_Function,
-								USB2Tag_FDriver_Entry, HUB_Entry,
-								//		USB2Tag_FDriver_Promote,		HUB_Promote,
-								USB2Tag_FDriver_Priority, 0, USB2Tag_FDriver_Class, USBCLASS_HUB,
-								//		USB2Tag_FDriver_SubClass,		0,
-								TAG_END );
+	node = FDRIVER_CREATETAGS (							//
+		USB2Tag_FDriver_Title, "HUB",					//
+		USB2Tag_FDriver_Type, USB2Val_FDriver_Function, //
+		USB2Tag_FDriver_Entry, HUB_Entry,				//
+		USB2Tag_FDriver_Priority, 0,					//
+		USB2Tag_FDriver_Class, USBCLASS_HUB,			//
+		TAG_END											//
+	);
 
 	if ( ! node )
 	{
@@ -401,12 +403,14 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 #ifdef DRV_HID
 
 	SEC_CODE void HID_Entry ( void );
-	node = FDRIVER_CREATETAGS ( USB2Tag_FDriver_Title, "HID", USB2Tag_FDriver_Type, USB2Val_FDriver_Interface,
-								USB2Tag_FDriver_Entry, HID_Entry,
-								//		USB2Tag_FDriver_Promote,		HUB_Promote,
-								USB2Tag_FDriver_Priority, 0, USB2Tag_FDriver_Class, USBCLASS_HID,
-								//		USB2Tag_FDriver_SubClass,		0,
-								TAG_END );
+	node = FDRIVER_CREATETAGS (							 //
+		USB2Tag_FDriver_Title, "HID",					 //
+		USB2Tag_FDriver_Type, USB2Val_FDriver_Interface, //
+		USB2Tag_FDriver_Entry, HID_Entry,				 //
+		USB2Tag_FDriver_Priority, 0,					 //
+		USB2Tag_FDriver_Class, USBCLASS_HID,			 //
+		TAG_END											 //
+	);
 
 	if ( ! node )
 	{
@@ -414,9 +418,14 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 		goto bailout;
 	}
 
-	node = FDRIVER_CREATETAGS ( USB2Tag_FDriver_Title, "Physical Interface Device", USB2Tag_FDriver_Type,
-								USB2Val_FDriver_Interface, USB2Tag_FDriver_Entry, HID_Entry, USB2Tag_FDriver_Priority, 0,
-								USB2Tag_FDriver_Class, USBCLASS_Physical, TAG_END );
+	node = FDRIVER_CREATETAGS (								//
+		USB2Tag_FDriver_Title, "Physical Interface Device", //
+		USB2Tag_FDriver_Type, USB2Val_FDriver_Interface,	//
+		USB2Tag_FDriver_Entry, HID_Entry,					//
+		USB2Tag_FDriver_Priority, 0,						//
+		USB2Tag_FDriver_Class, USBCLASS_Physical,			//
+		TAG_END												//
+	);
 
 	if ( ! node )
 	{
@@ -429,12 +438,14 @@ ROMInit ( PTR Dummy UNUSED, PTR SegList, struct ExecBase * mySysBase )
 #ifdef DRV_MSD
 
 	SEC_CODE void MSD_Entry ( void );
-	node = FDRIVER_CREATETAGS ( USB2Tag_FDriver_Title, "MSD", USB2Tag_FDriver_Type, USB2Val_FDriver_Interface,
-								USB2Tag_FDriver_Entry, MSD_Entry,
-								//		USB2Tag_FDriver_Promote,		msddisk_Promote,
-								USB2Tag_FDriver_Priority, 0, USB2Tag_FDriver_Class, USBCLASS_Mass_Storage,
-								//		USB2Tag_FDriver_Hotkey,			"CTRL+LALT+M",
-								TAG_END );
+	node = FDRIVER_CREATETAGS (							 //
+		USB2Tag_FDriver_Title, "MSD",					 //
+		USB2Tag_FDriver_Type, USB2Val_FDriver_Interface, //
+		USB2Tag_FDriver_Entry, MSD_Entry,				 //
+		USB2Tag_FDriver_Priority, 0,					 //
+		USB2Tag_FDriver_Class, USBCLASS_Mass_Storage,	 //
+		TAG_END											 //
+	);
 
 	if ( ! node )
 	{
